@@ -213,6 +213,37 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(device_error)
     }
 
+    fn try_pack_obpc(
+        &self,
+        weights: &[i8],
+        plane: usize,
+        planes: usize,
+        rows: usize,
+        lanes: &[u8],
+        k: usize,
+        digits: &[usize],
+        positions: &mut [Vec<u8>],
+    ) -> Result<bool, CudaError> {
+        if k == 0 || plane % k != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "nonintegral device plane spacing",
+            });
+        }
+        self.device
+            .packed_diagonals(
+                lanes,
+                weights,
+                k,
+                k,
+                rows,
+                plane / k,
+                planes,
+                digits,
+                positions,
+            )
+            .map_err(device_error)
+    }
+
     fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
         gemm_shape(weights.len(), lanes.len(), k)?;
         if k % 16 == 0 {

@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "kind": "h100_obpc_device_packing",
+  "date_utc": "2026-12-12",
+  "evidence_class": "measured_hardware_phase_diagnostic",
+  "co9_gpu_s_per_reply": null,
+  "scope": "Public OBPC v3. Phase diagnostics ran during CPU rejection controls after the six-lane prove and honest verification stages. No end-to-end timing or independent opening check in this measurement.",
+  "job_id": 2060,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "arch": "sm_90a",
+  "nvcc": "12.8.93",
+  "allocated_cpus": 16,
+  "issuer_cpus": 15,
+  "affinity": "56-63,168-174",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "target_cpu": "x86-64-v4",
+  "rust": "1.95.0",
+  "bound_gpus": 1,
+  "probe": {
+    "step": 0,
+    "input_sha256": "959d0e11265830a91b0650c6f7ec2e7be514a7cfad427573cffd1a393f12f04d",
+    "real_groups": 5376,
+    "diagonal_columns": 49432,
+    "rows": 256,
+    "cells": 12654592,
+    "raw_payload_bytes": 50618368,
+    "encoded_payload_bytes": 19118643,
+    "adversarial_groups": 8194,
+    "expansion_requested_retry": true,
+    "oracle": "Canonical Rust payloads from the ten first-layer frames of request 00, group 00. Every real byte compared. A separate corpus including Raw32 must signal retry.",
+    "timing": "Sums already resident. Two warmups and ten timed runs per process. Includes kernel synchronization, return transfer and host concatenation. Excludes allocation, input upload, oracle comparison, framing and openings.",
+    "gpu_columns": [
+      "kernel",
+      "download",
+      "host_join"
+    ],
+    "process_order": [
+      "bench"
+    ],
+    "device": {
+      "bench": {
+        "median_us": [
+          96.0,
+          2999.0,
+          2382.5
+        ],
+        "median_total_us": 5476.5,
+        "total_us": [
+          5487,
+          5472,
+          5476,
+          5487,
+          5474,
+          5500,
+          5477,
+          5475,
+          5479,
+          5473
+        ]
+      }
+    },
+    "probe_hashes_sha256": {
+      "bench.cu": "28ce948da0f693dd45fc545817f95b95ba29f5522acd0c6b99449a96a75c3462",
+      "obpc.cuh": "ea738b8db7ea3b639d00d2ad0fc1340e880391253048ec912f4401cc4fb3cb70"
+    },
+    "host": {
+      "step": 3,
+      "commit": "24ed795a8156ed8d14f7d91b8cfc05c3c4400305",
+      "encode_us": [
+        33636,
+        33509,
+        33355,
+        33236,
+        33168,
+        33092,
+        33080,
+        32999,
+        32947,
+        33004
+      ],
+      "median_us": 33130.0,
+      "method": "Rust packed::write with a reused buffer, two warmups and ten timed encodes. Every result compared to the same bytes. This is a separate host diagnostic."
+    },
+    "ratio_host_to_device_median": 6.049
+  },
+  "first_layer": {
+    "step": 2,
+    "base_commit": "24ed795a8156ed8d14f7d91b8cfc05c3c4400305",
+    "candidate_commit": "2b613d67e12a64e1a2a60fdbbc058bc32c5a0069",
+    "positions": 5115,
+    "cohorts": 160,
+    "slot_range_half_open": [
+      0,
+      7
+    ],
+    "fresh_openings_per_trial": 10,
+    "obpc_frames_per_trial": 1600,
+    "obpc_sha512": "3e6805687efaed4ed364df676d6fdc8fc21a376107ef36c64ec3ec700cd48d9ab46a7b02cc559d916b7122e101fc322d95101f134c5094fcd0ae9f2612fc93a1",
+    "source_step": 1,
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "fidelity_all_match": true,
+    "method": "One production issuer covering all positions for layer zero. Time starts before dispatch and ends on issuer return. Each trial writes fresh parts to tmpfs. For each of 160 archives hash the concatenation of sorted member name, NUL and SHA-512 of each frame. Hash those digests in request and group order. All trials matched the prior digest.",
+    "counter_scope": "Packing moves work into device_sums. Combine these three on-CPU counters. They include work on concurrent threads and cannot be added to wall time.",
+    "cpu_us_columns": [
+      "device_sums",
+      "sums_copy",
+      "claims_encode"
+    ],
+    "observations": [
+      {
+        "arm": "base",
+        "wall_s": 12.8764,
+        "opening_bytes": 65012852,
+        "cpu_us": [
+          2462981,
+          1563393,
+          5682466
+        ],
+        "combined_cpu_us": 9708840
+      },
+      {
+        "arm": "new",
+        "wall_s": 9.9932,
+        "opening_bytes": 64886908,
+        "cpu_us": [
+          4505176,
+          0,
+          337270
+        ],
+        "combined_cpu_us": 4842446
+      },
+      {
+        "arm": "new",
+        "wall_s": 10.0178,
+        "opening_bytes": 64915918,
+        "cpu_us": [
+          4319180,
+          0,
+          340229
+        ],
+        "combined_cpu_us": 4659409
+      },
+      {
+        "arm": "base",
+        "wall_s": 13.06,
+        "opening_bytes": 64909108,
+        "cpu_us": [
+          2505599,
+          1914989,
+          5468722
+        ],
+        "combined_cpu_us": 9889310
+      }
+    ],
+    "medians": {
+      "base": {
+        "wall_s": 12.9682,
+        "combined_cpu_us": 9799075.0
+      },
+      "new": {
+        "wall_s": 10.0055,
+        "combined_cpu_us": 4750927.5
+      }
+    },
+    "median_wall_reduction_pct": 22.846
+  },
+  "gates": {
+    "production_device_tests": 2,
+    "first_layer_bytes": "match",
+    "independent_receipt_replay": "unverified",
+    "full_session": "unverified",
+    "harness_failure": "Step 1 passed two parity tests. Its first issuer rejected an accidentally overwritten diagnostic registry pin (OBR-VRFY-011). No timing retained. Step 2 used separate registry and capture variables and checked the registry before dispatch.",
+    "release_candidate": {
+      "commit": "a9fcea3b24eaf9543cdfde3a95d3cd5e78c36bce",
+      "step": 13,
+      "parity_device_tests": 4,
+      "parallel_test_threads": 4,
+      "packed_device_tests": 2,
+      "packed_test_threads": 1,
+      "scope": "Release tests during the second arm’s rejection controls. Independent of full-session timing. The tests in the same process reserve their shared HBM budget in turn.",
+      "regression_commit": "2d2e4311ddc27262aa2143d8fcb734e280076f43",
+      "regression_step": 12,
+      "plain_bytes": 5172,
+      "packed_bytes": 5180,
+      "remaining_admission_bytes": 5172,
+      "prior_failure": "HbmBudgetExceeded",
+      "result": "The new admission check declined device packing, left the destination untouched and allowed exact plain execution. Launch, validation and cleanup failures remain fatal."
+    }
+  }
+}

@@ -212,6 +212,130 @@ impl CudaDevice {
         planes: usize,
         digits: &[usize],
     ) -> Result<Vec<i32>, DeviceError> {
+        let DiagonalPlan {
+            shape,
+            packed,
+            table,
+            work,
+            cells,
+        } = self.diagonal_plan(lanes, weights, k, stride, rows, plane_rows, planes, digits)?;
+        let out_len = cells + 1;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(out_len)
+            .map_err(|_| DeviceError::Allocation)?;
+        output.resize(out_len, 0);
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver
+                .diagonals(lanes, weights, &table, &mut output, shape, packed, work)?;
+            if output.pop() != Some(0) {
+                return Err(DeviceError::AccumulatorOverflow);
+            }
+            Ok(output)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (shape, packed, table, work, output);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Append OBPC v3 payloads in position order for public projections.
+    /// A false return leaves all positions untouched for the regular encoder.
+    #[allow(clippy::too_many_arguments)]
+    pub fn packed_diagonals(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        k: usize,
+        stride: usize,
+        rows: usize,
+        plane_rows: usize,
+        planes: usize,
+        digits: &[usize],
+        positions: &mut [Vec<u8>],
+    ) -> Result<bool, DeviceError> {
+        if positions.len() != digits.len() {
+            return Err(DeviceError::Shape);
+        }
+        let mut plan =
+            self.diagonal_plan(lanes, weights, k, stride, rows, plane_rows, planes, digits)?;
+        if !plan.enable_packing(planes, digits)? {
+            return Ok(false);
+        }
+        // Cap staging at five eighths of the diagonal extent. A longer
+        // encoding retries on the ordinary path, preserving its exact bytes.
+        let raw = 4 * plan.cells;
+        let size = raw / 8 * 5 + plan.directory_bytes();
+        match check_bytes(
+            [
+                lanes.len(),
+                rows * stride * planes,
+                size,
+                plan.table.len(),
+                raw,
+            ],
+            [1, 1, 1, 8, 1],
+            self.arena.cap_bytes(),
+        ) {
+            Err(DeviceError::HbmBudgetExceeded { .. }) => return Ok(false),
+            other => other?,
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = Vec::new();
+            out.try_reserve_exact(size)
+                .map_err(|_| DeviceError::Allocation)?;
+            out.resize(size, 0);
+            let mut lengths = Vec::new();
+            lengths
+                .try_reserve_exact(positions.len())
+                .map_err(|_| DeviceError::Allocation)?;
+            lengths.resize(positions.len(), 0usize);
+            match self
+                .driver
+                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)
+            {
+                // Other callers may have reserved part of the arena.
+                // Launch, download and cleanup errors remain fatal.
+                Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {
+                    return Ok(false)
+                }
+                result => result?,
+            }
+            if out[..4] == [0; 4] {
+                return Ok(false);
+            }
+            // Reserve every destination before publishing the first byte.
+            for (position, &len) in positions.iter_mut().zip(&lengths) {
+                position
+                    .try_reserve(len)
+                    .map_err(|_| DeviceError::Allocation)?;
+            }
+            let mut start = plan.directory_bytes();
+            for (position, len) in positions.iter_mut().zip(lengths) {
+                position.extend_from_slice(&out[start..start + len]);
+                start += len;
+            }
+            Ok(true)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        Err(DeviceError::Unavailable)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn diagonal_plan(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        k: usize,
+        stride: usize,
+        rows: usize,
+        plane_rows: usize,
+        planes: usize,
+        digits: &[usize],
+    ) -> Result<DiagonalPlan, DeviceError> {
         let plane = rows.checked_mul(stride).ok_or(DeviceError::Shape)?;
         let (_, width) = gemm_shape(lanes.len(), plane, k, stride)?;
         let spacing = plane_rows.checked_mul(stride).ok_or(DeviceError::Shape)?;
@@ -258,28 +382,14 @@ impl CudaDevice {
             [1, 1, 4, 8, 1],
             self.arena.cap_bytes(),
         )?;
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(out_len)
-            .map_err(|_| DeviceError::Allocation)?;
-        output.resize(out_len, 0);
-        #[cfg(oboro_hopper_image)]
-        {
-            let packed =
-                stride as u64 | (planes as u64) << 32 | u64::from(plane_rows.ilog2()) << 40;
-            let shape = [k as u32, rows as u32, width as u32];
-            self.driver
-                .diagonals(lanes, weights, &table, &mut output, shape, packed, work)?;
-            if output.pop() != Some(0) {
-                return Err(DeviceError::AccumulatorOverflow);
-            }
-            Ok(output)
-        }
-        #[cfg(not(oboro_hopper_image))]
-        {
-            let _ = (table, work, output);
-            Err(DeviceError::Unavailable)
-        }
+
+        Ok(DiagonalPlan {
+            shape: [k as u32, rows as u32, width as u32],
+            packed: stride as u64 | (planes as u64) << 32 | u64::from(plane_rows.ilog2()) << 40,
+            table,
+            work,
+            cells,
+        })
     }
 
     /// Exact `i32` products of every signed weight row with every unsigned byte
@@ -395,6 +505,79 @@ fn gemv_shape(
         return Err(DeviceError::Shape);
     }
     Ok((k, cols.checked_mul(degree).ok_or(DeviceError::Shape)?))
+}
+
+struct DiagonalPlan {
+    shape: [u32; 3],
+    packed: u64,
+    table: Vec<u64>,
+    work: usize,
+    cells: usize,
+}
+
+impl DiagonalPlan {
+    // Only the proved direct i32 path may repurpose the overflow status.
+    fn enable_packing(&mut self, planes: usize, digits: &[usize]) -> Result<bool, DeviceError> {
+        let rows = self.shape[1] as usize;
+        if self.work != 0
+            || rows % 256 != 0
+            || self.cells > u32::MAX as usize / 4
+            || digits.iter().any(|&g| planes + g - 1 > 16)
+        {
+            return Ok(false);
+        }
+        self.table
+            .try_reserve_exact(digits.len())
+            .map_err(|_| DeviceError::Allocation)?;
+        let mut offset = 0usize;
+        for &g in digits {
+            let pitch = planes + g - 1;
+            self.table.push((pitch as u64) << 32 | offset as u64);
+            offset += pitch * rows;
+        }
+        Ok(true)
+    }
+
+    fn directory_bytes(&self) -> usize {
+        let positions = self.table.len() - 2 * (self.shape[2] as usize - 1);
+        4 * (1 + positions * (self.shape[1] as usize / 256))
+    }
+
+    #[cfg(any(oboro_hopper_image, test))]
+    fn valid_blocks(&self, out: &[u8], lengths: &mut [usize]) -> bool {
+        let header = self.directory_bytes();
+        let Some((dir, _)) = out.split_at_checked(header) else {
+            return false;
+        };
+        let mut words = dir
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()) as usize);
+        let used = words.next().unwrap();
+        if used == 0 {
+            return true;
+        } // Raw retry. No records will be read.
+        let desc = &self.table[2 * (self.shape[2] as usize - 1)..];
+        if used > out.len() || lengths.len() != desc.len() {
+            return false;
+        }
+        let mut start = 0;
+        for (len, &word) in lengths.iter_mut().zip(desc) {
+            let pitch = (word >> 32) as usize;
+            let position = start;
+            for _ in 0..self.shape[1] / 256 {
+                let end = words.next().unwrap();
+                let Some(n) = end.checked_sub(start) else {
+                    return false;
+                };
+                if n < pitch || n > 1024 * pitch - 4 {
+                    return false;
+                }
+                start = end;
+            }
+            *len = start - position;
+        }
+        used.checked_sub(header) == Some(start)
+    }
 }
 
 /// A zero workspace selects the direct i32 GEMM epilogue. Subtracting
@@ -582,6 +765,51 @@ mod tests {
         assert_eq!(align256(256), Some(256));
         assert_eq!(align256(257), Some(512));
         assert_eq!(align256(usize::MAX), None);
+    }
+
+    #[test]
+    fn packed_diagonals_bound_every_downloaded_group_before_assembly() {
+        let mut plan = DiagonalPlan {
+            shape: [16, 512, 4],
+            packed: 16,
+            table: vec![0; 6],
+            work: 0,
+            cells: 512 * 5,
+        };
+        assert!(plan.enable_packing(2, &[1, 2]).unwrap());
+        assert_eq!(&plan.table[6..], &[2 << 32, (3 << 32) + 1024]);
+        let mut out = vec![0u8; plan.directory_bytes() + 10];
+        for (item, value) in out.chunks_exact_mut(4).zip([30u32, 2, 4, 7, 10]) {
+            item.copy_from_slice(&value.to_le_bytes());
+        }
+        let mut sizes = [0; 2];
+        assert!(plan.valid_blocks(&out, &mut sizes));
+        assert_eq!(sizes, [4, 6]);
+        assert!(!plan.valid_blocks(&out[..29], &mut sizes));
+        for (at, value) in [
+            (0, 29u32),
+            (0, 31),
+            (1, 1),
+            (2, 2),
+            (3, 3),
+            (4, 9),
+            (4, u32::MAX),
+        ] {
+            let mut corrupt = out.clone();
+            corrupt[4 * at..4 * at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(!plan.valid_blocks(&corrupt, &mut sizes));
+        }
+        out[..4].fill(0);
+        assert!(plan.valid_blocks(&out, &mut sizes));
+        plan.cells = u32::MAX as usize / 4 + 1;
+        assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
+        plan.cells = 512 * 5;
+        plan.work = 8;
+        assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
+        plan.work = 0;
+        assert!(!plan.enable_packing(16, &[1, 2]).unwrap());
+        plan.shape[1] = 511;
+        assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
     }
 
     #[test]

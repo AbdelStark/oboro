@@ -14,6 +14,7 @@
 
 #include "carry_collapse.cuh"
 #include "dot.cuh"
+#include "obpc.cuh"
 #include "circle.cuh"
 #include "ext16_pcs.cuh"
 #include "carry_collapse_sumcheck.cuh"

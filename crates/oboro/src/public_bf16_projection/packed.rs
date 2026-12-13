@@ -235,102 +235,51 @@ fn select_mode_from_vals(vals: &[u32]) -> BlockMode {
     select_block_mode(vals, max_val, sum, &h0).0
 }
 
+// Each group contributes at most 56 bits. With up to seven pending bits,
+// the join and the byte-aligned shift both fit in one u64.
 #[inline]
-fn pack_fixed_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
-    if bits == 0 || values.is_empty() {
-        return at;
-    }
-    // Fewer than eight bits wait between values, so each chunk joins them in one
-    // 64-bit word and every byte it completes is final once stored. Unused high
-    // bits of the final partial byte are implicitly zeroed from `pending`.
+fn pack_groups<const N: usize>(
+    packed: &mut [u8],
+    mut at: usize,
+    values: &[u32],
+    bits: u32,
+) -> usize {
+    let mask = u32::MAX >> (32 - bits);
     let (mut pending, mut used) = (0u64, 0u32);
-    if bits <= 14 {
-        let b2 = 2 * bits;
-        let b3 = 3 * bits;
-        let b4 = 4 * bits;
-        let mut quads = values.chunks_exact(4);
-        for q in &mut quads {
-            let chunk = u64::from(q[0])
-                | (u64::from(q[1]) << bits)
-                | (u64::from(q[2]) << b2)
-                | (u64::from(q[3]) << b3);
-            pending |= chunk << used;
-            used += b4;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
+    let mut groups = values.chunks_exact(N);
+    for group in &mut groups {
+        let mut chunk = 0u64;
+        for (i, &v) in group.iter().enumerate() {
+            chunk |= u64::from(v & mask) << (i as u32 * bits);
         }
-        for &value in quads.remainder() {
-            pending |= u64::from(value) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    } else {
-        for &value in values {
-            pending |= u64::from(value) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
+        pending |= chunk << used;
+        used += bits * N as u32;
+        packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+        let whole = used >> 3;
+        at += whole as usize;
+        pending >>= whole << 3;
+        used &= 7;
     }
-    at + usize::from(used != 0)
+    for &v in groups.remainder() {
+        pending |= u64::from(v & mask) << used;
+        used += bits;
+    }
+    if used > 0 {
+        packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+    }
+    at + (used as usize).div_ceil(8)
 }
 
 #[inline]
-fn pack_low_bits_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
-    if bits == 0 || values.is_empty() {
-        return at;
+fn pack_low_bits_into(packed: &mut [u8], at: usize, values: &[u32], bits: u32) -> usize {
+    match bits {
+        0 => at,
+        1..=7 => pack_groups::<8>(packed, at, values, bits),
+        8..=14 => pack_groups::<4>(packed, at, values, bits),
+        15..=18 => pack_groups::<3>(packed, at, values, bits),
+        19..=28 => pack_groups::<2>(packed, at, values, bits),
+        _ => pack_groups::<1>(packed, at, values, bits),
     }
-    let mask = (1u32 << bits) - 1;
-    let (mut pending, mut used) = (0u64, 0u32);
-    if bits <= 14 {
-        let b2 = 2 * bits;
-        let b3 = 3 * bits;
-        let b4 = 4 * bits;
-        let mut quads = values.chunks_exact(4);
-        for q in &mut quads {
-            let chunk = u64::from(q[0] & mask)
-                | (u64::from(q[1] & mask) << bits)
-                | (u64::from(q[2] & mask) << b2)
-                | (u64::from(q[3] & mask) << b3);
-            pending |= chunk << used;
-            used += b4;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-        for &value in quads.remainder() {
-            pending |= u64::from(value & mask) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    } else {
-        for &value in values {
-            pending |= u64::from(value & mask) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    }
-    at + usize::from(used != 0)
 }
 
 fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<u32, OboroError> {
@@ -424,6 +373,41 @@ fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<
     Ok(union)
 }
 
+#[inline]
+fn gather(block: &[i32], width: usize, column: usize, vals: &mut [u32]) -> (BlockMode, usize) {
+    // All-zero diagonals only emit a tag. Their scratch values are never read.
+    if block.chunks_exact(width).all(|row| row[column] == 0) {
+        return (BlockMode::Zero, 1);
+    }
+    let mut max_val = 0u32;
+    let mut sum = 0u64;
+    let mut h0 = [0u16; 33];
+    let mut h1 = [0u16; 33];
+    let mut row_pairs = block.chunks_exact(2 * width);
+    let mut dst_pairs = vals.chunks_exact_mut(2);
+    for (dst_p, row_p) in (&mut dst_pairs).zip(&mut row_pairs) {
+        let a = zigzag(row_p[column]);
+        let b = zigzag(row_p[width + column]);
+        dst_p[0] = a;
+        dst_p[1] = b;
+        max_val = max_val.max(a).max(b);
+        sum += u64::from(a) + u64::from(b);
+        h0[bit_width(a) as usize] += 1;
+        h1[bit_width(b) as usize] += 1;
+    }
+    if let Some(dst_rem) = dst_pairs.into_remainder().first_mut() {
+        let z = zigzag(row_pairs.remainder()[column]);
+        *dst_rem = z;
+        max_val = max_val.max(z);
+        sum += u64::from(z);
+        h0[bit_width(z) as usize] += 1;
+    }
+    for i in 0..33 {
+        h0[i] += h1[i];
+    }
+    select_block_mode(vals, max_val, sum, &h0)
+}
+
 /// Append OBPC v3 encoded blocks for one position's diagonal matrix.
 /// Returns `false` early if appending exceeds `budget`, letting the caller emit v1.
 pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize) -> bool {
@@ -437,33 +421,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
         let rows = block.len() / width;
         let vals = &mut values[..rows];
         for column in 0..width {
-            let mut max_val = 0u32;
-            let mut sum = 0u64;
-            let mut h0 = [0u16; 33];
-            let mut h1 = [0u16; 33];
-            let mut row_pairs = block.chunks_exact(2 * width);
-            let mut dst_pairs = vals.chunks_exact_mut(2);
-            for (dst_p, row_p) in (&mut dst_pairs).zip(&mut row_pairs) {
-                let a = zigzag(row_p[column]);
-                let b = zigzag(row_p[width + column]);
-                dst_p[0] = a;
-                dst_p[1] = b;
-                max_val = max_val.max(a).max(b);
-                sum += u64::from(a) + u64::from(b);
-                h0[bit_width(a) as usize] += 1;
-                h1[bit_width(b) as usize] += 1;
-            }
-            if let Some(dst_rem) = dst_pairs.into_remainder().first_mut() {
-                let z = zigzag(row_pairs.remainder()[column]);
-                *dst_rem = z;
-                max_val = max_val.max(z);
-                sum += u64::from(z);
-                h0[bit_width(z) as usize] += 1;
-            }
-            for i in 0..33 {
-                h0[i] += h1[i];
-            }
-            let (mode, expected_bytes) = select_block_mode(vals, max_val, sum, &h0);
+            let (mode, expected_bytes) = gather(block, width, column, vals);
             let end = match mode {
                 BlockMode::Zero => {
                     packed[0] = 0;
@@ -471,7 +429,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                 }
                 BlockMode::Raw { bits } => {
                     packed[0] = bits;
-                    pack_fixed_into(&mut packed, 1, vals, u32::from(bits))
+                    pack_low_bits_into(&mut packed, 1, vals, u32::from(bits))
                 }
                 BlockMode::PforIndex { low, high_bits } => {
                     let low_u32 = u32::from(low);
@@ -490,7 +448,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     let mut at = pack_low_bits_into(&mut packed, 3, vals, low_u32);
                     packed[at..at + exc].copy_from_slice(&scratch_idx[..exc]);
                     at += exc;
-                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                    pack_low_bits_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
                 }
                 BlockMode::PforBitmap { low, high_bits } => {
                     let low_u32 = u32::from(low);
@@ -509,7 +467,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                         }
                     }
                     let at = bmp_start + bitmap_bytes;
-                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                    pack_low_bits_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
                 }
                 BlockMode::EscapedRice { k, esc_bits, n_esc } => {
                     let k_u32 = u32::from(k);
@@ -517,7 +475,30 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     let mut at = pack_low_bits_into(&mut packed, 1, vals, k_u32);
                     let (mut pending, mut used) = (0u64, 0u32);
                     let mut esc_written = 0usize;
-                    for &v in vals.iter() {
+                    let tail: &[u32] = if n_esc == 0 {
+                        // Each pair contributes two stop bits in at most 16 bits.
+                        let pair = |x: u32, y: u32| {
+                            let a = x >> k_u32;
+                            let len = a + (y >> k_u32) + 2;
+                            ((1u64 << a) | (1u64 << (len - 1)), len)
+                        };
+                        let quads = vals.chunks_exact(4);
+                        let tail = quads.remainder();
+                        for q in quads {
+                            let (lo, l) = pair(q[0], q[1]);
+                            let (hi, h) = pair(q[2], q[3]);
+                            pending |= (lo | (hi << l)) << used;
+                            used += l + h;
+                            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+                            at += (used >> 3) as usize;
+                            pending >>= used & !7;
+                            used &= 7;
+                        }
+                        tail
+                    } else {
+                        vals
+                    };
+                    for &v in tail {
                         let q = v >> k_u32;
                         if q < RICE_Q_ESC {
                             pending |= 1u64 << (used + q);
@@ -542,7 +523,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     if esc_written > 0 {
                         packed[at] = esc_bits;
                         at += 1;
-                        at = pack_fixed_into(
+                        at = pack_low_bits_into(
                             &mut packed,
                             at,
                             &scratch_vals[..esc_written],
@@ -808,6 +789,55 @@ mod tests {
     }
 
     #[test]
+    fn grouped_packing_matches_each_bit_and_clears_the_tail() {
+        let values: Vec<_> = (0..256u32).map(|i| !i.wrapping_mul(0x9e37_79b9)).collect();
+        for bits in 0..=32usize {
+            let mut reference = vec![0u8; 1024];
+            for n in 0..=values.len() {
+                if n != 0 {
+                    for bit in 0..bits {
+                        let j = (n - 1) * bits + bit;
+                        reference[j / 8] |= (((values[n - 1] >> bit) & 1) as u8) << (j % 8);
+                    }
+                }
+                let mut out = [0xff; 1 + 1024 + 8];
+                let end = pack_low_bits_into(&mut out, 1, &values[..n], bits as u32);
+                assert_eq!(out[0], 0xff);
+                assert_eq!(end, 1 + (n * bits).div_ceil(8));
+                assert_eq!(&out[1..end], &reference[..end - 1], "bits={bits} rows={n}");
+            }
+        }
+    }
+
+    #[test]
+    fn rice_stop_bits_cross_word_boundaries_and_allow_ragged_groups() {
+        for n in 252..=256 {
+            let mut codes: Vec<_> = [0u32, 0, 1, 2].into_iter().cycle().take(n).collect();
+            // Each maximal group contributes 32 bits after seven pending bits.
+            codes[4..12].fill(7);
+            let mut want = vec![TAG_RICE_BASE];
+            let mut bit = 0;
+            for &q in &codes {
+                bit += q as usize;
+                want.resize(2 + bit / 8, 0);
+                want[1 + bit / 8] |= 1 << (bit % 8);
+                bit += 1;
+            }
+            let sums: Vec<_> = codes.into_iter().map(unzigzag).collect();
+            assert_eq!(roundtrip_and_check_bijection(&sums, n, 1), want);
+        }
+    }
+
+    #[test]
+    fn zero_diagonal_after_nonzero_respects_the_exact_budget() {
+        let sums = [1, 0].repeat(BLOCK_ROWS);
+        let packed = roundtrip_and_check_bijection(&sums, BLOCK_ROWS, 2);
+        assert_eq!(packed.last(), Some(&0));
+        assert!(!write(&mut Vec::new(), &sums, 2, packed.len()));
+        assert!(write(&mut Vec::new(), &sums, 2, packed.len() + 1));
+    }
+
+    #[test]
     fn raw_packed_bytes_match_bitwise_reference() {
         // Uniform full-width data where Raw is strictly canonical.
         for bits in 1..=32u32 {
@@ -844,6 +874,204 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_match_all_canonical_modes_and_strided_rows() {
+        use crate::cuda::{CpuReferenceGpuBackend, CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        let (rows, k, planes) = (768usize, 16usize, 5usize);
+        let plane = 1024 * k;
+        let digits = [1, 4, 12];
+        let mut lanes = vec![128; (digits.iter().sum::<usize>() + 1) * k];
+        lanes[0] = 129;
+        for (i, x) in lanes[k..17 * k].iter_mut().enumerate() {
+            *x = (i * 73 + 19) as u8;
+        }
+        lanes[17 * k..].fill(1);
+        let mut weights = vec![0i8; (planes - 1) * plane + rows * k];
+        for i in 0..rows {
+            let r = i % 256;
+            let z = match r % 8 {
+                0..=3 => 0,
+                4..=5 => 16,
+                6 => 32,
+                _ => 48,
+            } + r % 16;
+            // Group two ties Raw/PFOR/Rice, PFOR low 0/1, PFOR/Rice,
+            // Rice k0/k1 and Raw/PFOR respectively. Group three tests
+            // escapes of width zero and one and the bitmap crossover.
+            let fixed =
+                |m: u32, n: usize, h: usize| unzigzag(if r < n { m } else { (r % h) as u32 }) as i8;
+            let first = match i / 256 {
+                0 => [
+                    0,
+                    unzigzag(128 + (r % 128) as u32) as i8,
+                    if r == 17 { -1 } else { 0 },
+                    if r < 40 { 127 } else { 0 },
+                    unzigzag(z as u32) as i8,
+                ],
+                1 => [
+                    fixed(1, 92, 8),
+                    fixed(5, 126, 1),
+                    fixed(1, 74, 13),
+                    fixed(6, 34, 3),
+                    fixed(1, 30, 1),
+                ],
+                _ => [
+                    fixed(8, 1, 3),
+                    fixed(9, 1, 3),
+                    fixed(254, 30, 1),
+                    fixed(254, 31, 1),
+                    0,
+                ],
+            };
+            for (p, value) in first.into_iter().enumerate() {
+                let at = p * plane + i * k;
+                weights[at] = value;
+                for j in 1..k {
+                    weights[at + j] = (i * 17 + j * 117 + p * 193) as i8;
+                }
+            }
+        }
+        let mut sums = CpuReferenceGpuBackend
+            .int8_diagonals(&weights, plane, planes, rows, &lanes, k, &digits)
+            .unwrap();
+        let mut positions = vec![vec![73]; digits.len()];
+        assert!(gpu
+            .try_pack_obpc(
+                &weights,
+                plane,
+                planes,
+                rows,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .unwrap());
+        for (&g, got) in digits.iter().zip(&positions) {
+            let pitch = g + planes - 1;
+            let tail = sums.split_off(rows * pitch);
+            let mut reference = vec![73];
+            assert!(write(&mut reference, &sums, pitch, usize::MAX));
+            assert_eq!(got, &reference);
+            sums = tail;
+        }
+        assert!(sums.is_empty());
+        let mut cur = WireCursor::new(&positions[0][1..]);
+        for mode in 0..5 {
+            let tag = usize::from(cur.remaining_bytes()[0]);
+            assert_eq!(tag.div_ceil(32), mode);
+            read(&mut cur, 256, 1).unwrap();
+        }
+        for tag in [3, 65, 66, 97, 1, 97, 97, 33, 65, 0] {
+            assert_eq!(cur.remaining_bytes()[0], tag);
+            read(&mut cur, 256, 1).unwrap();
+        }
+        assert_eq!(cur.remaining(), 0);
+        let old = positions.clone();
+        let short = &weights[..weights.len() - k];
+        assert!(!gpu
+            .try_pack_obpc(
+                short,
+                plane,
+                planes,
+                rows - 1,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .unwrap());
+        assert_eq!(positions, old);
+        assert!(gpu
+            .try_pack_obpc(
+                short,
+                plane,
+                planes,
+                rows,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .is_err());
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_retry_the_whole_chunk_if_the_last_group_expands() {
+        use crate::cuda::{CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        // Direct i32 is safe at K=65,536. The first 256 rows pack to
+        // one byte. Every last-group sum is +2^30, forcing Raw32.
+        let (rows, k) = (512, 65_536);
+        let mut weights = vec![0i8; rows * k];
+        weights[256 * k..].fill(-128);
+        let mut lanes = vec![0u8; 2 * k];
+        lanes[k..].fill(1);
+        let mut positions = [vec![17, 42]];
+        assert!(!gpu
+            .try_pack_obpc(&weights, rows * k, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [vec![17, 42]]);
+        let sums = gpu
+            .int8_diagonals(&weights, rows * k, 1, rows, &lanes, k, &[1])
+            .unwrap();
+        assert_eq!(&sums[..256], &[0; 256]);
+        assert_eq!(&sums[256..], &[1 << 30; 256]);
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_scan_a_partial_second_tile_and_bound_the_total() {
+        use crate::cuda::{CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        let (rows, k) = (257usize * 256, 16);
+        let plane = rows.next_power_of_two() * k;
+        let mut lanes = vec![0; 2 * k];
+        lanes[k..].fill(1);
+        let mut weights = vec![-128; rows * k];
+        let mut positions = [vec![73]];
+        // +2^18 in every row gives Raw20. Its 641 bytes fit the group
+        // but exceed the staging budget for a single group by one.
+        assert!(!gpu
+            .try_pack_obpc(
+                &weights[..256 * k],
+                plane,
+                1,
+                256,
+                &lanes,
+                k,
+                &[1],
+                &mut positions
+            )
+            .unwrap());
+        assert_eq!(positions, [vec![73]]);
+
+        // A zero first group makes room for 256 full Raw20 groups.
+        // Vary the first row of each group to make reordering visible.
+        weights[..256 * k].fill(0);
+        let mut sums = vec![1 << 18; rows];
+        sums[..256].fill(0);
+        for group in 1..=256 {
+            let row = group * 256;
+            let value = group as i8;
+            weights[row * k] = value;
+            sums[row] -= 128 * (i32::from(value) + 128);
+        }
+        let mut expected = vec![73];
+        assert!(write(&mut expected, &sums, 1, usize::MAX));
+        assert_eq!(expected.len(), 2 + 256 * 641);
+        assert!(gpu
+            .try_pack_obpc(&weights, plane, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [expected]);
     }
 
     #[test]
@@ -1044,7 +1272,7 @@ mod tests {
                             }
                             forged[at] = bmp;
                             at += 1;
-                            let end = pack_fixed_into(&mut forged, at, &hs, hb2 as u32);
+                            let end = pack_low_bits_into(&mut forged, at, &hs, hb2 as u32);
                             assert_eq!(end, canon.len());
                             assert!(read(&mut WireCursor::new(&forged[..end]), 8, 1).is_err());
                             tie_low_found = true;

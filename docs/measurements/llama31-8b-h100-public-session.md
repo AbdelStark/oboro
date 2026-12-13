@@ -1,9 +1,10 @@
 # Five public Llama 3.1 8B replies on one H100
 
 One H100 produced the same five verified replies in two formats.
-[Publishing the projection sums](#publishing-the-diagonals) took
-**22.78 GPU-s per reply** and produced **99.63 GB**. Proving the
-rounding in windows took **108.28 GPU-s per reply** and produced
+[Publishing the projection sums](#publishing-the-diagonals) with
+compact download took a median of **21.75 GPU-s per reply**
+over two runs. Each run produced **99.63 GB**. Proving
+the rounding in windows took **108.28 GPU-s per reply** and produced
 **15.01 GB**. Both byte counts cover all five replies.
 
 ## Windowed rounding
@@ -89,7 +90,7 @@ carry the same predictions and different evidence.
 
 | One five-reply session | Prove (s) | GPU-s per reply | Bytes for five | CPU verification (s) |
 | --- | ---: | ---: | ---: | ---: |
-| [Published diagonals, ten lanes](llama31-8b-h100-obpc-2062.json) | 113.91 | 22.78 | 99,633,070,080 | 409.49 |
+| [Published diagonals, arm 0, ten lanes](llama31-8b-h100-obpc-2062.json) | 113.91 | 22.78 | 99,633,070,080 | 409.49 |
 | [Windowed rounding, eleven lanes](llama31-8b-h100-windowed-lanes-2060.json) | 541.38 | 108.28 | 15,008,573,440 | 502.60 |
 
 The diagonal proof occupied 6.64 times as much space. Producing the
@@ -118,6 +119,57 @@ rejected a flipped byte in each of four places, covering an
 embedding, claims in the first and last replies, and an opening.
 Both paths verify public data. Neither establishes confidential
 inference or concrete post-quantum security for the entire session.
+
+### Packing costs across paired runs
+
+The [job 2062 record](llama31-8b-h100-obpc-2062.json) pairs each
+variant with a second run in reverse order. Every arm registered
+the model and generated all five replies again. Arms are numbered
+from zero. Each row gives the median of two observations.
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+| Compact download (e1c957b) | 3, 4 | 40.01 | 104.17 | 108.76 | 21.75 | 406.59 |
+
+Packing sums CPU time for digit preparation, device sums, copies
+and claim encoding. The total includes all timed issuer operations.
+Workers run concurrently. The prove and receiver columns measure
+elapsed time for five replies. CO-9 divides prove time by five.
+
+| Variant | Generation (s) | Preparation (s) | Issuance (s) | Sync (s) | Max sampled MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original packing | 38.74 | 11.96 | 59.34 | 4.38 | 63,759 |
+| Grouped host packing | 38.23 | 8.65 | 58.49 | 6.50 | 67,011 |
+| Device packing | 38.82 | 4.58 | 52.74 | 13.40 | 67,185 |
+| Compact download | 38.07 | 2.06 | 54.09 | 14.54 | 65,775 |
+
+Preparation is the remainder of the prove clock after subtracting
+generation, issuance and final synchronization. It includes
+staging the requests and embeddings. Issuers can write prompt
+groups while generation is running. GPU memory is the highest
+three-second sample across both runs. Peaks can fall between samples.
+
+Grouped writes and digit preparation reduced
+the packing counters by 18.33% and all issuer counters by
+11.37%. The prove clock fell by 2.23%.
+
+Moving encoding to the device reduced
+the packing counters by 44.56% and all issuer counters by
+25.39%. The prove clock fell by 2.08%.
+
+Downloading just the packed payload and directory reduced
+the packing counters by 21.95% and all issuer counters by
+10.05%. The prove clock fell by 0.70%.
+
+Each change saved issuer CPU time in both orders. Preparation
+ranged from 1.84 to 12.79 s and final synchronization from
+0.53 to 25.80 s. With two runs per variant, those intervals
+make it hard to attribute small differences in elapsed time to
+packing. Every run reproduced the same claim digest and all
+163,680 block records. All seven mutations failed in each run.
 
 ## Repeat the comparison
 
@@ -158,10 +210,19 @@ must have `gates_pass` set to `true`. Compare the claims digest
 and verified positions on a fresh run. Fresh salts can change the
 opening bytes.
 
-To repeat just the published-diagonal run, use
-`255642456f1b740bfdd4a4db6788cc9e014ff333` for the checkout
-and the commit check above. Use a fresh workspace for this run
-and replace the `ARMS` assignment with the following lines.
+To repeat the published-diagonal comparison, substitute each
+revision below in both the checkout and the commit check. Each
+arm needs a fresh workspace. Run in ascending arm order with
+the same CPU affinity.
+
+| Packing | Job arms | Checkout |
+| --- | --- | --- |
+| original packing | 0, 7 | `255642456f1b740bfdd4a4db6788cc9e014ff333` |
+| grouped host packing | 1, 6 | `24ed795a8156ed8d14f7d91b8cfc05c3c4400305` |
+| device packing | 2, 5 | `a9fcea3b24eaf9543cdfde3a95d3cd5e78c36bce` |
+| compact download | 3, 4 | `e1c957bd1a29faef48d0305983219f04b54e9e5e` |
+
+Replace the `ARMS` assignment with the following lines.
 The digest covers ordered claim frames across all five replies.
 Leave room for the 99.63 GB release and copies of the mutated parts.
 
