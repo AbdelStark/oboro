@@ -1512,3 +1512,25 @@ reply. Wall time fell by 1.33%, below the 3% forecast. Issuance
 after the pins fell from 64.19 to 55.33 s, then the final durability
 wait grew from 0.99 to 13.34 s. Keep the reverse order in the job
 before judging the change. These public runs give no privacy claim.
+
+### 2026-12-13 · Account for the complete download comparison
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+| Compact download (e1c957b) | 3, 4 | 40.01 | 104.17 | 108.76 | 21.75 | 406.59 |
+
+Both orders in H100 job 2062 showed lower packing and total issuer
+CPU work under ten-way concurrency. Median packing fell 21.95%
+and the sum of all timed issuer counters fell 10.05%. The maximum
+sampled memory was 67,185 MiB on C and 65,775 MiB on D. The device
+probe and all eight layer trials remain the direct evidence for
+transfer and layer latency.
+
+The prove clock fell by 1.47 s in one direction and 0.07 s in
+the other. The median fell 0.70%, below the 3% prediction. Final
+synchronization ranged from 0.99 to 25.80 s in these four runs.
+The transfer saving survived in CPU work. Its effect on elapsed
+time remains unresolved. All four public sessions validated every
+position, the original 53,760-frame pin and 336 fresh openings.
+The four sets of seven mutations failed.

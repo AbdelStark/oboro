@@ -479,3 +479,11 @@ on the four packing counters. The final durability wait rose by
 12.35 wall seconds across five replies. Compare the entire CO-9
 interval. The time between pin release and the last worker exit can
 miss a large share of the write cost.
+
+### 2026-12-13 · Measure the durable byte rate separately
+
+Changing the download left 97,336,999,638 bytes of published claims
+unchanged. Both compact runs used about 40 packing CPU-s per reply
+and accumulated about 37 GB of dirty memory at the node peak.
+Those node samples include other processes. Linux block I/O counters
+alone do not measure traffic to Ceph.
