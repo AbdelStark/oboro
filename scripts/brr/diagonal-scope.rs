@@ -1,4 +1,4 @@
-//! Byte-count probe on public layer-zero data. No new proof or wire type.
+//! Byte-count probe on one or all layers of the public session. No new proof or wire type.
 //! Compile with Rust 1.95 and the workspace oboro-core and oboro-ir rlibs.
 //! The caller supplies the extracted files documented in the measurement.
 use oboro_core::{check_integer_span, WireCursor, WireError as OboroError};
@@ -290,12 +290,29 @@ fn main() {
     assert_eq!(rounded(3, -134), 2);
     assert_eq!(rounded(257, -8), 0x3f80);
     assert_eq!(rounded(259, -8), 0x3f82);
-    let widths = fs::read("obpc-fixture/widths.u8").unwrap();
-    let index = fs::read_to_string("obpc-fixture/index").unwrap();
-    let layout = fs::read_to_string("diagonal-scope/layout").unwrap();
+    let full = match std::env::args().nth(1).as_deref() {
+        Some("--all") => true,
+        None => false,
+        _ => panic!("expected --all or no arguments"),
+    };
+    let (claims, lanes, plan) = if full {
+        (
+            "diagonal-scope/all",
+            "diagonal-scope/all",
+            "diagonal-scope/all",
+        )
+    } else {
+        ("obpc-fixture", "lanes", "diagonal-scope")
+    };
+    let widths = fs::read(format!("{claims}/widths.u8")).unwrap();
+    let index = fs::read_to_string(format!("{claims}/index")).unwrap();
+    let layout = fs::read_to_string(format!("{plan}/layout")).unwrap();
+    assert_eq!(widths.len(), 32 * 225);
+    assert_eq!(layout.lines().count(), if full { 225 } else { 7 });
+    assert_eq!(index.lines().count(), if full { 336 } else { 10 });
     let (mut output_count, mut bytes) = (0, 0);
     println!("slot offset pos rows k dw dx base_exp payload safe_groups safe_bytes observed_groups observed_bytes cut ambiguous interval_bytes signed_integer_bits common_cut common_plain common_symmetric common_asymmetric block_plain block_symmetric block_asymmetric");
-    for line in layout.lines() {
+    for (n, line) in layout.lines().enumerate() {
         let [slot, off, height, k, act]: [usize; 5] = line
             .split_whitespace()
             .take(5)
@@ -303,13 +320,25 @@ fn main() {
             .collect::<Vec<_>>()
             .try_into()
             .unwrap();
+        assert_eq!(n, slot);
+        let shard = if full {
+            line.split_whitespace()
+                .nth(6)
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        } else {
+            1
+        };
+        assert!((1..=4).contains(&shard));
         let tensor = words(
-            File::open("model/model-00001-of-00004.safetensors").unwrap(),
+            File::open(format!("model/model-{shard:05}-of-00004.safetensors")).unwrap(),
             off as u64,
             height * k,
         );
         let wg = Grid::from_words(&tensor).unwrap();
-        let activations = words(File::open(format!("lanes/{act}.u16")).unwrap(), 0, k * 32);
+        let activations = words(File::open(format!("{lanes}/{act}.u16")).unwrap(), 0, k * 32);
+        let mut next = 0;
         for line in index.lines() {
             let mut fields = line.split_whitespace();
             let name = fields.next().unwrap();
@@ -318,10 +347,13 @@ fn main() {
                 continue;
             }
             let start: usize = name[4..10].parse().unwrap();
+            assert_eq!(start, next);
+            assert!(rows > 0 && rows % 256 == 0);
+            next += rows;
             let weights = &tensor[start * k..(start + rows) * k];
             let weight_norms = norms(wg, weights, k);
             let wide: Vec<_> = weights.iter().map(|&x| raw(x, wg)).collect();
-            let frame = fs::read(format!("obpc-fixture/{name}")).unwrap();
+            let frame = fs::read(format!("{claims}/{name}")).unwrap();
             assert_eq!(&frame[..8], b"OBPC\x03\x00\x00\x00");
             assert_eq!(
                 u64::from_le_bytes(frame[8..16].try_into().unwrap()) as usize,
@@ -384,7 +416,8 @@ fn main() {
             assert_eq!(canonical, &frame[16..]);
             bytes += canonical.len();
         }
+        assert_eq!(next, height);
     }
-    assert_eq!(output_count, 1_376_256);
-    assert_eq!(bytes, 19_118_643);
+    assert_eq!(output_count, if full { 48_144_384 } else { 1_376_256 });
+    assert_eq!(bytes, if full { 612_938_794 } else { 19_118_643 });
 }

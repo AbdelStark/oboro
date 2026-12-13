@@ -1,0 +1,549 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_diagonal_scope_all_projections",
+  "date_utc": "2026-12-13",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "node": "local",
+  "gpu": null,
+  "job_id": null,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Offline byte counts for one group of 32 prefill positions. This is a data-dependent sizing study. It excludes claims headers, schedules, registered norms, openings and all verifier costs. The production protocol does not accept these reductions. No GPU throughput, security or full-session inference is implied.",
+  "source_base": "8af71ceb7da8a0c2ff4d355c358ad28c233ae6d5",
+  "scripts_sha256": {
+    "prepare-diagonal-scope.py": "eec5c0a12a06fdd2c927a57f00f9713c7e14edaac2b2270583314e883f259796",
+    "diagonal-inputs.rs": "121102068574044e7395bd81f8e6dc9b6e05fa6047f57bba53cb52ed172435d0",
+    "diagonal-scope.rs": "54c2036596303e0f91c2cd8668606868df08cce74ef6ad9dfc4d43136980f09e"
+  },
+  "fixture": {
+    "archive_job": 2042,
+    "arm": 1,
+    "replayed_in_job": 2058,
+    "registry_job": 2062,
+    "registry_arm": 0,
+    "request": 0,
+    "slot": 1,
+    "positions": [
+      0,
+      31
+    ],
+    "archive_sha512": "6afc0d087d31badfd423200fe1cd825e7c025702d83e964dfee6dd5cd25e0b2dbb9a22590ba9dee6007c5bcc8c4e9a57bbadc9eb21e9db73f85b901bca7f05ea",
+    "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+    "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+    "layout_sha256": "0877bf6f41872bfc0d523c6fc78ab1d727e83ac78d9c6f7e751c96df72e54ab0",
+    "index_sha256": "85e94307319504293dc59cde1cd8d22c5c268db2381ef3bf851a6faba4e6c7ff",
+    "expected_sha256": "d8346c5aa4f0072d1e8e787d704bd686d2f49434b1dbb360ecf34208f8b3383b",
+    "widths_sha256": "3eb4ffa6c78ae8c6558cb53d39d22f3b16479a1bf757200e1dfa9318e50a5bc9",
+    "lanes_le16_by_slot_sha512": "243d1b7ab7f65e8859d1d2dc01e8031922ccb10781a621d8c09cc9ed00b6ccd8f94a21b048e1a7db67f6e740fa49a9f0ee7565b52e7c187bf323855a2a27bfd9",
+    "legacy_input_matches": [
+      0,
+      3,
+      4,
+      6,
+      140,
+      146,
+      224
+    ],
+    "projections": 225,
+    "claim_frames": 336,
+    "embeddings": 32,
+    "logits_digests": 32,
+    "block_trace_and_state_pairs": 1024
+  },
+  "method": [
+    "Reproduce using the three scripts under scripts/brr. Run in a private fixture directory containing the public checkpoint model/ and the pinned reply-zero group at diagonal-scope/slot1-00-group-00.tar. Provide the public registry at embedding-archives/prior.bin, the verified native JSON report at 2058/native.stdout, positions.json and activation-grid-widths.u8 under gen/00/ and the seven separately captured inputs under lanes/{slot}.u16.",
+    "Run prepare-diagonal-scope.py with Python 3.12 and the three SHA-512 pins in archive, report, registry order. It reads only fixed frame and embedding names, bounds each regular member and hashes the 225 raw BF16 tensors. The registry has independent salts. Match the raw tensor hashes and registered normalization weights when reconstructing the arithmetic. The salted openings were checked by job 2058.",
+    "Using Rust 1.95.0, build with cargo build --locked --offline --release -p oboro --no-default-features --features verifier-only,simd-sha512. Use rustc --edition 2021 -O -C target-cpu=native -C overflow-checks=yes -C panic=abort -D warnings with -L dependency pointing to release/deps and --extern for the matching oboro_core, oboro_ir and oboro rlibs.",
+    "Run diagonal-inputs with the registry SHA-512. Re-encode every frame, reconstruct all 32 positions in CausalSequence, require exact logits digests, winners, state and trace hashes and compare the seven input captures. This diagnostic never approves a proof. A second staging pass reproduced all 597 files byte for byte. The diagnostic failed on a wrong registry pin, changed winner, tensor digest substitution, version substitution and a changed first activation width.",
+    "Run diagonal-scope --all. Follow the common_cut method in obpc-diagonal-scope-cpu.json, including the integer span checks, independent exact integer products, exact ties-to-even and decoding each measured payload. The first 320 rows of the report match the layer-zero run exactly. Each projection role pools bytes across its tiles and layers before taking ratios."
+  ],
+  "report_sha256": "f3adadeb372e0cb5d1ee649b20ba5d2a4bcafc95ff722f30746177387feeb28e",
+  "totals": {
+    "outputs": 48144384,
+    "body_bytes": 612938794,
+    "largest_unambiguous_cut_counts": {
+      "0": 2,
+      "1": 100,
+      "2": 5197,
+      "3": 4443,
+      "4": 957,
+      "5": 51,
+      "6": 2
+    },
+    "bytes": {
+      "common_plain": 569532514,
+      "common_symmetric": 474028409,
+      "common_asymmetric": 449147133,
+      "block_plain": 521718522,
+      "block_symmetric": 435595742,
+      "block_asymmetric": 417765745
+    },
+    "pct_less": {
+      "common_plain": 7.082,
+      "common_symmetric": 22.663,
+      "common_asymmetric": 26.722,
+      "block_plain": 14.882,
+      "block_symmetric": 28.933,
+      "block_asymmetric": 31.842
+    },
+    "positions_times_tiles": 10752,
+    "macs": 240149069824,
+    "integer_contraction_signed_bits": 2857130971,
+    "baseline_bits_per_output": 101.85,
+    "common_asymmetric_bits_per_output": 74.633,
+    "min_layer_pct_less": 22.998,
+    "max_layer_pct_less": 31.492
+  },
+  "by_role": {
+    "query": {
+      "outputs": 4194304,
+      "body_bytes": 54134069,
+      "largest_unambiguous_cut_counts": {
+        "0": 1,
+        "1": 25,
+        "2": 725,
+        "3": 204,
+        "4": 60,
+        "5": 8,
+        "6": 1
+      },
+      "bytes": {
+        "common_plain": 49987622,
+        "common_symmetric": 41621497,
+        "common_asymmetric": 40412879,
+        "block_plain": 46242780,
+        "block_symmetric": 38009948,
+        "block_asymmetric": 37132467
+      },
+      "pct_less": {
+        "common_plain": 7.66,
+        "common_symmetric": 23.114,
+        "common_asymmetric": 25.347,
+        "block_plain": 14.577,
+        "block_symmetric": 29.786,
+        "block_asymmetric": 31.406
+      },
+      "positions_times_tiles": 1024,
+      "macs": 17179869184,
+      "integer_contraction_signed_bits": 242391186,
+      "baseline_bits_per_output": 103.253,
+      "common_asymmetric_bits_per_output": 77.081
+    },
+    "key": {
+      "outputs": 1048576,
+      "body_bytes": 13790314,
+      "largest_unambiguous_cut_counts": {
+        "1": 31,
+        "2": 736,
+        "3": 198,
+        "4": 36,
+        "5": 22,
+        "6": 1
+      },
+      "bytes": {
+        "common_plain": 12185746,
+        "common_symmetric": 9995285,
+        "common_asymmetric": 9663666,
+        "block_plain": 11728599,
+        "block_symmetric": 9561155,
+        "block_asymmetric": 9245932
+      },
+      "pct_less": {
+        "common_plain": 11.635,
+        "common_symmetric": 27.52,
+        "common_asymmetric": 29.924,
+        "block_plain": 14.95,
+        "block_symmetric": 30.668,
+        "block_asymmetric": 32.953
+      },
+      "positions_times_tiles": 1024,
+      "macs": 4294967296,
+      "integer_contraction_signed_bits": 58723879,
+      "baseline_bits_per_output": 105.212,
+      "common_asymmetric_bits_per_output": 73.728
+    },
+    "value": {
+      "outputs": 1048576,
+      "body_bytes": 13061248,
+      "largest_unambiguous_cut_counts": {
+        "1": 26,
+        "2": 814,
+        "3": 137,
+        "4": 44,
+        "5": 3
+      },
+      "bytes": {
+        "common_plain": 11814389,
+        "common_symmetric": 9883792,
+        "common_asymmetric": 9437401,
+        "block_plain": 11369102,
+        "block_symmetric": 9462570,
+        "block_asymmetric": 9085292
+      },
+      "pct_less": {
+        "common_plain": 9.546,
+        "common_symmetric": 24.327,
+        "common_asymmetric": 27.745,
+        "block_plain": 12.955,
+        "block_symmetric": 27.552,
+        "block_asymmetric": 30.441
+      },
+      "positions_times_tiles": 1024,
+      "macs": 4294967296,
+      "integer_contraction_signed_bits": 57485634,
+      "baseline_bits_per_output": 99.649,
+      "common_asymmetric_bits_per_output": 72.002
+    },
+    "attention_output": {
+      "outputs": 4194304,
+      "body_bytes": 53801315,
+      "largest_unambiguous_cut_counts": {
+        "1": 2,
+        "2": 454,
+        "3": 540,
+        "4": 28
+      },
+      "bytes": {
+        "common_plain": 49635304,
+        "common_symmetric": 42562112,
+        "common_asymmetric": 40733608,
+        "block_plain": 45740839,
+        "block_symmetric": 38969119,
+        "block_asymmetric": 37705814
+      },
+      "pct_less": {
+        "common_plain": 7.743,
+        "common_symmetric": 20.89,
+        "common_asymmetric": 24.289,
+        "block_plain": 14.982,
+        "block_symmetric": 27.568,
+        "block_asymmetric": 29.917
+      },
+      "positions_times_tiles": 1024,
+      "macs": 17179869184,
+      "integer_contraction_signed_bits": 247465397,
+      "baseline_bits_per_output": 102.618,
+      "common_asymmetric_bits_per_output": 77.693
+    },
+    "gate": {
+      "outputs": 14680064,
+      "body_bytes": 182894051,
+      "largest_unambiguous_cut_counts": {
+        "1": 3,
+        "2": 1089,
+        "3": 903,
+        "4": 53
+      },
+      "bytes": {
+        "common_plain": 172423248,
+        "common_symmetric": 143486392,
+        "common_asymmetric": 135016292,
+        "block_plain": 155170629,
+        "block_symmetric": 130622234,
+        "block_asymmetric": 125157646
+      },
+      "pct_less": {
+        "common_plain": 5.725,
+        "common_symmetric": 21.547,
+        "common_asymmetric": 26.178,
+        "block_plain": 15.158,
+        "block_symmetric": 28.58,
+        "block_asymmetric": 31.568
+      },
+      "positions_times_tiles": 2048,
+      "macs": 60129542144,
+      "integer_contraction_signed_bits": 870363019,
+      "baseline_bits_per_output": 99.669,
+      "common_asymmetric_bits_per_output": 73.578
+    },
+    "up": {
+      "outputs": 14680064,
+      "body_bytes": 182222887,
+      "largest_unambiguous_cut_counts": {
+        "0": 1,
+        "1": 13,
+        "2": 1105,
+        "3": 831,
+        "4": 97,
+        "5": 1
+      },
+      "bytes": {
+        "common_plain": 171741646,
+        "common_symmetric": 141122997,
+        "common_asymmetric": 132747213,
+        "block_plain": 156681748,
+        "block_symmetric": 129978457,
+        "block_asymmetric": 123812435
+      },
+      "pct_less": {
+        "common_plain": 5.752,
+        "common_symmetric": 22.555,
+        "common_asymmetric": 27.151,
+        "block_plain": 14.016,
+        "block_symmetric": 28.671,
+        "block_asymmetric": 32.054
+      },
+      "positions_times_tiles": 2048,
+      "macs": 60129542144,
+      "integer_contraction_signed_bits": 863810144,
+      "baseline_bits_per_output": 99.304,
+      "common_asymmetric_bits_per_output": 72.341
+    },
+    "down": {
+      "outputs": 4194304,
+      "body_bytes": 60814340,
+      "largest_unambiguous_cut_counts": {
+        "2": 42,
+        "3": 1352,
+        "4": 637,
+        "5": 17
+      },
+      "bytes": {
+        "common_plain": 52969525,
+        "common_symmetric": 45936636,
+        "common_asymmetric": 44730600,
+        "block_plain": 49801277,
+        "block_symmetric": 42775105,
+        "block_asymmetric": 41577443
+      },
+      "pct_less": {
+        "common_plain": 12.9,
+        "common_symmetric": 24.464,
+        "common_asymmetric": 26.447,
+        "block_plain": 18.109,
+        "block_symmetric": 29.663,
+        "block_asymmetric": 31.632
+      },
+      "positions_times_tiles": 2048,
+      "macs": 60129542144,
+      "integer_contraction_signed_bits": 273627552,
+      "baseline_bits_per_output": 115.994,
+      "common_asymmetric_bits_per_output": 85.317
+    },
+    "head": {
+      "outputs": 4104192,
+      "body_bytes": 52220570,
+      "largest_unambiguous_cut_counts": {
+        "2": 232,
+        "3": 278,
+        "4": 2
+      },
+      "bytes": {
+        "common_plain": 48775034,
+        "common_symmetric": 39419698,
+        "common_asymmetric": 36405474,
+        "block_plain": 44983548,
+        "block_symmetric": 36217154,
+        "block_asymmetric": 34048716
+      },
+      "pct_less": {
+        "common_plain": 6.598,
+        "common_symmetric": 24.513,
+        "common_asymmetric": 30.285,
+        "block_plain": 13.859,
+        "block_symmetric": 30.646,
+        "block_asymmetric": 34.798
+      },
+      "positions_times_tiles": 512,
+      "macs": 16810770432,
+      "integer_contraction_signed_bits": 243264160,
+      "baseline_bits_per_output": 101.79,
+      "common_asymmetric_bits_per_output": 70.963
+    }
+  },
+  "layers": [
+    {
+      "layer": 0,
+      "body_bytes": 19118643,
+      "common_asymmetric": 13603277,
+      "pct_less": 28.848
+    },
+    {
+      "layer": 1,
+      "body_bytes": 19369479,
+      "common_asymmetric": 13269608,
+      "pct_less": 31.492
+    },
+    {
+      "layer": 2,
+      "body_bytes": 18716714,
+      "common_asymmetric": 13078691,
+      "pct_less": 30.123
+    },
+    {
+      "layer": 3,
+      "body_bytes": 18246309,
+      "common_asymmetric": 13509987,
+      "pct_less": 25.958
+    },
+    {
+      "layer": 4,
+      "body_bytes": 17593369,
+      "common_asymmetric": 13291051,
+      "pct_less": 24.454
+    },
+    {
+      "layer": 5,
+      "body_bytes": 17601504,
+      "common_asymmetric": 12990512,
+      "pct_less": 26.197
+    },
+    {
+      "layer": 6,
+      "body_bytes": 17220276,
+      "common_asymmetric": 12836880,
+      "pct_less": 25.455
+    },
+    {
+      "layer": 7,
+      "body_bytes": 17208648,
+      "common_asymmetric": 12588987,
+      "pct_less": 26.845
+    },
+    {
+      "layer": 8,
+      "body_bytes": 17053176,
+      "common_asymmetric": 12857062,
+      "pct_less": 24.606
+    },
+    {
+      "layer": 9,
+      "body_bytes": 17358782,
+      "common_asymmetric": 12615631,
+      "pct_less": 27.324
+    },
+    {
+      "layer": 10,
+      "body_bytes": 17110805,
+      "common_asymmetric": 12568664,
+      "pct_less": 26.545
+    },
+    {
+      "layer": 11,
+      "body_bytes": 17397505,
+      "common_asymmetric": 12741749,
+      "pct_less": 26.761
+    },
+    {
+      "layer": 12,
+      "body_bytes": 17590535,
+      "common_asymmetric": 12864682,
+      "pct_less": 26.866
+    },
+    {
+      "layer": 13,
+      "body_bytes": 16914262,
+      "common_asymmetric": 12618984,
+      "pct_less": 25.394
+    },
+    {
+      "layer": 14,
+      "body_bytes": 17333295,
+      "common_asymmetric": 12964749,
+      "pct_less": 25.203
+    },
+    {
+      "layer": 15,
+      "body_bytes": 17558248,
+      "common_asymmetric": 12668547,
+      "pct_less": 27.848
+    },
+    {
+      "layer": 16,
+      "body_bytes": 17414909,
+      "common_asymmetric": 12706361,
+      "pct_less": 27.037
+    },
+    {
+      "layer": 17,
+      "body_bytes": 17290537,
+      "common_asymmetric": 12627482,
+      "pct_less": 26.969
+    },
+    {
+      "layer": 18,
+      "body_bytes": 17510553,
+      "common_asymmetric": 13034908,
+      "pct_less": 25.56
+    },
+    {
+      "layer": 19,
+      "body_bytes": 17439039,
+      "common_asymmetric": 12916439,
+      "pct_less": 25.934
+    },
+    {
+      "layer": 20,
+      "body_bytes": 17262428,
+      "common_asymmetric": 12804651,
+      "pct_less": 25.824
+    },
+    {
+      "layer": 21,
+      "body_bytes": 17102733,
+      "common_asymmetric": 12904505,
+      "pct_less": 24.547
+    },
+    {
+      "layer": 22,
+      "body_bytes": 17308440,
+      "common_asymmetric": 12837381,
+      "pct_less": 25.832
+    },
+    {
+      "layer": 23,
+      "body_bytes": 17114297,
+      "common_asymmetric": 12342526,
+      "pct_less": 27.882
+    },
+    {
+      "layer": 24,
+      "body_bytes": 17329064,
+      "common_asymmetric": 12832693,
+      "pct_less": 25.947
+    },
+    {
+      "layer": 25,
+      "body_bytes": 17452598,
+      "common_asymmetric": 12872532,
+      "pct_less": 26.243
+    },
+    {
+      "layer": 26,
+      "body_bytes": 17327605,
+      "common_asymmetric": 13036424,
+      "pct_less": 24.765
+    },
+    {
+      "layer": 27,
+      "body_bytes": 17270713,
+      "common_asymmetric": 12572796,
+      "pct_less": 27.202
+    },
+    {
+      "layer": 28,
+      "body_bytes": 17318978,
+      "common_asymmetric": 12864346,
+      "pct_less": 25.721
+    },
+    {
+      "layer": 29,
+      "body_bytes": 17405102,
+      "common_asymmetric": 12960298,
+      "pct_less": 25.537
+    },
+    {
+      "layer": 30,
+      "body_bytes": 17390608,
+      "common_asymmetric": 12969306,
+      "pct_less": 25.424
+    },
+    {
+      "layer": 31,
+      "body_bytes": 17389070,
+      "common_asymmetric": 13389950,
+      "pct_less": 22.998
+    }
+  ]
+}

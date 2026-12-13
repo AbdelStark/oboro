@@ -1382,3 +1382,37 @@ independently captured lanes and the block traces against job 2058.
 Predict 22–32% fewer body bytes with one asymmetric schedule per tile
 and position across all 225 projections. Report the head separately.
 This is a CPU sizing test. No production reduction or wire change.
+
+### 2026-12-13 · Check all 225 projection roles in a verified prefill group
+
+| 32 positions, request 0 | Bytes in claim bodies | Reduction |
+| --- | ---: | ---: |
+| 336 canonical OBPC v3 frames | 612,938,794 | 0% |
+| One common cut per position and tile | 569,532,514 | 7.08% |
+| Add symmetric grouping | 474,028,409 | 22.66% |
+| Permit asymmetric grouping | 449,147,133 | 26.72% |
+| Separate asymmetric schedule per 256 rows | 417,765,745 | 31.84% |
+
+The shared asymmetric rule landed inside 22–32%. The head fell from
+52,220,570 to 36,405,474 bytes (30.29%). Layer reductions ranged
+from 23.00% to 31.49%. Only two of 10,752 position and tile pairs
+required all the low coefficients. Dropping coefficients alone saves
+little because many already use one-byte zero blocks.
+
+[Inputs and counts](../../../docs/measurements/obpc-diagonal-scope-all-cpu.json)
+cover 240,149,069,824 integer products and 48,144,384 exact outputs.
+Every block trace, state, winner and logits digest matched job 2058.
+All seven separate activation captures matched. The first 320 rows
+reproduce the previous run. A second preparation reproduced all 597
+files. Five independent input corruptions stopped the probe.
+
+The sizing study excludes registration, proof and schedule overhead.
+It changes no production code and gives no CO-9 result. Before
+designing a proof for a 26.72% reduction, test binary cuts of the
+**input** to each registered weight plane. Round the retained part to
+nearest even, bound the integer residual, then split the retained
+inputs into balanced digits wide enough to reduce the number of
+columns while still checking HALF_M31. On the ten layer-zero frames
+predict 30–40% less payload than OBPC v3. Stop if the extra products
+do not beat the simpler common cut. DerivedRoofline,
+measured_hardware_claims_permitted=false.

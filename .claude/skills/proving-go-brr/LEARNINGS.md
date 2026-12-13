@@ -467,3 +467,15 @@ integer does bound their difference. On ten layer-zero frames this
 saved two more percentage points than imposing the same worst-case
 bound on both. Replacing a per-row choice by a common cut kept most
 of the savings while avoiding a different schedule for every row.
+
+### 2026-12-13 · A cutoff is worth the bytes it removes
+
+Across one complete 32-position prefill group, 10,750 of 10,752
+tile and position pairs could omit at least one original diagonal
+while preserving every BF16 output. Their byte cost fell just 7.08%.
+The larger improvement came from also grouping retained coefficients.
+The extra 5.12 percentage points available with 256-row schedules
+would require a more expensive reduction over output coordinates.
+The public model registry identifies tensor hashes across different
+salted enrollments. Check inputs against separate captures and match
+the entire causal block trace before using a reconstructed fixture.
