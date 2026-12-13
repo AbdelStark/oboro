@@ -224,12 +224,17 @@ pub(crate) fn batch_and_padding() {
         let tile = tile(&f);
         let inputs = inputs(&f);
         let w = fixture_weights(d, 1);
+        let mut saved = Vec::new();
         let frames: Vec<_> = inputs
             .iter()
             .map(|x| {
                 let contractions = Bf16ProjectionContractions::from_operands(&w, &x[0]).unwrap();
                 let diagonals = contractions.diagonals().unwrap();
-                tile.grouped_claims(x, &[diagonals], &limits).unwrap()
+                let full = [diagonals];
+                let (frame, cache) = tile.retain_grouped_claims(x, &full, &limits).unwrap();
+                saved.push(cache);
+                assert_eq!(frame, tile.grouped_claims(x, &full, &limits).unwrap());
+                frame
             })
             .collect();
         let c = cohorts(&f, &tile, &inputs, &frames);
@@ -278,6 +283,17 @@ pub(crate) fn batch_and_padding() {
             .map_err(Box::new)
         };
         assert_eq!(issue(&src).unwrap(), proof);
+        let retained = tile
+            .prove_retained_grouped_opening(
+                &replies,
+                saved,
+                &backend,
+                TileSource::Streamed(&src),
+                salts(),
+                &limits,
+            )
+            .unwrap();
+        assert_eq!(retained, proof);
         // All arithmetic in the live submatrix stays unchanged.
         // The committed columns still include the padded K coordinate.
         src.packed[K] = 1;
@@ -379,9 +395,10 @@ fn no_free_terms_still_authenticates_the_whole_matrix() {
     let tile = tile(&f);
     let limits = WireLimits::default();
     let x = [vec![vec![0x3f80, 0, 0, 0, 0, 0, 0]]];
-    let frame = tile
-        .grouped_claims(&x[0], &[vec![1; ROWS]], &limits)
+    let (frame, empty) = tile
+        .retain_grouped_claims(&x[0], &[vec![1; ROWS]], &limits)
         .unwrap();
+    assert_eq!(empty.coefficient_bytes(), 0);
     let frames = [frame];
     let c = cohorts(&f, &tile, &x, &frames);
     let p = tile
@@ -393,8 +410,74 @@ fn no_free_terms_still_authenticates_the_whole_matrix() {
             &limits,
         )
         .unwrap();
+    let cached = tile
+        .prove_retained_grouped_opening(
+            &[&c],
+            vec![empty],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(p, cached);
     assert_eq!(
         tile.verify_grouped_opening(&[&c], &p, &limits).unwrap()[0][0][0],
         [0x3f80; ROWS]
     );
+}
+
+pub(crate) fn retained_coordinates() {
+    // All five live rows have C=(1,8). The low integer can change
+    // without changing the registered input, sent high sum or word.
+    let f = fixture(1);
+    let tile = tile(&f);
+    let x = [vec![vec![0x4480, 0x3f80, 0, 0, 0, 0, 0]; 2]];
+    let limits = WireLimits::default();
+    let make = |low| {
+        let mut d = vec![[1, 8].repeat(ROWS); 2];
+        d[1][0] = low;
+        tile.retain_grouped_claims(&x[0], &d, &limits).unwrap()
+    };
+    let (frame, correct) = make(1);
+    let (same, shifted) = make(0);
+    assert_eq!(frame, same);
+    assert_eq!(correct.coefficient_bytes(), 2 * ROWS * 4);
+    let frames = [frame];
+    let c = cohorts(&f, &tile, &x, &frames);
+    let prove = |data| {
+        tile.prove_retained_grouped_opening(
+            &[&c],
+            data,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .map_err(Box::new)
+    };
+    let proof = prove(vec![correct]).unwrap();
+    let reference = tile
+        .prove_grouped_opening(
+            &[&c],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(proof, reference);
+    tile.verify_grouped_opening(&[&c], &proof, &limits).unwrap();
+    let altered = prove(vec![shifted]).unwrap();
+    assert_ne!(proof, altered);
+    assert!(tile
+        .verify_grouped_opening(&[&c], &altered, &limits)
+        .is_err());
+    assert!(prove(Vec::new()).is_err());
+    assert!(prove(vec![make(1).1, make(1).1]).is_err());
+    let other = tile
+        .retain_grouped_claims(&x[0], &[[1, 7].repeat(ROWS), [1, 7].repeat(ROWS)], &limits)
+        .unwrap();
+    assert_ne!(other.0, frames[0]);
+    assert!(prove(vec![other.1]).is_err());
 }

@@ -2955,3 +2955,9 @@ fn nc31_4_grouped_batches_bind_reply_boundaries_and_padded_columns() {
 fn nc31_5_grouped_schedules_reject_extra_bits_changed_pins_and_bad_extents() {
     input_slice_opening::grouped::framing();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_6_a_changed_retained_coordinate_keeps_every_claim_byte_but_fails_the_opening() {
+    input_slice_opening::grouped::retained_coordinates();
+}
