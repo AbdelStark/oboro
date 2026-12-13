@@ -9,17 +9,16 @@ import random
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 if __package__:
     from . import test_generator_fused_decode as oracle
-    from . import test_gpu_resident_gkr as lanes
+    from . import test_gpu_carry_collapse_sumcheck as sc
 else:
     import test_generator_fused_decode as oracle
-    import test_gpu_resident_gkr as lanes
+    import test_gpu_carry_collapse_sumcheck as sc
 
 
 FIDELITY = Path(__file__).resolve().parents[1] / "fidelity"
@@ -144,9 +143,7 @@ def build_model(directory):
 
 
 def compile_lanes(directory, body):
-    pool = lanes.sc.HARNESS_CPP.split('#include "carry_collapse_sumcheck.cuh"')[0]
-    if sys.platform == "darwin":
-        pool = lanes.DARWIN_BARRIERS + pool
+    pool = sc.HARNESS_CPP.split('#include "carry_collapse_sumcheck.cuh"')[0]
     path = Path(directory) / "decode.cpp"
     path.write_text(pool + LANES + body)
     library = path.with_suffix(".so")

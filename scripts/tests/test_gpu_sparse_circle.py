@@ -5,7 +5,6 @@ import random
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -102,9 +101,7 @@ def compile_surrogate(td):
         raw = (kernels / name).read_text()
         (td / name).write_text(re.sub(r'asm\s+volatile\s*\(\s*"trap;"\s*\)\s*;', '_oboro_trap();', raw))
     (td / "cuda.h").write_text(gkr.CUDA_H)
-    if sys.platform == "darwin":
-        shutil.copyfile(arena.DRIVER_C, td / "driver.c")
-        (td / "direct_io.h").write_text("")
+    arena.driver_source(td)
     (td / "cta.cpp").write_text(fft.HARNESS_CPP + EXECUTE_CPP)
     (td / "bridge.c").write_text(
         "#define _GNU_SOURCE\n#define cuLaunchKernel mock_launch\n" + arena.MOCK_LIBCUDA_C + BRIDGE_C

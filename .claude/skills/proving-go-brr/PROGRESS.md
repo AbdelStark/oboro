@@ -3170,6 +3170,37 @@ the session. First test whether retaining only free coordinates
 during issuance removes the extra projection and the second
 claim pass at an acceptable memory cost.
 
+### 2026-12-13 · Run the CUDA host checks on Darwin
+
+Full local CI on 519ac8e failed in the CUDA target compilation
+test and in two C++ simulators. The three failures reproduced
+on unmodified main at 9891be8. Darwin lacks the Linux
+`io_uring` header and POSIX pthread barriers. Apply the same
+host-only support already used for resident GKR. Predict that
+the three failing checks and all the tests under both class
+setups will run on Darwin with zero new skips. Keep the actual
+Linux driver compilation and native pthreads on Linux. No
+protocol, CUDA kernel or benchmark change.
+
+#### Darwin and Linux host checks
+
+| Host at ce0cf24 | Selected tests | Full discovery | Full local CI |
+| --- | ---: | ---: | ---: |
+| Darwin, Apple Clang | 15 passed | 178, 3 skipped | 11/11 |
+| Linux, GCC | 15 passed | 178, 3 skipped | 11/11 |
+
+All 15 checks ran on both hosts. The Darwin simulators use the
+same reusable barrier as the resident GKR test. Darwin stages
+the actual driver with an empty Linux-only direct I/O include.
+Linux still builds the original sources and uses native pthread
+barriers. Neither platform added skips. Both used Rust 1.100.1
+and the 1.80.0 minimum version. The macOS 1.100.1 installation
+was local to the test directory.
+
+The two CI hosts now run these 15 tests explicitly. This
+restores local test coverage. It changes no device code,
+verification rules or session timings.
+
 ### 2026-12-13 · Retain only the auxiliary columns during a public tile
 
 On the eight traces at 1b32332, generating a grouped opening
