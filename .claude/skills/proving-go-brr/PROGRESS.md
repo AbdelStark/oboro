@@ -3399,3 +3399,22 @@ actually falls before shutdown, look at the late claims work.
 If file sync or shutdown accounts for most of it, check what
 can overlap with issuance. Neither removes the need to reduce
 the total bytes. No receipt, verifier or arithmetic changes.
+
+| 2026-12-13 | [H100 job 2142](../../../docs/measurements/llama31-8b-h100-obpc-2142.json), d08f219 | Five fresh public BF16 replies, 105.76 s, 21.152 GPU-s per reply, 99,632,885,760 B | 331.34 s to verify, seven mutation rejections, 210 negative controls |
+
+Per reply, generation took 7.352 GPU-s, the lanes after request
+preparation 8.869, shutdown 4.532, publication 0.180 and other
+work 0.218. The full measurement met both predictions. Of 23.56 s
+after lane reports, 22.66 s were inside shutdown. The clock
+includes joining the background sweep and checking its result.
+Every sync and error check remains inside the prove wall.
+
+Re-rank by conditional ceilings with other intervals held fixed.
+Eliminating issuance and publication after preparation gives about
+2.79×. Generation gives 1.53×, the time after lane reports
+1.29× and the last file sync 1.009×. Even deleting that whole
+23.56 s leaves 82.20 s, short of the 73.625 s tenfold budget.
+Prioritize reducing bytes and overlapping work before the last
+report. Test alternatives against complete GPU packing, opening
+and publication. A shorter shutdown on its own can just move
+work into the other intervals.
