@@ -1308,3 +1308,21 @@ states and logits. Expect ≥12% less time across the selected positions,
 including short histories, and ≤40 MiB of trace capacity per history.
 A full receiver test must measure real sessions and controls separately.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Full-width causal rows on one AVX2 CPU
+
+| CPU probe | Stream median | Batch median | Hash comparison | Status |
+| --- | ---: | ---: | --- | --- |
+| 12 synthetic positions × 32 layers | 1,329.03 ms | 1,128.27 ms | Identical on all eight runs | Phase only |
+
+[Raw timings and reproduction details](../../../docs/measurements/replay-layer-traces-cpu.json)
+cover both probes. Four independent layer traces cut median time by
+15.11% at the selected positions. The four buffers together held
+at most 18,376,404 bytes and reserved at most 34,660,352 bytes per
+history. Both predictions held. Short histories have little to gain
+and the verifier still has to read and check the claims.
+
+Next, replay the original five-reply compact archives on one node
+in ABBA order. Check the exact native report in each pass and repeat
+all seven mutation checks on the new binary. Keep the 8% full-replay
+prediction. This verifier change earns no CO-9 credit.

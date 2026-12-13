@@ -448,3 +448,13 @@ require the claims pin and replay all mutations on the new bytes.
   The two internal session sources have no block callback effects.
   A SHA-512 pin generated at 699697a covers positions 0, 1 and 2,
   which use three different trace prefixes.
+
+### 2026-12-13 · Bound the benefit of SHA-512 trace batching
+
+Hashing four independent layer messages together on one AVX2
+EPYC-Milan CPU saved 43.5% on synthetic message bytes and 15.1%
+on selected full-width causal appends. Each active history reserved
+up to 33.06 MiB of buffer capacity. AVX2 selects this path only for
+receivers that can delay layer callbacks. Ordinary sources retain
+immediate failure semantics. The full receiver also checks archives,
+openings and projection claims, so measure it separately.
