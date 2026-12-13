@@ -796,3 +796,83 @@ fn eight_cohorts_retry_across_boundaries_and_validate_every_frame() {
     )
     .is_err());
 }
+
+pub(crate) fn forged_final_retry() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let issuer = tile.issuer(&f.source).unwrap();
+    let limits = WireLimits::default();
+    let tiny = (127 - 30) << 7;
+    let x = vec![vec![
+        vec![0x3f80; K],
+        vec![0x3f80, 0, 0x3f80, tiny, 0, 0, 0],
+    ]];
+    let mut expected = vec![vec![0x40e0; ROWS], vec![0x4000; ROWS]];
+    expected[0][1] = 0x40a0;
+    expected[1][1] = tiny;
+    let issue = |l: &WireLimits| {
+        issuer
+            .issue(&CpuReferenceGpuBackend, &x[0], &expected, l)
+            .map_err(Box::new)
+    };
+    let honest = issue(&limits).unwrap();
+    assert_eq!(honest.retries, 1);
+    // The last output uses five full diagonals in units of 2^-30.
+    // The negative weight cancels the top digit only in row one.
+    let mut dots = [1, 0, 0, 0, 8].repeat(ROWS);
+    dots[9] = 0;
+    let encode = |values: &[i32], l: &WireLimits| {
+        tile.encode_claims(
+            &x[0],
+            &[
+                PositionClaims {
+                    cut: 0,
+                    widths: &[16],
+                    sums: &[7, 5, 7, 7, 7],
+                },
+                PositionClaims {
+                    cut: 0,
+                    widths: &[],
+                    sums: values,
+                },
+            ],
+            l,
+        )
+        .map_err(Box::new)
+    };
+    let exact = WireLimits {
+        max_obp_bytes: 16 + 3 + 4 * ROWS + 2 + 4 * 5 * ROWS,
+        ..limits
+    };
+    let short = WireLimits {
+        max_obp_bytes: exact.max_obp_bytes - 1,
+        ..exact
+    };
+    let frame = &honest.frames[0];
+    assert!(frame.len() < short.max_obp_bytes);
+    assert_eq!(encode(&dots, &exact).unwrap(), *frame);
+    assert_eq!(issue(&exact).unwrap().frames, honest.frames);
+    assert_eq!(
+        tile.unverified_outputs(&x[0], frame, &exact).unwrap(),
+        expected
+    );
+    assert!(encode(&dots, &short).is_err());
+    assert!(issue(&short).is_err());
+    assert!(tile.unverified_outputs(&x[0], frame, &short).is_err());
+    let c = cohorts(&f, &tile, &x, &honest.frames);
+    let proof = tile
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    tile.verify_opening(&[&c], &proof, &limits).unwrap();
+    // Alter the least significant digit of the final row. The rounded
+    // activation still agrees, so the opening must catch the change.
+    dots[(ROWS - 1) * 5] += 1;
+    let forged = vec![encode(&dots, &exact).unwrap()];
+    assert_ne!(forged, honest.frames);
+    assert_eq!(
+        tile.unverified_outputs(&x[0], &forged[0], &limits).unwrap(),
+        expected
+    );
+    let bad = cohorts(&f, &tile, &x, &forged);
+    assert!(tile.verify_opening(&[&bad], &proof, &limits).is_err());
+}

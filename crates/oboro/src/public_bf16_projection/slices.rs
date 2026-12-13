@@ -186,6 +186,15 @@ fn check_cohort(activations: &[Vec<u16>], k: usize, limits: &WireLimits) -> Resu
     Ok(())
 }
 
+// Widths and sums are bounded by the validated schedule and tile shape.
+// Count the final expanded matrix even when every packed block is zero.
+fn charge_position(remaining: &mut usize, widths: usize, cells: usize) -> Result<(), OboroError> {
+    *remaining = remaining
+        .checked_sub(2 + widths + 4 * cells)
+        .ok_or_else(|| invalid("restored slice frame exceeds limit"))?;
+    Ok(())
+}
+
 impl RegisteredTile<'_> {
     fn plan(
         &self,
@@ -208,9 +217,7 @@ impl RegisteredTile<'_> {
         };
         // At most 15 groups on 8192 live rows per position. Charge
         // the restored row matrix and the complete schedule first.
-        *remaining = remaining
-            .checked_sub(2 + widths.len() + 4 * self.anchor.rows * groups)
-            .ok_or_else(|| invalid("restored slice frame exceeds limit"))?;
+        charge_position(remaining, widths.len(), self.anchor.rows * groups)?;
         if widths.is_empty() {
             Ok(InputSlices::diagonals(grid, input)?)
         } else {
@@ -279,18 +286,38 @@ impl RegisteredTile<'_> {
         if activations.len() != positions.len() {
             return Err(invalid("wrong slice position count"));
         }
-        let cap = cap(limits);
-        let mut out = wire::begin_frame(CLAIMS, VERSION, 0, cap)?;
-        let mut restored = cap - HEADER_BYTES;
+        // Check caller-supplied values before packing anything. plan
+        // charges the restored budget before allocating each matrix.
+        let mut restored = cap(limits).saturating_sub(HEADER_BYTES);
         for (input, position) in activations.iter().zip(positions) {
             let plan = self.plan(input, position.cut, position.widths, &mut restored)?;
             plan.unverified_outputs(self.anchor.rows, position.sums)?;
+        }
+        self.pack_checked(positions, limits)
+    }
+
+    /// Both callers have checked the shape and BF16 endpoints of every
+    /// position. Only the issuer may supply its own completed checks.
+    /// Always charge the final frame from scratch after any retries.
+    #[cfg(feature = "proving")]
+    fn pack_checked(
+        &self,
+        positions: &[PositionClaims<'_>],
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        let cap = cap(limits);
+        let mut out = wire::begin_frame(CLAIMS, VERSION, 0, cap)?;
+        let mut restored = cap - HEADER_BYTES;
+        for position in positions {
+            charge_position(&mut restored, position.widths.len(), position.sums.len())?;
+            // unverified_outputs required exactly rows * groups cells.
+            let groups = position.sums.len() / self.anchor.rows;
             check_size(out.len() + 2 + position.widths.len(), cap)?;
             out.extend([position.cut, position.widths.len() as u8]);
             out.extend(position.widths);
             // The OBPC codec stops on equality for its raw fallback.
             // OBPX accepts a frame exactly at its (at most 32 MiB) limit.
-            if !packed::write(&mut out, position.sums, plan.groups().len(), cap + 1) {
+            if !packed::write(&mut out, position.sums, groups, cap + 1) {
                 return Err(invalid("encoded slice frame exceeds limit"));
             }
         }

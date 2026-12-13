@@ -231,7 +231,7 @@ impl SliceIssuer<'_> {
                 return Err(invalid("wrong slice output shape"));
             }
             // A tentative schedule can be wider than its exact retry.
-            // Charge the minimum possible frame now. encode_claims checks
+            // Charge the minimum possible frame now. pack_checked checks
             // both actual extents after all retries.
             check_size(
                 HEADER_BYTES + activations.len() * (2 + 4 * a.rows),
@@ -283,6 +283,8 @@ impl SliceIssuer<'_> {
                 }
                 match plan.unverified_outputs(a.rows, &sums) {
                     Ok(words) if &words == pairs[position].1 => {
+                        // Store only accepted claims. Each slot retains its
+                        // own schedule through retries in other positions.
                         slots[position] = Some(RowClaims { schedule, sums });
                     }
                     Ok(_) => return Err(invalid("slice output disagrees with capture")),
@@ -322,9 +324,7 @@ impl SliceIssuer<'_> {
         let mut claims = positions.as_slice();
         for group in cohorts {
             let (own, rest) = claims.split_at(group.activations.len());
-            result
-                .frames
-                .push(self.tile.encode_claims(group.activations, own, limits)?);
+            result.frames.push(self.tile.pack_checked(own, limits)?);
             claims = rest;
         }
         debug_assert!(claims.is_empty());

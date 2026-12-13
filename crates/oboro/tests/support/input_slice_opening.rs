@@ -604,4 +604,4 @@ fn nc30_6_adaptive_plane_polynomial_cannot_keep_a_presampled_challenge() {
 
 #[path = "input_slice_opening/wire.rs"]
 mod wire;
-pub(crate) use wire::{omitted_signed_correction, swapped_batched_frames};
+pub(crate) use wire::{forged_final_retry, omitted_signed_correction, swapped_batched_frames};
