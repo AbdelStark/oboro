@@ -92,18 +92,6 @@ def publish_parts(stage, destination, parts):
     sync_directory(destination.parent)
 
 
-def append(part, name, chunks):
-    """Append one canonical USTAR member, header, payload and zeros to a block, in a
-    single write: other writers append to the same part, and an append-mode write
-    lands whole at its end. A short write would tear the member, so it fails."""
-    size = sum(len(c) for c in chunks)
-    info = tarfile.TarInfo(name)
-    info.size = size
-    header, pad = info.tobuf(tarfile.USTAR_FORMAT), bytes(-size % tarfile.BLOCKSIZE)
-    if os.writev(part, [header, *chunks, pad]) != len(header) + size + len(pad):
-        raise OSError("short archive append")
-
-
 def stage_parts(release, replies):
     """The staged release: an empty part for every group of every reply, and one for
     the openings. Writers append members to them in any order."""
@@ -252,23 +240,14 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
         data = (numerics[b] / "request.bin").read_bytes()
         if data[:16] != b"OBRQ\x01\0\0\0" + struct.pack("<II", 512, 512) or len(data) != 4112:
             raise ValueError("expected a 512 + 512 token request")
-        tokens = struct.unpack_from("<1024I", data, 16)
         suffix = f"-{b:02}" if many else ""
-        directory = release / f"embeddings{suffix}"
-        run_command([issuer, "open-enrolled-embedding", session / "enrolled", pin,
-                     enroll["private_index_sha512"], directory,
-                     *map(str, tokens[:-1]), "--", *shards], release / f"open{suffix}.json")
         folder = stage / f"{b:02}"
+        request_pin = hashlib.sha512(data).hexdigest()
         (folder / "request.bin").write_bytes(data)
-        for g in range(GROUPS):
-            part = os.open(folder / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
-            try:
-                for pos in range(GROUP * g, min(POSITIONS, GROUP * (g + 1))):
-                    append(part, f"emb-{pos % GROUP}.bin",
-                           [(directory / str(pos) / "embedding.bin").read_bytes()])
-            finally:
-                os.close(part)
-        return hashlib.sha512(data).hexdigest()
+        run_command([issuer, "append-enrolled-embeddings", session / "enrolled", pin,
+                     enroll["private_index_sha512"], folder, request_pin, *shards],
+                    release / f"open{suffix}.json")
+        return request_pin
     try:
         with ThreadPoolExecutor(len(numerics)) as pool:
             req_pins = list(pool.map(prepare, range(len(numerics))))

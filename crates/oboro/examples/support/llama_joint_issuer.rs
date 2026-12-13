@@ -439,7 +439,7 @@ fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
 
 /// Append one member with a single write. Workers in other processes append to
 /// the same archive, and an append-mode write lands whole at the end of the file.
-fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
+pub(super) fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
     use std::io::IoSlice;
     let started = profile::start();
     let header = ustar_header(name, bytes.len())?;
