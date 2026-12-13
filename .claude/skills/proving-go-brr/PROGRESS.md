@@ -2691,3 +2691,34 @@ the same output words and the same proof bytes for fixed salts.
 Construct a cancellation that would pass if a worker restarted its
 position coefficients. Do not infer a full-session improvement.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the ordered parallel fold
+
+| CPU replay | OBXO | OBPO | Peak process RSS | Result |
+| --- | ---: | ---: | ---: | --- |
+| [2108](../../../docs/measurements/obpc-input-slices-fold-cpu-2108.json) A · b034943 with parallel-reply | 11.567 s | 3.334 s | 596.3 MiB | 16/16 pairs |
+| B · 8a96868 with parallel-reply | 3.850 s | 3.329 s | 622.0 MiB | 16/16 pairs |
+| C · 8a96868 serial | 11.483 s | 6.201 s | 581.1 MiB | 16/16 pairs |
+| D · b034943 serial | 11.472 s | 6.165 s | 577.6 MiB | 16/16 pairs |
+
+The CPU-only allocation on h100-sxm-1 ran A B C D D C B A.
+Mean of two eight-tile sums for time, maximum of all child
+processes for memory. All 64 pairs matched the frozen output
+digests. All 640 mutations failed. The sliced clock fell 66.72%
+from A to B, beyond the predicted 30%. The serial clock moved
+0.10% from D to C. A and B already parallelize the diagonal check.
+The Xeon's 3.00× gain exceeds the M4 model's 2.34×. The serial
+phase mix does not transfer directly across processors.
+
+The two feature builds produced the golden bytes. In a separate
+experiment we deliberately reset one coefficient at each chunk
+boundary. The broken receiver accepted freshly reissued proofs with
+opposite unit errors at every worker count from two through four.
+The intact implementation rejected each attempt. NC30.21 also
+rejects a malformed cut in the last chunk.
+
+The CPU time summed over both formats and the controls stayed near
+86 s. Avoid competing for the same cores in a many-lane issuer.
+The next question is how much repeated decoding and input folding
+the issuer can avoid after it has already checked each schedule.
+Leave the session and its scoreboard unchanged.
