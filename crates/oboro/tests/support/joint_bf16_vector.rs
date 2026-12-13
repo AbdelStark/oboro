@@ -46,6 +46,14 @@ fn context(anchor: &Bf16ProjectionAnchor) -> [u8; 64] {
     h.finalize()
 }
 
+// Independent framing for both the verifier-only and producer tests.
+fn wrap(version: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'O', b'B', b'P', b'C', version, 0, 0, 0];
+    out.extend((payload.len() as u64).to_le_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
 /// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v3
 /// and the raw v1. On this two-row fixture (`n = 2`), Raw fixed-width is the
 /// canonical OBPC v3 mode for every nonzero column (and tag 0 for all-zero).
@@ -74,13 +82,7 @@ fn frames(diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
             packed.extend(block);
         }
     }
-    [(3, packed), (1, raw)].map(|(version, payload)| {
-        let mut frame = b"OBPC".to_vec();
-        frame.extend([version, 0, 0, 0]);
-        frame.extend((payload.len() as u64).to_le_bytes());
-        frame.extend(payload);
-        frame
-    })
+    [wrap(3, &packed), wrap(1, &raw)]
 }
 
 /// The cohort's one canonical frame: v3 when that is shorter than v1, else v1.
@@ -1856,12 +1858,6 @@ fn nc_obpc_v3_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     let [canonical, raw] = frames([&D0, &D1]);
     assert!(canonical.len() < raw.len());
 
-    let wrap = |version: u8, payload: &[u8]| -> Vec<u8> {
-        let mut out = vec![b'O', b'B', b'P', b'C', version, 0, 0, 0];
-        out.extend((payload.len() as u64).to_le_bytes());
-        out.extend_from_slice(payload);
-        out
-    };
     let replay_reader =
         |bytes: &[u8], xs: &[Vec<u16>], lim: &WireLimits| -> Result<(), Box<oboro::OboroError>> {
             let mut reader = anchor.claims_reader(bytes, lim).map_err(Box::new)?;
@@ -2076,43 +2072,55 @@ fn block_anchor(
 
 #[test]
 fn nc_obpc_v3_packed_position_extent_and_noncanonical_zero_rejected() {
-    use oboro::OboroErrorCode;
     let a = block_anchor(256, 4, 4, 6, 2, 4);
     let x = vec![vec![0x3f80u16; 4]];
     let limits = WireLimits::default();
-    let (canonical, pin) = a.claims_frame(&x, &[vec![0; 256]], &limits).unwrap();
-    let mut frame = Vec::new();
-    let mut encode = |parts: &[Vec<u8>], cap: &WireLimits| {
-        a.packed_claims_frame_into(&x, parts, cap, &mut frame)
-            .map_err(|e| e.code())
-    };
-    for parts in [
-        vec![],
-        vec![vec![]],
-        vec![vec![0], vec![0]],
-        vec![vec![0; 1021]],
-    ] {
-        assert!(encode(&parts, &limits).is_err());
-    }
-    let cap = WireLimits {
-        max_obp_bytes: canonical.len(),
-        ..limits
-    };
-    assert_eq!(encode(&[vec![0]], &cap), Err(oboro::ErrorCode::WIRE_011));
-    assert_eq!(encode(&[vec![0]], &limits).unwrap(), pin);
-    assert_eq!(frame, canonical);
+    let zero = wrap(3, &[0]);
+    assert_eq!(
+        a.read_cohort_claims(&x, &zero, &limits).unwrap(),
+        vec![vec![0; 256]]
+    );
 
-    // Raw width one also represents this zero column. It is not canonical.
-    // Even a correctly framed producer payload must pass both verifier APIs.
-    let mut forged = vec![0; 33];
-    forged[0] = 1;
-    let digest = a
-        .packed_claims_frame_into(&x, &[forged], &limits, &mut frame)
-        .unwrap();
-    assert_ne!(digest, pin);
-    assert!(a.read_cohort_claims(&x, &frame, &limits).is_err());
-    let mut reader = a.claims_reader(&frame, &limits).unwrap();
+    // A one-bit raw column also decodes to 256 zeros. Only tag zero
+    // is canonical. Exercise both readers without requiring a prover.
+    let mut raw = vec![0; 33];
+    raw[0] = 1;
+    let forged = wrap(3, &raw);
+    assert!(a.read_cohort_claims(&x, &forged, &limits).is_err());
+    let mut reader = a.claims_reader(&forged, &limits).unwrap();
     assert!(a.read_position(&mut reader, &x[0], &limits).is_err());
+
+    #[cfg(feature = "proving")]
+    {
+        use oboro::OboroErrorCode;
+        let (canonical, pin) = a.claims_frame(&x, &[vec![0; 256]], &limits).unwrap();
+        let mut frame = Vec::new();
+        let mut encode = |parts: &[Vec<u8>], cap: &WireLimits| {
+            a.packed_claims_frame_into(&x, parts, cap, &mut frame)
+                .map_err(|e| e.code())
+        };
+        for parts in [
+            vec![],
+            vec![vec![]],
+            vec![vec![0], vec![0]],
+            vec![vec![0; 1021]],
+        ] {
+            assert!(encode(&parts, &limits).is_err());
+        }
+        let cap = WireLimits {
+            max_obp_bytes: canonical.len(),
+            ..limits
+        };
+        assert_eq!(encode(&[vec![0]], &cap), Err(oboro::ErrorCode::WIRE_011));
+        assert_eq!(encode(&[vec![0]], &limits).unwrap(), pin);
+        assert_eq!(frame, canonical);
+        assert_eq!(frame, zero);
+        let digest = a
+            .packed_claims_frame_into(&x, &[raw], &limits, &mut frame)
+            .unwrap();
+        assert_ne!(digest, pin);
+        assert_eq!(frame, forged);
+    }
 }
 
 /// Constructive negative controls for all five OBPC v3 hybrid block modes
@@ -2130,12 +2138,6 @@ fn nc_obpc_v3_hybrid_modes_overflow_and_canonicality_rejected() {
     let limits = WireLimits::default();
     let x = vec![vec![0x3f80u16; 4]]; // grid (0, 1) -> width = 1 diagonal column
 
-    let wrap = |version: u8, payload: &[u8]| -> Vec<u8> {
-        let mut out = vec![b'O', b'B', b'P', b'C', version, 0, 0, 0];
-        out.extend((payload.len() as u64).to_le_bytes());
-        out.extend_from_slice(payload);
-        out
-    };
     let check_both_reject = |anchor: &Bf16ProjectionAnchor, frame: &[u8], label: &str| {
         assert!(
             anchor.read_cohort_claims(&x, frame, &limits).is_err(),
