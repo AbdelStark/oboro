@@ -1646,12 +1646,7 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        let wit_nested = WireLimits {
-            max_obp_bytes: cap
-                .checked_sub(HEADER_BYTES)
-                .ok_or_else(|| invalid("frame limit below header"))?,
-            ..*limits
-        };
+        let (_, wit_nested) = super::wire::compact_budgets(limits, cap, obrs, wit_pcs_body);
         let verify_obpo = || -> Result<(), OboroError> {
             let mut obpo_cur = open_frame(obpo, OBPO_MAGIC, 3, cap)?;
             let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
@@ -1676,11 +1671,12 @@ impl Bf16ProjectionAnchor {
                 v_w,
                 flags,
             )?;
+            let (_, weight_limits) = super::wire::compact_budgets(limits, cap, obpo, obpo_body);
             self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
                 &mut obpo_tr,
                 obpo_body,
                 Some(w_l0_layout),
-                &wit_nested,
+                &weight_limits,
             )?;
             Ok(())
         };
