@@ -13,6 +13,7 @@ use oboro_ir::{LayerKind, ModelBlueprint};
 pub use pair::project_cpu;
 use pair::Position;
 pub use pair::{execute_first_block, execute_pair, CausalSequence};
+pub(crate) use pair::{ReplaySequence, ReplaySource};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SingletonShape {
@@ -118,20 +119,37 @@ pub struct SingletonResult {
     pub blocks: Vec<BlockAudit>,
 }
 
-pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
+/// One encoding for streaming SHA-512 and for replay's four independent byte strings.
+pub(crate) trait TraceSink {
+    fn absorb(&mut self, data: &[u8]);
+}
+
+impl TraceSink for Sha512 {
+    fn absorb(&mut self, data: &[u8]) {
+        self.update_with::<crate::PublicWordCompressor>(data);
+    }
+}
+
+impl TraceSink for Vec<u8> {
+    fn absorb(&mut self, data: &[u8]) {
+        self.extend_from_slice(data);
+    }
+}
+
+pub(crate) fn write_words(h: &mut impl TraceSink, words: &[u16]) {
     let mut buffer = [0u8; 4096];
     for chunk in words.chunks(buffer.len() / 2) {
         for (pair, &word) in buffer.chunks_exact_mut(2).zip(chunk) {
             pair.copy_from_slice(&word.to_le_bytes());
         }
-        h.update_with::<crate::PublicWordCompressor>(&buffer[..chunk.len() * 2]);
+        h.absorb(&buffer[..chunk.len() * 2]);
     }
 }
 
-pub(crate) fn trace_row(h: &mut Sha512, role: &[u8], words: &[u16]) {
-    h.update(&(role.len() as u64).to_le_bytes());
-    h.update(role);
-    h.update(&(words.len() as u64).to_le_bytes());
+pub(crate) fn trace_row(h: &mut impl TraceSink, role: &[u8], words: &[u16]) {
+    h.absorb(&(role.len() as u64).to_le_bytes());
+    h.absorb(role);
+    h.absorb(&(words.len() as u64).to_le_bytes());
     write_words(h, words);
 }
 
@@ -156,9 +174,42 @@ fn block<S: SingletonSource>(
     position: &mut Position<'_>,
 ) -> Result<(Vec<u16>, BlockAudit), S::Error> {
     let mut trace = Sha512::new();
-    position.trace_domain(&mut trace);
-    trace.update(&token.to_le_bytes());
-    trace.update(&epsilon.to_le_bytes());
+    let step = Step {
+        shape,
+        token,
+        epsilon,
+    };
+    let (next, state_sha512) = block_rows(step, layer, state, source, position, &mut trace)?;
+    let audit = BlockAudit {
+        layer,
+        trace_sha512: trace.finalize(),
+        state_sha512,
+    };
+    Ok((next, audit))
+}
+
+#[derive(Clone, Copy)]
+struct Step<'a> {
+    shape: &'a SingletonShape,
+    token: u32,
+    epsilon: u32,
+}
+
+fn block_rows<S: SingletonSource>(
+    Step {
+        shape,
+        token,
+        epsilon,
+    }: Step<'_>,
+    layer: usize,
+    state: &[u16],
+    source: &mut S,
+    position: &mut Position<'_>,
+    trace: &mut impl TraceSink,
+) -> Result<(Vec<u16>, [u8; 64]), S::Error> {
+    position.trace_domain(trace);
+    trace.absorb(&token.to_le_bytes());
+    trace.absorb(&epsilon.to_le_bytes());
     for x in [
         shape.layers,
         shape.width,
@@ -169,19 +220,19 @@ fn block<S: SingletonSource>(
         shape.vocabulary_size,
         layer,
     ] {
-        trace.update(&(x as u64).to_le_bytes());
+        trace.absorb(&(x as u64).to_le_bytes());
     }
     let gamma = source.norm(NormRole::Input(layer))?;
     let x = norm(state, &gamma, epsilon)?;
-    trace_row(&mut trace, b"residual-in", state);
-    trace_row(&mut trace, b"input-norm-gamma", &gamma);
-    trace_row(&mut trace, b"input-norm", &x);
+    trace_row(trace, b"residual-in", state);
+    trace_row(trace, b"input-norm-gamma", &gamma);
+    trace_row(trace, b"input-norm", &x);
 
     let kv_width = shape.kv_heads * shape.head_width;
     let q = project(source, ProjectionRole::Query(layer), &x, shape.width)?;
     let k = project(source, ProjectionRole::Key(layer), &x, kv_width)?;
     let v = project(source, ProjectionRole::Value(layer), &x, kv_width)?;
-    let context = position.attend(shape, layer, &q, k, v, &mut trace)?;
+    let context = position.attend(shape, layer, &q, k, v, trace)?;
 
     let o = project(
         source,
@@ -210,16 +261,11 @@ fn block<S: SingletonSource>(
         (b"down", &down),
         (b"residual-out", &next),
     ] {
-        trace_row(&mut trace, role, row);
+        trace_row(trace, role, row);
     }
     let mut state_hash = Sha512::new();
     write_words(&mut state_hash, &next);
-    let audit = BlockAudit {
-        layer,
-        trace_sha512: trace.finalize(),
-        state_sha512: state_hash.finalize(),
-    };
-    Ok((next, audit))
+    Ok((next, state_hash.finalize()))
 }
 
 /// Execute the fixed one-token dense graph and return the lowest index
@@ -230,7 +276,14 @@ pub fn execute_singleton<S: SingletonSource>(
     epsilon_bits: u32,
     source: &mut S,
 ) -> Result<SingletonResult, S::Error> {
-    execute(shape, token, epsilon_bits, source, &mut Position::Singleton)
+    execute(
+        shape,
+        token,
+        epsilon_bits,
+        source,
+        &mut Position::Singleton,
+        None,
+    )
 }
 
 fn execute<S: SingletonSource>(
@@ -239,6 +292,7 @@ fn execute<S: SingletonSource>(
     epsilon_bits: u32,
     source: &mut S,
     position: &mut Position<'_>,
+    traces: Option<&mut [Vec<u8>; 4]>,
 ) -> Result<SingletonResult, S::Error> {
     shape.validate()?;
     if token as usize >= shape.vocabulary_size {
@@ -251,7 +305,38 @@ fn execute<S: SingletonSource>(
     let mut state = source.embedding(token)?;
     finite_row(&state, shape.width)?;
     let mut blocks = Vec::new();
-    for layer in 0..shape.layers {
+    if let Some(traces) = traces {
+        // Only the two internal replay sources opt in. Their next projection
+        // depends on the state, never on a block audit. Keep that state chain
+        // sequential and hash only complete, separately framed traces together.
+        let step = Step {
+            shape,
+            token,
+            epsilon: epsilon_bits,
+        };
+        while shape.layers - blocks.len() >= 4 {
+            let first = blocks.len();
+            let mut state_hashes = [[0; 64]; 4];
+            for (i, trace) in traces.iter_mut().enumerate() {
+                trace.clear();
+                (state, state_hashes[i]) =
+                    block_rows(step, first + i, &state, source, position, trace)?;
+            }
+            let digests = oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>(
+                traces.each_ref().map(Vec::as_slice),
+            );
+            for (trace_sha512, state_sha512) in digests.into_iter().zip(state_hashes) {
+                let audit = BlockAudit {
+                    layer: blocks.len(),
+                    trace_sha512,
+                    state_sha512,
+                };
+                source.completed_block(&audit)?;
+                blocks.push(audit);
+            }
+        }
+    }
+    for layer in blocks.len()..shape.layers {
         let (next, audit) = block(shape, token, layer, epsilon_bits, &state, source, position)?;
         source.completed_block(&audit)?;
         blocks.push(audit);

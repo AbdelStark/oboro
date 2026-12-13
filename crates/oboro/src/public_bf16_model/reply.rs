@@ -11,7 +11,7 @@ use crate::public_bf16_projection::{
     raw_claims_frame_digest, ClaimsReader, SharedCohortActivations, CLAIMS_PACKED_VERSION,
     MAX_SESSION_REPLIES,
 };
-use crate::public_bf16_singleton::CausalSequence;
+use crate::public_bf16_singleton::{CausalSequence, ReplaySequence, ReplaySource};
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_ir::native_fp::Bf16DigitGrid;
 use oboro_pcs::udr::require_policy3_security;
@@ -543,7 +543,7 @@ impl ModelRegistry {
         ),
         OboroError,
     > {
-        let mut graph = CausalSequence::new(shape, EPSILON_BITS)?;
+        let mut graph = ReplaySequence::new(shape, EPSILON_BITS)?;
         let mut results = Vec::with_capacity(embeddings.len());
         let mut inputs = Vec::with_capacity(groups.len());
         let mut digests = Vec::with_capacity(groups.len());
@@ -615,6 +615,8 @@ struct DerivedReplay<'a, 'b, 'c> {
     cached_grid: Option<(usize, Bf16DigitGrid)>,
     limits: &'a WireLimits,
 }
+
+impl ReplaySource for DerivedReplay<'_, '_, '_> {}
 
 impl SingletonSource for DerivedReplay<'_, '_, '_> {
     type Error = OboroError;
