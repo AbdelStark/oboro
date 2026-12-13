@@ -2924,3 +2924,25 @@ A/B/B/A run, including re-encoding and CUDA setup. Check RSS,
 all frames and BF16 words, fresh openings, verifier-only
 replay and tamper rejection. This is a standalone RFC 0021
 experiment. No session or confidential performance credit.
+
+### 2026-12-13 · Check the streamed source in both orders
+
+[H100 job 2132](../../../docs/measurements/obpc-input-slices-stream-h100-2132.json)
+ran the eight full traces in A B B A order. Each row gives
+the median of two runs. Process time includes construction,
+reissue of the slices, both kinds of opening and I/O.
+
+| Source | Reconstruct (s) | Open slices (s) | Whole issuer processes (s) | Peak host GiB |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 10.443 | 13.215 | 47.209 | 3.685 |
+| Streamed | 3.099 | 12.879 | 37.240 | 1.695 |
+
+The 70.33% and 21.12% reductions exceed the 50% source
+and 15% process predictions. All four sets of 256 slice frames
+matched, including 95 retries each. Both platforms accepted
+32 pairs and rejected 320 mutations each. All 64 opening hashes
+were distinct. This measures a public standalone API only.
+
+Opening slices still takes 6.07× as long as opening the
+diagonals from digests. Measure both issuers from activations
+before deciding which work to remove. No CO-9 credit.

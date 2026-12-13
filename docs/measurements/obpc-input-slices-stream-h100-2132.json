@@ -1,0 +1,758 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_input_slice_stream_h100",
+  "date_utc": "2026-12-13",
+  "job_id": 2132,
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 714,
+  "plan_commit": "b7481fc05d12bd9544a6db78ed7dc500de44002f",
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "affinity": "56,57,58,59,60,61,62,63,168,169,170,171,172,173,174",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "commit": "784d3d1b798fd562350e808227d09ffbdb491829",
+  "control_commit": "81b9008c20c35a53dc2d635bf7116e60e7df5b1c",
+  "control_main": "2dc4a88f86bb30fe8e1ab74f4492e4288454a128",
+  "order": "ABBA",
+  "slurm_wrapper_sha256": "e2c35b745904b1424416f3f20a2f7c5aada6abccc54b5ef183feef2bf87a7f59",
+  "rust": "1.95.0",
+  "cuda": "12.8.93",
+  "cuda_arch": "sm_90a",
+  "rustflags": "-C target-cpu=x86-64-v4 -C overflow-checks=no",
+  "source": "obpc-input-slices-enrollment-h100-2104.json",
+  "source_fixture_sha256": "d7b2c069b3e86f7a52666af8c2061d8e4853c144c7219ca3eac280839b35d5fc",
+  "evidence_class": "MeasuredHardware",
+  "scope": "Standalone public request 00 with eight full projection traces. Host and device elapsed times. No model generation, session score, confidential verification or concrete noninteractive bound.",
+  "registration": {
+    "catalog_pin": "effb91daa470f65d16d48efd046efb65b83b3ccdf38dce43a7ecacb06d78c35c62d680b095c5882ef16e26ecf0be157b1f6dcedb76da550691698270ef72467e",
+    "enrollment_ns": 102434132706,
+    "norm_sha512": "9747e760e7d6e10771834eb7781a4838e4c3932020ab6bf47876f0af3c6ddffd59a32ac7ea626243025aea0f8c8adbfbe8502c2ccae5a79966f9ac59f47b7d9f",
+    "registration_seconds": 82.306216251,
+    "registry_pin": "827fd2d97cee60c0d736fd0a5750faa92075936aa22a1f9325f00c974d4940a12d2e42e4bf66b6c850bfc28f66be0f35870f4d19c30f9c4131a8b5887cfbeaed",
+    "roots": 336,
+    "triples": 1947
+  },
+  "method": [
+    "Use four fresh runs of open_input_slices --reply on one registration. A uses the CPU for reconstruction and both openings, retaining the level-zero codeword. B uses one CUDA backend per process. It keeps the salted tree and packed coefficients, then encodes again for each of the two openings after fixing the indices. Both use a CUDA product call on up to eight cohorts at a time. Other jobs could share the node.",
+    "Each comparison charges three level-zero encodings for B. It builds the tree once, then regenerates selected columns separately for OBPO and OBXO. This is a standalone pair, without session amortization.",
+    "The source timer includes reading the tile salt file and for B, opening the GPU backend. For A, opening the backend is outside the individual timers. Both process clocks include setup. Linux wait4 records per-process peak resident memory in KiB. max_issuer_peak_kib is the largest of the eight issuer peaks. It excludes device memory.",
+    "For every trial run slots 0, 1, 3, 4, 6, 140, 146 and 224, the last at row offset 122880. Check the original claims and compare every reissued frame to the archived bytes before opening. Reconstruct the frozen root with the registration salts and draw fresh salts for each recursive opening.",
+    "Use a separate verifier-only,parallel-reply,simd-sha512 build in a read-only container without the checkpoint, salts or private enrollments. Check the first A and B with the control receiver and the final B and A with the candidate receiver. Verify both opening formats and all words independently.",
+    "issue_us sums 32 calls to issue_cohorts across all eight tiles including retries, product calls, output checks and encoding. backend_ns sums host elapsed times of byte product calls, including transfers. outside_backend_ns is their difference using the microsecond issuer clock. This clock includes host work.",
+    "The opening and verifier timers cover their respective APIs. The verifier derives the signed factors independently. Process timers additionally cover startup, file access, reconstruction or mutations and receiver isolation as applicable. They omit registration. Compare medians of the two trials per label. Paired reductions compare arms 0 to 1 and 3 to 2.",
+    "Independently audit the archived frames, opening SHA-512 digests and counters. Match every registered norm and grid to the raw ARM reference and distinguish all 336 projection roots from each prior registration. Replay all 32 pairs with the ARM verifier-only binary, then replace only OBXO for both candidate runs using another registration."
+  ],
+  "gates": {
+    "negative_controls_cuda": [
+      200,
+      201
+    ],
+    "negative_controls_verifier_only": [
+      117,
+      117
+    ],
+    "device_parity_each_build": true,
+    "registered_source_device_test_each_build": true,
+    "public_slice_tests_each_build": 8,
+    "ignored_slice_diagnostics_each_build": 2,
+    "accepted_pairs": 32,
+    "distinct_openings": 64,
+    "canonical_frames_per_trial": 256,
+    "positions_per_trial": 8184,
+    "bf16_words_per_trial": 31688448,
+    "retry_positions_per_trial": 95,
+    "product_calls_per_trial": 313,
+    "data_lanes_per_trial": 187445,
+    "identical_product_counters_except_time": true,
+    "proof_mutations_rejected": 320,
+    "pin_and_registration_mutations_rejected": 20,
+    "salt_mutations_rejected": 4,
+    "arm_verifier_sha256": "7b31f3ad8b1ba6c5c290f445857b236e56e7a724ecd22f8a65f25365965dc2bd",
+    "arm_accepted_pairs": 32,
+    "arm_proof_mutations_rejected": 320,
+    "arm_swapped_registration_slice_rejections": 16
+  },
+  "comparison": {
+    "issue_us": {
+      "A": 7919957.5,
+      "B": 7836549.0,
+      "reduction_pct": 1.0531,
+      "paired_reductions_pct": [
+        2.1762,
+        -0.0778
+      ]
+    },
+    "backend_ns": {
+      "A": 2037362547.5,
+      "B": 2000176183.5,
+      "reduction_pct": 1.8252,
+      "paired_reductions_pct": [
+        3.1256,
+        0.5073
+      ]
+    },
+    "outside_backend_ns": {
+      "A": 5882594952.5,
+      "B": 5836372816.5,
+      "reduction_pct": 0.7857,
+      "paired_reductions_pct": [
+        1.846,
+        -0.2796
+      ]
+    },
+    "source_us": {
+      "A": 10443014.0,
+      "B": 3098703.0,
+      "reduction_pct": 70.3275,
+      "paired_reductions_pct": [
+        70.4598,
+        70.1957
+      ]
+    },
+    "old_open_us": {
+      "A": 2210508.5,
+      "B": 2122513.5,
+      "reduction_pct": 3.9808,
+      "paired_reductions_pct": [
+        4.3388,
+        3.625
+      ]
+    },
+    "new_open_us": {
+      "A": 13215220.5,
+      "B": 12878865.5,
+      "reduction_pct": 2.5452,
+      "paired_reductions_pct": [
+        2.5986,
+        2.4919
+      ]
+    },
+    "old_verify_us": {
+      "A": 3316656.0,
+      "B": 3327414.0,
+      "reduction_pct": -0.3244,
+      "paired_reductions_pct": [
+        -0.0205,
+        -0.6299
+      ]
+    },
+    "new_verify_us": {
+      "A": 3857998.0,
+      "B": 3853725.5,
+      "reduction_pct": 0.1107,
+      "paired_reductions_pct": [
+        0.1793,
+        0.0422
+      ]
+    },
+    "issued_process_ns": {
+      "A": 47208990761.0,
+      "B": 37240329917.5,
+      "reduction_pct": 21.116,
+      "paired_reductions_pct": [
+        21.3144,
+        20.9178
+      ]
+    },
+    "verified_process_ns": {
+      "A": 29590274325.5,
+      "B": 29481081464.0,
+      "reduction_pct": 0.369,
+      "paired_reductions_pct": [
+        0.8367,
+        -0.1026
+      ]
+    },
+    "max_issuer_peak_kib": {
+      "A": 3863906.0,
+      "B": 1777244.0,
+      "reduction_pct": 54.004,
+      "paired_reductions_pct": [
+        53.9398,
+        54.0681
+      ]
+    }
+  },
+  "runs": [
+    {
+      "counters": {
+        "accepted_pairs": 8,
+        "backend_ns": 2050991081,
+        "calls": 313,
+        "issue_us": 7947627,
+        "issued_process_ns": 47186949127,
+        "issuer_peak_rss_kib": {
+          "000-000000": 1696436,
+          "001-000000": 694832,
+          "003-000000": 1676828,
+          "004-000000": 3057876,
+          "006-000000": 3024640,
+          "140-000000": 1667908,
+          "146-000000": 3022048,
+          "224-122880": 3864336
+        },
+        "lane_bytes": 1431588864,
+        "max_call_bytes": 80629760,
+        "proof_rejections": 80,
+        "receiver": "./check",
+        "registration_rejections": 5,
+        "result_bytes": 2802183168,
+        "retries": 95,
+        "salt_rejections": 1,
+        "tag": "0A",
+        "verified_process_ns": 29715320996,
+        "weight_bytes": 7535067136,
+        "max_issuer_peak_kib": 3864336,
+        "outside_backend_ns": 5896635919
+      },
+      "totals": {
+        "source_us": 10419804,
+        "obpc_bytes": 443289010,
+        "obpx_bytes": 276852273,
+        "obpo_bytes": 51105076,
+        "obxo_bytes": 51125592,
+        "old_open_us": 2203609,
+        "new_open_us": 13203164,
+        "words": 31688448,
+        "old_verify_us": 3325796,
+        "new_verify_us": 3857373,
+        "mutations_rejected": 80,
+        "retries": 95
+      },
+      "tiles": [
+        {
+          "slot": 0,
+          "offset": 0,
+          "issue_us": 796288,
+          "backend_ns": 212883324,
+          "source_us": 964219,
+          "old_open_us": 232218,
+          "new_open_us": 1346388,
+          "issuer_peak_rss_kib": 1696436,
+          "obpo_sha512": "8de228955f4b1d68f5d5fff9825c3ca96a1d7dd3ac1945f62490ec9c26c3de2f33a32fa55283f2cc6fc9b745177104ea727377cea1bda27ba6e405a66bc787f3",
+          "obxo_sha512": "4b38185f5fba6b0c4637599f332048a1b0fbe66dd7621f7eb39b8ec0691ca10654cbb96d088640357412e743749c75e820e98044458c04995105b6e67c71543f"
+        },
+        {
+          "slot": 1,
+          "offset": 0,
+          "issue_us": 356383,
+          "backend_ns": 54043858,
+          "source_us": 302124,
+          "old_open_us": 183244,
+          "new_open_us": 796936,
+          "issuer_peak_rss_kib": 694832,
+          "obpo_sha512": "b8f61389b38e3ef86b6821359aa5e938d749b4a65f22e5ea3b671b96e49cbe56f215531de76ff78bebc32765999ea7df393dfeccc55e6a9523c9e53b41492687",
+          "obxo_sha512": "57e59a8955356ca758527b3f00a3a05a987c63d97d751ba4d0252bd603efecc24c9c8532f0ee503e78f546269ea781422d2a9990545febedf7752de502dbd98f"
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "issue_us": 795882,
+          "backend_ns": 238740985,
+          "source_us": 967361,
+          "old_open_us": 235489,
+          "new_open_us": 1310213,
+          "issuer_peak_rss_kib": 1676828,
+          "obpo_sha512": "19a5582da998f0975b47327a5c1d9b524cf2eabb629140e4557b97f21a0e56f06685a708673f6bd332db4fa6dfb0bc6c84326039685c497333a4a56a06a8dc13",
+          "obxo_sha512": "78c1f7cdcc1907beef4106768a7058d755d70b08bbd22827b0233f7c699b8150a1e863e2b3aa532a4f8f81415343ca9b509a31008eb03ab1718813092e3fe818"
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "issue_us": 1228130,
+          "backend_ns": 475325128,
+          "source_us": 1803980,
+          "old_open_us": 298984,
+          "new_open_us": 1667721,
+          "issuer_peak_rss_kib": 3057876,
+          "obpo_sha512": "cea7b4a9568f471069c138aee07e68886d7fedfd476b947c97c8c5001e95b670a76cd7b108d7b294ac586ec7e4581ebcba68c4587cf4996ce63594a0d03cd051",
+          "obxo_sha512": "6ffc6adbb43c0defd7df833fde991c14430be14d35ffcdfcf1b8f0ea06d74497012570e61649757adbd40002b4a1109e71b5d5c4f96e9956a15276151fa8c677"
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "issue_us": 1709981,
+          "backend_ns": 308076868,
+          "source_us": 1815638,
+          "old_open_us": 367946,
+          "new_open_us": 2812981,
+          "issuer_peak_rss_kib": 3024640,
+          "obpo_sha512": "9ae902ff342ddf3821f3ea344ebd9df391b9f6fa7dd1dc4944e4e73e3fd17137ade00ee1b5c751fb24db95b39d7ce28218fcc29c3ddb7f99c49c84679b095d3d",
+          "obxo_sha512": "4caba01879b7be7ff4699db020048d2acad76fbb6263b6a4d8cfb0f05261dd238e314e676c22160b2f44ad2f5a4d1bfba94a290b495396db4cd16e1f3c6dd1ed"
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "issue_us": 593244,
+          "backend_ns": 180056406,
+          "source_us": 975975,
+          "old_open_us": 226749,
+          "new_open_us": 1089971,
+          "issuer_peak_rss_kib": 1667908,
+          "obpo_sha512": "d912a4461072fefac1dfe8b4480db8799101a5c2434628cc02866df82a9d0501f9995ea2187396aad4754a46ad23f12f947bc730b1fdb1d86f979ad613d11c4e",
+          "obxo_sha512": "2c6ba6736d9b0082418a0bd0660bf7711340fc3cf7169d0da06553e98d19d622856c71e3588df076474cdcfea0e4773a4c47e52dd94be8a056ade7385eeb38ae"
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "issue_us": 1628800,
+          "backend_ns": 272805882,
+          "source_us": 1821816,
+          "old_open_us": 363107,
+          "new_open_us": 2813288,
+          "issuer_peak_rss_kib": 3022048,
+          "obpo_sha512": "38b1138d7f60455181cf731ee4d9032925d7df5de63aa2af24d7d02a580ecb3f20ebb7f0ddb7e8fa6d24e3d7d6866f4a846819ef398b899fcc887d53dd087aa0",
+          "obxo_sha512": "b118024bff65e659ecb0243e96ddc7a7ad42011a8503fed49eb06b1de220ac03c277c77ffb58ba640a3c6e436460d8aa180a3a9a6df03883f4aeab121c3d592c"
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "issue_us": 838919,
+          "backend_ns": 309058630,
+          "source_us": 1768691,
+          "old_open_us": 295872,
+          "new_open_us": 1365666,
+          "issuer_peak_rss_kib": 3864336,
+          "obpo_sha512": "a8e841ee050875d022985fd72f3beca241245aa6750d1ffa68a907eb46cbd6faf50bcb2593a8cd35ac82de4c6c16649e952fbbbfac8fa17e7d2eef66380f35e3",
+          "obxo_sha512": "ddb7533eef78f794c49e556cb633a30d7872c8fad97f53c6e5876b4a78505387e8a217dd8b0097372739defb5b1f84b9be9e8719288a670237d5b794ecfb8313"
+        }
+      ]
+    },
+    {
+      "counters": {
+        "accepted_pairs": 8,
+        "backend_ns": 1986884459,
+        "calls": 313,
+        "issue_us": 7774670,
+        "issued_process_ns": 37129321037,
+        "issuer_peak_rss_kib": {
+          "000-000000": 648756,
+          "001-000000": 428408,
+          "003-000000": 616280,
+          "004-000000": 937864,
+          "006-000000": 889332,
+          "140-000000": 614248,
+          "146-000000": 885964,
+          "224-122880": 1779920
+        },
+        "lane_bytes": 1431588864,
+        "max_call_bytes": 80629760,
+        "proof_rejections": 80,
+        "receiver": "./check",
+        "registration_rejections": 5,
+        "result_bytes": 2802183168,
+        "retries": 95,
+        "salt_rejections": 1,
+        "tag": "1B",
+        "verified_process_ns": 29466697577,
+        "weight_bytes": 7535067136,
+        "max_issuer_peak_kib": 1779920,
+        "outside_backend_ns": 5787785541
+      },
+      "totals": {
+        "source_us": 3078026,
+        "obpc_bytes": 443289010,
+        "obpx_bytes": 276852273,
+        "obpo_bytes": 51108313,
+        "obxo_bytes": 51124409,
+        "old_open_us": 2107999,
+        "new_open_us": 12860060,
+        "words": 31688448,
+        "old_verify_us": 3326478,
+        "new_verify_us": 3850457,
+        "mutations_rejected": 80,
+        "retries": 95
+      },
+      "tiles": [
+        {
+          "slot": 0,
+          "offset": 0,
+          "issue_us": 767946,
+          "backend_ns": 202451222,
+          "source_us": 346549,
+          "old_open_us": 239487,
+          "new_open_us": 1330825,
+          "issuer_peak_rss_kib": 648756,
+          "obpo_sha512": "f87953bdd4156e9bfcd9d654572dfa46c8401de24fef1384c77ef079e7dc225eee4033eddd976cb032458e08b76a947feb77cba1898b5317943507dd35a51df8",
+          "obxo_sha512": "1ef37f8e8d4dc4e6f193c314c296b00c5cfde273690fa2735cb6681dbc58cf1af396ceec4f66a3c0cd5b087099c89924d04b853d840531cef5a02ce68da61b30"
+        },
+        {
+          "slot": 1,
+          "offset": 0,
+          "issue_us": 308263,
+          "backend_ns": 47259709,
+          "source_us": 273299,
+          "old_open_us": 170795,
+          "new_open_us": 770863,
+          "issuer_peak_rss_kib": 428408,
+          "obpo_sha512": "0e76c80497aa471d326a33b267d329472ebf8a8555d84888d5d6f71c89f158a2f074c5c33d2c5008e5b9dc990ba370023b9b28934c100e85fabf07fb914404fb",
+          "obxo_sha512": "821e1d0e8c2b3b038a8b58121c8e81b1015afe7b055745c1896b709e56ea69818d6ec624292ecc01e9b06ea8c7b7cb8d70084a1603e4ed71dfb7d42ee6bdb050"
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "issue_us": 782556,
+          "backend_ns": 231058904,
+          "source_us": 344848,
+          "old_open_us": 214140,
+          "new_open_us": 1304117,
+          "issuer_peak_rss_kib": 616280,
+          "obpo_sha512": "04c7a4707f78c7d84c5e1a16deae3f1f88b1a0eaf0d83f991c0cd952461e4f69178dc5e5bcf38bcd4b8316b263e0a32e0528fbb69c70df794a53fdf6ba73b748",
+          "obxo_sha512": "37308cf3d1ba3b3e535cd60867ed4e81cf3283f64442036849e7e3098361bc27d0bfbd4ca69ace6e072f6d0117326b794c6c5362dd09d6f786ae530912128e9f"
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "issue_us": 1223760,
+          "backend_ns": 470339632,
+          "source_us": 458866,
+          "old_open_us": 315758,
+          "new_open_us": 1552750,
+          "issuer_peak_rss_kib": 937864,
+          "obpo_sha512": "4ea47f51f65fe75e75025389d57461f7c59dab77cd09075e24b09a1b3c5ca8f06d4b90b683bc2537a100cb781fde506390700d2ea12f46ecd5b082fdc86135fc",
+          "obxo_sha512": "9e1eeba7cdf96c044a4c3d0b8653245ee358771673a312f75e6e11769cb9f9acc154c5a268763ee7ad74ed1efb500421b2c7fed9aebb8a1b6508f2edde5eecda"
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "issue_us": 1723761,
+          "backend_ns": 347091581,
+          "source_us": 431016,
+          "old_open_us": 364454,
+          "new_open_us": 2785543,
+          "issuer_peak_rss_kib": 889332,
+          "obpo_sha512": "5ebf64c094dd9bf087314a729935a9e14ad87625213b41aba3637790bb0b25ebba2ba06199f04b14ff05572aac2884a0f31f466e67f48b764247a4939bfa2a91",
+          "obxo_sha512": "ff744153ca8794f1373be77a07ae05bd67991e2800d47f48b17ea1a3c9e1153e6a5ce178b9faa1be7be337e903754a6b2e158d24638bdb7ec25aae7e91fb65cb"
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "issue_us": 580111,
+          "backend_ns": 171795634,
+          "source_us": 344896,
+          "old_open_us": 214522,
+          "new_open_us": 1055076,
+          "issuer_peak_rss_kib": 614248,
+          "obpo_sha512": "f0a98751ce5920d9187a1a3021726c3d8b7290864f043bd2b1091d858323938b42a2729c78f7a2f971d475b1e87292f8b234b8214c63829a56d948e38983e8e8",
+          "obxo_sha512": "6fd14686168e33e0696f7d3127904f46d6bff11891918becfb3d351ca2325d8625e37316ceb575a03371de7c560730a3334c1149b603f034c6e3f10a6cff67eb"
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "issue_us": 1620731,
+          "backend_ns": 274400434,
+          "source_us": 444953,
+          "old_open_us": 329757,
+          "new_open_us": 2746444,
+          "issuer_peak_rss_kib": 885964,
+          "obpo_sha512": "936d777967881af04fc7a2b667b5198ec4be081426082aa6df97485e5e147d7583028c05f28b6d52e4258a5c4da3410152800ed28ab4cac7e41f9c212fbbdfc0",
+          "obxo_sha512": "d6e7d88a49f07be3d1f95575b03cfcba90c2391722ec1a1af8576f165caed0386def12a73549aa76ef14e8dad75bda3317c5b4d300f51b5e0abd43c01700d82b"
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "issue_us": 767542,
+          "backend_ns": 242487343,
+          "source_us": 433599,
+          "old_open_us": 259086,
+          "new_open_us": 1314442,
+          "issuer_peak_rss_kib": 1779920,
+          "obpo_sha512": "2bd70e6e39ea0a8c032ddce59a342f9839ca5232ed05d30c670258d83a4d5435d16288736d974d1d3500909a3ab3f2c8a31f5aa266906a98821160b9709b7e03",
+          "obxo_sha512": "b3cf781bd0fab2f3f0e9382999823698e1355a0c995df5d87c58b1f3a164cb83fa1f248d3cdeb50645e940359f07b5df231f9a30412e4fb7112d7d6c44ecef4b"
+        }
+      ]
+    },
+    {
+      "counters": {
+        "accepted_pairs": 8,
+        "backend_ns": 2013467908,
+        "calls": 313,
+        "issue_us": 7898428,
+        "issued_process_ns": 37351338798,
+        "issuer_peak_rss_kib": {
+          "000-000000": 647160,
+          "001-000000": 437556,
+          "003-000000": 615280,
+          "004-000000": 936840,
+          "006-000000": 890292,
+          "140-000000": 617812,
+          "146-000000": 885144,
+          "224-122880": 1774568
+        },
+        "lane_bytes": 1431588864,
+        "max_call_bytes": 80629760,
+        "proof_rejections": 80,
+        "receiver": "./check-B",
+        "registration_rejections": 5,
+        "result_bytes": 2802183168,
+        "retries": 95,
+        "salt_rejections": 1,
+        "tag": "2B",
+        "verified_process_ns": 29495465351,
+        "weight_bytes": 7535067136,
+        "max_issuer_peak_kib": 1774568,
+        "outside_backend_ns": 5884960092
+      },
+      "totals": {
+        "source_us": 3119380,
+        "obpc_bytes": 443289010,
+        "obpx_bytes": 276852273,
+        "obpo_bytes": 51171934,
+        "obxo_bytes": 51117476,
+        "old_open_us": 2137028,
+        "new_open_us": 12897671,
+        "words": 31688448,
+        "old_verify_us": 3328350,
+        "new_verify_us": 3856994,
+        "mutations_rejected": 80,
+        "retries": 95
+      },
+      "tiles": [
+        {
+          "slot": 0,
+          "offset": 0,
+          "issue_us": 766935,
+          "backend_ns": 199794559,
+          "source_us": 329980,
+          "old_open_us": 237665,
+          "new_open_us": 1354077,
+          "issuer_peak_rss_kib": 647160,
+          "obpo_sha512": "bc45c3ef30b0cfdf27404398b10762892329f4365154d89d1a6312a0cbd527d98d5d7de68797f3e2f59f1e59a2fc2b37f62f35ec4323b4d422fe6a7841e94d83",
+          "obxo_sha512": "8ca4a56baba2ffd1fad560bbba6493ba1ec0b334bb2c36ed3faba292d6c84195057a487e17965794ea86e8b49cfda8cd868e64f18c5daffa5d6ea58e7770f0ee"
+        },
+        {
+          "slot": 1,
+          "offset": 0,
+          "issue_us": 310426,
+          "backend_ns": 48440526,
+          "source_us": 266535,
+          "old_open_us": 173778,
+          "new_open_us": 779042,
+          "issuer_peak_rss_kib": 437556,
+          "obpo_sha512": "6ed037f6a145b5f1dcc267739dd9882030b9701d3ac95f8649e299efb036d45b2632e8bdad79c728c2c5d8b59d85684b0c409b683b61f1d46fd0b4ad62fc7940",
+          "obxo_sha512": "313d2be1708bdc8d4b39352137ed4c552daca549dca367b121c7ed4da5d734dbf94f04416849ec995db9bd94358f7ddb4ca52fd2bde786269bc778ac61fed050"
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "issue_us": 789233,
+          "backend_ns": 229468411,
+          "source_us": 347117,
+          "old_open_us": 225296,
+          "new_open_us": 1296337,
+          "issuer_peak_rss_kib": 615280,
+          "obpo_sha512": "a308d7532f3a377b66e99ba422cce70cfb937fa9ff13adb72bed66c22013fb99b6cb0d921310052572637ae363c25f913309693772bcca902b1228a4a4a54093",
+          "obxo_sha512": "3312c8ad98da8bdc1c7632f579918e80554a22494977e8b1cd3719c847e92daae05d51fa9d6a5e7ee8fab335728598b6b70093dcdb43635a556a8575b0f0ef5a"
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "issue_us": 1233646,
+          "backend_ns": 470206672,
+          "source_us": 522879,
+          "old_open_us": 316628,
+          "new_open_us": 1558327,
+          "issuer_peak_rss_kib": 936840,
+          "obpo_sha512": "abcb262d98d072bcafe4a7676084cdc35b31d73e6a68f5b4bf51e4382f726e67f9e568e0823b6d04ce23b554d1f6d85a81e8dfa92a7b71712396c26c06f4a385",
+          "obxo_sha512": "6137aa15d884b025891216facf46ba5e0d7f60fec3b6a0f0f3df96d91acba919e976aecd45263a5492a1ca0890917bb54b473eb9618cbaa188e7fa6008c97338"
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "issue_us": 1790120,
+          "backend_ns": 371593704,
+          "source_us": 436871,
+          "old_open_us": 375689,
+          "new_open_us": 2777247,
+          "issuer_peak_rss_kib": 890292,
+          "obpo_sha512": "2c17399bae0b2655f74fe90759e3256d5274ef3c23ce20492adbf16ec356ee14ff1adbc9e556859db1e4f357cc9e7337bb5080555b97dc1a506b7c9ded96a59d",
+          "obxo_sha512": "78d53245b6baf95a74b57afef0d9404372d79c88890b6a9acb41ac5c72c6cc7636207ca08727ed9947bd3d0681e59030bc3f795436006193215d96ce121662c8"
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "issue_us": 579089,
+          "backend_ns": 168493340,
+          "source_us": 347780,
+          "old_open_us": 210946,
+          "new_open_us": 1060311,
+          "issuer_peak_rss_kib": 617812,
+          "obpo_sha512": "2b509e10f7e66a2a57a4e90c6dce27bbb2f4d3f58b3ec1245959f3605cfb3e7d6c70a4037995d1317f4d454999f73a4ae39812c59cb428ce7a3e428dc0c4c934",
+          "obxo_sha512": "dd980f8bd1bf5e7d84cc407f055123c698aba4e4a73e73cef985be53d61ee7b8e63e3d4a45fae84596b0facc209c69b12ef3f21ef107909896a7f10c6d68592d"
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "issue_us": 1642698,
+          "backend_ns": 276215742,
+          "source_us": 436686,
+          "old_open_us": 335377,
+          "new_open_us": 2767142,
+          "issuer_peak_rss_kib": 885144,
+          "obpo_sha512": "21804c3eddbb9ee573ec8f7dc3becd685fc04697bb148306d992dd6e5088921fc23e0694c623d0a43ce7ab800a0ffa3f21217fa5ac46578d90b0f8d51b7d663b",
+          "obxo_sha512": "7abf4a61aa3fff5eff6769b046fbd400fb9108c0c1f4825ce680bf277c41592c7ec7e4a236cd6c627ed26479b5e8828a744402d999c1d3e92819edbef0096011"
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "issue_us": 786281,
+          "backend_ns": 249254954,
+          "source_us": 431532,
+          "old_open_us": 261649,
+          "new_open_us": 1305188,
+          "issuer_peak_rss_kib": 1774568,
+          "obpo_sha512": "4f0bffc52425ea9a2af17201c6ad1177055fa9cd79e6e57ca65af61ba19e0eddc958548d94d72830e9c1fb52fd3dd67cfbd7cd96482e00569eb680be7e4b3ea0",
+          "obxo_sha512": "7335be442f109e652dfd8738a8a488f3995a0f6a774b5e69703cef0dcd9dec03cfda566ed7da107b4f4780ab83a0e21060f2bf6c5de600768a739eefe7210f3b"
+        }
+      ]
+    },
+    {
+      "counters": {
+        "accepted_pairs": 8,
+        "backend_ns": 2023734014,
+        "calls": 313,
+        "issue_us": 7892288,
+        "issued_process_ns": 47231032395,
+        "issuer_peak_rss_kib": {
+          "000-000000": 1697288,
+          "001-000000": 691312,
+          "003-000000": 1675400,
+          "004-000000": 3055104,
+          "006-000000": 3022972,
+          "140-000000": 1673288,
+          "146-000000": 3024504,
+          "224-122880": 3863476
+        },
+        "lane_bytes": 1431588864,
+        "max_call_bytes": 80629760,
+        "proof_rejections": 80,
+        "receiver": "./check-B",
+        "registration_rejections": 5,
+        "result_bytes": 2802183168,
+        "retries": 95,
+        "salt_rejections": 1,
+        "tag": "3A",
+        "verified_process_ns": 29465227655,
+        "weight_bytes": 7535067136,
+        "max_issuer_peak_kib": 3863476,
+        "outside_backend_ns": 5868553986
+      },
+      "totals": {
+        "source_us": 10466224,
+        "obpc_bytes": 443289010,
+        "obpx_bytes": 276852273,
+        "obpo_bytes": 51069943,
+        "obxo_bytes": 51122770,
+        "old_open_us": 2217408,
+        "new_open_us": 13227277,
+        "words": 31688448,
+        "old_verify_us": 3307516,
+        "new_verify_us": 3858623,
+        "mutations_rejected": 80,
+        "retries": 95
+      },
+      "tiles": [
+        {
+          "slot": 0,
+          "offset": 0,
+          "issue_us": 806589,
+          "backend_ns": 224631242,
+          "source_us": 987912,
+          "old_open_us": 234423,
+          "new_open_us": 1345037,
+          "issuer_peak_rss_kib": 1697288,
+          "obpo_sha512": "3ea20bb66ea4669ad38c58b9964e558d2cd1a5249aca2b16f6fe154edd5197e7ab2c220be142d057b0ed2f550260e69150e1010bfbb7f5b80ff292900cb5824a",
+          "obxo_sha512": "6d3c2becd077f14c16a47bb5a03f82c5ff7ecefa5975adf0d3eaf0a5a0bcf54c9f61ed6d2b8102e91c7719fe2fde4d6ad09fd7901bf9a81daf1062b8e74cf3f4"
+        },
+        {
+          "slot": 1,
+          "offset": 0,
+          "issue_us": 358314,
+          "backend_ns": 53699700,
+          "source_us": 302454,
+          "old_open_us": 191074,
+          "new_open_us": 794613,
+          "issuer_peak_rss_kib": 691312,
+          "obpo_sha512": "c0c5d7bbff7a2e465bc3dbb39815fff24e8167a120de0a631e366eb162081a620ff99d13befb6947712fedc8af5f2c10d26909e46186275a484704ad40dd45c7",
+          "obxo_sha512": "6a4635080b361852be886892b41d91c09553bfe7b93fa8f7b19b04e3755c676375fdc4e3738c01be1cebff7e97f058f937be8821636d44531d0fee625f25e950"
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "issue_us": 806085,
+          "backend_ns": 248008156,
+          "source_us": 953273,
+          "old_open_us": 238949,
+          "new_open_us": 1312657,
+          "issuer_peak_rss_kib": 1675400,
+          "obpo_sha512": "d9b2fcd8215f92b921faea9a1d2cbcaf8fef64c2ad0f8620b5178a7d0ba6f519051c53518a3f709be6bf1d2a1cb85dfb3cccdb8e44abc217fec6256ce49a528c",
+          "obxo_sha512": "2c4db815c232d5590728a69e1128b5d77be4dedd2e9f37fdf8681418f3ee82491d8d6b3a89f0f2c82e552db17b08f43a989451151ad90a46f9256966f11e7dee"
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "issue_us": 1226680,
+          "backend_ns": 478130070,
+          "source_us": 1873657,
+          "old_open_us": 303597,
+          "new_open_us": 1666577,
+          "issuer_peak_rss_kib": 3055104,
+          "obpo_sha512": "9140e5511481d36603067a2c65439519f3e4f8dd8b39101c43483e769af07ed8fa3d344120ad8cf21875fb30b6c8a18e12106b1d425e03c572b4d9916c0d66ab",
+          "obxo_sha512": "9402234644dee3b42031b3293b4a2b2ce847d76d180c9d65cfbd64a22474bc3eefa2a5f6cae48c7e416df5b0415bf78f75fb6d6ca342db44ef52153d9ef9c8e0"
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "issue_us": 1687514,
+          "backend_ns": 310516140,
+          "source_us": 1798766,
+          "old_open_us": 362962,
+          "new_open_us": 2832064,
+          "issuer_peak_rss_kib": 3022972,
+          "obpo_sha512": "40b180256c1755540312852066226f9b8f53607bb595dc5a9ffdec1e1f4f1465c9cdd48e9b2cae8f95a936ff86cea4fbd5592755c853701222af16eca98dd545",
+          "obxo_sha512": "e45ffc33aff9bfce4630b76354cc4285173a88806a7abc7ff0cff288211cd939c02ada3d87c9d30d204dae217baa61953070fa162458bec39c44091dfe1f4491"
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "issue_us": 592617,
+          "backend_ns": 179008857,
+          "source_us": 969164,
+          "old_open_us": 226057,
+          "new_open_us": 1084291,
+          "issuer_peak_rss_kib": 1673288,
+          "obpo_sha512": "f6b0b923983855bc9552b5ea1197ecf1eb6a1544085263fd30769bcd676924f9140ca4a12c689f9df0e838e8a053807689f1a79cadc2d658dba49c63fd4912ad",
+          "obxo_sha512": "2d7565d4ae064d30e98482b69dd2180b21835e680e00dde0dffdc0ab0eb49cfd411083fc913a532c5b5545e6563dc9628dafe9ad3ab2a00e08ad3688b98d32fa"
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "issue_us": 1639721,
+          "backend_ns": 278774790,
+          "source_us": 1827244,
+          "old_open_us": 369011,
+          "new_open_us": 2824837,
+          "issuer_peak_rss_kib": 3024504,
+          "obpo_sha512": "cf3645dabee327278cecf4515c2fd66206a8afb515624517bd515cdfa949fb29ba8ba5ea8743cec87256206088a2773baf87b10e2d71623f53366cc0ac489a17",
+          "obxo_sha512": "5f59c7f2f42610d7111aef423b4fcd10459e18eb6554d580aaa7033d864dc9572578919333aaf3047e8973b7f72cd85424dcdca8e0c3478767eb6a6e53c9a51b"
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "issue_us": 774768,
+          "backend_ns": 250965059,
+          "source_us": 1753754,
+          "old_open_us": 291335,
+          "new_open_us": 1367201,
+          "issuer_peak_rss_kib": 3863476,
+          "obpo_sha512": "ad72ed9574562a3d4da4f79a0f5a8444c1aedc38df489597485bbcd6f0fd538af2ffbf35a013d303da784650e228a5fead456e859350d90858d4afc80920f81e",
+          "obxo_sha512": "07664f86756c9ee5117930d50d21adc906bcb2ae959a26b5542215bed5ee39098abf80431b5abdd77581acf06d94ff58b068a532da2255f89dd3a66ce07f6b7e"
+        }
+      ]
+    }
+  ]
+}

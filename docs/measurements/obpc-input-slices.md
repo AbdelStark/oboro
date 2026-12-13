@@ -306,3 +306,52 @@ The ARM receiver also rejected 16 slices opened under another
 registration. In `nc30_22`, changing the signed pair (−32767, 1)
 to (32769, 0) preserves the integer dot and BF16 result. The
 opening still rejects the change.
+
+## Streaming the registered columns
+
+[Job 2132](obpc-input-slices-stream-h100-2132.json) compared the
+same eight complete tiles on one H100. Both issuers used CUDA
+for the byte products. A retained the first codeword in host
+memory and used the CPU for reconstruction and both openings.
+B kept the packed weights and salted tree. After each transcript
+fixed its own queries, the issuer used CUDA to encode the source again
+and return the selected columns. That gives three encodings
+for this pair of proofs, including the initial tree.
+
+| Eight tiles | A · retained | B · streamed |
+| --- | ---: | ---: |
+| Reconstruct sources (s) | 10.443 | 3.099 |
+| Issue slice frames (s) | 7.920 | 7.837 |
+| Open diagonals (s) | 2.211 | 2.123 |
+| Open slices (s) | 13.215 | 12.879 |
+| Whole issuer processes (s) | 47.209 | 37.240 |
+| Largest issuer host RSS (GiB) | 3.685 | 1.695 |
+
+Reconstruction fell by 70.33%. Across all eight processes
+the elapsed time fell by **21.12%**, with reductions of
+21.31% and 20.92% in the two orders. The source clock
+includes opening the CUDA backend only for B. Both process
+clocks include that setup, checkpoint and fixture reads, both
+openings and writes. The memory row gives the median of two
+maxima from Linux `wait4`. It excludes GPU memory.
+
+To reproduce, use the [example commands](#run-the-current-comparison)
+on `81b9008c20c3` and `784d3d1b798f` in A B B A order.
+Use `cuda,simd-sha512` on the issuer and
+`verifier-only,parallel-reply,simd-sha512` on the receiver.
+Keep the same enrollment and eight cohorts per call. The first
+two runs use A's receiver and the last two use B's. Both
+builds agreed with the independent ARM verifier on all
+31,688,448 BF16 words in their runs. Each platform rejected 320 proof
+mutations. The ARM verifier also rejected 16 slice openings
+from other registrations.
+
+For fixed successor salts `nc30_23` checks byte equality between
+the two source paths. It then changes a padded weight after
+registration. The products stay equal, but the regenerated
+column fails authentication against the saved tree.
+
+This experiment reissues the 256 slice frames and checks them
+against archived bytes. It starts the diagonal opening from
+known claims. It measures the cost of switching sources in a
+paired test, without generation or a full-session release.

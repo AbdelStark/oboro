@@ -884,3 +884,12 @@ with the saved leaf rejects it before proving. An independent
 path check also rejects the regenerated column at the old root.
 A partial last column can disappear in chunks_exact. Derive
 its extent from the tree and check the whole buffer first.
+
+### 2026-12-13 · Include backend creation in the process clock
+
+In job 2132 B opened the CUDA backend during reconstruction.
+A opened it later, outside that timer. The paired process
+clock includes the setup in both cases. Its median saving was
+9.969 s for eight tiles. Host peak RSS excludes device memory.
+Compare the largest issuer in each trial, since the vocabulary
+process also reads the full tensor before extracting its tile.
