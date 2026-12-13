@@ -44,6 +44,7 @@ fn main() {
         "src/resident_quad.h",
         "src/direct_io.h",
         "kernels/gemv.cu",
+        "kernels/obpc.cuh",
         "kernels/carry_collapse.cuh",
         "kernels/carry_collapse_sumcheck.cuh",
         "kernels/dot.cuh",

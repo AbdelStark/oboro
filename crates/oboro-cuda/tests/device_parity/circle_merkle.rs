@@ -310,6 +310,7 @@ fn check_small_selection(device: &oboro_cuda::CudaKernelBackend) {
 #[test]
 #[ignore = "requires a matching compiled CUDA image and supported GPU at ordinal zero"]
 fn sparse_circle_columns_match_full_transform() {
+    let _guard = super::DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let device = oboro_cuda::CudaKernelBackend::open(0).expect("CUDA device");
     check_small_selection(&device);
 }

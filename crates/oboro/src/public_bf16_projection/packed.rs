@@ -876,6 +876,156 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_match_all_canonical_modes_and_strided_rows() {
+        use crate::cuda::{CpuReferenceGpuBackend, CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        let (rows, k, planes) = (768usize, 16usize, 5usize);
+        let plane = 1024 * k;
+        let digits = [1, 4, 12];
+        let mut lanes = vec![128; (digits.iter().sum::<usize>() + 1) * k];
+        lanes[0] = 129;
+        for (i, x) in lanes[k..17 * k].iter_mut().enumerate() {
+            *x = (i * 73 + 19) as u8;
+        }
+        lanes[17 * k..].fill(1);
+        let mut weights = vec![0i8; (planes - 1) * plane + rows * k];
+        for i in 0..rows {
+            let r = i % 256;
+            let z = match r % 8 {
+                0..=3 => 0,
+                4..=5 => 16,
+                6 => 32,
+                _ => 48,
+            } + r % 16;
+            // Group two ties Raw/PFOR/Rice, PFOR low 0/1, PFOR/Rice,
+            // Rice k0/k1 and Raw/PFOR respectively. Group three tests
+            // escapes of width zero and one and the bitmap crossover.
+            let fixed =
+                |m: u32, n: usize, h: usize| unzigzag(if r < n { m } else { (r % h) as u32 }) as i8;
+            let first = match i / 256 {
+                0 => [
+                    0,
+                    unzigzag(128 + (r % 128) as u32) as i8,
+                    if r == 17 { -1 } else { 0 },
+                    if r < 40 { 127 } else { 0 },
+                    unzigzag(z as u32) as i8,
+                ],
+                1 => [
+                    fixed(1, 92, 8),
+                    fixed(5, 126, 1),
+                    fixed(1, 74, 13),
+                    fixed(6, 34, 3),
+                    fixed(1, 30, 1),
+                ],
+                _ => [
+                    fixed(8, 1, 3),
+                    fixed(9, 1, 3),
+                    fixed(254, 30, 1),
+                    fixed(254, 31, 1),
+                    0,
+                ],
+            };
+            for (p, value) in first.into_iter().enumerate() {
+                let at = p * plane + i * k;
+                weights[at] = value;
+                for j in 1..k {
+                    weights[at + j] = (i * 17 + j * 117 + p * 193) as i8;
+                }
+            }
+        }
+        let mut sums = CpuReferenceGpuBackend
+            .int8_diagonals(&weights, plane, planes, rows, &lanes, k, &digits)
+            .unwrap();
+        let mut positions = vec![vec![73]; digits.len()];
+        assert!(gpu
+            .try_pack_obpc(
+                &weights,
+                plane,
+                planes,
+                rows,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .unwrap());
+        for (&g, got) in digits.iter().zip(&positions) {
+            let pitch = g + planes - 1;
+            let tail = sums.split_off(rows * pitch);
+            let mut reference = vec![73];
+            assert!(write(&mut reference, &sums, pitch, usize::MAX));
+            assert_eq!(got, &reference);
+            sums = tail;
+        }
+        assert!(sums.is_empty());
+        let mut cur = WireCursor::new(&positions[0][1..]);
+        for mode in 0..5 {
+            let tag = usize::from(cur.remaining_bytes()[0]);
+            assert_eq!(tag.div_ceil(32), mode);
+            read(&mut cur, 256, 1).unwrap();
+        }
+        for tag in [3, 65, 66, 97, 1, 97, 97, 33, 65, 0] {
+            assert_eq!(cur.remaining_bytes()[0], tag);
+            read(&mut cur, 256, 1).unwrap();
+        }
+        assert_eq!(cur.remaining(), 0);
+        let old = positions.clone();
+        let short = &weights[..weights.len() - k];
+        assert!(!gpu
+            .try_pack_obpc(
+                short,
+                plane,
+                planes,
+                rows - 1,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .unwrap());
+        assert_eq!(positions, old);
+        assert!(gpu
+            .try_pack_obpc(
+                short,
+                plane,
+                planes,
+                rows,
+                &lanes,
+                k,
+                &digits,
+                &mut positions
+            )
+            .is_err());
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_retry_the_whole_chunk_if_the_last_group_expands() {
+        use crate::cuda::{CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        // Direct i32 is safe at K=65,536. The first 256 rows pack to
+        // one byte. Every last-group sum is +2^30, forcing Raw32.
+        let (rows, k) = (512, 65_536);
+        let mut weights = vec![0i8; rows * k];
+        weights[256 * k..].fill(-128);
+        let mut lanes = vec![0u8; 2 * k];
+        lanes[k..].fill(1);
+        let mut positions = [vec![17, 42]];
+        assert!(!gpu
+            .try_pack_obpc(&weights, rows * k, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [vec![17, 42]]);
+        let sums = gpu
+            .int8_diagonals(&weights, rows * k, 1, rows, &lanes, k, &[1])
+            .unwrap();
+        assert_eq!(&sums[..256], &[0; 256]);
+        assert_eq!(&sums[256..], &[1 << 30; 256]);
+    }
+
     #[test]
     fn all_five_modes_selected_and_roundtripped_across_ragged_heights() {
         // 1. All-zero

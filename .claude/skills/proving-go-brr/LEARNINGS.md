@@ -485,3 +485,37 @@ parts of that work into the device path can change which timer
 covers it. Include device sums and the copy in the comparison.
 The four counters together fell from 113.19 to 92.45 CPU-s per
 reply. Concurrent workers keep that sum distinct from wall time.
+
+### Charge packing where it runs
+
+Layer zero on the H100 matched all 1,600 OBPC frames when a warp
+selected and emitted the canonical mode of a 256-row diagonal.
+The GPU operation now includes encoding. Compare the combined
+device_sums, sums_copy and claims_encode counters. A drop in the
+last one alone would mostly reflect moving work between timers.
+Keep the registration digest separate from capture digests. A
+diagnostic variable collision in 2060.1 correctly failed closed.
+
+- A fixed-size OBPC return still needs one extra eight-byte
+  descriptor per position. At the exact raw admission limit, decline
+  packing and let the ordinary plan try. In tests, a live-budget
+  reservation affects every handle to that GPU in the same process.
+
+### 2026-12-13 · Charge the whole publication interval
+
+A final sync of 0.99 s can conceal an earlier wait. On job 2062 arm 2,
+the one-second samples show less than two CPU-seconds of progress
+during the last 23 seconds. Node-wide dirty memory fell by about
+23 GB over that interval. Background fsync joins the timed issuer.
+The data are consistent with a storage bottleneck. They cannot
+attribute Ceph traffic to a process. Compare complete prove clocks
+and retain the worker counters for separate attribution.
+
+### 2026-12-13 · Charge synchronized writes through the end
+
+On the second device-packed session, issuance after the request
+pins took 41.28 s and final synchronization took 25.80 s. On the
+first, the same intervals took 64.19 s and 0.99 s. Ending the
+clock at issuance would exaggerate both the absolute gain and its
+variation. Compare the entire prove clock and show CPU counters
+separately.

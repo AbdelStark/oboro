@@ -21,7 +21,7 @@ struct session {
     CUfunction circle_local, circle_upper, circle_sparse, circle_stage, circle_reverse;
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
-    CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
+    CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow, pack_obpc;
     CUfunction carry_collapse;
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
@@ -219,6 +219,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gemm_diagonals, "oboro_gemm_diagonals_sm90")
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
         && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
+        && checked_function(s, &s->pack_obpc, "oboro_pack_obpc_sm90")
         && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
         && checked_function(s, &s->cc_expand_eq, "oboro_cc_expand_eq_sm90")
         && checked_function(s, &s->cc_eval_m31_cols, "oboro_cc_eval_m31_cols_sm90")
@@ -286,6 +287,7 @@ enum kernel {
     WITNESS_STRIP_LEAVES,
     WITNESS_STRIP_COLUMNS,
     CC_EVAL_M31_POINTS,
+    PACKED_DIAGONALS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -524,6 +526,7 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
+    case PACKED_DIAGONALS:
     case DIAGONALS: {
         // x = K, y = weight rows per plane, z = lanes including the final ones lane.
         // first_index holds the K stride (bits 0-31), the plane count (32-39) and
@@ -543,8 +546,21 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
                 rc = s->launch(s->gemm_diagonals, 1 + (y - 1) / 64, 1 + (width - 1) / 63, 1,
                                128, 1, 1, 0, NULL, args, NULL);
             }
-            return rc;
+            if (rc != CUDA_SUCCESS || op == DIAGONALS) return rc;
+            // Direct i32 only. Rust appends one (pitch, first cell) per position
+            // after the two lane tables. The last output word signals a raw retry.
+            const uint64_t skip = 2ull * width * sizeof(uint64_t);
+            if (y % 256 || sizes[3] <= skip || sizes[3] % 8 ||
+                sizes[2] <= 4 || sizes[2] % 4 || sizes[2] / 4 - 1 > UINT32_MAX)
+                return CUDA_ERROR_INVALID_VALUE;
+            CUdeviceptr positions = b[3] + skip;
+            uint32_t groups = y / 256, cells = sizes[2] / 4 - 1;
+            uint64_t blocks = (sizes[3] - skip) / 8 * groups;
+            if (blocks > cells / 256) return CUDA_ERROR_INVALID_VALUE;
+            void *args[] = { &b[2], &positions, &groups, &cells };
+            return launch(s, s->pack_obpc, (unsigned)blocks, 512, args);
         }
+        if (op == PACKED_DIAGONALS) return CUDA_ERROR_INVALID_VALUE;
         // Wide fallback: b[4] = raw products [z][y], then i64 cells.
         const uint64_t count = sizes[2] / sizeof(int32_t) - 1;
         const uint64_t raw_bytes = ((uint64_t)z * y * sizeof(int32_t) + 7) / 8 * 8;
@@ -987,7 +1003,7 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     // A row chunk of a multi-plane projection is strided in the host
     // registration. Do not copy all intervening rows for every chunk.
     size_t b_chunk = b_bytes, b_pitch = b_bytes, b_copies = 1;
-    if (op == DIAGONALS) {
+    if (op == DIAGONALS || op == PACKED_DIAGONALS) {
         const size_t stride = first_index & 0xffffffffu;
         const unsigned shift = (first_index >> 40) & 0xff;
         b_copies = (first_index >> 32) & 0xff;

@@ -282,10 +282,16 @@ fn missing_device_image_fails_as_unavailable() {
     }
 }
 
+// Admission probes deliberately leave only the raw payload available.
+// All handles to the same GPU in this test process share the HBM budget.
+#[cfg(feature = "cuda")]
+static DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a compiled sm_90a device image and an H100 at ordinal zero"]
 fn h100_kernel_parity() {
+    let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     use oboro_cuda::CudaKernelBackend;
     let gpu = CudaKernelBackend::open(0).expect("an H100 and verified device image are required");
     assert!(gpu.name().contains("H100"), "driver reports {}", gpu.name());
@@ -296,6 +302,7 @@ fn h100_kernel_parity() {
 #[test]
 #[ignore = "requires a compiled sm_90a device image and an H200 at ordinal zero"]
 fn h200_kernel_parity() {
+    let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("an H200 and verified device image are required");
     assert!(gpu.name().contains("H200"), "driver reports {}", gpu.name());
@@ -316,6 +323,7 @@ fn h200_kernel_parity() {
 #[test]
 #[ignore = "requires a compiled device image (sm_90a/sm_100a/sm_120/sm_120a) and matching GPU at ordinal zero"]
 fn cuda_device_kernel_parity() {
+    let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("a supported GPU and matching compiled device image are required");
     assert!(
@@ -338,6 +346,27 @@ fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
 #[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     check_diagonals(gpu);
+    {
+        // Admit exactly the raw call. The extra packed staging space
+        // fits the static device cap but exceeds the remaining budget.
+        let (k, rows) = (16, 256);
+        let weights = vec![0; rows * k];
+        let mut lanes = vec![128; 2 * k];
+        lanes[k..].fill(1);
+        let mut positions = [vec![73]];
+        let raw = lanes.len() + weights.len() + 4 * (rows + 1) + 2 * 8;
+        let arena = gpu.hbm_arena();
+        let _held = arena.reserve(arena.cap_bytes() - raw as u64).unwrap();
+        assert!(!gpu
+            .try_pack_obpc(&weights, rows * k, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [vec![73]]);
+        assert_eq!(
+            gpu.int8_diagonals(&weights, rows * k, 1, rows, &lanes, k, &[1])
+                .unwrap(),
+            vec![0; rows]
+        );
+    }
     for (rows, cols) in [
         (0, 2),
         (1, 1),
@@ -379,6 +408,7 @@ mod circle_merkle;
 #[test]
 #[ignore = "requires a compiled sm_90a device image and an H100 at ordinal zero"]
 fn h100_circle_and_merkle_parity() {
+    let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("an H100 and verified device image are required");
     assert_eq!(gpu.sm(), 90);
@@ -400,6 +430,7 @@ mod direct;
 #[test]
 #[ignore = "requires an H100 and Linux O_DIRECT/io_uring on the temporary filesystem"]
 fn h100_pinned_direct_scatter() {
+    let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0).expect("H100 with verified image required");
     assert!(gpu.name().contains("H100"));
     direct::check_pinned_scatter(&gpu);

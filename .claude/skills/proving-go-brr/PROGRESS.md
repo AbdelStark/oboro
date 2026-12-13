@@ -6,7 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
-| OBPC v3, ten lanes | **22.37** median with grouped host packing, 99.63 GB for five replies | 6.58 time, 1.59 size | [2062, arms 1 and 6](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, ten lanes | **21.91** median with device packing, 99.63 GB for five replies | 6.72 time, 1.59 size | [2062, arms 2 and 5](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -1479,3 +1479,119 @@ Preparation alone ranged from 7.51 to 12.79 s. The data support
 lower CPU work on both runs. Two observations per revision do
 not resolve the effect on elapsed time. Keep preparation and
 durability on the clock for the next comparisons.
+
+### 2026-12-12 · Encode OBPC v3 while the sums are resident
+
+The original five-reply OBPC workers in 2042 arm 1 spent 293.13 of
+874.20 summed phase CPU seconds encoding and a further 131.77 in
+device sums. Eliminating encoding alone would cut those CPU counters
+by 33.53%, a 1.50× ceiling on that sum. This arm failed honest
+verification. It has no valid CO-9 time. The later CPU writer also
+changes the baseline. Compare it directly on identical fresh input.
+
+Test a warp per diagonal for complete 256-row blocks before downloading
+the contractions. Reproduce the entire deterministic v3 selector,
+tie order and bit stream. Keep host framing, SHA-512, raw fallback,
+all size checks and the independent decoder. Do not mix this path with
+the rounding-proof issuer. Predict at least 2× lower encoding time on
+a real first-layer group including block assembly and 10% lower elapsed
+time on a complete real layer. Require zero spills, parity for every
+mode, boundary and tie, and exact byte comparison. A new full-session
+result additionally needs the 53,760-frame pin and all release gates.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Resident encoding on a real public layer
+
+| Probe | CPU writer | Device writer | Status |
+| --- | ---: | ---: | --- |
+| 5,376 groups in request 00 | 33,130 µs | 5,476.5 µs | Independent phase probes |
+| All five requests, layer zero | 12.9682 s | 10.0055 s | Unverified full session |
+
+[Job 2060, steps 0–3](../../../docs/measurements/h100-obpc-device-packing.json)
+beat both phase predictions. Each of four issuances matched 1,600
+claim frames. The grouped worker CPU counters for sums, copying and
+encoding fell from 9.7991 to 4.7509 s. The separate host encode and
+resident-sums probes exclude contractions. The latter spends only
+96 µs in the packing kernel and 2,999 µs downloading data. The next
+experiment should reduce the transfer and test the cost of staging.
+
+#### Predeclared release comparison
+
+Run a balanced sequence on one H100 with ten lanes. Compare the
+corrected public receiver at 2556424 (A), CPU writer and BF16 lane
+table at 24ed795 (B), and resident encoding at 2b613d6 (C). Preserve
+ABCCBA order if inserting a separate transfer experiment at the
+midpoint. The three grouped counters are 55.90% of layer-zero worker
+CPU time at B. Removing them could improve that sum at most 2.27×.
+The actual layer improvement suggests testing for a 10% cut in
+median CO-9 from B to C. CPU time does not measure overlap or
+storage pressure. The prediction is DerivedRoofline with
+measured_hardware_claims_permitted=false.
+
+Use the 53,760-frame OBPC v3 pin from 2057 and 2058. Require all
+five exact vocabulary and token references, fresh openings,
+independent verification, seven rejected mutations and the complete
+device and negative-control suites. Report verification cost
+separately. This public path has no private inference claim.
+
+### 2026-12-12 · Check the fixed-size packing budget under contention
+
+| Revision | Job step | Result |
+| --- | --- | --- |
+| 2d2e431 | 2060.12 | Reproduced an eight-byte admission failure with exactly 5,172 B of HBM budget left |
+| a9fcea3 | 2060.13 | Four grouped device tests and both OBPC probes passed on H100 |
+
+The plan adds one u64 per position even before the separate transfer
+buffer is introduced. If a static or live budget admits only the
+ordinary plan, decline packing before publication. Test that the
+destination is unchanged and the ordinary path succeeds. The test
+suite serializes probes that reserve the same device arena.
+
+Pin **C to a9fcea3** for the predeclared comparison. This supersedes
+2b613d6 for the full release. The layer measurements retain their
+original commits. The scheduling, predictions and rejection
+requirements are unchanged.
+
+### 2026-12-13 · First device-packed session on h100-sxm-1
+
+| Job 2062 | Packing CPU-s per reply | Issuer counters CPU-s per reply | Prove (s) | GPU-s per reply | Verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B, arm 1, 24ed795 | 92.945 | 155.947 | 111.87 | 22.37 | 409.56 |
+| C, arm 2, a9fcea3 | 51.123 | 115.518 | 110.16 | 22.03 | 408.77 |
+
+Charge digit packing, device sums, copies and host encoding together.
+The encoder moves into the device counter. These counters dropped
+45.0% while elapsed proving fell 1.53%. That misses the 10% forecast
+in this direction. Wait for arms 5 and 6 before drawing a conclusion.
+
+C spent 88.20 s registering. The prove clock includes 39.16 s of
+generation, 5.82 s preparing requests and embeddings, 64.19 s after
+the pins and 0.99 s finalizing storage. The sampled maximum was
+67,185 MiB over 40 samples. The 99,632,650,240-byte session passed
+independent verification. All 336 openings were fresh. All 53,760
+claims, 5,115 position results and 163,680 block records matched.
+All seven mutations failed. The 24 generator cases, 171 negative
+controls, seven resident checks and 12 other device tests passed.
+Public BF16 only. The 386.16 bits refer to the interactive bound.
+
+### 2026-12-13 · Repeat device packing in the reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+
+These are medians of two observations per revision in H100 job
+2062. The receiver clock covers all five replies. B and C both
+passed the original claims pin, the position and token checks, all
+seven corruptions and all release tests on both runs. Every one
+of the 336 opening hashes changed from run to run.
+
+The packing counters fell 44.56%, and all timed issuer CPU counters
+fell 25.39%. Those are consistent savings across both orders. The
+prove clock fell 1.71 s in the forward comparison and 2.95 s in
+reverse. The median fell only 2.08%, missing the 10% prediction.
+The preparation interval alone shrank by 4.07 s while the final
+storage wait grew by 6.90 s. These two pairs cannot isolate a
+wall-time gain from device encoding. Retain the CPU result and
+keep the durability barrier in the headline clock.

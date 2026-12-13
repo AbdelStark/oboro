@@ -106,6 +106,7 @@ enum Kernel {
     WitnessStripLeaves = 28,
     WitnessStripColumns = 29,
     CcEvalM31Points = 30,
+    PackedDiagonals = 31,
 }
 
 struct Session {
@@ -372,6 +373,25 @@ impl Driver {
             |_| true,
             table,
             work_bytes,
+        )
+    }
+
+    pub(super) fn packed_diagonals(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        plan: &super::DiagonalPlan,
+        out: &mut [u8],
+        lengths: &mut [usize],
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            lanes,
+            weights,
+            out,
+            (Kernel::PackedDiagonals, plan.shape, plan.packed),
+            |bytes| plan.valid_blocks(bytes, lengths),
+            &plan.table,
+            0,
         )
     }
 
@@ -937,7 +957,7 @@ impl Driver {
             a_bytes
         };
         let b_bytes = std::mem::size_of_val(b);
-        let b_allocation = if matches!(op, Kernel::Diagonals) {
+        let b_allocation = if matches!(op, Kernel::Diagonals | Kernel::PackedDiagonals) {
             // The input is a strided host slice. Only active rows are
             // present on device, packed plane by plane by oboro_hopper_run.
             let stride = first_index as u32 as usize;
