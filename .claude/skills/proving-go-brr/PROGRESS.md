@@ -3445,3 +3445,16 @@ less grouped issue plus open time. Compare both pairings. Job
 2140 priced this host work at 46% of the latter clock. Even a
 17% saving there could cut the combined time by just 7.8%.
 Do not change the default public session or infer a CO-9 gain.
+
+#### Finite cut on the issuer
+
+The [M4 Max comparison](../../../docs/measurements/obpc-grouped-rounding-cpu.json)
+used four single-thread processes in A B B A order. Each timed
+four passes over 256 frames. The median time per pass
+across eight passes per build fell from 2.442 s to
+2.034 s (16.72%). Both orders exceeded 12% (15.83%, 17.29%).
+All 8,184 positions had a positive cut. NC31.8 checks the
+other branch on the last row with finite and overflowing inputs
+of both signs. The public grouping helper now rejects an infinite
+exact result directly. Previously the encoder caught that case
+when it checked every group again. No accepted proof changed.

@@ -1,0 +1,353 @@
+{
+  "schema_version": 1,
+  "kind": "grouped_bf16_issuer_finite_cut",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "threads": 1,
+  "memory_gib": 48,
+  "os": "macOS 26.6.2 arm64",
+  "gpu": null,
+  "job_id": null,
+  "rust": "1.95.0",
+  "plan_commit": "bd29ad2fc83b002f0428d19da01ec981a2d21338",
+  "optimization_plan_commit": "5f5ecd85a8764b45c4dc69bd48b7a20f02b112c7",
+  "baseline_commit": "bd29ad2fc83b002f0428d19da01ec981a2d21338",
+  "commit": "46fbd99d2a1b0844b99367e66d7ab22d73835b39",
+  "reference": "obpc-grouped-blocks-cpu.json",
+  "rustflags": "-C target-cpu=native -C overflow-checks=yes",
+  "features": [
+    "proving"
+  ],
+  "method": [
+    "The same eight complete request 00 traces as in the full_reply population of the reference. Reconstruct each signed diagonal from the canonical OBPC v3 frame and check the BF16 words against the reference pins. Keep the public inputs and signed coefficients in memory.",
+    "Use RegisteredTile::retain_grouped_claims for each production interval. Time just that call for each cohort, including its input and size checks, encoding, allocation, retention and SHA-512. Check returned bytes and retained size after the timer. Sum the 256 calls in one pass.",
+    "For attribution, separately time GroupedDiagonals::new, group, unverified_outputs, packing with the two-byte mask, copying omitted i32 values, and hashing the frame. Sum each of the first five clocks over positions and hash over cohorts. Verify the signed sums by explicit powers of 128 and check the rounded words. The resulting frame must match the production encoder byte for byte.",
+    "The separate attribution pass calls unverified_outputs on both builds. Its first six columns describe the original stages and are never added to production. Only the last column compares the actual issuers.",
+    "Each process loads and checks its own frames, then runs four passes. In passes 0 and 3 time attribution before production on each tile. In 1 and 2 reverse them. Initial profiling used A then B. The comparison used four new processes in order A B B A. Report the median of eight production sums per build and compare per-process medians in opposite orders.",
+    "Clocks exclude contractions, fixture reads, source and proof construction, verifier replay and publication. The two processes per build are the independent repetitions. No estimate of session latency."
+  ],
+  "fixture": {
+    "tiles": 8,
+    "cohorts": 256,
+    "positions": 8184,
+    "words": 31688448,
+    "grouped_bytes": 315107049,
+    "retained_coefficient_bytes": 636460032,
+    "ordered_words_pin": "5c5f0c1836b559a794e159b5a3758e0c19b937c16dd77bff634da08a30e66b58dd3e4716b225a96be45d11b694955596bf56209f49a02a0fe43ba461c0a6dc29",
+    "ordered_obdc_pin": "1a0d67657240a34b817758fb8ff4b16c16733bb3a12f94edf86211aff6e29445b6b1c773ed3c224f10d8083a9452a5d1c3077a650b0dab71b1f71943f13d379e",
+    "rows_by_omitted_prefix": [
+      0,
+      344064,
+      9708032,
+      16089344,
+      5338112,
+      208896,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "clock_columns": [
+    "setup",
+    "group",
+    "endpoints",
+    "pack",
+    "retain",
+    "hash",
+    "production"
+  ],
+  "profile": {
+    "A": {
+      "raw_table_sha512": "d5c3376db5b98fb412bc40287ccba5883bc60a160b2cdea6b09c31b107c0627d742fab54689847f0ca01d43b9dc9b1b9033f35df6b69e22d105d075ebe909956",
+      "clocks_ns": [
+        [
+          234630540,
+          937510181,
+          400539091,
+          294301165,
+          60702587,
+          450668844,
+          2360267424
+        ],
+        [
+          233333879,
+          935478593,
+          401158551,
+          291510890,
+          59918613,
+          464752159,
+          2362832632
+        ],
+        [
+          235386865,
+          943031117,
+          402892939,
+          292477707,
+          60270876,
+          458206458,
+          2384300380
+        ],
+        [
+          236197339,
+          944067431,
+          403673439,
+          295504031,
+          60317839,
+          464258790,
+          2393738669
+        ]
+      ],
+      "production_median_ns": 2373566506.0
+    },
+    "B": {
+      "raw_table_sha512": "c071789c6d5a8d9c00ea594078aea0876d4649fd79200bbdfdd989d21ea905c22777009781a0de516629e98a76dd6b0901df8fd967e7d69d7ab4ddc8df5aefbf",
+      "clocks_ns": [
+        [
+          238494556,
+          952853892,
+          406623614,
+          294714561,
+          60907630,
+          463009081,
+          1979906084
+        ],
+        [
+          236969576,
+          953203545,
+          407282263,
+          293603976,
+          60725509,
+          465878619,
+          1992729047
+        ],
+        [
+          238092373,
+          953830824,
+          407185603,
+          295176527,
+          60900210,
+          478074085,
+          1987709584
+        ],
+        [
+          239816937,
+          956479999,
+          408211634,
+          296502217,
+          61045577,
+          471043211,
+          1990302448
+        ]
+      ],
+      "production_median_ns": 1989006016.0
+    },
+    "baseline_median_ns": {
+      "setup": 235008702.5,
+      "group": 940270649.0,
+      "endpoints": 402025745.0,
+      "pack": 293389436.0,
+      "retain": 60294357.5,
+      "hash": 461232624.0,
+      "production": 2373566506.0
+    },
+    "baseline_median_group_and_check_fraction": 0.56160748
+  },
+  "predictions": {
+    "minimum_original_group_and_check_fraction": 0.5,
+    "minimum_production_time_reduction": 0.12
+  },
+  "comparison": [
+    {
+      "tag": "0A",
+      "raw_table_sha512": "3bf11b9f3da51a9176dccbc6b1988da28288a95c31876b40b5e3c5f73813178d1a879025795a7d152cd19667faafb8f5936f954605a9da1efcbb607dc02ae616",
+      "clocks_ns": [
+        [
+          235366306,
+          948350504,
+          405762923,
+          296931951,
+          61014534,
+          458748324,
+          2403976798
+        ],
+        [
+          235604911,
+          951020110,
+          408389554,
+          293262217,
+          60835341,
+          458385916,
+          2394698500
+        ],
+        [
+          237011289,
+          959932463,
+          410942673,
+          298956763,
+          61552183,
+          461459371,
+          2407451213
+        ],
+        [
+          238091912,
+          959551321,
+          409804558,
+          297701131,
+          61320518,
+          465054035,
+          2423502751
+        ]
+      ],
+      "production_median_ns": 2405714005.5
+    },
+    {
+      "tag": "1B",
+      "raw_table_sha512": "97ff7f593bf1628aca77437ec5885a6ada2323972bf52524076c525f1ab96ce1e72c0b824051d248cff6057f36df65a2cf6e710bb007a89f1783ea8fc15732d3",
+      "clocks_ns": [
+        [
+          240685980,
+          968258017,
+          409375840,
+          297850657,
+          62246338,
+          461539050,
+          2010378746
+        ],
+        [
+          241812382,
+          970403295,
+          412914377,
+          298503995,
+          61921821,
+          465781837,
+          2026691825
+        ],
+        [
+          241479037,
+          973274894,
+          413043529,
+          301380337,
+          62327599,
+          461737751,
+          2035675579
+        ],
+        [
+          243409437,
+          972344227,
+          412945589,
+          298830405,
+          62092856,
+          462200495,
+          2022872621
+        ]
+      ],
+      "production_median_ns": 2024782223.0
+    },
+    {
+      "tag": "2B",
+      "raw_table_sha512": "145349c683430444bae261e9a7c5e9f233a4bfcfa87e9b520079470e4ffd6b4e2f282838fcea7a0eddee172ad447f2afd5b31e60c8ca407ba3027769c888f82c",
+      "clocks_ns": [
+        [
+          242997556,
+          976479768,
+          415612424,
+          307825420,
+          62854281,
+          463503734,
+          2041241824
+        ],
+        [
+          242542905,
+          970717164,
+          415557262,
+          303664628,
+          62170683,
+          467451498,
+          2043004463
+        ],
+        [
+          245059070,
+          973639217,
+          416833639,
+          302270967,
+          62260042,
+          460997716,
+          2035504996
+        ],
+        [
+          243646823,
+          976717595,
+          416530475,
+          303459958,
+          62259676,
+          467200453,
+          2032659083
+        ]
+      ],
+      "production_median_ns": 2038373410.0
+    },
+    {
+      "tag": "3A",
+      "raw_table_sha512": "3a83e7ddc223aa78acc70b66d60fbc3e4e6e69956c2d523e6232e36e719a9e125c360faf6005fce28bd1f80498c8b97cb71235432b53d1a13dd57e364b91b4b2",
+      "clocks_ns": [
+        [
+          240914584,
+          977069593,
+          415702145,
+          299898853,
+          62708140,
+          475454210,
+          2461741925
+        ],
+        [
+          241092788,
+          979120117,
+          418188531,
+          299943000,
+          62293558,
+          470634735,
+          2461283913
+        ],
+        [
+          241366611,
+          978153614,
+          416742845,
+          300956869,
+          62420062,
+          473070572,
+          2469113831
+        ],
+        [
+          241061846,
+          982627622,
+          419736644,
+          300741115,
+          62454510,
+          470449168,
+          2467185367
+        ]
+      ],
+      "production_median_ns": 2464463646.0
+    }
+  ],
+  "production_median_ns": {
+    "A": 2442393332.0,
+    "B": 2034082039.5
+  },
+  "production_time_reduction": 0.16717671,
+  "production_time_reduction_by_order": {
+    "0A_1B": 0.15834458,
+    "3A_2B": 0.1728937
+  }
+}

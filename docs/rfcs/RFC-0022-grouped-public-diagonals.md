@@ -50,6 +50,18 @@ accepted endpoints fit signed i128 because
     |H| + L ≤ 2 · 16,384 · 127² · (128^15 − 1) / 127
             = 127 · 2^15 · (2^105 − 1) < 2^127.
 
+The issuer can certify rounding while choosing c. A failed
+positive cut, even from an overflowing endpoint, only rules
+out that cut. At c = 0 it must round the exact sum on **every**
+row and reject overflow. Merging adjacent diagonals preserves
+H by distributivity and leaves L unchanged. Checking |C| ≤ N
+on every supplied coefficient gives |G| ≤ B by the triangle
+inequality. The singleton bound above covers length one.
+Every accepted extension must pass the full difference span
+on every row. These facts let the issuer skip reconstructing
+the same endpoints from its own sums. The verifier still checks
+all bounds and both endpoints from the received claims.
+
 ## One opening over different schedules
 
 A schedule u is the pair (d, set of starts), in ascending
