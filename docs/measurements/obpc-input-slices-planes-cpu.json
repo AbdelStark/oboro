@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_plane_message",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan Processor",
+  "cpus": 1,
+  "affinity": "6",
+  "gpu": null,
+  "job_id": null,
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "target_cpu": "native",
+  "scope": "Measure one public plane sumcheck message with deterministic synthetic data at three registered shapes. Excludes claims, the subsequent challenged opening, receipt transport and verification. No GPU or end-to-end speed claim.",
+  "hypothesis_commit": "a82102b711a7f43167cd8657f8f6ad6cb3ef33d2",
+  "commit": "4ad3b418911edb8d2fafc1977810f3c96c8cf962",
+  "order": "ABBABAAB",
+  "command": "RUSTFLAGS=\"-C target-cpu=native\" taskset -c 6 cargo test --locked --offline --release -p oboro --lib time_plane_messages -- --ignored --nocapture --test-threads 1",
+  "log_sha256": "34f62c2a363471cb6ba5b7898386c13cf3f50d903409a74ed7cd9e3ad837631d",
+  "method": [
+    "Each shape uses the row split, K and plane count of the corresponding public source. Generate all field limbs, signed weights and padded cells deterministically. Each cell need not be a registered digit. Both paths use the same checked CPU backend and discard the same trailing column padding.",
+    "Warm each path once per shape, then measure microseconds in the given order. A performs a high-row GEMV then weights each low row over the extension. B takes the outer product in (high, low) order and applies one GEMV to the full padded output dimension.",
+    "Compare every evaluation at all 2d minus 1 nodes. Compute SHA-512 on concatenated canonical little-endian evaluations in node order, outside timing. Give each path the median of its four measurements."
+  ],
+  "trials": [
+    {
+      "d": 5,
+      "k": 4096,
+      "high": 16,
+      "low": 64,
+      "rows": 1024,
+      "message_sha512": "f4dbbe2c703f65c036c9bc48b3918ac018297503164bf24770b11d89c33432ecae63088810aca4d02723e46623b46163babc6efc1fc410ef6b778cba6f8bf03b",
+      "elapsed_us": [
+        390969,
+        66551,
+        66700,
+        391533,
+        65910,
+        392784,
+        393678,
+        66221
+      ],
+      "split_median_us": 392158.5,
+      "combined_median_us": 66386,
+      "reduction_pct": 83.072
+    },
+    {
+      "d": 6,
+      "k": 4096,
+      "high": 128,
+      "low": 64,
+      "rows": 8192,
+      "message_sha512": "ec3a118f285e3d8e7571d3568ab9bb758a52f4b0025b00c4ec8d00749e7a2e1097c4d67ca74fe4db58975adf1793a7fb411599d8327ef4249bbcf7618cacb2a9",
+      "elapsed_us": [
+        779969,
+        436870,
+        437043,
+        781834,
+        442151,
+        800872,
+        695065,
+        439901
+      ],
+      "split_median_us": 780901.5,
+      "combined_median_us": 438472,
+      "reduction_pct": 43.851
+    },
+    {
+      "d": 6,
+      "k": 14336,
+      "high": 128,
+      "low": 16,
+      "rows": 2048,
+      "message_sha512": "7c1c562c492802e17b71e91cfc8be16ab1b24a00a5e2210c1035c7b1290d6f509d52fe9e03041c7a5b2d209fcebc11552a0efafd04e0f0a9ad8bdb84081d2daf",
+      "elapsed_us": [
+        757847,
+        522340,
+        523970,
+        760905,
+        524896,
+        758593,
+        757474,
+        525389
+      ],
+      "split_median_us": 758220,
+      "combined_median_us": 524433,
+      "reduction_pct": 30.834
+    }
+  ],
+  "checks": {
+    "max_byte_limb_magnitude": 267386880,
+    "exact_small_shapes": 40,
+    "maximum_length_case": 8192,
+    "whole_proof_comparison": {
+      "host": "Apple M4 Max",
+      "compiler": "1.95.0",
+      "origin": "round_trip_public_frames_with_mixed_schedules with deterministic test salts. Run the same fixture against the parent and candidate opening implementations. Concatenate complete OBXO frames in increasing plane count, single reply before two replies.",
+      "planes": [
+        1,
+        3,
+        7,
+        8
+      ],
+      "frames": 8,
+      "bytes": 60600,
+      "byte_identical": true,
+      "sha512": "6917c0e6e1833bd1cdb410c60104ee0b98517710dd2169c375fff9c78cb996cf96f3b78fcaaea588be082b10b27c909bb158a3464420ba9a2554b4fc38217bfe"
+    },
+    "negative_control": "nc30_12 verifies a fresh proof at a row-swapped registration, then rejects it at the original registration. Its input, local enclosure checks and registered norm vectors all agree.",
+    "mutation_test": "Reversing the outer product arguments in a disposable copy failed the split-coordinate comparison and the whole-proof round trip."
+  }
+}

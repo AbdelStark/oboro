@@ -602,3 +602,215 @@ include other processes and the sampler omits Ceph block I/O.
 Use a controlled change to bytes written or the writeback schedule
 to test causation. The final explicit synchronization timer covers
 only a part of that interval.
+
+### 2026-12-13 · Scope of exact public slice schedules
+
+A zero row forces L = 0 for a common symmetric enclosure. Underflow
+does not help because −0 and +0 are observably different. Separately,
+an honest coefficient may fit HALF_M31 while the bound on its
+difference from the asserted integer does not. Reject an unsupported
+schedule explicitly. Bind the single global position index across
+all cohorts and replies before reducing any accepted claims.
+
+### 2026-12-13 · Test the last step of a sumcheck forgery
+
+A changed G with the same sum passes the first verifier equation.
+Recompute the challenge after the change and let the sender generate
+a valid proof at the resulting point using the real matrix. Require
+the verifier to derive its value from G and reject the proof. Testing
+a stale proof alone could hide a missing final-value check.
+
+### 2026-12-13 · Keep the original diagonals as a mode of the same proof
+
+The factor at plane i and group g can be the original activation
+digit at g − i or zero outside the input grid. This reduces the
+complete convolution with exactly the same plane sumcheck. The
+maximum group count is 15. The wide accumulator remains necessary
+even though the window of accepted balanced shifts fits in i128.
+
+### Check the restored size independently
+
+All 10,752 oracle schedules fit in 55,234 bytes and shared 1,947
+weight-plane triples. The largest encoded OBPX frame in the sample
+used 2,127,958 bytes. The cap must also cover the restored row-major
+i32 matrices, the schedules and the header. Check this before
+allocating each matrix, including the complete-diagonal path.
+
+### Keep the registry and catalog pins distinct
+
+An all-zero weight-plane triple obeys the local norm inequalities
+even when the registered row has nonzero digits. The registrar
+must recompute the norms. Check the trusted catalog digest even
+after checking the prior registry digest and the triple bounds.
+
+### Bound a complete fold of the public factors
+
+There are at most 5 × 32 × 32 × 15 = 76,800 positions times groups
+in one tile. Even a signed −32,768 times a full field limb has
+magnitude below 2^46. Summing these products limb by limb in i64
+before reduction is exact. A regression checks both signed extremes
+against field arithmetic over the maximum count.
+
+### An exact fit is valid for OBPX
+
+The OBPC encoder stops once the packed length reaches the raw size.
+It takes an exclusive stop value. A caller with no raw retry and
+a 32 MiB inclusive cap must pass cap + 1 and still check the final
+length. A Raw26 block with two rows exercises equality on the wire
+and restored budgets simultaneously.
+
+### Keep the proof denominator explicit
+
+On one 32-position prefill group the opening alone occupied roughly
+4–8 MB per tile. The same source can cover up to 5,120 positions
+in one joint proof. Count the number of openings actually issued.
+Never multiply a single group's total receipt size by the number
+of groups when an opening covers the full session.
+
+### Selection must be separate from acceptance
+
+Nested lattices make the absolute distance to a multiple of 2^b
+nondecreasing in b, including ties. All three norm bounds inherit
+that property. Search them with integer comparisons. A candidate
+that misses the desired rounding cell can require a second
+contraction. Never report only the products in the final frame.
+
+### Separate the decision to use complete diagonals from a second pass
+
+The zero-width mode identifies the final representation. Count
+extra contractions by summing attempts minus one. Pass --selected
+to both the proof writer and reader when replaying the selector's
+results. The original replay directory contains only oracle frames.
+
+### 2026-12-13 · Count each attempt and each opening
+
+On 326 held-out tiles, the public selector cut frame bytes by 33.475%
+with 1.198% rework. The unit is a position within a tile. A retry
+affects every output row there. Count all attempted byte products.
+The number of published complete schedules alone cannot tell how
+many retries occurred. Include the opening at the same grouping as
+the intended application before predicting a wire reduction.
+
+### 2026-12-13 · Distinguish the two row contractions
+
+The plane message needs the full high and low output weight for
+each row. The subsequent authenticated opening uses a different
+row vector that depends on the plane challenge. Combining the
+output coordinates only in the first contraction preserves all
+eight fixed test proofs.
+
+### 2026-12-13 · Keep integer nodes distinct from the transcript point
+
+Lagrange coefficients evaluated at integer nodes belong to M31.
+The random point generally requires Ext16. Testing equality to the
+embedded first limb before scaling handles both cases, even when
+the only nonzero limb is the last one.
+
+### 2026-12-13 · Compare the opening and frame together
+
+For one 32-position group on each of 336 tiles, oracle-sized frames
+shrank 38.24%. The original openings accounted for 78.22% of the
+combined bytes. After adding one real opening per frame the saving
+was 8.34%. Reuse one opening across genuinely distinct positions
+to study amortization. Check each group against the old session,
+including the final short group, before using that comparison.
+
+### 2026-12-13 · Size the norm sum using its own terms
+
+The signed quotient can span 105 bits. A group digit is at most
+32,768 in magnitude. At K ≤ 16,384 its L1 and squared sums are
+at most 2^29 and 2^44. Summing magnitudes in u64 over contiguous
+groups and widening before the plane bound cut plan time by 53%
+on eight CPU samples. Residuals can still need 128 bits. The two
+experiments dropping the carry or the last quotient check both
+failed.
+
+### 2026-12-13 · Keep the padding separate until the first live group
+
+If H = 2^p q and a balanced digit has width b > p, extract a
+width b − p digit d of q. The required digit is 2^p d, and
+the carry of q is already the correct carry of H. A wholly
+padded group leaves q intact. This keeps the quotient below
+2^56 across all supported BF16 grids without changing the
+128-bit residual bound.
+
+### 2026-12-13 · Retain neighboring timers
+
+Blocking a public input fold into 256 rows increased the time
+in an unchanged call immediately before it. The direct fold
+regressed too. Compare the whole operation, individual counters
+and the other proof path within each executable. Report both
+the checked and ordinary release configurations explicitly.
+
+### Authenticate the comparison at its measured granularity
+
+Matching the overall 53,760-frame root needs every group digest.
+For a subset, retain the 160 ordered group digests and the ordered
+member names and digests for every selected group. Recompute the
+root, then verify every selected group against that root before
+checking its frames. Job 2073 recovered this inventory from 161
+original USTAR parts after the timing trials. The 256 regenerated
+diagonal frames matched across all group indices. Salts in the
+standalone experiments are fresh, so compare those openings by
+verification.
+
+### Account for signed byte conversions and retries separately
+
+A shared unit lane gives the row sum of the signed weight
+digits. Subtract 128 times that sum only for a signed input
+byte, including a signed high byte. The low byte of a wide
+digit stays unsigned. At K = 16,384, a corrected 16-bit product
+may exceed i32 before the other planes cancel it. Reassemble
+in i64 and convert only the final claim. All signed 16-bit
+patterns, including the minimum, passed a scalar comparison.
+
+A proposed schedule can use two more bytes than its exact
+fallback even at the same group count. In the two-row K = 16,384
+test the proposal needs 36 restored bytes, the exact fallback
+needs 34 and the transmitted frame uses 20. Both positions
+together show why refunding only the current schedule can still
+overcharge a later one. Keep bounded scratch separate and check
+the restored and encoded bytes on the frame that actually ships.
+
+### 2026-12-13 · Sharing weight arguments
+
+On request 00 across eight tiles, grouping eight frames removed
+1,593 plane calls and the same number of unit lanes. All 187,445
+data lanes remained. Weight arguments fell by 83.09%, total
+arguments and results by 75.90%. Peak argument and result bytes
+in one call more than doubled. Budget for that peak in addition
+to the public factors and any backend scratch. Keep each frame's
+restored and transmitted byte limits independent of its neighbors.
+
+### 2026-12-13 · Cache candidate digits without narrowing the carry
+
+Across the eight tiles the two most common widths, 16 and 12,
+account for 24,113 of 29,137 proposed groups. Probing those
+first shortens the search. Low 16 bits suffice to evaluate a
+candidate. An all-zero low word does not mean the quotient is
+zero. Keep every significant high bit through the carry. The
+squared residual must scale by twice the shift before taking
+the integer square root. Mutating each of these rules broke the
+independent reference or NC30_18.
+
+In the release comparison the 8,184 selected plans now take
+1.13 s to construct, close to the 1.26 s to choose schedules.
+Factor construction has become a substantial fraction of this
+particular probe. Its cost still excludes products, checking
+the output endpoints, writing frames and opening the source.
+
+### 2026-12-13 · Separate API time from the cost of the proof
+
+In H100 job 2095 the grouped calls spent 2.17 s in the byte
+backend. Removing duplicate plan checks saved 2.60 s outside
+that backend. A faster kernel alone cannot recover that much.
+The two policies agreed byte for byte even on the final retry.
+For a five-row example the packed frame fits under 140 bytes,
+but its schedule and restored claims require 141 bytes. The
+new control fails if either caller omits a charge. An altered
+last digit passes rounding and fails the authenticated opening.
+
+The M4 CPU runs used a single issuer process at a time. Its
+reference GEMM may spawn up to 16 workers. Worker counts were
+not recorded. Report those runs separately from the serial
+schedule probe and from the H100 with 15 CPUs in its affinity.

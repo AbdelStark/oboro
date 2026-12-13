@@ -1850,6 +1850,822 @@ sampling using less than two additional CPU-seconds in the job cgroup.
 Next target the 97.34 GB of claims that every release writes
 once and its receiver reads twice.
 
+### 2026-12-13 · Test an opening for public input slices
+
+Job 2062 published 97,336,999,638 bytes of OBPC claim bodies and
+headers in each of the first three sessions. The first layer of
+request zero saved 41.86% of its body bytes in an
+[offline experiment](https://github.com/AbdelStark/oboro/blob/7778826630dfca21cd23eb7c4851da09e5378f9d/docs/measurements/obpc-input-slices-cpu.json).
+These new claims cannot be checked by the existing diagonal fold.
+
+Test whether one univariate sumcheck can still reduce all of a tile's
+position-specific slices to one opening of its unchanged registered
+source. Limit the experiment to eight weight planes, eight input
+planes and eight balanced groups. Predict at most 960 extra bytes per
+tile for the sumcheck, no increase in the conservative interactive
+error, and no loss of exactness at BF16 ties. Count the authenticated
+weight summaries and position schedules separately.
+
+Write down the binding order and integer bounds first. Test a real
+opening against a forged claim, a digest substitution, a truncated
+schedule and a changed sumcheck message. Do not enable a production
+decoder or count a speedup until the full release gates are met.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the arithmetic before exposing an opening
+
+Review of [OBORO-RFC-0021](../../../docs/rfcs/RFC-0021-public-input-slices.md)
+caught a field mismatch. The public BF16 statement now binds its own
+tag and keeps the existing Ext16 PCS header. No transcript check
+changed. The review also supplied a finite input with no admissible
+schedule. Test it explicitly. An issuer must preflight the complete
+session and can choose the existing format before issuance.
+
+All nine arithmetic tests passed on Rust 1.80 and 1.95. The SDK
+negative control nc30_1 rejects a modular alias, a missing quotient
+and a midpoint that changes at the very last bit. It passed in both
+the default and the verifier-only builds. A deterministic sweep of
+336 tile schedules checked every accepted endpoint against direct
+BF16 dots. The results are still provisional without an opening.
+No wire reader, serving mode or benchmark changed.
+
+### 2026-12-13 · Exercise the plane sumcheck against a real opening
+
+| Test-only CPU fixture | Outcome |
+| --- | --- |
+| 1, 3 and 8 planes, five outputs, K = 7 | All exact BF16 bits and registered openings matched |
+| First claim of two replies shifted by +1 and −1 | Same rounded outputs, fresh opening rejected |
+| G changed by +1 and −1 | Same sum, fresh opening rejected |
+| Norm pin, last context, position order, group count, terminal value | Each mutation rejected |
+
+The typed fixture uses a separate domain and deterministic test salts.
+It binds all four positions before sampling, interpolates G, and gives
+a dishonest sender a real opening for the true value at its chosen
+point. The verifier knows no raw weight words. The largest message
+contained 15 Ext16 words (960 bytes), as predicted. All 175 default
+plus SIMD negative controls passed. The new cases passed on Rust 1.80.
+No release format or performance claim follows from this test.
+
+Next, give unsupported positions a deterministic exact-diagonal mode
+**inside the same reduction**. For grids up to eight planes this adds
+at most seven to the algebraic degree and retains one registered
+opening. Require it to handle the 14,336-column counterexample
+exactly and reject mixed-mode substitutions. This could eliminate the
+need to select every schedule before starting the first prefill group.
+
+### 2026-12-13 · Check complete diagonals and slices together
+
+Complete diagonals reproduced all nine rows of the 14,336-column
+case, including exact positive zero. The test uses all 15 diagonals,
+so the highest shift is 98. Reuse the wide diagonal accumulator.
+
+The mixed proof still needs one opening. The worst-case algebraic
+degree rose from 35 to 42 as predicted. At 336 tiles this term is
+below 2^-482 over Ext16. The sumcheck size did not change.
+In nc30_5 the two representations both have seven coefficients.
+The alternative claims pass local decoding and integer bounds,
+then fail the sumcheck. A changed cut on a complete group also fails.
+All nine arithmetic tests and the five nc30 cases passed locally.
+
+Next, replay the selected schedules on the 225-slot prefill sample
+using the checked implementation. Compare each endpoint and price
+the schedules, norm catalog and proof overhead independently. The
+protocol remains a CPU experiment. No production decoder has changed.
+
+### 2026-12-13 · Break the plane challenge order deliberately
+
+An adaptive degree-four correction (T−r)T(T−1)(T−2) keeps both the
+sum on three nodes and the old evaluation. In a separate test copy
+with the squeeze moved before absorption, nc30_6 failed at the
+challenge equality assertion. The original implementation changed
+the point and rejected a new opening made for the true evaluation.
+All six nc30 controls passed. Review cleared 8041dc8 for the CPU
+prototype and suggested this added test. The additional round's
+noninteractive security analysis remains open.
+
+### 2026-12-13 · Admit the proposed frames only inside the experiment
+
+The typed proof exercises the reduction. It cannot catch a decoder
+that forgets a header, accepts noncanonical fields or treats an
+issuer-supplied norm catalog as registration. Test an isolated
+OBNX / OBPX / OBXO receiver next. Bind its catalog to the registered
+source and validate a full compact Policy 3 opening. Keep this
+work outside existing session dispatch and confidential inference.
+
+Predict identical output hashes on the 336 frames of the prefill
+fixture and rejection of changed trusted pins, out-of-budget
+encodings, mode swaps, reordered claims and opening tampering.
+An additional 2d−1 Ext16 values per tile cost at most 322,560 bytes
+over 336 tiles with d ≤ 8. This is a byte bound on the new messages.
+No production speed or noninteractive soundness claim follows.
+
+### 2026-12-13 · Reconstruct the proposed frames on the registered weights
+
+The [checked replay](../../../docs/measurements/obpc-input-slices-checked-cpu.json)
+used the oracle's 10,752 schedules and authenticated tensor hashes.
+Splitting signed input digits into byte products reproduced all
+48,144,384 words and every measured matrix size. We also exercised
+each of the 65,536 signed digits individually and at K = 16,384.
+
+| Component | Bytes |
+| --- | ---: |
+| Original 336 OBPC frames | 612,944,170 |
+| Sliced matrices | 378,486,797 |
+| Schedules | 55,234 |
+| Frame headers | 5,376 |
+| Combined 336 OBPX frames | 378,547,407 |
+| OBNX catalog, once per registry | 17,603 |
+
+The 38.241% frame reduction excludes the recursive proof. The
+additional 3,558 Ext16 evaluations would occupy 227,712 bytes
+across the 336 tiles. This last number is an analytical count.
+The replay created claims only, with no opening or GPU timing.
+
+### 2026-12-13 · Check the experimental receiver without checkpoint access
+
+The verifier-only reader accepted all 336 catalog entries, matched
+the original streaming reader on all 48,144,384 words and rejected
+672 cross-format substitutions. The output digest matched the
+separate byte-product computation. No opening was provided to this
+reader. These words are provisional.
+
+The batch-limit negative control failed on the first implementation.
+A zero caller limit still admitted one position. The reader and
+writer now take the smaller of 32 and the caller limit. Seven nc30
+controls passed in the full build and both applicable cases passed
+with verifier-only. Next bind the frames to the plane sumcheck and
+an actual recursive opening.
+
+### 2026-12-13 · Authenticate the experimental wire reduction
+
+One real Policy 3 recursive opening checked the emitted OBXO frame
+with d = 1, 3, 7 and 8, for one and two replies. A separate cohort
+mixed three balanced positions and one complete position. These
+fixtures test the opening in isolation. The model receiver still
+does not dispatch this protocol.
+
+All nine nc30 controls passed. They include opposite unit shifts
+with unchanged BF16 outputs, moving the boundary between two
+replies, changing an input sign without changing its grid and
+altering G outside its summed nodes. Check the plane round and
+the recursive blocks against one count budget. Charge all message
+bytes before allocating the recursive proof. The full Linux suite
+passed at f13435e before this library change.
+
+Next, re-register representative checkpoint tiles with fresh salts
+and compare both openings against their frozen 32-position frames.
+Measure both complete public artifacts on the CPU, separately from
+registration and the selection oracle. Predict at least 20% fewer
+combined bytes on a gate projection after adding openings to the
+claims. Small key tiles could save less because of fixed proof
+costs. A paired public CPU check cannot establish a CO-9 gain.
+
+### 2026-12-13 · Admit an exact-fit frame
+
+Independent review found a mismatch at the inclusive limit. Two
+honest −29,130,625 coefficients occupy eight bytes both as Raw26
+and as restored i32. At a 27-byte cap the writer rejected the
+frame with OBR-WIRE-009 and the reader accepted it. The nc30_10
+regression now accepts 27 and rejects 26 on both paths. Only the
+OBPX call translates its inclusive limit to the codec's exclusive
+stop. The original strict-shorter rule for OBPC is intact.
+
+Review also confirmed the padded arithmetic and integer limits.
+Rust 1.80 treated a constant used only in an anonymous assertion
+as unused. Check the same 15-group limit at the accumulation site.
+All ten nc30 controls passed on 1.80 and 1.95.
+
+### 2026-12-13 · Check the actual openings on four public tiles
+
+Re-enroll K, Gate and Down in layer zero and the short final output
+tile with fresh salted roots. Open each original and sliced frame
+under the same new source. A separate verifier-only binary reproduced
+all 532,480 output words in the archived reports and rejected 24 of
+24 substitutions or changes across the four pairs.
+
+The gate projection saved 11.638% including the opening, below the
+20% prediction. Across all four pairs, claims plus openings shrank
+from 33,512,423 to 30,527,637 bytes (8.907%). These are standalone
+proofs over 32 positions. Their fixed cost dominates. The full
+session would share a single opening across all 5,115 positions.
+The new issuer also reads the claims again and folds the source
+twice. The unpaired CPU clocks do not show a speed win.
+
+Now complete the same differential on the other 332 tiles. Expect
+7–12% fewer bytes including standalone openings, with unchanged
+word digests on all 336 tiles. This tests complete tile proofs,
+not the assembled session. Retain the five-request performance
+gate before any proposal to change the served format.
+
+### 2026-12-13 · Avoid computing the full dot to choose a schedule
+
+The oracle uses exact dots to choose a cut, then multiplies the
+weights again. A practical issuer must select a schedule before
+any weight contraction. Use only activation words, shape and the
+registered plane norms. Estimate a target for L from the product
+of the input and weight L2 norms, divided by sqrt(K), the number
+of live rows and a power of two. Use exact integer comparisons.
+Calibrate the power on the first ten tiles of layer zero only.
+Try the largest width with group bound at most half of HALF_M31.
+Both searches are monotone in absolute nearest-lattice distance.
+
+Check the resulting claims and both endpoints before publication.
+On ambiguity or an unsupported schedule, choose complete diagonals
+and charge the full retry work. No estimate affects acceptance.
+Predict at least 25% less claim data including schedules, with at
+most 5% complete-diagonal retries over the other 326 prefill tiles.
+A high retry rate or a net increase in accumulated byte-limb work
+would count against this design. No GPU timing prediction.
+
+### 2026-12-13 · Freeze the CPU selector before the remaining tiles
+
+On the ten calibration tiles at layer zero, 18, 19 and 20 margin
+bits proposed a cut above the exact-dot oracle 18, seven and four
+times respectively out of 320. Use **19 bits** as the first setting
+inside a 3% calibration budget. Freeze the same value at all other
+layers and the output head. Overshooting a sufficient oracle test
+does not by itself mean ambiguous rounding. Always run the exact
+endpoint check and fall back before publication when necessary.
+
+### 2026-12-13 · Check the selector on its calibration layer
+
+Layer zero used 11,894,761 bytes including frame headers and schedules
+against 19,118,803 originally. Six of 320 proposals needed complete
+diagonals. All six retried before publication. Seven proposals
+exceeded the oracle cut as predicted. Charging both attempts left
+88.669% of the original byte products. All 1,376,256 BF16 words
+matched the archived reference.
+
+The new cancellation control forces a positive cut, zero claims and
+a nonzero residual bound. The endpoint test rejects the provisional
+zero. An explicit complete frame reproduces the exact dot. All
+eleven nc30 controls passed and the arithmetic tests passed on
+Rust 1.80 and 1.95. Keep 19 margin bits for the other 326 tiles.
+
+### 2026-12-13 · Separate complete selection from rework
+
+Review identified two measurement ambiguities. A direct choice of
+complete diagonals has one attempt. A failed balanced candidate
+followed by complete diagonals has two. Record the final mode and
+attempt count separately. The byte-product counter already charges
+all attempts. Twelve arithmetic tests passed on Rust 1.80 and 1.95,
+including the eight-plane, K = 16,384 direct-choice example.
+
+The proof and reader scripts now take --selected to use the new
+frames. Without that switch they still exercise the oracle frames.
+Keep the measurements separate. Recheck the verifier-only word
+hash across all selected frames. For proof sampling include the
+four prior shapes and any layer-zero tile that needed a second
+contraction.
+
+### 2026-12-13 · Check the frozen schedule selector on the other 326 tiles
+
+| Sample | Choices | Second contractions | OBPC bytes | OBPX bytes | Saved | Charged products vs dense |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Layer zero | 320 | 6 | 19,118,803 | 11,894,761 | 37.785% | 88.669% |
+| Remaining layers and head | 10,432 | 125 | 593,825,367 | 395,041,647 | 33.475% | 92.270% |
+| All public prefill tiles | 10,752 | 131 | 612,944,170 | 406,936,408 | 33.610% | 92.153% |
+
+All three thresholds passed. The second-contraction rate on the
+held-out tiles was 1.198%. Both attempts count. No position went
+directly to complete diagonals. All 48,144,384 words matched with
+the verifier-only reader. Both wrong-format substitutions failed
+on all 336 tiles.
+
+The eight preselected or retrying tile pairs cover 958,464 words.
+Including one standalone opening per frame reduced the total from
+63,818,838 to 59,095,669 bytes, 7.401%. Their 48 mutations failed.
+A second verifier-only pass with no model directory confirmed the
+pairs. The [CPU record](../../../docs/measurements/obpc-input-slices-selector-cpu.json)
+separates this sample from the earlier oracle schedules. All eleven
+Linux checks passed on d88b68c in 750 s.
+
+The selector worked on these 32 prefill positions. The next question
+is whether the proof cost can be amortized over many groups under a
+single anchor. Do not extrapolate these data to decode, private
+inference or the full prover clock.
+
+### 2026-12-13 · Fold both output coordinates in the plane message
+
+The sampled public anchors split each plane into 16 or 64 low
+rows per high row. The issuer first runs a high-row GEMV and then
+combines every returned low row over the extension field. For the
+8192 by 4096 tile with six planes that costs 1,572,864 full
+extension multiplications and 96 MiB of returned field elements.
+Removing that term alone leaves the matrix scan and the second,
+challenged GEMV for the opening. The latter must retain its row
+and column layout.
+
+Use the existing checked backend with the tensor product of the
+high and low weights in physical row order. The new reduction
+length is at most 8,192. Compare every coordinate to the split
+method on padded shapes, full signed bytes and non-base weights.
+Check a deliberate row permutation and require rejection. Do not
+change the transcript, interpolation points or proof format.
+
+Predict at least 20% lower plane-message time on an isolated EPYC
+core for each of the 1024 by 4096, 8192 by 4096 and 2048 by 14336
+shapes, including the GEMV and extrapolation. Use the registered
+dimensions with deterministic synthetic field and weight data.
+Time the same computations in ABBA order with matching output
+digests. Report this as a CPU diagnostic only.
+
+### 2026-12-13 · Check the plane index order
+
+Forty small shapes and an 8192-row boundary case reproduce the
+original split-coordinate messages exactly. Control nc30_12
+exchanges rows (high 0, low 1) and (high 1, low 0). The modified
+matrix preserves every registered norm and admits its own proof.
+The original receiver rejects that proof even though the reread
+words are precisely the swapped outputs.
+
+The independent selector rerun at 3f93b07 reproduced all 336
+frames, both norm files, two tables and both schedules after
+normalizing the renamed header. All 342 files matched. No change
+to the selection rule or transcript.
+
+### 2026-12-13 · Contract the physical rows in one pass
+
+| Logical rows × K | Original message | Combined rows | Change |
+| --- | ---: | ---: | ---: |
+| 1,024 × 4,096 | 392.159 ms | 66.386 ms | −83.07% |
+| 8,192 × 4,096 | 780.902 ms | 438.472 ms | −43.85% |
+| 2,048 × 14,336 | 758.220 ms | 524.433 ms | −30.83% |
+
+All three exceeded the 20% forecast on one EPYC logical CPU.
+The [record](../../../docs/measurements/obpc-input-slices-planes-cpu.json)
+uses synthetic field vectors and signed bytes. The narrower matrix
+benefited most. It had the same number of low rows as the largest
+matrix and less weight data to read. The full opening still requires
+another GEMV after the plane challenge.
+
+Independent review cleared the ordering and bounds. All 60,600
+bytes in eight small deterministic proof fixtures matched the parent.
+Reversing the high and low coordinates in a disposable build failed
+both the plane comparison and the proof round trip. Linux workspace
+Clippy passed. No device result or full-session extrapolation.
+
+### 2026-12-13 · Use the base field for the integer interpolation nodes
+
+For six planes the issuer evaluates five off-grid nodes. Each
+coordinate of the two input tables currently costs sixty full
+extension multiplications across those nodes. The coefficients
+at the integer nodes are in M31. The random plane point generally
+has nonzero extension limbs, so check exact field membership before
+scaling by a single limb. Keep full extension multiplication for
+the general case.
+
+On the same isolated EPYC core predict at least a 10% reduction
+in message time on the K = 14,336 tile and on the 1,024-row tile
+relative to the combined GEMV. Require identical messages, all eight
+proof vectors and a regression that exercises nonzero high limbs.
+The largest matrix may still be dominated by its 192 MiB of
+live weight planes. CPU diagnostic only.
+
+### 2026-12-13 · Check the base-field interpolation shortcut
+
+| Shape | Full extension | Checked scaling | Reduction |
+| --- | ---: | ---: | ---: |
+| 1,024 × 4,096 | 65.359 ms | 43.627 ms | 33.25% |
+| 8,192 × 4,096 | 435.929 ms | 403.326 ms | 7.48% |
+| 2,048 × 14,336 | 541.964 ms | 430.611 ms | 20.55% |
+
+The [isolated CPU trial](../../../docs/measurements/obpc-input-slices-interpolation-cpu.json)
+cleared both 10% forecasts. The largest matrix gained less, as
+expected. All three SHA-512 digests matched the split implementation
+and the 60,600 proof bytes stayed identical. Independent review
+cleared the exact membership test and the new high-limb coverage.
+In a disposable copy, unconditionally using the first limb broke
+interpolation and the proof round trip.
+
+For the next full comparison count one opening across multiple
+groups of distinct activations. Repeating a frame to dilute a
+large opening would misrepresent the workload.
+
+### 2026-12-13 · Check one opening across a complete reply for eight tiles
+
+Use all 1,023 distinct positions from frozen request 00. Select the
+first tile at slots 0, 1, 3, 4, 6, 140 and 146 plus the last tile of
+the output head at offset 122880. These span the seven available
+activation captures. Slot 1 shares the layer input of slot 0. Check
+the slot-specific widths, the first 32 inputs and the SHA-512 digests
+of every regenerated OBPC frame against the original session.
+
+Keep the selector frozen at 19 bits. Include every retry, every
+schedule, the last 31-position group and one fresh standalone
+opening per tile across all 32 groups. Compare the ordered words
+in an independent verifier-only process. Reject a changed late
+frame, changed request context, moved group boundary, swapped
+groups, wrong proof format and checks on the two opening ends.
+
+If the original 7.4% sample saving was diluted by the standalone
+opening, these eight pairs should now save at least 25% of frame
+plus opening bytes. Predict at most 5% second contractions and no
+net increase in byte products on decode positions alone as well.
+This CPU experiment omits the rest of the model. It cannot certify
+a session, speed, privacy or a new soundness level.
+
+### 2026-12-13 · Check both public openings on all 336 prefill tiles
+
+| Sample | OBPC plus OBPO bytes | OBPX plus OBXO bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| Four pilot tiles | 33,512,423 | 30,527,637 | 8.91% |
+| Remaining 332 | 2,781,094,938 | 2,549,420,680 | 8.33% |
+| All 336 | 2,814,607,361 | 2,579,948,317 | 8.34% |
+
+Every tile shrank in the [paired opening experiment](../../../docs/measurements/obpc-input-slices-openings-cpu.json).
+The remaining tiles fell inside the 7–12% forecast. Each verifier
+checked all 48,144,384 words and rejected six substitutions or
+mutations per pair. A second verifier-only build at a8f959f
+repeated the 336 checks without access to the checkpoint. All
+eleven Linux steps passed, including Rust 1.80.
+
+The oracle schedule uses exact outputs to size slices. Each
+standalone opening covers just 32 prefill positions. The next
+comparison uses the input-only selector over distinct groups to
+measure how the result changes with the number of positions.
+These are public CPU byte counts. The production session and the
+noninteractive security analysis remain open.
+
+### 2026-12-13 · Reduce the cost of checking public balanced digits
+
+A disposable instrumented verifier at a8f959f spent 5.27 s of
+9.55 s preparing the factors for eight stored 1,023-position
+proofs. Folding factors cost another 1.64 s. The two widest
+activation streams each spent about 1.53 s in the schedule
+check. Deleting all schedule work would save at most 55% on
+this sample. The older diagonal check took 4.22 s. These
+single-pass CPU diagnostics guide the experiment. Confirmation
+against all original frame hashes is still pending.
+
+For the balanced digits separate the large signed quotient
+from its small group norms. Compute each carry by shifting a
+biased quotient. Scan contiguous signed 16-bit digits with
+64-bit norm sums. Keep the 128-bit remainder bounds and reject
+every incomplete quotient. Avoid a remainder scan when the cut
+is below the weight plane. Require equality to the original
+splitter at every supported width and cut, including carries,
+ties and extremes. Pin both honest output hashes and the
+rejections on the old proof bytes.
+
+Predict at least 30% less plan time and 15% less elapsed
+verification across the eight tiles. Compare the same verifier-only
+build settings and stored proofs in both orders. There is no
+change to the proof, transcript, issuer policy or security budget.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the same public proofs in alternating order
+
+| Eight public tile proofs | a8f959f | 0b680d3 | Time reduction |
+| --- | ---: | ---: | ---: |
+| Slice plan, instrumented | 5.210 s | 2.448 s | 53.01% |
+| Sliced verifier, uninstrumented | 9.894 s | 6.928 s | 29.98% |
+| Unchanged diagonal verifier, same processes | 4.395 s | 4.376 s | 0.44% |
+
+[The CPU trials](../../../docs/measurements/obpc-input-slices-digit-norms-cpu.json)
+used the same eight standalone proof pairs, 1,023 positions per
+tile. Both targets held and every tile improved. The sliced path
+still costs more to verify than the diagonal path. These timings
+exclude the surrounding graph. Recheck all original frame hashes
+before drawing conclusions about the complete archived reply.
+
+The verifier-only build checked all 352 stored pairs, including
+the other two first-group experiments. All word hashes and
+expected rejections matched. Both the precise signed-boundary
+test and the wide scalar comparison caught their respective
+mutants. The eleven Linux checks passed on 0b680d3.
+
+The eight-tile harness splits one reply into two to test reply
+binding. Separately, NC30_14 moves a real position between two
+cohorts of the same four-position test reply. Each grouping
+verifies with its own proof, and the old proof fails after the
+move. Independent review cleared the change and both controls.
+
+### 2026-12-13 · Defer zero bits in the signed quotient
+
+After the first splitter change, instrumented replay spent 2.45
+of 6.67 s reconstructing and checking the factors. Removing that
+step would save at most 37%. Test whether we can use 64-bit
+quotients even where the mathematical numerator has 105 bits.
+
+If plane i starts at bit s = 7i above the cut m, leave X
+unshifted. Groups wholly below s are zero. When the current
+group starts at t and ends above s, keep p = max(s − t, 0)
+trailing zero bits. Take a balanced digit of width b − p from
+the unshifted quotient, multiply the signed digit by 2^p,
+then charge the ordinary norm for the resulting b-bit digit.
+Every later group has p = 0. For s < m the ordinary nearest-even
+quotient already fits. Keep the 128-bit residual and all integer
+span checks. Reject a leftover nonzero quotient even if every
+group lay below the first occupied bit.
+
+Compare with 0b680d3 on the eight stored tile proofs in two orders.
+Predict at least 20% less schedule time and 6% less total elapsed
+time in the instrumented verifier. Check byte-for-byte factor and
+bound parity to the wide scalar oracle on the 615 combinations of
+first width and cut. Include exact and partial coverage of a plane,
+a signed boundary carry, short slices and malformed truncation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Localize the public input fold
+
+A separate native release profile at 874e95c spent 1.44 s of
+5.07 s on the input fold over eight public tiles. The diagonal
+control took 4.25 s. This single diagnostic used the release
+arithmetic setting, with no extra compiler overflow traps. Keep
+that setting separate from the checked splitter trials. Removing
+the entire fold could save at most 28.5% in this profile.
+
+The verifier visits all K × d sixteen-limb accumulators once per
+group. At K = 14,336 and d = 6 this spans 10.5 MiB. Keep a block
+of 256 rows in cache and visit all groups before moving to the
+next block. Derive the same scalar per group before the blocked
+loop. Preserve every public factor, challenge, checked interval,
+position limit and proof byte. Require equality against the scalar
+reference at block boundaries, on maximum-length signed folds,
+and for partial final groups.
+
+Predict 15% less fold time and 4% less total elapsed verification
+in the native release profile. Run eight paired trials on the
+same proof bytes as the splitter comparison. Reject a result
+that shifts work across timers. Keep an overflow-checked build
+and compare all accepted outputs and rejection cases as well.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Compare deferred shifts with the contiguous splitter
+
+| Eight public tile proofs | 0b680d3 | 874e95c | Time reduction |
+| --- | ---: | ---: | ---: |
+| Make and check each plan | 2.578 s | 1.898 s | 26.37% |
+| Timed sliced verification | 7.006 s | 6.294 s | 10.16% |
+| Unchanged diagonal verifier | 4.350 s | 4.350 s | 0.002% |
+
+Both predictions held for the [instrumented CPU comparison](../../../docs/measurements/obpc-input-slices-deferred-shift-cpu.json).
+Timing used overflow checks on both builds. A separate verifier
+without timers reproduced the 352 previous proof-pair results.
+Changing a wholly padded group to clear the live quotient broke
+NC30_15. Shifting that quotient by the full width after removing
+the padding broke the independent scalar comparison. Independent
+review cleared the quotient and carry bounds. Both builds checked
+the same claims and opening bytes with the same transcript rules.
+
+### 2026-12-13 · Reject the blocked fold
+
+| Eight public tiles, release CPU | Group order | Blocks of 256 | Change |
+| --- | ---: | ---: | ---: |
+| Input accumulation and value | 1.426 s | 1.647 s | +15.51% |
+| Row fold | 0.235 s | 0.673 s | +186.03% |
+| Sliced verification | 5.014 s | 5.655 s | +12.80% |
+| Unchanged diagonal verifier | 4.165 s | 4.166 s | +0.01% |
+
+The [alternating trials](../../../docs/measurements/obpc-input-slices-fold-order-cpu.json)
+missed both forecasts. Moving the group loop inside a block
+increased elapsed time in the input fold. Even the preceding row fold
+took longer in the new binary. The measurements do not identify
+the cause. Preserve the [diagnostic revision](https://github.com/AbdelStark/oboro/commit/bcae0911e3298536835d738939f282a3baaedeec)
+and retain the original traversal on this branch. No candidate
+code from this trial enters the session verifier.
+
+The unmodified group order spends roughly 28% of this observed
+time in the input fold, 23% checking the plan and 20% absorbing
+and rechecking public data. A savings claim needs to include
+all three. For long input vectors the digit checks and repeated
+accumulator updates still exceed the diagonal receiver cost.
+These release timings used different overflow-check settings
+from the split arithmetic trials.
+
+### 2026-12-13 · Contract selected slices through the byte backend
+
+The archived session uses 97.34 GB of claims in 99.63 GB. Even
+eliminating the remaining bytes saves at most 2.3% of storage.
+In job 2062 the issuer cut more CPU work from packing than the
+change in elapsed time suggests. Test whether writing fewer bytes
+could move the limiting phase. The standalone selector saved 33.6%
+on the first group, with about 92% of the original byte products.
+If this fraction held across the whole session, the storage-only
+ceiling would be a factor of about 1.49. This estimate makes no
+allowance for generation, overlap, opening costs or selector time.
+
+Batch public positions by registered weight plane. Send one unit
+lane per active plane for all signed corrections. Per factor send
+one byte when possible, else an unsigned low byte and signed high
+byte. Skip factors that are zero. Keep all reassembly in integers.
+Reissue only ambiguous positions with complete diagonals before
+encoding. Compare the complete BF16 row set against the independent
+capture. Check every opening separately.
+
+Predict at least 5% fewer byte products, including correction
+and retry lanes, than the dense diagonal product count across
+the eight full-request tiles. Require identical canonical OBPX
+frames to the scalar implementation, including the final partial
+cohort. Also compare K padding, signed extrema, accidental
+omission of a correction, a late wrong output and a rejected
+opening. Profile data transfers before using this path for a
+session. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Authenticate every group in the eight-tile comparison
+
+| Request 00 on the CPU host | Diagonal | Sliced | Saving |
+| --- | ---: | ---: | ---: |
+| 256 claim frames | 443,289,010 B | 276,852,273 B | 37.55% |
+| Frames and eight openings | 494,422,056 B | 328,047,450 B | 33.65% |
+| Decode byte products, scalar | 2,203,880,259,584 | 1,996,809,568,256 | 9.40% |
+
+[The eight pairs](../../../docs/measurements/obpc-input-slices-reply-cpu.json)
+covered 1,023 positions per tile and passed all three forecasts.
+The selector retried 95 of 8,184 tile positions, 43 of them in
+decode. A verifier-only process compared both proofs for 31,688,448 BF16 words
+and rejected all 64 changes. Job 2073 bound the original frame
+inventory to the archived session. Every regenerated diagonal
+frame matched its archived member digest.
+
+One opening per tile across all 32 distinct groups reduced the
+dilution from the earlier single-group sample. The final group
+contains 31 positions. These eight tiles omit most of the model.
+The expensive remaining questions are the CPU cost of constructing
+the schedules and the volume of device traffic per weight plane.
+
+### 2026-12-13 · Check signed contractions against the 256 scalar frames
+
+| One request on eight tiles | Diagonal pairs | Selected including retries and corrections | Saving |
+| --- | ---: | ---: | ---: |
+| Products on live columns | 4,395,708,186,624 | 4,035,389,161,472 | 8.20% |
+| Products with padded K | 4,644,875,010,048 | 4,263,320,223,744 | 8.21% |
+| Padded decode products | 2,328,727,912,448 | 2,131,843,088,384 | 8.45% |
+
+[Both CPU runs](../../../docs/measurements/obpc-input-slices-byte-issuer-cpu.json)
+passed the 5% prediction. Each pass matched all 256 selected
+frames byte for byte. Every original and sliced opening verified
+with independent salts. The receiver matched all 31,688,448
+words per pass and rejected 64 mutations in each. NC30_16 drops
+the signed correction while preserving all rounded words. The
+registered opening rejects it. A review example also exposed
+a size check on an abandoned schedule. At 29743f1 exact retries
+can fill the caller's restored budget, with one byte less rejected.
+
+The unit correction cost 42,389,733,376 live products across
+1,906 active plane calls. The more expensive issue is reusing
+weights. At this interface the CPU reference received 44.55 GB
+of weight arguments, 1.44 GB of lane inputs and 2.83 GB of
+results. These counts do not measure transfers on a GPU.
+
+### 2026-12-13 · Share a plane across eight public cohorts
+
+Weights account for 91% of those logical buffer bytes. Even
+eliminating all lane and result traffic could remove only 9%.
+Keep the existing kernel. Batch up to eight adjacent groups in
+one issuance call. Pass the same packed weight plane once for
+the first attempts and at most once more for all exact retries.
+Every cohort keeps its own activation order, limits and canonical
+frame. The opening and transcript still see the original cohorts.
+
+Predict 313 active plane calls and 7,535,067,136 B of weight
+arguments if all planes in these groups remain active. That is
+83% fewer weight bytes. Require at least 75% fewer across the
+eight tiles, identical schedule bytes, identical words, 95
+retried positions, and all prior rejection checks. Limit scratch
+to 256 positions per call. Check an interior failed comparison,
+the final partial group and a caller cap that fits one frame but
+cannot hold its neighbor. Compare the CPU timings for context.
+An unset device transfer rate precludes a GPU speed forecast.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the cost of choosing the public schedule
+
+One CPU control took 38.17 s outside the byte backend across
+the eight tiles. In a separate diagnostic, suggesting the 8,184
+schedules took 33.24 s while constructing their public factors
+took 5.63 s. The two processes overlapped other CPU work. These
+are coarse profiles. They do not form a phase decomposition of
+the same execution. Even removing planning altogether would
+save only 14.5% of the combined time of the second diagnostic.
+
+Of 29,137 proposed widths, 12,769 were 16 and 11,344 were 12.
+Keep the same greedy maximum by checking 16 first and splitting
+the remaining search at 12. Keep at most 56 significant bits per
+quotient and defer low zero bits until they enter a group. Only
+the bottom 16 bits can affect widths up to 16. Use integer bounds
+for every candidate, including the scaled residual norm. Retain
+the full 128-bit calculation as a test oracle. The verifier
+continues to derive all factors independently of this policy.
+
+Predict 50% less selection time and 35% less combined time in
+paired runs of the selector and public factor check. Compare
+every schedule before the exact endpoint test. Include K = 1
+and K = 16,384, signed half ties, eight planes and nonzero
+residuals. Require byte parity on the existing frame and opening
+fixtures. No GPU or end-to-end projection.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check eight-cohort issuance on the CPU reference
+
+| One request on eight tiles | One cohort | Eight cohorts |
+| --- | ---: | ---: |
+| Active plane calls | 1,906 | 313 |
+| Weight arguments, bytes | 44,553,994,240 | 7,535,067,136 |
+| All inputs and results, bytes | 48,825,207,808 | 11,768,839,168 |
+| Largest single call, bytes | 39,636,992 | 80,629,760 |
+| Retried positions | 95 | 95 |
+
+[All four runs](../../../docs/measurements/obpc-input-slices-cohorts-cpu.json)
+matched the predicted call count and 83.09% weight saving.
+Each matched every frame and all 31,688,448 words. The separate
+receiver accepted 64 fresh openings across the runs and rejected
+256 alterations. No GPU transfer measurement yet.
+
+One-cohort issuance took 162.68 and 215.74 s, eight-cohort
+issuance 136.31 and 149.48 s. CPU load varied. The counts
+repeat exactly, but the timing spread warrants a paired device
+test. Each wider call still sends the same data lanes and
+returns the same per-lane products apart from fewer correction
+lanes. Measure those bytes separately before fusing anything.
+
+### 2026-12-13 · Check the selector on all 8,184 proposals
+
+| Rust overflow checks | Selection A → B | Build factors A → B | Combined A → B |
+| --- | ---: | ---: | ---: |
+| On | 16.929 → 2.150 s | 1.985 → 1.965 s | 18.902 → 4.113 s |
+| Off | 8.398 → 1.261 s | 1.132 → 1.129 s | 9.533 → 2.388 s |
+
+[Four passes per arm](../../../docs/measurements/obpc-input-slices-schedule-cpu.json)
+gave 87.30% and 84.99% less median selection time. With factor
+construction included the reductions were 78.24% and 74.95%,
+above the 35% target. Each pass matched the SHA-512 digest of
+the ordered proposals on every tile, including all 29,137 widths.
+The probe stops before products and retry decisions.
+
+A fresh reissue matched all 256 frames byte for byte with the
+same 95 retries. Independent verification matched 31,688,448
+words and rejected 64 alterations. A separate verifier without
+the model also rechecked 352 previous proof pairs and rejected
+2,128 alterations. These are CPU checks on public data. The
+session writer and receiver do not use this experiment.
+
+### 2026-12-13 · Avoid reconstructing accepted plans in the issuer
+
+The checked CPU reissue took 152.57 s inside issuance calls.
+The byte backend accounted for 138.42 s of that. The rest
+included proposing, constructing, testing and encoding each
+plan. Eliminating all of those steps would save just 9.28% on
+that CPU path. The balance can change on an accelerator.
+
+Once the issuer accepts the exact BF16 endpoints, it reconstructs
+the same plan and checks the same endpoints again to encode the
+frame. Reuse that decision inside the issuer. Keep the public
+encoder and independent receiver checks, both byte limits, and
+the schedule and integer claims unchanged. Recheck a compressed
+frame which fits in transit but exceeds the restored limit by
+one byte when the last retry is included.
+
+Compare three H100 conditions using the same eight tiles and one
+request. A and B run the existing issuer with one and eight
+cohorts. C uses eight with the repeated validation removed.
+Run ABCCBA. Predict the same 83.09% fewer logical weight bytes
+and at least 40% less time inside byte backend calls for B versus
+A. Predict at least 10% less time outside those calls for C
+versus B. Each condition must reproduce all 256 selected frames,
+all 31,688,448 words and the 95 retries. Require fresh original
+and sliced openings, the full rejection suite and all eight
+altered proofs per tile.
+
+This experiment times public issuance only. It cannot establish
+a session gain, a change to the protocol or coverage of private
+data. The selected issuer would still return 2.80 GB of i32
+results here. Compare their cost with host work before choosing
+the next phase to remove.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check partial public issuance on one H100
+
+| Job 2095, eight tiles | Device API | Other issuer work | Combined |
+| --- | ---: | ---: | ---: |
+| A · 88c5cfe, one cohort | 6.299 s | 8.629 s | 14.928 s |
+| B · 88c5cfe, eight | 2.167 s | 10.067 s | 12.234 s |
+| C · 572a878, eight with accepted plans | 2.182 s | 7.469 s | 9.651 s |
+
+[All six trials](../../../docs/measurements/obpc-input-slices-h100-2095.json)
+reproduced the 256 scalar frames, 31,688,448 outputs and
+95 retries per trial. A verifier-only build checked all 48
+fresh proof pairs and rejected 384 alterations. Each build
+passed the device parity test and all negative controls.
+The first launch, 2094, stopped before timing. The standalone
+linker needed the Cargo release dependencies directory.
+
+Grouping cut the time in the byte backend by 65.60%, beating
+40%. The logical weight saving was 83.09% as predicted.
+Reusing the accepted plan cut the remaining time by 25.81%,
+beating 10%. Together they removed 35.35% of the time inside
+the issuer calls. CUDA handled only the byte products. These
+are timings on one public request and eight tiles, outside
+the CO-9 session clock.
+
+The selected frames and their authenticating openings took
+about 328 MB against 494 MB. At C the CPU verified both forms
+in 11.43 s for slices and 6.16 s for diagonals. Sliced proving
+also checks the frame contents while the original opening can
+start from digests. Leave session issuance unchanged. Measure
+and reduce the repeated factor checks before any rollout.
+
 ### 2026-12-13 · Authenticate every input-slice bound before issuance
 
 Job 2095 used the same process to register and issue each standalone

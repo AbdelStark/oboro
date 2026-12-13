@@ -12,6 +12,7 @@ mod bf16;
 mod blocks;
 pub mod carry_collapse;
 mod digit_grid;
+pub mod input_slices;
 mod profiler;
 mod rmsnorm;
 mod unary;

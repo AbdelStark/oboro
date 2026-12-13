@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-13",
+  "kind": "public_bf16_checked_input_slices",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "job_id": null,
+  "scope": "CPU arithmetic and size on 32 prefill positions only. The replay has public checkpoint access. No session or verifier accepts these frames. No end-to-end speed, private inference or noninteractive soundness claim.",
+  "replay_commit": "f13435e3fd6f68e652ca405738bf536c7c1ae3ea",
+  "fixture_commit": "bd74dcac9dbdc74f38e9d5e61174e7d375a6920c",
+  "reference_data": "docs/measurements/obpc-input-slices-all-cpu.json",
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "archive_sha512": "6afc0d087d31badfd423200fe1cd825e7c025702d83e964dfee6dd5cd25e0b2dbb9a22590ba9dee6007c5bcc8c4e9a57bbadc9eb21e9db73f85b901bca7f05ea",
+  "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+  "method": [
+    "Reproduce the 225-slot all-slices report with the pinned fixture commit and the original SHA-512 registry pin. Build scripts/brr/verify-input-slices.rs under Rust 1.95.0 with the oboro-core and oboro-ir release rlibs, --edition 2021 -O -C target-cpu=native -C overflow-checks=yes -C panic=abort -D warnings.",
+    "From the fixture root create diagonal-scope/replay. Run the program with 0 225 diagonal-scope/all-slices.txt. The recorded run split the same list at slot 140 and concatenated the disjoint outputs in slot order. All 336 raw tile frames share the original registered order.",
+    "Recheck each tensor hash and recompute each plane norm. Build InputSlices from the schedule and the replayed input words. Multiply each weight plane by signed bytes, or by separate unsigned low and signed high bytes. Accumulate K-wide partials in i32, then combine planes and limbs in i64. Each partial magnitude is at most 16384 × 127 × 255.",
+    "Write each OBPX header, schedule and packed row matrix. Decode the packed rows, require equality to the integer contractions and check both BF16 endpoints against every original OBPC diagonal result. The output hash combines SHA-512 digests of the little-endian BF16 words per tile in position then row order. The frame hash covers the concatenated complete frames.",
+    "Wrap the registry digest and concatenated norm triples in a version-one OBNX header. Recheck all dimensions, norm inequalities, byte counts, schedules and frame digests using an independent reader. The catalog is for this CPU diagnostic. Production would require an independently authenticated norm pin."
+  ],
+  "measurements": {
+    "frames": 336,
+    "schedules": 10752,
+    "bf16_words": 48144384,
+    "baseline_frame_bytes": 612944170,
+    "encoded_matrix_bytes": 378486797,
+    "schedule_bytes": 55234,
+    "frame_header_bytes": 5376,
+    "obpx_bytes": 378547407,
+    "obnx_bytes": 17603,
+    "norm_plane_entries": 1947,
+    "nonempty_byte_limb_products": 4559976005632,
+    "largest_obpx_bytes": 2127958,
+    "obpx_saving_pct": 38.241
+  },
+  "digests": {
+    "catalog_sha512": "f14a3317e8cb2a6f45812601251c7bccf1a272c175ff4add2b42889526a6583706e9accff5b246dc6eb8506093ea293c923057fda114e15f81e6830f49f1c55f",
+    "obpx_concatenation_sha512": "6281c94c5b01f0a126e9af22c752f6aa2f09008112c8090e06658c3f623b9546ebd8679efa6c4110ec595bed09e4afc177df4e37a798f45d4c1ec91c8efb7498",
+    "tile_output_hashes_sha512": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64",
+    "schedules_sha256": "05d4403dd95079508b90d01c51f1a89fde5722e1b353e783677a483b8708b22a"
+  },
+  "modeled_addition": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "One Ext16 evaluation vector per tile, 2d-1 words at 64 bytes each. Excludes recursive openings and their framing. No proof messages were sent during this replay.",
+    "plane_evaluations": 3558,
+    "plane_evaluation_bytes": 227712
+  },
+  "reader": {
+    "source": "scripts/brr/read-input-slices.rs",
+    "source_sha256": "9685207c0880ab43cf9e2b61e2b814de324b562dfea032da09c036e04f17f67a",
+    "features": "--no-default-features --features verifier-only",
+    "check": "Build the script with the Rust 1.95.0 release oboro rlib and the same optimization and overflow options. Supply registry_sha512 and digests.catalog_sha512 as hexadecimal arguments. This separate process reads the authenticated registry, activation words and both frame sets, with no checkpoint or prover dependency. Recheck provisional BF16 words against the existing streaming claims reader at every position. Reject both cross-format substitutions on every tile.",
+    "frames_equal_in_output": 336,
+    "bf16_words_equal": 48144384,
+    "cross_format_rejections": 672,
+    "tile_output_hashes_sha512": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64",
+    "opening_checked": false
+  }
+}
