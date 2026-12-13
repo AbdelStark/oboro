@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 
 def load(name, file):
@@ -49,6 +50,10 @@ if sys.argv[1] == "append-enrolled-embeddings":
 _, stage, run, registration, captures, pin, go, first, end, *shards = sys.argv
 assert stage == "reply" and Path(run, "registry.bin").is_file() and os.environ["OBORO_TILE_WORKERS"] in "24"
 assert go.startswith("@") and os.environ["OBORO_EARLY_GROUPS"] == "16"
+# Head claims for the first group can arrive before the full request is pinned.
+if first == "224":
+    for b in range(len(captures.split(","))):
+        append(Path(run, f"{b:02}", "group-00.tar"), "224-000000.obpr", f"claims {b} 0 224-000000.obpr".encode())
 while not os.path.exists(go[1:]):
     time.sleep(0.01)
 pins = Path(go[1:]).read_text()
@@ -61,7 +66,7 @@ for slot in range(int(first), int(end)):
     for offset in range(2 if slot < 111 else 1):
         name = f"{slot:03}-{offset:06}.obpr"
         for b in range(replies):
-            for g in range(32):
+            for g in range(1 if slot == 224 else 0, 32):
                 append(run / f"{b:02}" / f"group-{g:02}.tar", name, f"claims {b} {g} {name}".encode())
         append(run / "openings.tar", name, f"opening {name}".encode())
         tiles += 1
@@ -160,7 +165,8 @@ class SessionIssue(unittest.TestCase):
             lanes = driver.Lanes(base, session, base, [base / "capture"], shards)
             with self.assertRaises(subprocess.CalledProcessError):
                 driver.issue_session(base, session, base, [base], shards, 4, running=lanes)
-            self.assertEqual(len(members(stage / "00/group-00.tar")), 32)
+            group = members(stage / "00/group-00.tar")
+            self.assertEqual(set(group), {"224-000000.obpr", *(f"emb-{i}.bin" for i in range(32))})
             self.assertEqual((stage / "00/group-01.tar").stat().st_size, 0)
             self.assertFalse((base / "parts").exists())
             self.assertTrue(all(f.done() for f in lanes.running))
@@ -218,6 +224,21 @@ class SessionIssue(unittest.TestCase):
                 finally:
                     for key in env:
                         del os.environ[key]
+
+            # One background writeback fails. The later publication sync would succeed.
+            write_back = driver.write_back
+
+            def failed_sync(parts, done):
+                tick = Mock()
+                tick.wait.side_effect = [False, True]
+                with patch.object(os, "fsync", side_effect=OSError("archive writeback failed")):
+                    write_back(parts, tick)
+
+            with patch.object(driver, "write_back", failed_sync):
+                with self.assertRaisesRegex(OSError, "archive writeback failed"):
+                    issue("failed-sync", 1)
+            self.assertTrue((base / "failed-sync/staged").is_dir())
+            self.assertFalse((base / "failed-sync/parts").exists())
 
             release, row, names = issue("two", 2)
             groups = [f"group-{g:02}.tar" for g in range(32)]

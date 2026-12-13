@@ -137,9 +137,9 @@ class Lanes:
         self.parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(captures)) for g in range(GROUPS)]
         self.parts.append(stage / "openings.tar")
         self.flushed = threading.Event()
-        self.flusher = threading.Thread(target=write_back, args=(self.parts, self.flushed))
-        self.flusher.start()
-        self.pool = ThreadPoolExecutor(len(LANES))
+        # Keep a worker for writeback even when every lane is waiting for its pin.
+        self.pool = ThreadPoolExecutor(len(LANES) + 1)
+        self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
         extra_early = {}
         if early_first_groups is not None:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
@@ -190,19 +190,22 @@ class Lanes:
                     if (i := next(order, None)) is not None:
                         self.let_go(i, pins)
                         waiting.add(self.running[i])
-            return [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
+            rows = [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
         finally:
             self.stop()
+        # A later fsync can succeed after an earlier writeback error. Refuse
+        # publication on either error, preserving the original failure on abort.
+        self.flusher.result()
+        return rows
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
         try:
             for i in range(len(LANES)):
                 self.let_go(i, [])
-            self.pool.shutdown()
         finally:
             self.flushed.set()
-            self.flusher.join()
+            self.pool.shutdown()
 
 
 def write_back(parts, done):
