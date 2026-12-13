@@ -2,8 +2,9 @@
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
 //! On the issuer, --diagonals-first or --slices-first in place of --reply
 //! reissues both formats in that order for every panel and both openings.
-//! diagonals.txt records first group, groups, positions, device-packed
-//! flag, bytes and elapsed microseconds including the frame hashes.
+//! diagonals.txt records slice_setup_us on the first line. Each subsequent
+//! line gives first group, groups, positions, device-packed flag, bytes and
+//! elapsed microseconds including the diagonal frame hashes.
 //! With CUDA, stream the source and use the device for both openings.
 //! Product timings cover selection, byte products, retries and OBPX encoding.
 //! The source timer includes CUDA setup when enabled.
@@ -243,7 +244,6 @@ fn issue(
         return Err("unregistered projection tensor".into());
     }
     let tile_words = &words[x.offset * a.k..(x.offset + a.rows) * a.k];
-    let mut rng = OsCsprng::new()?;
     let start = Instant::now();
     let count =
         |level: &oboro::pcs::LigeritoLevelSpec| 1usize << (level.log_cols + level.blowup_bits);
@@ -289,12 +289,14 @@ fn issue(
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
+        let start = Instant::now();
         #[cfg(feature = "cuda")]
         let issuer = tile.streamed_issuer(&src)?;
         #[cfg(not(feature = "cuda"))]
         let issuer = tile.issuer(&src)?;
+        let slice_setup_us = start.elapsed().as_micros();
         let mut counters = String::new();
-        let mut direct = String::new();
+        let mut direct = format!("slice_setup_us {slice_setup_us}\n");
         for (i, panel) in x.groups.chunks(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
                 .iter()
@@ -409,11 +411,10 @@ fn issue(
         }
         contexts.push((c.context, c.activations));
     }
-    let mut fresh = || sample_salt_levels(&mut rng, a.levels[1..].iter().map(count));
-    let diagonal_salts = fresh()?;
-    let slice_salts = fresh()?;
+    let fresh = || sample_salt_levels(&mut OsCsprng::new()?, a.levels[1..].iter().map(count));
     let ((old, old_us), (new, new_us)) = order.run(
         || {
+            let diagonal_salts = fresh()?;
             let start = Instant::now();
             #[cfg(feature = "cuda")]
             let columns = (&src, &backend as &dyn oboro::cuda::GpuKernelBackend);
@@ -434,6 +435,7 @@ fn issue(
             Ok((old, start.elapsed().as_micros()))
         },
         || {
+            let slice_salts = fresh()?;
             let start = Instant::now();
             #[cfg(feature = "cuda")]
             let new =
