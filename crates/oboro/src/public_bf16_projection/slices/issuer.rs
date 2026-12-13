@@ -12,11 +12,18 @@ pub struct SliceIssuer<'a> {
     packed: &'a [i8],
 }
 
-/// A provisional public OBPX frame and the work spent constructing it.
+/// Independent caller inputs for one public claims frame.
+#[derive(Clone, Copy)]
+pub struct CohortInputs<'a> {
+    pub activations: &'a [Vec<u16>],
+    pub expected: &'a [Vec<u16>],
+}
+
+/// Provisional public OBPX frames and the total work spent issuing them.
 /// Counts include retries. One lane is one full matrix-vector product
 /// for one weight plane. A correction lane is shared across positions.
 pub struct IssuedClaims {
-    pub frame: Vec<u8>,
+    pub frames: Vec<Vec<u8>>,
     pub byte_lanes: usize,
     pub correction_lanes: usize,
     pub retries: usize,
@@ -188,22 +195,53 @@ impl SliceIssuer<'_> {
         expected: &[Vec<u16>],
         limits: &WireLimits,
     ) -> Result<IssuedClaims, OboroError> {
-        let a = self.tile.anchor;
-        check_cohort(activations, a.k, limits)?;
-        if activations.len() != expected.len() || expected.iter().any(|e| e.len() != a.rows) {
-            return Err(invalid("wrong slice output shape"));
+        self.issue_cohorts(
+            backend,
+            &[CohortInputs {
+                activations,
+                expected,
+            }],
+            limits,
+        )
+    }
+
+    /// Share a weight upload across at most eight cohorts. The device
+    /// sees at most 256 positions × 15 groups × two byte lanes, plus
+    /// one correction, per plane. A retry replaces a subset of positions.
+    /// Each frame independently obeys the wire limits. All frames stay
+    /// local until every output comparison and size check has succeeded.
+    pub fn issue_cohorts(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        cohorts: &[CohortInputs<'_>],
+        limits: &WireLimits,
+    ) -> Result<IssuedClaims, OboroError> {
+        if !(1..=8).contains(&cohorts.len()) {
+            return Err(invalid("wrong slice issuer cohort count"));
         }
-        // A tentative schedule can be wider than its exact retry. Charge
-        // the smallest possible frame before planning. Scratch space is
-        // bounded by 32 positions, 15 groups and 8 planes. encode_claims
-        // checks the actual restored and packed extents after all retries.
-        check_size(
-            HEADER_BYTES + activations.len() * (2 + 4 * a.rows),
-            cap(limits),
-        )?;
-        let mut attempts = Vec::with_capacity(activations.len());
-        let mut slots = Vec::with_capacity(activations.len());
-        for (position, input) in activations.iter().enumerate() {
+        let a = self.tile.anchor;
+        let mut pairs = Vec::new();
+        for &CohortInputs {
+            activations,
+            expected,
+        } in cohorts
+        {
+            check_cohort(activations, a.k, limits)?;
+            if activations.len() != expected.len() || expected.iter().any(|e| e.len() != a.rows) {
+                return Err(invalid("wrong slice output shape"));
+            }
+            // A tentative schedule can be wider than its exact retry.
+            // Charge the minimum possible frame now. encode_claims checks
+            // both actual extents after all retries.
+            check_size(
+                HEADER_BYTES + activations.len() * (2 + 4 * a.rows),
+                cap(limits),
+            )?;
+            pairs.extend(activations.iter().zip(expected));
+        }
+        let mut attempts = Vec::with_capacity(pairs.len());
+        let mut slots = Vec::with_capacity(pairs.len());
+        for (position, &(input, _)) in pairs.iter().enumerate() {
             let schedule = SliceSchedule::suggest(a.weight_grid, &self.tile.norms, input, a.rows)?;
             let plan = match &schedule {
                 Some(s) => {
@@ -219,7 +257,7 @@ impl SliceIssuer<'_> {
             slots.push(None);
         }
         let mut result = IssuedClaims {
-            frame: Vec::new(),
+            frames: Vec::new(),
             byte_lanes: 0,
             correction_lanes: 0,
             retries: 0,
@@ -244,14 +282,14 @@ impl SliceIssuer<'_> {
                     }
                 }
                 match plan.unverified_outputs(a.rows, &sums) {
-                    Ok(words) if words == expected[position] => {
+                    Ok(words) if &words == pairs[position].1 => {
                         slots[position] = Some(RowClaims { schedule, sums });
                     }
                     Ok(_) => return Err(invalid("slice output disagrees with capture")),
                     Err(NativeFpError::EnclosureMismatch | NativeFpError::Overflow)
                         if schedule.is_some() =>
                     {
-                        let plan = InputSlices::diagonals(a.weight_grid, &activations[position])?;
+                        let plan = InputSlices::diagonals(a.weight_grid, pairs[position].0)?;
                         retry.push(Attempt {
                             position,
                             schedule: None,
@@ -281,7 +319,15 @@ impl SliceIssuer<'_> {
                 })
             })
             .collect::<Result<Vec<_>, OboroError>>()?;
-        result.frame = self.tile.encode_claims(activations, &positions, limits)?;
+        let mut claims = positions.as_slice();
+        for group in cohorts {
+            let (own, rest) = claims.split_at(group.activations.len());
+            result
+                .frames
+                .push(self.tile.encode_claims(group.activations, own, limits)?);
+            claims = rest;
+        }
+        debug_assert!(claims.is_empty());
         Ok(result)
     }
 }
@@ -300,7 +346,7 @@ mod tests {
         }
         let mut actual = vec![0; rows * inputs.len()];
         let mut counts = IssuedClaims {
-            frame: vec![],
+            frames: vec![],
             byte_lanes: 0,
             correction_lanes: 0,
             retries: 0,
@@ -379,17 +425,17 @@ mod tests {
                 |limits: &WireLimits| issuer.issue(&CpuReferenceGpuBackend, &inputs, &out, limits);
             let broad = issue(&WireLimits::default()).unwrap();
             assert_eq!(broad.retries, n);
-            assert_eq!(broad.frame.len(), 16 + 4 * n);
+            assert_eq!(broad.frames[0].len(), 16 + 4 * n);
             assert_eq!(
-                tile.unverified_outputs(&inputs, &broad.frame, &exact)
+                tile.unverified_outputs(&inputs, &broad.frames[0], &exact)
                     .unwrap(),
                 out
             );
             assert!(tile
-                .unverified_outputs(&inputs, &broad.frame, &short)
+                .unverified_outputs(&inputs, &broad.frames[0], &short)
                 .is_err());
             assert!(issue(&short).is_err());
-            assert_eq!(issue(&exact).unwrap().frame, broad.frame);
+            assert_eq!(issue(&exact).unwrap().frames[0], broad.frames[0]);
         }
     }
 

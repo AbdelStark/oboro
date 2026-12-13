@@ -2,7 +2,7 @@
 //! independent typed implementation in the parent module.
 use super::*;
 use oboro::public_bf16_projection::{
-    slices::{Cohort, PositionClaims, RegisteredTile},
+    slices::{Cohort, CohortInputs, PositionClaims, RegisteredTile},
     PublicProjectionContext,
 };
 
@@ -530,15 +530,15 @@ pub(crate) fn omitted_signed_correction() {
         )
         .unwrap()
     };
-    assert_eq!(frame(true), issued.frame);
+    assert_eq!(frame(true), issued.frames[0]);
     let forged = frame(false);
-    assert_ne!(issued.frame, forged);
+    assert_ne!(issued.frames[0], forged);
     assert_eq!(
         tile.unverified_outputs(&input, &forged, &limits).unwrap(),
         expected
     );
     let inputs = [input];
-    let honest = [issued.frame];
+    let honest = issued.frames;
     let bad = [forged];
     let a = cohorts(&f, &tile, &inputs, &honest);
     let b = cohorts(&f, &tile, &inputs, &bad);
@@ -579,7 +579,8 @@ fn retry_one_ambiguous_position_without_reordering_the_cohort() {
         .unwrap();
     assert_eq!(issued.retries, 1);
     assert_eq!(
-        t.unverified_outputs(&x, &issued.frame, &limits).unwrap(),
+        t.unverified_outputs(&x, &issued.frames[0], &limits)
+            .unwrap(),
         output
     );
     let individual = x
@@ -594,12 +595,14 @@ fn retry_one_ambiguous_position_without_reordering_the_cohort() {
                     &limits,
                 )
                 .unwrap()
-                .frame
+                .frames
+                .pop()
+                .unwrap()
                 .into_iter()
                 .skip(16)
         })
         .collect::<Vec<_>>();
-    assert_eq!(&issued.frame[16..], individual);
+    assert_eq!(&issued.frames[0][16..], individual);
     output[2][ROWS - 1] ^= 1;
     assert!(issuer
         .issue(&CpuReferenceGpuBackend, &x, &output, &limits)
@@ -629,7 +632,7 @@ fn provisional_products_match_all_rows_and_open_the_actual_source() {
             .issue(&CpuReferenceGpuBackend, &x, &f.expected, &limits)
             .unwrap();
         let input = [x];
-        let raw = [issued.frame];
+        let raw = issued.frames;
         let c = cohorts(&f, &t, &input, &raw);
         let proof = t
             .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
@@ -646,4 +649,144 @@ fn provisional_products_match_all_rows_and_open_the_actual_source() {
         f.source.packed.pop();
         assert!(tile(&f).issuer(&f.source).is_err());
     }
+}
+
+pub(crate) fn swapped_batched_frames() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let issuer = tile.issuer(&f.source).unwrap();
+    let limits = WireLimits::default();
+    let mut a = vec![0xbafe; K];
+    a[0] = 0x4180;
+    let mut b = a.clone();
+    b[1] = 0x3afe;
+    // The low dot changes by 254 and its norm bound stays fixed. Both results round to 16.
+    let x = vec![vec![a; 32], vec![b; 32]];
+    let expected = vec![vec![0x4180; ROWS]; 32];
+    let groups = x
+        .iter()
+        .map(|activations| CohortInputs {
+            activations,
+            expected: &expected,
+        })
+        .collect::<Vec<_>>();
+    let issued = issuer
+        .issue_cohorts(&CpuReferenceGpuBackend, &groups, &limits)
+        .unwrap();
+    assert_eq!(
+        (issued.frames.len(), issued.correction_lanes, issued.retries),
+        (2, 1, 0)
+    );
+    assert_ne!(issued.frames[0], issued.frames[1]);
+    let c = cohorts(&f, &tile, &x, &issued.frames);
+    let proof = tile
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    let actual = tile.verify_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(actual[0], vec![expected.clone(); 2]);
+    let mut swapped = c;
+    let (left, right) = swapped.split_at_mut(1);
+    std::mem::swap(&mut left[0].frame, &mut right[0].frame);
+    for claim in &swapped {
+        assert_eq!(
+            tile.unverified_outputs(claim.activations, claim.frame, &limits)
+                .unwrap(),
+            expected
+        );
+    }
+    assert!(tile.verify_opening(&[&swapped], &proof, &limits).is_err());
+    assert!(tile
+        .prove_opening(
+            &[&swapped],
+            &CpuReferenceGpuBackend,
+            &f.source,
+            salts(),
+            &limits
+        )
+        .is_err());
+}
+
+#[test]
+fn eight_cohorts_retry_across_boundaries_and_validate_every_frame() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let issuer = tile.issuer(&f.source).unwrap();
+    let limits = WireLimits::default();
+    let tiny = (127 - 30) << 7;
+    let mut x = Vec::new();
+    let mut expected = Vec::new();
+    for i in 0..256 {
+        if [31, 32, 63, 176, 255].contains(&i) {
+            x.push(vec![0x3f80, 0, 0x3f80, tiny, 0, 0, 0]);
+            let mut out = vec![0x4000; ROWS];
+            out[1] = tiny;
+            expected.push(out);
+        } else {
+            x.push(f.statements[i % POSITIONS].input.to_vec());
+            expected.push(f.expected[i % POSITIONS].clone());
+        }
+    }
+    let mut groups = x
+        .chunks_exact(32)
+        .zip(expected.chunks_exact(32))
+        .map(|(activations, expected)| CohortInputs {
+            activations,
+            expected,
+        })
+        .collect::<Vec<_>>();
+    let joined = |cohorts: &[CohortInputs<'_>], limits: &WireLimits| {
+        issuer.issue_cohorts(&CpuReferenceGpuBackend, cohorts, limits)
+    };
+    for len in [32, 31] {
+        groups[7] = CohortInputs {
+            activations: &x[224..224 + len],
+            expected: &expected[224..224 + len],
+        };
+        let result = joined(&groups, &limits).unwrap();
+        assert_eq!(result.frames.len(), 8);
+        assert_eq!(result.correction_lanes, 2);
+        assert_eq!(result.retries, if len == 32 { 5 } else { 4 });
+        let mut lanes = 0;
+        for (frame, group) in result.frames.iter().zip(&groups) {
+            let one = issuer
+                .issue(
+                    &CpuReferenceGpuBackend,
+                    group.activations,
+                    group.expected,
+                    &limits,
+                )
+                .unwrap();
+            assert_eq!(one.frames[0], *frame);
+            lanes += one.byte_lanes - one.correction_lanes;
+        }
+        assert_eq!(lanes, result.byte_lanes - result.correction_lanes);
+    }
+    let small = CohortInputs {
+        activations: &x[..1],
+        expected: &expected[..1],
+    };
+    let cap = WireLimits {
+        max_obp_bytes: 256,
+        ..limits
+    };
+    assert!(joined(&[small], &cap).is_ok());
+    assert!(joined(&[small, groups[0]], &cap).is_err());
+    assert!(joined(&[groups[0], small], &cap).is_err());
+    let mut wrong = groups[4].expected.to_vec();
+    wrong[31][ROWS - 1] ^= 1;
+    groups[4].expected = &wrong;
+    assert!(joined(&groups, &limits).is_err());
+    assert!(joined(&[], &limits).is_err());
+    assert!(joined(&[small; 9], &limits).is_err());
+    assert!(joined(
+        &[
+            small,
+            CohortInputs {
+                activations: &x[..33],
+                expected: &expected[..33]
+            }
+        ],
+        &limits
+    )
+    .is_err());
 }

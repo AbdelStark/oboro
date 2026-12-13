@@ -2,8 +2,11 @@
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
 //! With proving and cuda, only the reissue uses CUDA. Timings include
 //! selection, byte products, retries and OBPX encoding, without registration.
-//! products.txt columns are group, positions, rows, K, total lanes,
-//! correction lanes, elapsed microseconds and retried positions.
+//! OBORO_SLICE_COHORTS sets the number of frames per call (1 through 8).
+//! products.txt columns are first group, positions, rows, K, total lanes,
+//! correction lanes, elapsed microseconds, retries, weight bytes, lane
+//! bytes, result bytes, largest combined call bytes and backend nanoseconds.
+//! Buffer sizes are logical byte counts. Timers include the call overhead.
 //! Pair the original OBPC and proposed OBPX claims on one public tile.
 //! Build once with proving, once with verifier-only. Read the registration
 //! pins from the registrar's output through the caller, never from proofs.
@@ -152,6 +155,55 @@ impl Fixture {
 }
 
 #[cfg(feature = "proving")]
+mod meter {
+    use oboro::core::{Ext12M31, M31};
+    use oboro::cuda::{CudaError, GpuKernelBackend};
+    use std::{cell::Cell, time::Instant};
+
+    #[derive(Default, Clone, Copy)]
+    pub struct Totals {
+        pub calls: usize,
+        pub weight_bytes: usize,
+        pub lane_bytes: usize,
+        pub result_bytes: usize,
+        pub max_call_bytes: usize,
+        pub backend_ns: u128,
+    }
+
+    pub struct Meter<'a>(pub &'a dyn GpuKernelBackend, pub Cell<Totals>);
+
+    impl GpuKernelBackend for Meter<'_> {
+        fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
+            let start = Instant::now();
+            let out = self.0.int8_gemm(weights, lanes, k)?;
+            let mut t = self.1.get();
+            t.backend_ns += start.elapsed().as_nanos();
+            t.calls += 1;
+            t.weight_bytes += weights.len();
+            t.lane_bytes += lanes.len();
+            t.result_bytes += 4 * out.len();
+            t.max_call_bytes = t
+                .max_call_bytes
+                .max(weights.len() + lanes.len() + 4 * out.len());
+            self.1.set(t);
+            Ok(out)
+        }
+
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            x: &[Ext12M31],
+            w: &[i8],
+            cols: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            self.0.tensor_core_split_gemv_ext12(x, w, cols)
+        }
+        fn lazy_dot_m31(&self, x: &[M31], w: &[M31]) -> M31 {
+            self.0.lazy_dot_m31(x, w)
+        }
+    }
+}
+
+#[cfg(feature = "proving")]
 fn issue(x: &Fixture) {
     use oboro::core::secret::OsCsprng;
     use oboro::cuda::CpuReferenceGpuBackend;
@@ -233,41 +285,78 @@ fn issue(x: &Fixture) {
         let product_backend = oboro::cuda::CudaKernelBackend::open(0).unwrap();
         #[cfg(not(feature = "cuda"))]
         let product_backend = CpuReferenceGpuBackend;
+        use oboro::public_bf16_projection::slices::CohortInputs;
+        let width: usize = std::env::var("OBORO_SLICE_COHORTS")
+            .unwrap_or_else(|_| "8".into())
+            .parse()
+            .unwrap();
+        assert!((1..=8).contains(&width));
         let issuer = t.issuer(&src).unwrap();
         let mut counters = String::new();
-        for (i, g) in x.groups.iter().enumerate() {
-            let raw = a
-                .read_cohort_claims(&g.activations, &g.original, &limits)
-                .unwrap();
-            let expected: Vec<_> = raw
+        for (i, panel) in x.groups.chunks(width).enumerate() {
+            let expected: Vec<Vec<Vec<u16>>> = panel
                 .iter()
-                .zip(&g.activations)
-                .map(|(d, x)| {
-                    Bf16ProjectionContractions::diagonal_outputs(
-                        a.weight_grid,
-                        Bf16DigitGrid::from_words(x).unwrap(),
-                        a.k,
-                        a.rows,
-                        d,
-                    )
-                    .unwrap()
+                .map(|g| {
+                    let raw = a
+                        .read_cohort_claims(&g.activations, &g.original, &limits)
+                        .unwrap();
+                    raw.iter()
+                        .zip(&g.activations)
+                        .map(|(d, x)| {
+                            Bf16ProjectionContractions::diagonal_outputs(
+                                a.weight_grid,
+                                Bf16DigitGrid::from_words(x).unwrap(),
+                                a.k,
+                                a.rows,
+                                d,
+                            )
+                            .unwrap()
+                        })
+                        .collect()
                 })
                 .collect();
+            let inputs = panel
+                .iter()
+                .zip(&expected)
+                .map(|(g, e)| CohortInputs {
+                    activations: &g.activations,
+                    expected: e,
+                })
+                .collect::<Vec<_>>();
+            let m = meter::Meter(&product_backend, Default::default());
             let start = Instant::now();
-            let issued = issuer
-                .issue(&product_backend, &g.activations, &expected, &limits)
-                .unwrap();
+            let issued = issuer.issue_cohorts(&m, &inputs, &limits).unwrap();
             let us = start.elapsed().as_micros();
-            assert!(issued.frame == g.sliced, "noncanonical group {i}");
+            let measured = m.1.get();
+            assert_eq!(measured.calls, issued.correction_lanes);
+            assert_eq!(
+                measured.weight_bytes,
+                measured.calls * a.rows * a.k.next_power_of_two()
+            );
+            assert_eq!(
+                measured.lane_bytes,
+                issued.byte_lanes * a.k.next_power_of_two()
+            );
+            assert_eq!(measured.result_bytes, 4 * a.rows * issued.byte_lanes);
+            assert_eq!(issued.frames.len(), panel.len());
+            for (j, (f, g)) in issued.frames.iter().zip(panel).enumerate() {
+                assert!(f == &g.sliced, "noncanonical group {}", i * width + j);
+            }
             writeln!(
                 counters,
-                "{i} {} {} {} {} {} {us} {}",
-                g.activations.len(),
+                "{} {} {} {} {} {} {us} {} {} {} {} {} {}",
+                i * width,
+                panel.iter().map(|g| g.activations.len()).sum::<usize>(),
                 a.rows,
                 a.k,
                 issued.byte_lanes,
                 issued.correction_lanes,
-                issued.retries
+                issued.retries,
+                measured.weight_bytes,
+                measured.lane_bytes,
+                measured.result_bytes,
+                measured.max_call_bytes,
+                measured.backend_ns
             )
             .unwrap();
         }
