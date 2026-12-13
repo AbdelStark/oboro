@@ -80,7 +80,7 @@ fn residual_bound(norms: &[PlaneNorm], x: &[i128], cut: u8) -> u128 {
 
 // Represent each exact quotient as q * 2^padding. Before the
 // first live digit |q| < 2^56, even with 49 implicit low zeros.
-// Cache the low 16 bits only for testing widths, never for a carry.
+// Cache the low 16 bits to test and emit digits, never for a carry.
 struct Plane {
     q: Vec<i64>,
     padding: u8,
@@ -245,6 +245,7 @@ impl SliceSchedule {
             bounds.push(bound);
         });
         let Some(schedule) = proposal else {
+            drop(digits);
             return Ok((None, InputSlices::diagonals(weight, input)?));
         };
         for &bound in &bounds {
