@@ -1309,3 +1309,25 @@ a local baseline. The failed run supplies no comparable prove time.
 Encoding and digit preparation used 81.8 of 175.3 summed
 worker CPU-seconds per reply. Check how much of this cost lies on
 the critical path by timing the complete session again.
+
+### 2026-12-13 · Test an opening for public input slices
+
+Job 2062 published 97,336,999,638 bytes of OBPC claim bodies and
+headers in each of the first three sessions. The first layer of
+request zero saved 41.86% of its body bytes in an
+[offline experiment](https://github.com/AbdelStark/oboro/blob/7778826630dfca21cd23eb7c4851da09e5378f9d/docs/measurements/obpc-input-slices-cpu.json).
+These new claims cannot be checked by the existing diagonal fold.
+
+Test whether one univariate sumcheck can still reduce all of a tile's
+position-specific slices to one opening of its unchanged registered
+source. Limit the experiment to eight weight planes, eight input
+planes and eight balanced groups. Predict at most 960 extra bytes per
+tile for the sumcheck, no increase in the conservative interactive
+error, and no loss of exactness at BF16 ties. Count the authenticated
+weight summaries and position schedules separately.
+
+Write down the binding order and integer bounds first. Test a real
+opening against a forged claim, a digest substitution, a truncated
+schedule and a changed sumcheck message. Do not enable a production
+decoder or count a speedup until the full release gates are met.
+DerivedRoofline, measured_hardware_claims_permitted=false.
