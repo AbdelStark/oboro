@@ -2,7 +2,7 @@
 
 One H100 produced the same five verified replies in two formats.
 [Publishing the projection sums](#publishing-the-diagonals) with
-grouped host packing took a median of **22.37 GPU-s per reply**
+device packing took a median of **21.91 GPU-s per reply**
 over two runs. Each run produced **99.63 GB**. Proving
 the rounding in windows took **108.28 GPU-s per reply** and produced
 **15.01 GB**. Both byte counts cover all five replies.
@@ -131,6 +131,7 @@ from zero. Each row gives the median of two observations.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
 | Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
 
 Packing sums CPU time for digit preparation, device sums, copies
 and claim encoding. The total includes all timed issuer operations.
@@ -141,6 +142,7 @@ elapsed time for five replies. CO-9 divides prove time by five.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Original packing | 38.74 | 11.96 | 59.34 | 4.38 | 63,759 |
 | Grouped host packing | 38.23 | 8.65 | 58.49 | 6.50 | 67,011 |
+| Device packing | 38.82 | 4.58 | 52.74 | 13.40 | 67,185 |
 
 Preparation is the remainder of the prove clock after subtracting
 generation, issuance and final synchronization. It includes
@@ -152,9 +154,13 @@ Grouped writes and digit preparation reduced
 the packing counters by 18.33% and all issuer counters by
 11.37%. The prove clock fell by 2.23%.
 
+Moving encoding to the device reduced
+the packing counters by 44.56% and all issuer counters by
+25.39%. The prove clock fell by 2.08%.
+
 Each change saved issuer CPU time in both orders. Preparation
-ranged from 7.51 to 12.79 s and final synchronization from
-0.53 to 8.23 s. With two runs per variant, those intervals
+ranged from 3.34 to 12.79 s and final synchronization from
+0.53 to 25.80 s. With two runs per variant, those intervals
 make it hard to attribute small differences in elapsed time to
 packing. Every run reproduced the same claim digest and all
 163,680 block records. All seven mutations failed in each run.
@@ -207,6 +213,7 @@ the same CPU affinity.
 | --- | --- | --- |
 | original packing | 0, 7 | `255642456f1b740bfdd4a4db6788cc9e014ff333` |
 | grouped host packing | 1, 6 | `24ed795a8156ed8d14f7d91b8cfc05c3c4400305` |
+| device packing | 2, 5 | `a9fcea3b24eaf9543cdfde3a95d3cd5e78c36bce` |
 
 Replace the `ARMS` assignment with the following lines.
 The digest covers ordered claim frames across all five replies.
