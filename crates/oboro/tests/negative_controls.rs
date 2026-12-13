@@ -2937,3 +2937,21 @@ fn nc31_2_omitting_a_negative_tail_cannot_change_the_sign_of_zero() {
         Err(NativeFpError::EnclosureMismatch)
     );
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_3_grouped_auxiliaries_precede_both_schedule_and_digit_challenges() {
+    input_slice_opening::grouped::challenge_order();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_4_grouped_batches_bind_reply_boundaries_and_padded_columns() {
+    input_slice_opening::grouped::batch_and_padding();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_5_grouped_schedules_reject_extra_bits_changed_pins_and_bad_extents() {
+    input_slice_opening::grouped::framing();
+}
