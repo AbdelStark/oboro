@@ -608,3 +608,21 @@ original USTAR parts after the timing trials. The 256 regenerated
 diagonal frames matched across all group indices. Salts in the
 standalone experiments are fresh, so compare those openings by
 verification.
+
+### Account for signed byte conversions and retries separately
+
+A shared unit lane gives the row sum of the signed weight
+digits. Subtract 128 times that sum only for a signed input
+byte, including a signed high byte. The low byte of a wide
+digit stays unsigned. At K = 16,384, a corrected 16-bit product
+may exceed i32 before the other planes cancel it. Reassemble
+in i64 and convert only the final claim. All signed 16-bit
+patterns, including the minimum, passed a scalar comparison.
+
+A proposed schedule can use two more bytes than its exact
+fallback even at the same group count. In the two-row K = 16,384
+test the proposal needs 36 restored bytes, the exact fallback
+needs 34 and the transmitted frame uses 20. Both positions
+together show why refunding only the current schedule can still
+overcharge a later one. Keep bounded scratch separate and check
+the restored and encoded bytes on the frame that actually ships.

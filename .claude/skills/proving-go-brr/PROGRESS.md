@@ -1944,3 +1944,48 @@ dilution from the earlier single-group sample. The final group
 contains 31 positions. These eight tiles omit most of the model.
 The expensive remaining questions are the CPU cost of constructing
 the schedules and the volume of device traffic per weight plane.
+
+### 2026-12-13 · Check signed contractions against the 256 scalar frames
+
+| One request on eight tiles | Diagonal pairs | Selected including retries and corrections | Saving |
+| --- | ---: | ---: | ---: |
+| Products on live columns | 4,395,708,186,624 | 4,035,389,161,472 | 8.20% |
+| Products with padded K | 4,644,875,010,048 | 4,263,320,223,744 | 8.21% |
+| Padded decode products | 2,328,727,912,448 | 2,131,843,088,384 | 8.45% |
+
+[Both CPU runs](../../../docs/measurements/obpc-input-slices-byte-issuer-cpu.json)
+passed the 5% prediction. Each pass matched all 256 selected
+frames byte for byte. Every original and sliced opening verified
+with independent salts. The receiver matched all 31,688,448
+words per pass and rejected 64 mutations in each. NC30_16 drops
+the signed correction while preserving all rounded words. The
+registered opening rejects it. A review example also exposed
+a size check on an abandoned schedule. At 29743f1 exact retries
+can fill the caller's restored budget, with one byte less rejected.
+
+The unit correction cost 42,389,733,376 live products across
+1,906 active plane calls. The more expensive issue is reusing
+weights. At this interface the CPU reference received 44.55 GB
+of weight arguments, 1.44 GB of lane inputs and 2.83 GB of
+results. These counts do not measure transfers on a GPU.
+
+### 2026-12-13 · Share a plane across eight public cohorts
+
+Weights account for 91% of those logical buffer bytes. Even
+eliminating all lane and result traffic could remove only 9%.
+Keep the existing kernel. Batch up to eight adjacent groups in
+one issuance call. Pass the same packed weight plane once for
+the first attempts and at most once more for all exact retries.
+Every cohort keeps its own activation order, limits and canonical
+frame. The opening and transcript still see the original cohorts.
+
+Predict 313 active plane calls and 7,535,067,136 B of weight
+arguments if all planes in these groups remain active. That is
+83% fewer weight bytes. Require at least 75% fewer across the
+eight tiles, identical schedule bytes, identical words, 95
+retried positions, and all prior rejection checks. Limit scratch
+to 256 positions per call. Check an interior failed comparison,
+the final partial group and a caller cap that fits one frame but
+cannot hold its neighbor. Compare the CPU timings for context.
+An unset device transfer rate precludes a GPU speed forecast.
+DerivedRoofline, measured_hardware_claims_permitted=false.
