@@ -361,6 +361,23 @@ class Adapter(unittest.TestCase):
             api.session.publish_parts(stage, final, files)
         self.assertEqual(seen, expected)
 
+    def test_parent_sync_error_after_rename_reaches_the_caller(self):
+        stage = self.root / "staging"
+        stage.mkdir()
+        part = stage / "part"
+        part.write_bytes(b"part")
+        final = self.root / "parts"
+
+        def fail_parent(path):
+            if path == self.root:
+                # The rename is visible before successful publication.
+                self.assertEqual((final / "part").read_bytes(), b"part")
+                raise OSError("parent sync failed")
+
+        with patch.object(api.session, "sync_directory", fail_parent):
+            with self.assertRaisesRegex(OSError, "parent sync failed"):
+                api.session.publish_parts(stage, final, [part])
+
     def test_incomplete_or_symlink_part_never_becomes_a_release(self):
         parts = self.root / "staging"
         proof = self.io / "proofs"

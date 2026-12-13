@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -133,6 +134,28 @@ def members(path):
 
 
 class SessionIssue(unittest.TestCase):
+    def test_a_slow_archive_does_not_hold_up_other_writeback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = driver.stage_parts(Path(tmp), 1)
+            parts = sorted(stage.rglob("*.tar"))
+            first, last = parts[0].stat().st_ino, parts[-1].stat().st_ino
+            reached_last = threading.Event()
+            seen = []
+
+            def sync(fd):
+                inode = os.fstat(fd).st_ino
+                if inode == first:
+                    self.assertTrue(reached_last.wait(5), "writeback stalled on the first part")
+                if inode == last:
+                    reached_last.set()
+                seen.append(inode)
+
+            tick = Mock()
+            tick.wait.side_effect = [False, True]
+            with patch.object(os, "fsync", sync):
+                driver.write_back(parts, tick)
+            self.assertCountEqual(seen, [p.stat().st_ino for p in parts])
+
     def test_startup_and_pin_failures_stop_started_lanes(self):
         for fault in ("start", "pin", "stop"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
@@ -265,7 +288,13 @@ class SessionIssue(unittest.TestCase):
             def failed_sync(parts, done):
                 tick = Mock()
                 tick.wait.side_effect = [False, True]
-                with patch.object(os, "fsync", side_effect=OSError("archive writeback failed")):
+                last = parts[-1].stat().st_ino
+
+                def fail_last(fd):
+                    if os.fstat(fd).st_ino == last:
+                        raise OSError("archive writeback failed")
+
+                with patch.object(os, "fsync", fail_last):
                     write_back(parts, tick)
 
             with patch.object(driver, "write_back", failed_sync):
