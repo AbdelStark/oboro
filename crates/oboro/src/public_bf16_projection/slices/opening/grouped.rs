@@ -15,11 +15,13 @@ struct Bucket<'a> {
     positions: Vec<(F, &'a [u16], Bf16DigitGrid)>,
 }
 
+type Buckets<'a> = BTreeMap<DiagonalGroups, Bucket<'a>>;
+
 struct GroupedFold<'a> {
     transcript: Transcript512,
     lo: Vec<F>,
     hi: Vec<F>,
-    buckets: BTreeMap<DiagonalGroups, Bucket<'a>>,
+    buckets: Buckets<'a>,
 }
 
 /// Temporary prover data for one cohort. The entries contain only
@@ -152,35 +154,45 @@ impl RegisteredTile<'_> {
         let a = self.anchor;
         let (mut fold, bound) = self.begin_grouped(replies, limits)?;
         let alpha = fold.alpha(a.rows);
-        let mut sums = Vec::new();
-        let mut outputs = Vec::with_capacity(bound.len());
-        let cap = cap(limits);
-        for item in bound {
-            let c = item.cohort;
-            if item.digest != sha512(c.frame) {
-                return Err(invalid("grouped claims changed after absorption"));
-            }
-            let mut r = open_frame(c.frame, CLAIMS, VERSION, cap)?;
-            let mut remaining = cap - HEADER_BYTES;
-            let mut words = Vec::with_capacity(c.activations.len());
-            for (x, lambda) in c.activations.iter().zip(item.positions) {
-                let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
-                let schedule = plan.schedule(r.read_u16()?)?;
-                let n = schedule.mask().count_ones() as usize;
-                charge_position(&mut remaining, 0, a.rows * n)?;
-                check_size(n * a.rows.div_ceil(packed::BLOCK_ROWS), r.remaining())?;
-                packed::read_into(&mut r, a.rows, n, &mut sums)?;
-                words.push(plan.unverified_outputs(a.rows, schedule, &sums)?);
-                let bucket = fold.push(schedule, lambda, x, a.weight_grid.len())?;
-                let (folded, _) = joint::fold_rows_with_max(&alpha, &sums, n);
-                for (range, y) in schedule.ranges().zip(folded) {
-                    bucket.terms[range.start] += lambda * y;
+        let parts = joint::ordered_chunks(&bound, cohort_workers(bound.len()), |chunk| {
+            let mut buckets = Buckets::new();
+            let mut sums = Vec::new();
+            let mut outputs = Vec::with_capacity(chunk.len());
+            let cap = cap(limits);
+            for item in chunk {
+                let c = item.cohort;
+                if item.digest != sha512(c.frame) {
+                    return Err(invalid("grouped claims changed after absorption"));
                 }
+                let mut r = open_frame(c.frame, CLAIMS, VERSION, cap)?;
+                let mut remaining = cap - HEADER_BYTES;
+                let mut words = Vec::with_capacity(c.activations.len());
+                for (x, &lambda) in c.activations.iter().zip(&item.positions) {
+                    let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
+                    let schedule = plan.schedule(r.read_u16()?)?;
+                    let n = schedule.mask().count_ones() as usize;
+                    charge_position(&mut remaining, 0, a.rows * n)?;
+                    check_size(n * a.rows.div_ceil(packed::BLOCK_ROWS), r.remaining())?;
+                    packed::read_into(&mut r, a.rows, n, &mut sums)?;
+                    words.push(plan.unverified_outputs(a.rows, schedule, &sums)?);
+                    let bucket =
+                        Bucket::record(&mut buckets, schedule, lambda, x, a.weight_grid.len())?;
+                    let (folded, _) = joint::fold_rows_with_max(&alpha, &sums, n);
+                    for (range, y) in schedule.ranges().zip(folded) {
+                        bucket.terms[range.start] += lambda * y;
+                    }
+                }
+                if r.remaining() != 0 {
+                    return Err(invalid("trailing grouped claims"));
+                }
+                outputs.push(words);
             }
-            if r.remaining() != 0 {
-                return Err(invalid("trailing grouped claims"));
-            }
-            outputs.push(words);
+            Ok((buckets, outputs))
+        })?;
+        let mut outputs = Vec::with_capacity(bound.len());
+        for (buckets, rows) in parts {
+            fold.merge(buckets);
+            outputs.extend(rows);
         }
         let mut outputs = outputs.into_iter();
         let words = replies
@@ -262,7 +274,7 @@ impl RegisteredTile<'_> {
 
     /// Use retained coordinates instead of a separate projection of
     /// every registered weight plane. Consume one record per cohort
-    /// across all replies and release it as soon as the rows are folded.
+    /// across all replies and release the records before opening the source.
     #[cfg(feature = "proving")]
     pub fn prove_retained_grouped_opening(
         &self,
@@ -280,32 +292,41 @@ impl RegisteredTile<'_> {
             return Err(invalid("incorrect retained cohort count"));
         }
         let alpha = fold.alpha(a.rows);
-        for (c, cache) in bound.into_iter().zip(retained) {
-            let mut remaining = cap(limits) - HEADER_BYTES;
-            if cache.digest != c.digest || cache.positions.len() != c.positions.len() {
-                return Err(invalid("retained diagonals belong to a different cohort"));
-            }
-            for ((x, lambda), (s, cells)) in c
-                .cohort
-                .activations
-                .iter()
-                .zip(c.positions)
-                .zip(cache.positions)
-            {
-                let groups = s.mask().count_ones() as usize;
-                charge_position(&mut remaining, 0, a.rows * groups)?;
-                let bucket = fold.push(s, lambda, x, a.weight_grid.len())?;
-                let width = s.width() - groups;
-                if cells.len() != a.rows * width {
-                    return Err(invalid("wrong retained row count"));
+        let work: Vec<_> = bound.into_iter().zip(retained).collect();
+        let parts = joint::ordered_chunks(&work, cohort_workers(work.len()), |chunk| {
+            let mut buckets = Buckets::new();
+            for (c, cache) in chunk {
+                let mut remaining = cap(limits) - HEADER_BYTES;
+                if cache.digest != c.digest || cache.positions.len() != c.positions.len() {
+                    return Err(invalid("retained diagonals belong to a different cohort"));
                 }
-                if width != 0 {
-                    let (values, _) = joint::fold_rows_with_max(&alpha, &cells, width);
-                    for (j, u) in free(s).zip(values) {
-                        bucket.terms[j] += lambda * u;
+                for ((x, &lambda), &(s, ref cells)) in c
+                    .cohort
+                    .activations
+                    .iter()
+                    .zip(&c.positions)
+                    .zip(&cache.positions)
+                {
+                    let groups = s.mask().count_ones() as usize;
+                    charge_position(&mut remaining, 0, a.rows * groups)?;
+                    let bucket = Bucket::record(&mut buckets, s, lambda, x, a.weight_grid.len())?;
+                    let width = s.width() - groups;
+                    if cells.len() != a.rows * width {
+                        return Err(invalid("wrong retained row count"));
+                    }
+                    if width != 0 {
+                        let (values, _) = joint::fold_rows_with_max(&alpha, cells, width);
+                        for (j, u) in free(s).zip(values) {
+                            bucket.terms[j] += lambda * u;
+                        }
                     }
                 }
             }
+            Ok(buckets)
+        })?;
+        drop(work);
+        for buckets in parts {
+            fold.merge(buckets);
         }
         let count = fold.count();
         source.open(
@@ -327,6 +348,27 @@ impl RegisteredTile<'_> {
     }
 }
 
+impl<'a> Bucket<'a> {
+    fn record<'b>(
+        buckets: &'b mut Buckets<'a>,
+        schedule: DiagonalGroups,
+        lambda: F,
+        x: &'a [u16],
+        weight_width: usize,
+    ) -> Result<&'b mut Bucket<'a>, OboroError> {
+        let grid = Bf16DigitGrid::from_words(x)?;
+        if schedule.width() != weight_width + grid.len() - 1 {
+            return Err(invalid("wrong grouped diagonal width"));
+        }
+        let bucket = buckets.entry(schedule).or_insert_with(|| Bucket {
+            terms: vec![F::ZERO; schedule.width()],
+            positions: Vec::new(),
+        });
+        bucket.positions.push((lambda, x, grid));
+        Ok(bucket)
+    }
+}
+
 impl<'a> GroupedFold<'a> {
     fn alpha(&self, rows: usize) -> Vec<[u32; 16]> {
         F::outer_product(&self.hi, &self.lo)
@@ -336,23 +378,23 @@ impl<'a> GroupedFold<'a> {
             .collect()
     }
 
-    fn push(
-        &mut self,
-        schedule: DiagonalGroups,
-        lambda: F,
-        x: &'a [u16],
-        weight_width: usize,
-    ) -> Result<&mut Bucket<'a>, OboroError> {
-        let grid = Bf16DigitGrid::from_words(x)?;
-        if schedule.width() != weight_width + grid.len() - 1 {
-            return Err(invalid("wrong grouped diagonal width"));
+    // Position coefficients are already global. Join same-schedule sums
+    // and append their activation references in the original chunk order.
+    fn merge(&mut self, chunk: Buckets<'a>) {
+        if self.buckets.is_empty() {
+            self.buckets = chunk;
+            return;
         }
-        let bucket = self.buckets.entry(schedule).or_insert_with(|| Bucket {
-            terms: vec![F::ZERO; schedule.width()],
-            positions: Vec::new(),
-        });
-        bucket.positions.push((lambda, x, grid));
-        Ok(bucket)
+        for (schedule, part) in chunk {
+            if let Some(bucket) = self.buckets.get_mut(&schedule) {
+                for (sum, term) in bucket.terms.iter_mut().zip(part.terms) {
+                    *sum += term;
+                }
+                bucket.positions.extend(part.positions);
+            } else {
+                self.buckets.insert(schedule, part);
+            }
+        }
     }
 
     fn count(&self) -> usize {
