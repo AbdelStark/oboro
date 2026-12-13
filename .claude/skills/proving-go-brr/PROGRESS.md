@@ -1546,3 +1546,18 @@ inside a 3% calibration budget. Freeze the same value at all other
 layers and the output head. Overshooting a sufficient oracle test
 does not by itself mean ambiguous rounding. Always run the exact
 endpoint check and fall back before publication when necessary.
+
+### 2026-12-13 · Check the selector on its calibration layer
+
+Layer zero used 11,894,761 bytes including frame headers and schedules
+against 19,118,803 originally. Six of 320 proposals needed complete
+diagonals. All six retried before publication. Seven proposals
+exceeded the oracle cut as predicted. Charging both attempts left
+88.669% of the original byte products. All 1,376,256 BF16 words
+matched the archived reference.
+
+The new cancellation control forces a positive cut, zero claims and
+a nonzero residual bound. The endpoint test rejects the provisional
+zero. An explicit complete frame reproduces the exact dot. All
+eleven nc30 controls passed and the arithmetic tests passed on
+Rust 1.80 and 1.95. Keep 19 margin bits for the other 326 tiles.

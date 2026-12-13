@@ -7,6 +7,10 @@
 use super::{accumulator::round_dyadic, Bf16DigitGrid, NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_core::check_integer_span;
 
+mod selector;
+pub use selector::SliceSchedule;
+const MAX_CUT: u8 = 40;
+const MAX_OFFSET: u8 = 94;
 const MAX_ROWS: usize = 8192;
 const MAX_PLANES: usize = 8;
 const MAX_GROUPS: usize = 8;
@@ -149,6 +153,39 @@ enum Rounding {
     },
 }
 
+fn checked_inputs(
+    weight: Bf16DigitGrid,
+    norms: &[PlaneNorm],
+    input: &[u16],
+) -> Result<(Bf16DigitGrid, Vec<i128>), NativeFpError> {
+    let k = input.len();
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k)
+        || weight.len() > MAX_PLANES
+        || norms.len() != weight.len()
+    {
+        return Err(NativeFpError::Shape);
+    }
+    let activation = Bf16DigitGrid::from_words(input)?;
+    if activation.len() > MAX_PLANES {
+        return Err(NativeFpError::Shape);
+    }
+    for &norm in norms {
+        norm.validate(k)?
+    }
+    let mut x = Vec::with_capacity(k);
+    for &raw in input {
+        let (j, lo, hi) = activation.digit_pair(raw)?;
+        x.push((i128::from(lo) + 128 * i128::from(hi)) << (7 * j));
+    }
+
+    Ok((activation, x))
+}
+
+fn balanced_digit(v: i128, bits: u8) -> i128 {
+    let half = 1i128 << (bits - 1);
+    ((v + half) & (2 * half - 1)) - half
+}
+
 impl InputSlices {
     /// Derive every factor from the actual activation. The caller must pin
     /// the complete registry, including the plane norm for each weight digit.
@@ -160,35 +197,19 @@ impl InputSlices {
         widths: &[u8],
     ) -> Result<Self, NativeFpError> {
         let k = input.len();
-        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k)
-            || weight.len() > MAX_PLANES
-            || norms.len() != weight.len()
-            || !(1..=MAX_GROUPS).contains(&widths.len())
-            || cut > 40
-        {
-            return Err(NativeFpError::Shape);
-        }
-        let activation = Bf16DigitGrid::from_words(input)?;
-        if activation.len() > MAX_PLANES {
+        if !(1..=MAX_GROUPS).contains(&widths.len()) || cut > MAX_CUT {
             return Err(NativeFpError::Shape);
         }
         let mut offsets = Vec::with_capacity(widths.len());
         let mut offset = cut;
         for &bits in widths {
-            if !(2..=16).contains(&bits) || offset > 94 {
+            if !(2..=16).contains(&bits) || offset > MAX_OFFSET {
                 return Err(NativeFpError::InvalidEncoding);
             }
             offsets.push(offset);
             offset += bits;
         }
-        for &norm in norms {
-            norm.validate(k)?
-        }
-        let mut x = Vec::with_capacity(k);
-        for &raw in input {
-            let (j, lo, hi) = activation.digit_pair(raw)?;
-            x.push((i128::from(lo) + 128 * i128::from(hi)) << (7 * j));
-        }
+        let (activation, x) = checked_inputs(weight, norms, input)?;
 
         // At most eight groups by eight planes by 16384 input coordinates.
         let stride = k * weight.len();
@@ -203,8 +224,7 @@ impl InputSlices {
                 let (mut h, r) = split(v << (7 * i), cut);
                 tail.add(r);
                 for (g, &bits) in widths.iter().enumerate() {
-                    let half = 1i128 << (bits - 1);
-                    let d = ((h + half) & (2 * half - 1)) - half;
+                    let d = balanced_digit(h, bits);
                     digits[g * stride + i * k + j] = d as i16;
                     group[g].add(d);
                     h = (h - d) >> bits;

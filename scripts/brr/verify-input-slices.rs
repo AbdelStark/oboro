@@ -1,10 +1,11 @@
 //! CPU replay of the public schedules emitted by diagonal-scope --all-slices.
+//! Use --select in place of a schedule file to choose from public inputs alone.
 //! Produce diagnostic frame bodies and check the integer arithmetic against
 //! the original public diagonals. This is not a verifier for arbitrary files.
 use oboro_core::{check_integer_span, sha512, WireCursor, WireError as OboroError};
 use oboro_ir::native_fp::{
-    input_slices::{InputSlices, PlaneNorm},
-    Bf16DigitGrid as Grid, Bf16ProjectionContractions as Reference,
+    input_slices::{InputSlices, PlaneNorm, SliceSchedule},
+    Bf16DigitGrid as Grid, Bf16ProjectionContractions as Reference, NativeFpError,
 };
 use std::fmt::Write;
 use std::fs::{self, File};
@@ -106,12 +107,23 @@ fn frame(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
 
 fn main() {
     let base = Path::new("diagonal-scope/all");
-    let dest = Path::new("diagonal-scope/replay");
     let mut args = std::env::args().skip(1);
     let first = args.next().unwrap().parse::<usize>().unwrap();
     let end = args.next().unwrap().parse::<usize>().unwrap();
     assert!(first < end && end <= 225);
-    let schedule = fs::read_to_string(args.next().unwrap()).unwrap();
+    let source = args.next().unwrap();
+    let select = source == "--select";
+    let dest = Path::new(if select {
+        "diagonal-scope/selected"
+    } else {
+        "diagonal-scope/replay"
+    });
+    let schedule = if select {
+        String::new()
+    } else {
+        fs::read_to_string(source).unwrap()
+    };
+    let mut choices=String::from("slot offset pos cut groups packed_count attempts retry charged_lanes sparse_lanes dense_lanes widths\n");
     assert!(args.next().is_none());
     let mut schedule = schedule.lines().skip(1).filter(|line| {
         let slot = line
@@ -175,29 +187,61 @@ fn main() {
             let mut output = Vec::new();
             let (mut count, mut metadata, mut products) = (0, 0, 0);
             for (p, input) in inputs.chunks_exact(k).enumerate() {
-                let spec: Vec<_> = schedule.next().unwrap().split_whitespace().collect();
-                assert_eq!(spec.len(), 30);
-                let n = |i: usize| spec[i].parse::<usize>().unwrap();
-                assert_eq!((slot, start, p, rows, k), (n(0), n(1), n(2), n(3), n(4)));
                 let xg = Grid::from_words(input).unwrap();
-                assert_eq!((grid.len(), xg.len()), (n(5), n(6)));
-                let width = grid.len() + xg.len() - 1;
-                let diag = packed::read(&mut reference, rows, width).unwrap();
+                let mut expected_counts = None;
+                let proposed = if select {
+                    SliceSchedule::suggest(grid, &norms, input, rows).unwrap()
+                } else {
+                    let spec: Vec<_> = schedule.next().unwrap().split_whitespace().collect();
+                    assert_eq!(spec.len(), 30);
+                    let n = |i: usize| spec[i].parse::<usize>().unwrap();
+                    assert_eq!((slot, start, p, rows, k), (n(0), n(1), n(2), n(3), n(4)));
+                    assert_eq!((grid.len(), xg.len()), (n(5), n(6)));
+                    let cut = u8::try_from(n(24)).unwrap();
+                    let groups = n(25);
+                    let code = spec[29].parse::<u128>().unwrap();
+                    assert!((1..=8).contains(&groups) && code >> (groups * 5) == 0);
+                    let widths = (0..groups)
+                        .map(|g| ((code >> (g * 5)) & 31) as u8)
+                        .collect();
+                    expected_counts = Some((n(28), n(26)));
+                    Some(SliceSchedule { cut, widths })
+                };
+                let (mut schedule, mut charged, mut attempts) = (proposed, 0, 0);
+                let initial = schedule.clone();
+                let (plan, sums, byte_count) = loop {
+                    let plan = match &schedule {
+                        Some(s) => InputSlices::new(grid, &norms, input, s.cut, &s.widths).unwrap(),
+                        None => InputSlices::diagonals(grid, input).unwrap(),
+                    };
+                    let (sums, lanes) = contract(&planes, &plan, rows, k);
+                    charged += lanes;
+                    attempts += 1;
+                    match plan.unverified_outputs(rows, &sums) {
+                        Ok(_) => break (plan, sums, lanes),
+                        Err(NativeFpError::EnclosureMismatch | NativeFpError::Overflow)
+                            if select && schedule.is_some() =>
+                        {
+                            schedule = None
+                        }
+                        Err(err) => panic!("unexpected product failure {err:?}"),
+                    }
+                };
+                // Complete the selection and contraction before reading
+                // any coefficient or word from the old diagonal stream.
+                let diag = packed::read(&mut reference, rows, grid.len() + xg.len() - 1).unwrap();
                 let expected = Reference::diagonal_outputs(grid, xg, k, rows, &diag).unwrap();
-                let cut = u8::try_from(n(24)).unwrap();
-                let groups = n(25);
-                let code = spec[29].parse::<u128>().unwrap();
-                assert!((1..=8).contains(&groups) && code >> (groups * 5) == 0);
-                let widths: Vec<_> = (0..groups)
-                    .map(|g| ((code >> (g * 5)) & 31) as u8)
-                    .collect();
-                let plan = InputSlices::new(grid, &norms, input, cut, &widths).unwrap();
-                let (sums, byte_count) = contract(&planes, &plan, rows, k);
-                assert_eq!(byte_count, n(28));
-                products += byte_count * rows * k;
-                body.extend([cut, groups as u8]);
-                body.extend(&widths);
-                metadata += 2 + groups;
+                let groups = plan.groups().len();
+                products += charged * rows * k;
+                if let Some(s) = &schedule {
+                    body.extend([s.cut, s.widths.len() as u8]);
+                    body.extend(&s.widths);
+                    metadata += 2 + s.widths.len();
+                } else {
+                    body.extend([0, 0]);
+                    metadata += 2;
+                    assert_eq!(sums, diag);
+                }
                 let old = body.len();
                 assert!(packed::write(&mut body, &sums, groups, 32 << 20));
                 let mut cur = WireCursor::new(&body[old..]);
@@ -206,8 +250,33 @@ fn main() {
                 assert_eq!(decoded, sums);
                 let actual = plan.unverified_outputs(rows, &decoded).unwrap();
                 assert_eq!(actual, expected);
-                assert_eq!(body.len() - old, n(26));
-                count += n(26);
+                let size = body.len() - old;
+                if let Some(pair) = expected_counts {
+                    assert_eq!((byte_count, size), pair);
+                } else {
+                    let (cut, g, widths) = match initial {
+                        Some(s) => (
+                            s.cut,
+                            s.widths.len(),
+                            s.widths
+                                .iter()
+                                .rev()
+                                .fold(0u64, |acc, &b| (acc << 5) | u64::from(b)),
+                        ),
+                        None => (0, 0, 0),
+                    };
+                    let mut nonzero = vec![false; xg.len()];
+                    for &word in input {
+                        for (i, d) in xg.nonzero_digits(word).unwrap() {
+                            nonzero[i] |= d != 0;
+                        }
+                    }
+                    let sparse = grid.len() * nonzero.into_iter().filter(|x| *x).count();
+                    let dense = grid.len() * xg.len();
+                    let retry = usize::from(schedule.is_none());
+                    writeln!(choices,"{slot} {start} {p} {cut} {g} {size} {attempts} {retry} {charged} {sparse} {dense} {widths}").unwrap();
+                }
+                count += size;
                 output.extend(actual.iter().flat_map(|x| x.to_le_bytes()));
             }
             assert_eq!(reference.remaining(), 0);
@@ -227,6 +296,13 @@ fn main() {
         assert_eq!(next, height);
     }
     assert!(schedule.next().is_none());
+    if select {
+        fs::write(
+            dest.join(format!("choices-{first:03}-{end:03}.txt")),
+            choices,
+        )
+        .unwrap();
+    }
     fs::write(
         dest.join(format!("norms-{first:03}-{end:03}.bin")),
         norm_bytes,

@@ -521,3 +521,11 @@ On one 32-position prefill group the opening alone occupied roughly
 in one joint proof. Count the number of openings actually issued.
 Never multiply a single group's total receipt size by the number
 of groups when an opening covers the full session.
+
+### Selection must be separate from acceptance
+
+Nested lattices make the absolute distance to a multiple of 2^b
+nondecreasing in b, including ties. All three norm bounds inherit
+that property. Search them with integer comparisons. A candidate
+that misses the desired rounding cell can require a second
+contraction. Never report only the products in the final frame.

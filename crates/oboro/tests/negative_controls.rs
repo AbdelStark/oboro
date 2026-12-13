@@ -2629,3 +2629,34 @@ fn nc30_7_public_slice_catalog_and_claims_reject_substitution_and_expansion() {
         assert!(tile.encode_claims(&inputs, &positions, &disabled).is_err());
     }
 }
+
+#[test]
+fn nc30_11_a_proposed_cut_cannot_decide_cancellation_at_zero() {
+    use oboro::ir::native_fp::{
+        bf16_dot,
+        input_slices::{InputSlices, PlaneNorm, SliceSchedule},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0xbf80, 0];
+    let x = [0x3f80, 0x3f80, (127 - 30) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 3).unwrap();
+    let chosen = SliceSchedule::suggest(grid, &norms, &x, 1)
+        .unwrap()
+        .unwrap();
+    assert!(chosen.cut > 0);
+    // The true dot cancels. The norm bound alone cannot tell the sign
+    // of a discarded residual, even though all honest products are zero.
+    let plan = InputSlices::new(grid, &norms, &x, chosen.cut, &chosen.widths).unwrap();
+    assert_eq!(
+        plan.unverified_outputs(1, &vec![0; chosen.widths.len()]),
+        Err(NativeFpError::EnclosureMismatch)
+    );
+    let full = InputSlices::diagonals(grid, &x).unwrap();
+    assert_eq!(bf16_dot(&w, &x).unwrap().bits, 0);
+    assert_eq!(
+        full.unverified_outputs(1, &vec![0; full.groups().len()])
+            .unwrap(),
+        [0]
+    );
+}
