@@ -204,10 +204,13 @@ proof format and verifier were the same in both arms.
 ## Syncing archive parts while issuers write
 
 [Job 2115](llama31-8b-h100-obpc-2115.json) measured four fresh
-sessions on the same H100. Up to ten issuers appended to 161
-staged archives on Ceph. The control runs synced the files in sequence.
-The other two runs divided a background pass among eight
-workers. In both versions the issuer waits for the pass to
+sessions on the same H100. All 33 issuer ranges could append
+prompt claims during generation. The driver let up to ten lanes
+at a time open tiles. The control runs synced the 161 staged
+archives on Ceph in sequence. The other two runs divided each
+background pass among eight workers.
+
+In both versions the issuer waits for the pass to
 finish, writes the final archive records, syncs every part
 again and publishes the directory.
 

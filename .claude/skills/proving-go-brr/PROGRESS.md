@@ -2949,7 +2949,7 @@ Neither elapsed time above enters the session scoreboard.
 ### 2026-12-13 · Check concurrent writeback in a full session
 
 [H100 job 2115](../../../docs/measurements/llama31-8b-h100-obpc-2115.json)
-repeated ten-lane issuance in both orders. Each row gives the
+used ten opening lanes in both orders. Each row gives the
 median of two fresh five-reply sessions. Phase times are GPU-s
 per reply. Verification is CPU wall time for all five.
 
