@@ -115,6 +115,16 @@ Over Ext16M31, sample the low and high equality coordinates for output
 weights α, a group challenge z and independent position coefficients
 λ. Index all positions in reply order by p. Only λ₀ is fixed at one.
 Never reset the counter at cohort or reply boundaries.
+
+The caller derives these coefficients on one transcript before
+dispatching work. With `parallel-reply`, up to four workers recheck
+the frame digests and sum disjoint, contiguous chunks.
+Each signed component, including any intermediate merge, has
+magnitude at most
+`5 × 32 × 32 × 15 × 32768 × (2^31 − 2) = 5,404,319,547,811,430,400`,
+which fits in i64. Each worker uses at most 16 MiB for the signed
+accumulators. Decoding buffers and output words add to that cost.
+
 For d weight planes form
 
     V      = Σ(p,o,g) λ_p α_o z^g D[p,o,g]

@@ -830,3 +830,18 @@ registry digest. Compare the deterministic claims and BF16 words,
 then verify each fresh opening. Its query set and length can vary
 with its salts. The ARM receiver rejected replay under the wrong
 registration even when all corresponding norm records agreed.
+
+### 2026-12-13 · Measure the same cohort fold on the target CPU
+
+A public tile needs one linear transcript. Give workers the position
+coefficients in advance and combine whole signed partial sums.
+Four workers cut wall time by 66.72% on eight saved traces with
+parallel-reply enabled in both builds. The 25.6 MiB increase in peak
+RSS covers the complete child process. The 64 MiB upper bound covers
+only four sets of accumulator limbs. The measured gain uses spare
+cores and cannot be multiplied across ten simultaneous issuer lanes.
+
+With eight cohorts, the first positions of chunks of size three
+are 0, 3 and 6. A control on 0 and 4 alone misses a reset on a
+three-worker host. Removing the intervening fourth cohort places
+the opposing error at 3. The second test case caught the reset.
