@@ -815,6 +815,22 @@ reference GEMM may spawn up to 16 workers. Worker counts were
 not recorded. Report those runs separately from the serial
 schedule probe and from the H100 with 15 CPUs in its affinity.
 
+### 2026-12-13 · Register the omitted terms once
+
+Hashing the retained products cannot protect a bound on omitted
+terms chosen by the same issuer. NC30.20 opens genuine products
+for a false output by zeroing one plane bound. Bind the complete
+catalog through trusted enrollment. Compute its grid on the
+physical tensor before splitting. A tile alone can lose a bit.
+Changing the last vocabulary weight prevented publication.
+
+Three registrations agreed on 17,523 bytes of norm triples. Their
+full OBNX hashes differed because each frame includes its own
+registry digest. Compare the deterministic claims and BF16 words,
+then verify each fresh opening. Its query set and length can vary
+with its salts. The ARM receiver rejected replay under the wrong
+registration even when all corresponding norm records agreed.
+
 ### 2026-12-13 · Measure the same cohort fold on the target CPU
 
 A public tile needs one linear transcript. Give workers the position

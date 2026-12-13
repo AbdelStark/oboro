@@ -162,6 +162,28 @@ fn registered_tiles(dir: &Path) -> Result<RegisteredTiles> {
     })
 }
 
+fn enroll_slice_norms(args: &[String]) -> Result<()> {
+    use oboro::core::WireLimits;
+    use oboro::public_bf16_projection::slices::enroll_catalog;
+
+    let [output, prior, prior_pin, shards @ ..] = args else {
+        return Err("expected CATALOG PRIOR_REGISTRY PRIOR_PIN SHARDS...".into());
+    };
+    let registry = ModelRegistry::decode(
+        &read_bounded(Path::new(prior), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(prior_pin)?,
+    )?;
+    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
+    let bytes = enroll_catalog(&registry, &mut cp, &WireLimits::default())?;
+    publish(Path::new(output), &bytes)?;
+    println!(
+        r#"{{"kind":"llama31_public_slice_catalog","registry_sha512":"{prior_pin}","catalog_sha512":"{}","catalog_bytes":{}}}"#,
+        hex(&sha512(&bytes)),
+        bytes.len()
+    );
+    Ok(())
+}
+
 fn seal(dir: &Path) -> Result<()> {
     let RegisteredTiles {
         embedding_raw,
@@ -315,6 +337,9 @@ fn main() -> Result<()> {
     if let Some((stage, rest)) = args.split_first() {
         if stage == "append" {
             return append::run(rest);
+        }
+        if stage == "enroll-slice-norms" {
+            return enroll_slice_norms(rest);
         }
         if stage == "enroll-full-embedding" {
             return embedding_catalog::enroll(rest);
