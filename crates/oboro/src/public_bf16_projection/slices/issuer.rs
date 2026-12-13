@@ -193,15 +193,24 @@ impl SliceIssuer<'_> {
         if activations.len() != expected.len() || expected.iter().any(|e| e.len() != a.rows) {
             return Err(invalid("wrong slice output shape"));
         }
-        let mut remaining = cap(limits)
-            .checked_sub(HEADER_BYTES)
-            .ok_or_else(|| invalid("missing slice header allowance"))?;
+        // A tentative schedule can be wider than its exact retry. Charge
+        // the smallest possible frame before planning. Scratch space is
+        // bounded by 32 positions, 15 groups and 8 planes. encode_claims
+        // checks the actual restored and packed extents after all retries.
+        check_size(
+            HEADER_BYTES + activations.len() * (2 + 4 * a.rows),
+            cap(limits),
+        )?;
         let mut attempts = Vec::with_capacity(activations.len());
         let mut slots = Vec::with_capacity(activations.len());
         for (position, input) in activations.iter().enumerate() {
             let schedule = SliceSchedule::suggest(a.weight_grid, &self.tile.norms, input, a.rows)?;
-            let (cut, widths) = proposal(&schedule);
-            let plan = self.tile.plan(input, cut, widths, &mut remaining)?;
+            let plan = match &schedule {
+                Some(s) => {
+                    InputSlices::new(a.weight_grid, &self.tile.norms, input, s.cut, &s.widths)?
+                }
+                None => InputSlices::diagonals(a.weight_grid, input)?,
+            };
             attempts.push(Attempt {
                 position,
                 schedule,
@@ -242,11 +251,7 @@ impl SliceIssuer<'_> {
                     Err(NativeFpError::EnclosureMismatch | NativeFpError::Overflow)
                         if schedule.is_some() =>
                     {
-                        // Replace, rather than keep, this balanced schedule.
-                        remaining += 2 + groups + 4 * columns.len();
-                        let plan =
-                            self.tile
-                                .plan(&activations[position], 0, &[], &mut remaining)?;
+                        let plan = InputSlices::diagonals(a.weight_grid, &activations[position])?;
                         retry.push(Attempt {
                             position,
                             schedule: None,
@@ -265,7 +270,10 @@ impl SliceIssuer<'_> {
                 let entry = slot
                     .as_ref()
                     .ok_or_else(|| invalid("missing slice position"))?;
-                let (cut, widths) = proposal(&entry.schedule);
+                let (cut, widths) = match &entry.schedule {
+                    Some(s) => (s.cut, s.widths.as_slice()),
+                    None => (0, &[][..]),
+                };
                 Ok(PositionClaims {
                     cut,
                     widths,
@@ -275,13 +283,6 @@ impl SliceIssuer<'_> {
             .collect::<Result<Vec<_>, OboroError>>()?;
         result.frame = self.tile.encode_claims(activations, &positions, limits)?;
         Ok(result)
-    }
-}
-
-fn proposal(schedule: &Option<SliceSchedule>) -> (u8, &[u8]) {
-    match schedule {
-        Some(s) => (s.cut, &s.widths),
-        None => (0, &[]),
     }
 }
 
@@ -320,6 +321,76 @@ mod tests {
         }
         assert_eq!(actual, expected);
         actual
+    }
+
+    #[test]
+    fn exact_retry_can_be_smaller_than_the_tentative_schedule() {
+        // This is a local contraction test. No PCS tree or proof is used.
+        let k = MAX_NATIVE_DOT_LEN;
+        let mut row = vec![0x42feu16; k];
+        row[k - 4..].fill(0);
+        let mut x = [0x4640u16, 0xc640].repeat(k / 2);
+        x[k - 4..].copy_from_slice(&[0x3f80, 0x4000, 0, 0]);
+        let grid = Bf16DigitGrid::from_words(&row).unwrap();
+        let norms = PlaneNorm::from_tile(grid, &row.repeat(2), k).unwrap();
+        let s = SliceSchedule::suggest(grid, &norms, &x, 2)
+            .unwrap()
+            .unwrap();
+        assert_eq!((s.cut, s.widths), (1, vec![11, 16]));
+        let anchor = Bf16ProjectionAnchor {
+            root: [0; 64],
+            raw_sha512: [0; 64],
+            rows: 2,
+            k,
+            weight_grid: grid,
+            low_output_bits: 0,
+            levels: vec![],
+            source_ids: vec![],
+        };
+        let tile = RegisteredTile {
+            anchor: &anchor,
+            registry: [0; 64],
+            pin: [0; 64],
+            slot: 0,
+            offset: 0,
+            norms,
+        };
+        let mut packed = vec![127i8; k];
+        packed[k - 4..].fill(0);
+        let packed = packed.repeat(2);
+        let issuer = SliceIssuer {
+            tile: &tile,
+            packed: &packed,
+        };
+        // At cut 1 the interval straddles zero. Complete diagonals
+        // need only two header bytes and four restored i32 values.
+        for n in [1, 2] {
+            let inputs = vec![x.clone(); n];
+            let out = vec![vec![0; 2]; n];
+            let exact = WireLimits {
+                max_obp_bytes: 16 + 18 * n,
+                ..WireLimits::default()
+            };
+            let short = WireLimits {
+                max_obp_bytes: exact.max_obp_bytes - 1,
+                ..exact
+            };
+            let issue =
+                |limits: &WireLimits| issuer.issue(&CpuReferenceGpuBackend, &inputs, &out, limits);
+            let broad = issue(&WireLimits::default()).unwrap();
+            assert_eq!(broad.retries, n);
+            assert_eq!(broad.frame.len(), 16 + 4 * n);
+            assert_eq!(
+                tile.unverified_outputs(&inputs, &broad.frame, &exact)
+                    .unwrap(),
+                out
+            );
+            assert!(tile
+                .unverified_outputs(&inputs, &broad.frame, &short)
+                .is_err());
+            assert!(issue(&short).is_err());
+            assert_eq!(issue(&exact).unwrap().frame, broad.frame);
+        }
     }
 
     #[test]
