@@ -1741,6 +1741,81 @@ mod bf16_prefix;
 mod bf16_device_contractions;
 
 #[test]
+fn nc_public_causal_replay_rejects_swapped_layer_traces_before_the_next_projection() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::public_bf16_singleton::{
+        BlockAudit, CausalSequence, NormRole, ProjectionRole, SingletonShape, SingletonSource,
+    };
+
+    // Every residual and projection is identical. The layer index in the
+    // trace must still distinguish all four lanes. A caller that validates
+    // one audit at a time must see its failure before the next projection.
+    #[derive(Default)]
+    struct CheckedSource {
+        expected: Vec<BlockAudit>,
+        projections: usize,
+    }
+    impl SingletonSource for CheckedSource {
+        type Error = NativeFpError;
+        fn embedding(&mut self, _: u32) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0; 128])
+        }
+        fn norm(&mut self, _: NormRole) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; 128])
+        }
+        fn project(
+            &mut self,
+            _: ProjectionRole,
+            _: &[u16],
+            rows: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            self.projections += 1;
+            Ok(vec![0; rows])
+        }
+        fn completed_block(&mut self, audit: &BlockAudit) -> Result<(), Self::Error> {
+            if !self.expected.is_empty() && self.expected.get(audit.layer) != Some(audit) {
+                return Err(NativeFpError::ClaimMismatch);
+            }
+            Ok(())
+        }
+    }
+    let shape = SingletonShape {
+        layers: 4,
+        width: 128,
+        ffn_width: 128,
+        query_heads: 1,
+        kv_heads: 1,
+        head_width: 128,
+        vocabulary_size: 2,
+    };
+    let new = || CausalSequence::new(&shape, 1e-5_f32.to_bits()).unwrap();
+    let expected = new()
+        .append(0, &mut CheckedSource::default())
+        .unwrap()
+        .blocks;
+    assert_eq!(expected[0].state_sha512, expected[3].state_sha512);
+    assert_ne!(expected[0].trace_sha512, expected[3].trace_sha512);
+    let mut source = CheckedSource {
+        expected,
+        projections: 0,
+    };
+    let mut graph = new();
+    let swap = |blocks: &mut [BlockAudit]| {
+        let (head, tail) = blocks.split_at_mut(3);
+        std::mem::swap(&mut head[0].trace_sha512, &mut tail[0].trace_sha512);
+    };
+    swap(&mut source.expected);
+    assert!(matches!(
+        graph.append(0, &mut source),
+        Err(NativeFpError::ClaimMismatch)
+    ));
+    assert_eq!(source.projections, 7);
+    swap(&mut source.expected);
+    let retry = graph.append(0, &mut source).unwrap();
+    assert_eq!(retry.blocks, source.expected);
+}
+
+#[test]
 fn nc_public_singleton_rejects_source_swaps_and_incomplete_vocabulary() {
     use oboro::ir::native_fp::Bf16DigitGrid;
     use oboro::public_bf16_model::{

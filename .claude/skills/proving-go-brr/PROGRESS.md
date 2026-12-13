@@ -1688,6 +1688,91 @@ time remains unresolved. All four public sessions validated every
 position, the original 53,760-frame pin and 336 fresh openings.
 The four sets of seven mutations failed.
 
+### 2026-12-13 · Check the cost of hashing prior key and value rows
+
+The independent CPU receiver took 395.66 s native to accept job 2062
+arm 0. Job 2058 took 400.65 s. Its late controls took about 312 s
+through its unsuccessful checks. Even if the whole first pass vanished,
+a 400 s replay would still spend about 88 s elsewhere. This is a
+verifier investigation with **no CO-9 gain**.
+
+A block hashes the entire preceding KV history after its current
+query, key and value rows. With two 1,024-word rows and 52 bytes
+of framing per earlier position, the five replies hash
+`5 × 32 × 1,022 × 1,023 / 2 × 4,148 = 346,940,711,040` history
+bytes, before the other rows. At the historical single-stream
+EPYC rate of 702 MB/s, five lanes would take about 99 s for these
+bytes alone. Deleting that cost would cap the estimated replay
+gain at 1.33×. The EPYC rate is a proxy for this calculation.
+
+Measure the exact SHA-512 workload on a quiet AVX2 host. Test
+whether hashing four independent layer traces together can pay for
+the extra copies. Predict at least 30% less time for those digests,
+and 8% less for full replay. Preserve all bytes, order, immediate
+source callbacks and atomic cache updates. Check all 163,680 block
+records in the complete receiver before reporting any full gain.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Four-message hash cost and causal replay probe
+
+| CPU probe | Stream median | Batch median | Bytes per sample | Status |
+| --- | ---: | ---: | ---: | --- |
+| Synthetic traces on one EPYC-Milan CPU | 458.6795 ms | 259.0375 ms | 349,281,744 | Phase only |
+
+Four independent SHA-512 messages with a staging copy took 43.5%
+less time. The 30% prediction held on the synthetic messages.
+Their contents were arbitrary bytes with the exact framing lengths
+for nine prefix lengths. All digests matched, across eight samples
+per method after warm-up. Real attention, diagonal decoding, copies
+from typed rows and state updates were outside this timer.
+
+Next, replay 12 selected positions at the dimensions of all 32
+Llama layers on one AVX2 CPU. Use deterministic synthetic KV rows
+and projection values. Include rotary attention, residual and FFN
+arithmetic, cache appends, greedy selection and all trace hashing.
+Compare one binary in ABBA BAAB order. Require identical traces,
+states and logits. Expect ≥12% less time across the selected positions,
+including short histories, and ≤40 MiB of trace capacity per history.
+A full receiver test must measure real sessions and controls separately.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Full-width causal rows on one AVX2 CPU
+
+| CPU probe | Stream median | Batch median | Hash comparison | Status |
+| --- | ---: | ---: | --- | --- |
+| 12 synthetic positions × 32 layers | 1,329.03 ms | 1,128.27 ms | Identical on all eight runs | Phase only |
+
+[Raw timings and reproduction details](../../../docs/measurements/replay-layer-traces-cpu.json)
+cover both probes. Four independent layer traces cut median time by
+15.11% at the selected positions. The four buffers together held
+at most 18,376,404 bytes and reserved at most 34,660,352 bytes per
+history. Both predictions held. Short histories have little to gain
+and the verifier still has to read and check the claims.
+
+Next, replay the original five-reply compact archives on one node
+in ABBA order. Check the exact native report in each pass and repeat
+all seven mutation checks on the new binary. Keep the 8% full-replay
+prediction. This verifier change earns no CO-9 credit.
+
+### 2026-12-13 · Check the public trace schedule on an archived session
+
+| Receiver, job 2073 | Adapter median | Native median | Accepted | Rejected |
+| --- | ---: | ---: | ---: | ---: |
+| Stream each layer, 67c111c | 415.410 s | 398.255 s | 2/2 | Controls run on B |
+| Four independent hashes, 22ee957 | 333.845 s | 316.665 s | 2/2 | 7/7 |
+
+The [CPU comparison](../../../docs/measurements/llama31-8b-obpc-receiver-2073.json)
+used the same 161 parts in ABBA order with zero GPUs. All four
+reports reproduced all 5,115 positions and 163,680 block records
+from job 2058. The 19.63% wall reduction exceeded the 8% prediction.
+The two pairs saved 80.59 s and 82.54 s. Keep the four-lane
+path for callback-free replay. No prover cost or ladder change.
+
+At 333.845 s the receiver still spends more elapsed time than
+the issuer. Keep reducing the amount of public data both must
+process. Preserve the slower direct audit path for callers that
+can reject a layer before the next projection.
+
 ### 2026-12-13 · Eliminate per-position embedding files in a session
 
 Job 2062 arm 0 at 2556424 spent 39.81 s in generation, 54.75 s

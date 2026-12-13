@@ -17,7 +17,7 @@ use crate::public_bf16_projection::succinct::{
     succinct_projection_interactive_error, SuccinctVerifyCohort,
 };
 use crate::public_bf16_projection::MAX_SESSION_REPLIES;
-use crate::public_bf16_singleton::CausalSequence;
+use crate::public_bf16_singleton::{ReplaySequence, ReplaySource};
 use oboro_core::transcript::round_error_up;
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::LigeritoLevelSpec;
@@ -250,7 +250,7 @@ impl ModelRegistry {
                 rounds = rounds.max(queue.len());
                 let state = ServedHistory {
                     reply,
-                    graph: CausalSequence::new(&shape, EPSILON_BITS)?,
+                    graph: ReplaySequence::new(&shape, EPSILON_BITS)?,
                     results: Vec::with_capacity(reply.1.len()),
                     inputs: Vec::with_capacity(queue.len()),
                     digests: Vec::with_capacity(queue.len()),
@@ -347,7 +347,7 @@ impl ModelRegistry {
 
 struct ServedHistory<'a> {
     reply: SessionReply<'a>,
-    graph: CausalSequence,
+    graph: ReplaySequence,
     results: Vec<SingletonResult>,
     inputs: Vec<Vec<Vec<Vec<u16>>>>,
     digests: Vec<Vec<Vec<[u8; 64]>>>,
@@ -392,6 +392,8 @@ struct SuccinctServedReplay<'a> {
     inputs: &'a mut [Vec<Vec<u16>>],
     slot: usize,
 }
+
+impl ReplaySource for SuccinctServedReplay<'_> {}
 
 impl SingletonSource for SuccinctServedReplay<'_> {
     type Error = OboroError;

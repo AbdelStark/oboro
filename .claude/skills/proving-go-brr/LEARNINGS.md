@@ -547,6 +547,34 @@ and accumulated about 37 GB of dirty memory at the node peak.
 Those node samples include other processes. Linux block I/O counters
 alone do not measure traffic to Ceph.
 
+- Four independent, preframed public traces at lengths corresponding
+  to positions 32 through 1,022 took 259.04 ms per 349.28 MB with
+  AVX2, including one staging copy. Streaming took 458.68 ms. These
+  are EPYC CPU diagnostics. Keep external source callbacks synchronous.
+  The two internal session sources have no block callback effects.
+  A SHA-512 pin generated at 699697a covers positions 0, 1 and 2,
+  which use three different trace prefixes.
+
+### 2026-12-13 · Bound the benefit of SHA-512 trace batching
+
+Hashing four independent layer messages together on one AVX2
+EPYC-Milan CPU saved 43.5% on synthetic message bytes and 15.1%
+on selected full-width causal appends. Each active history reserved
+up to 33.06 MiB of buffer capacity. AVX2 selects this path only for
+receivers that can delay layer callbacks. Ordinary sources retain
+immediate failure semantics. The full receiver also checks archives,
+openings and projection claims, so measure it separately.
+
+### Keep the CPU receiver comparison independent
+
+Use the identical receipt and change only the receiver binary.
+Check the reference report as bytes before interpreting fields.
+Job 2073 saved 81.59 s on the median native clock and 81.565 s
+on the median adapter clock. The adapter adds about 17 seconds
+on this receipt. Measure both clocks, and count the two reads
+of the claims separately from the archive size. A change to
+the verifier alone cannot improve generation or issuance.
+
 ### 2026-12-13 · Staged archives and writeback
 
 The 5,115 authenticated rows take 47,815,020 bytes, or 52,377,600
