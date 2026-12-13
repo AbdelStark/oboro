@@ -545,3 +545,11 @@ affects every output row there. Count all attempted byte products.
 The number of published complete schedules alone cannot tell how
 many retries occurred. Include the opening at the same grouping as
 the intended application before predicting a wire reduction.
+
+### 2026-12-13 · Distinguish the two row contractions
+
+The plane message needs the full high and low output weight for
+each row. The subsequent authenticated opening uses a different
+row vector that depends on the plane challenge. Combining the
+output coordinates only in the first contraction preserves all
+eight fixed test proofs.

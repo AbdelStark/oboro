@@ -1643,3 +1643,41 @@ The independent selector rerun at 3f93b07 reproduced all 336
 frames, both norm files, two tables and both schedules after
 normalizing the renamed header. All 342 files matched. No change
 to the selection rule or transcript.
+
+### 2026-12-13 · Contract the physical rows in one pass
+
+| Logical rows × K | Original message | Combined rows | Change |
+| --- | ---: | ---: | ---: |
+| 1,024 × 4,096 | 392.159 ms | 66.386 ms | −83.07% |
+| 8,192 × 4,096 | 780.902 ms | 438.472 ms | −43.85% |
+| 2,048 × 14,336 | 758.220 ms | 524.433 ms | −30.83% |
+
+All three exceeded the 20% forecast on one EPYC logical CPU.
+The [record](../../../docs/measurements/obpc-input-slices-planes-cpu.json)
+uses synthetic field vectors and signed bytes. The narrower matrix
+benefited most. It had the same number of low rows as the largest
+matrix and less weight data to read. The full opening still requires
+another GEMV after the plane challenge.
+
+Independent review cleared the ordering and bounds. All 60,600
+bytes in eight small deterministic proof fixtures matched the parent.
+Reversing the high and low coordinates in a disposable build failed
+both the plane comparison and the proof round trip. Linux workspace
+Clippy passed. No device result or full-session extrapolation.
+
+### 2026-12-13 · Use the base field for the integer interpolation nodes
+
+For six planes the issuer evaluates five off-grid nodes. Each
+coordinate of the two input tables currently costs sixty full
+extension multiplications across those nodes. The coefficients
+at the integer nodes are in M31. The random plane point generally
+has nonzero extension limbs, so check exact field membership before
+scaling by a single limb. Keep full extension multiplication for
+the general case.
+
+On the same isolated EPYC core predict at least a 10% reduction
+in message time on the K = 14,336 tile and on the 1,024-row tile
+relative to the combined GEMV. Require identical messages, all eight
+proof vectors and a regression that exercises nonzero high limbs.
+The largest matrix may still be dominated by its 192 MiB of
+live weight planes. CPU diagnostic only.
