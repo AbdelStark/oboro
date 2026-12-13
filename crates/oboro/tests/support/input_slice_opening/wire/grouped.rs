@@ -592,3 +592,39 @@ pub(crate) fn chunk_boundary() {
         ]
     );
 }
+
+pub(crate) fn finite_zero_cut() {
+    use oboro::ir::native_fp::{input_slices::GroupedDiagonals, NativeFpError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    for sign in [0u16, 0x8000] {
+        let factor = if sign == 0 { 1 } else { -1 };
+        for (magnitude, overflow) in [(0x7e80, false), (0x7f00, true)] {
+            // Both columns contain +1. On the overflow case, forge
+            // finite early rows so only the last row reaches ±2^128.
+            let mut full = [vec![2 * factor; ROWS]];
+            if overflow {
+                full[0][..ROWS - 1].fill(factor);
+            }
+            let x = [vec![sign | magnitude, sign | magnitude, 0, 0, 0, 0, 0]];
+            let plan =
+                GroupedDiagonals::new(f.registry.anchor.weight_grid, &f.registry.norms, &x[0])
+                    .unwrap();
+            let y = plan.unverified_outputs(ROWS, plan.schedule(1).unwrap(), &full[0]);
+            let frame = tile.grouped_claims(&x, &full, &limits);
+            let kept = tile.retain_grouped_claims(&x, &full, &limits);
+            if overflow {
+                assert_eq!(y, Err(NativeFpError::Overflow));
+                assert!(frame.is_err());
+                assert!(kept.is_err());
+            } else {
+                assert_eq!(y.unwrap(), [sign | 0x7f00; ROWS]);
+                let frame = frame.unwrap();
+                assert_eq!(&frame[16..18], &1u16.to_le_bytes());
+                assert_eq!(frame, kept.unwrap().0);
+            }
+        }
+    }
+}

@@ -91,7 +91,9 @@ impl GroupedDiagonals {
     }
 
     /// Greedily omit a common prefix and merge the longest legal groups.
-    /// The caller supplies complete row-major signed diagonals.
+    /// The caller supplies complete row-major signed diagonals. Every
+    /// accepted row has identical finite BF16 endpoints. The verifier
+    /// still checks the reported sums independently in `unverified_outputs`.
     pub fn group(
         &self,
         rows: usize,
@@ -121,6 +123,13 @@ impl GroupedDiagonals {
                 break;
             }
             start -= 1;
+        }
+        // At cut zero the search has not tested the exact value. Even a
+        // single bounded digit can overflow BF16 at a large exponent.
+        if start == 0 {
+            for row in matrix.clone() {
+                self.round(value(row), 0)?;
+            }
         }
         let mut mask = 0;
         while start < d {
@@ -238,6 +247,60 @@ mod tests {
                 p.unverified_outputs(1, p.schedule(1 << 14).unwrap(), &[sign * (cap + 1)]),
                 Err(NativeFpError::Bound)
             );
+        }
+    }
+
+    #[test]
+    fn smaller_cut_can_restore_a_finite_endpoint() {
+        let w = [0x3f80; 3];
+        let grid = Bf16DigitGrid::from_words(&w).unwrap();
+        let norms = PlaneNorm::from_tile(grid, &w, w.len()).unwrap();
+        // Units of 2^112. The overflow midpoint is 65,408. An omitted
+        // radius of 128 reaches it, while subtracting one stays finite.
+        for (tail, low, mask, claim) in [
+            (0, 127, 2, 510),
+            (0xf780, 126, 1, 65_406),
+            (0x7780, 128, 1, 65_408),
+        ] {
+            let x = [0x7f7f, 0x7afe, tail];
+            let p = GroupedDiagonals::new(grid, &norms, &x).unwrap();
+            let cells = [low, 126, 3];
+            let checked = p.unverified_outputs(1, p.schedule(mask).unwrap(), &[claim]);
+            if tail == 0x7780 {
+                assert_eq!(bf16_dot(&w, &x), Err(NativeFpError::Overflow));
+                assert_eq!(checked, Err(NativeFpError::Overflow));
+                assert_eq!(p.group(1, &cells), Err(NativeFpError::Overflow));
+            } else {
+                assert_eq!(bf16_dot(&w, &x).unwrap().bits, 0x7f7f);
+                assert_eq!(checked.unwrap(), [0x7f7f]);
+                assert_eq!(
+                    p.group(1, &cells).unwrap(),
+                    (p.schedule(mask).unwrap(), vec![claim])
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn omitted_prefix_keeps_the_last_admissible_group_span() {
+        let p = GroupedDiagonals {
+            bounds: vec![1, 268_435_456, 2_097_152],
+            exponent: -36,
+        };
+        // At cut 1 the merged bound is 2^29. One more in the
+        // coefficient must force a split, even in the final row.
+        for sign in [-1, 1] {
+            for (low, mask) in [(268_435_455, 2), (268_435_456, 6)] {
+                let row = [sign, low * sign, 2_097_152 * sign];
+                let mut both = [1, 268_435_455, 2_097_152, 0, 0, 0];
+                both[3..].copy_from_slice(&row);
+                let (s, grouped) = p.group(2, &both).unwrap();
+                assert_eq!(s.mask(), mask);
+                assert_eq!(
+                    p.unverified_outputs(2, s, &grouped).unwrap()[1],
+                    round_dyadic(value(&row), p.exponent).unwrap()
+                );
+            }
         }
     }
 

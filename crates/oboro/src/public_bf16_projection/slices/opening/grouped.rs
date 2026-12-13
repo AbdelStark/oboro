@@ -104,7 +104,6 @@ impl RegisteredTile<'_> {
             let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
             let (schedule, sums) = plan.group(a.rows, full)?;
             charge_position(&mut remaining, 0, sums.len())?;
-            plan.unverified_outputs(a.rows, schedule, &sums)?;
             check_size(out.len() + 2, cap)?;
             out.extend(schedule.mask().to_le_bytes());
             // The hybrid OBPC encoder stops on equality with its budget.

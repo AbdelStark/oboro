@@ -2967,3 +2967,9 @@ fn nc31_6_a_changed_retained_coordinate_keeps_every_claim_byte_but_fails_the_ope
 fn nc31_7_grouped_position_coefficients_do_not_restart_at_chunk_boundaries() {
     input_slice_opening::grouped::chunk_boundary();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_8_zero_cut_rejects_last_row_bf16_overflow() {
+    input_slice_opening::grouped::finite_zero_cut();
+}
