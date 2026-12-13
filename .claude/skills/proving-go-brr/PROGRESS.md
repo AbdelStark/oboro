@@ -1681,3 +1681,23 @@ relative to the combined GEMV. Require identical messages, all eight
 proof vectors and a regression that exercises nonzero high limbs.
 The largest matrix may still be dominated by its 192 MiB of
 live weight planes. CPU diagnostic only.
+
+### 2026-12-13 · Check the base-field interpolation shortcut
+
+| Shape | Full extension | Checked scaling | Reduction |
+| --- | ---: | ---: | ---: |
+| 1,024 × 4,096 | 65.359 ms | 43.627 ms | 33.25% |
+| 8,192 × 4,096 | 435.929 ms | 403.326 ms | 7.48% |
+| 2,048 × 14,336 | 541.964 ms | 430.611 ms | 20.55% |
+
+The [isolated CPU trial](../../../docs/measurements/obpc-input-slices-interpolation-cpu.json)
+cleared both 10% forecasts. The largest matrix gained less, as
+expected. All three SHA-512 digests matched the split implementation
+and the 60,600 proof bytes stayed identical. Independent review
+cleared the exact membership test and the new high-limb coverage.
+In a disposable copy, unconditionally using the first limb broke
+interpolation and the proof round trip.
+
+For the next full comparison count one opening across multiple
+groups of distinct activations. Repeating a frame to dilute a
+large opening would misrepresent the workload.

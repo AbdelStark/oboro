@@ -553,3 +553,10 @@ each row. The subsequent authenticated opening uses a different
 row vector that depends on the plane challenge. Combining the
 output coordinates only in the first contraction preserves all
 eight fixed test proofs.
+
+### 2026-12-13 · Keep integer nodes distinct from the transcript point
+
+Lagrange coefficients evaluated at integer nodes belong to M31.
+The random point generally requires Ext16. Testing equality to the
+embedded first limb before scaling handles both cases, even when
+the only nonzero limb is the last one.
