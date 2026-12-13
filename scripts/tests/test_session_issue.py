@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 
 def load(name, file):
@@ -23,7 +25,7 @@ adapter = load("oboro_session_verify", "inferenceproofs-verify.py")
 # Appends what a lane appends: one claims member per tile to every group part of every
 # reply, then each tile's opening. 111 slots hold two tiles.
 ISSUER = """#!/usr/bin/env python3
-import json, os, sys, tarfile, time
+import hashlib, json, os, struct, sys, tarfile, time
 from pathlib import Path
 def member(name, data):
     info = tarfile.TarInfo(name)
@@ -33,16 +35,25 @@ def append(path, name, data):
     fd = os.open(path, os.O_WRONLY | os.O_APPEND)
     assert os.write(fd, member(name, data)) == 512 + len(data) + -len(data) % 512
     os.close(fd)
-if sys.argv[1] == "open-enrolled-embedding":
-    directory, tokens = Path(sys.argv[5]), sys.argv[6:sys.argv.index("--")]
-    for pos, token in enumerate(tokens):
-        (directory / str(pos)).mkdir(parents=True)
-        (directory / str(pos) / "embedding.bin").write_bytes(f"row {token}".encode())
+if sys.argv[1] == "append-enrolled-embeddings":
+    _, _, enrolled, pin, index_pin, directory, request_pin, *shards = sys.argv
+    assert hashlib.sha512(Path(enrolled, "public/registry.bin").read_bytes()).hexdigest() == pin
+    assert index_pin == "cd" * 64
+    raw = Path(directory, "request.bin").read_bytes()
+    assert hashlib.sha512(raw).hexdigest() == request_pin
+    for pos, token in enumerate(struct.unpack_from("<1024I", raw, 16)[:-1]):
+        if pos == 32 and shards == ["fail-second-group"]:
+            sys.exit("simulated failure opening an embedding")
+        append(Path(directory, f"group-{pos // 32:02}.tar"), f"emb-{pos % 32}.bin", f"row {token}".encode())
     print("{}")
     sys.exit()
 _, stage, run, registration, captures, pin, go, first, end, *shards = sys.argv
 assert stage == "reply" and Path(run, "registry.bin").is_file() and os.environ["OBORO_TILE_WORKERS"] in "24"
 assert go.startswith("@") and os.environ["OBORO_EARLY_GROUPS"] == "16"
+# Head claims for the first group can arrive before the full request is pinned.
+if first == "224":
+    for b in range(len(captures.split(","))):
+        append(Path(run, f"{b:02}", "group-00.tar"), "224-000000.obpr", f"claims {b} 0 224-000000.obpr".encode())
 while not os.path.exists(go[1:]):
     time.sleep(0.01)
 pins = Path(go[1:]).read_text()
@@ -55,7 +66,7 @@ for slot in range(int(first), int(end)):
     for offset in range(2 if slot < 111 else 1):
         name = f"{slot:03}-{offset:06}.obpr"
         for b in range(replies):
-            for g in range(32):
+            for g in range(1 if slot == 224 else 0, 32):
                 append(run / f"{b:02}" / f"group-{g:02}.tar", name, f"claims {b} {g} {name}".encode())
         append(run / "openings.tar", name, f"opening {name}".encode())
         tiles += 1
@@ -90,7 +101,8 @@ for b, request_pin in enumerate(pins):
         n = min(1023 - 32 * g, 32)
         found = members(Path(folder, f"group-{g:02}.idx"), proof / folder / f"group-{g:02}.tar", 336 + n)
         assert found["000-000001.obpr"] == f"claims {b} {g} 000-000001.obpr".encode()
-        assert found[f"emb-{n - 1}.bin"] == f"row {tokens[32 * g + n - 1]}".encode()
+        for i in range(n):
+            assert found[f"emb-{i}.bin"] == f"row {tokens[32 * g + i]}".encode()
     replies.append(dict(request_sha512=request_pin, groups=32, position_range=[0, 1023],
                         results=[dict(position=p, winner=tokens[p + 1]) for p in range(1023)]))
 assert members("openings.idx", proof / "openings.tar", 336)["224-000000.obpr"] == b"opening 224-000000.obpr"
@@ -121,6 +133,40 @@ def members(path):
 
 
 class SessionIssue(unittest.TestCase):
+    def test_startup_and_pin_failures_stop_started_lanes(self):
+        for fault in ("start", "pin", "stop"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                session = base / "session"
+                (session / "enrolled/public").mkdir(parents=True)
+                (session / "enrolled/public/registry.bin").write_bytes(b"registry")
+                (session / "enroll.json").write_text(json.dumps(
+                    {"registry_sha512": hashlib.sha512(b"registry").hexdigest()}))
+                driver.stage_parts(base, 1)
+                # No actual waiting processes if signaling breaks in this test.
+                pool = Mock()
+                with patch.object(driver, "ThreadPoolExecutor", return_value=pool):
+                    if fault == "start":
+                        pool.submit.side_effect = [Mock(), Mock(), RuntimeError("no worker")]
+                        with self.assertRaisesRegex(RuntimeError, "no worker"):
+                            driver.Lanes(base, session, base, [base / "capture"], [])
+                        self.assertEqual((base / "go-224").read_bytes(), b"")
+                    else:
+                        lanes = driver.Lanes(base, session, base, [base / "capture"], [])
+                        if fault == "pin":
+                            with patch.object(Path, "rename", side_effect=OSError("cannot publish pin")):
+                                with self.assertRaisesRegex(OSError, "cannot publish pin"):
+                                    lanes.finish(["test-pin"], 1)
+                            self.assertEqual(lanes.go(224).read_bytes(), b"")
+                        else:
+                            lanes.go(224).mkdir()
+                            with self.assertRaises(OSError):
+                                lanes.stop()
+                        for first, _ in driver.LANES[1:]:
+                            self.assertEqual(lanes.go(first).read_bytes(), b"")
+                self.assertTrue(pool.submit.call_args_list[0].args[2].is_set())
+                pool.shutdown.assert_called_once()
+
     def test_stopped_lanes_end_without_their_requests(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -134,6 +180,30 @@ class SessionIssue(unittest.TestCase):
             lanes = driver.Lanes(base, base / "session", base, [base / "capture"], [])
             lanes.stop()
             self.assertTrue(all(f.exception() is not None for f in lanes.running))
+            self.assertEqual({lanes.go(first).read_text() for first, _ in driver.LANES}, {""})
+
+    def test_partial_embedding_append_never_releases_lanes_or_publishes_parts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "issuer").write_text(ISSUER)
+            (base / "issuer").chmod(0o700)
+            session = base / "session"
+            (session / "enrolled/public").mkdir(parents=True)
+            (session / "enrolled/public/registry.bin").write_bytes(b"registry")
+            (session / "enroll.json").write_text(json.dumps({
+                "registry_sha512": hashlib.sha512(b"registry").hexdigest(),
+                "private_index_sha512": "cd" * 64}))
+            (base / "request.bin").write_bytes(adapter.request_bytes([2] * 512, [7] * 512))
+            stage = driver.stage_parts(base, 1)
+            shards = ["fail-second-group"]
+            lanes = driver.Lanes(base, session, base, [base / "capture"], shards)
+            with self.assertRaises(subprocess.CalledProcessError):
+                driver.issue_session(base, session, base, [base], shards, 4, running=lanes)
+            group = members(stage / "00/group-00.tar")
+            self.assertEqual(set(group), {"224-000000.obpr", *(f"emb-{i}.bin" for i in range(32))})
+            self.assertEqual((stage / "00/group-01.tar").stat().st_size, 0)
+            self.assertFalse((base / "parts").exists())
+            self.assertTrue(all(f.done() for f in lanes.running))
             self.assertEqual({lanes.go(first).read_text() for first, _ in driver.LANES}, {""})
 
     def test_lanes_append_into_released_parts_that_the_adapter_verifies(self):
@@ -189,6 +259,21 @@ class SessionIssue(unittest.TestCase):
                     for key in env:
                         del os.environ[key]
 
+            # One background writeback fails. The later publication sync would succeed.
+            write_back = driver.write_back
+
+            def failed_sync(parts, done):
+                tick = Mock()
+                tick.wait.side_effect = [False, True]
+                with patch.object(os, "fsync", side_effect=OSError("archive writeback failed")):
+                    write_back(parts, tick)
+
+            with patch.object(driver, "write_back", failed_sync):
+                with self.assertRaisesRegex(OSError, "archive writeback failed"):
+                    issue("failed-sync", 1)
+            self.assertTrue((base / "failed-sync/staged").is_dir())
+            self.assertFalse((base / "failed-sync/parts").exists())
+
             release, row, names = issue("two", 2)
             groups = [f"group-{g:02}.tar" for g in range(32)]
             self.assertEqual(names, [f"{b:02}/{n}" for b in range(2) for n in groups] + ["openings.tar"])
@@ -196,6 +281,7 @@ class SessionIssue(unittest.TestCase):
             self.assertEqual(row["proof_bytes"], sum((release / "parts" / n).stat().st_size for n in names))
             self.assertTrue(all((release / "parts" / n).stat().st_size % 10240 == 0 for n in names))
             self.assertFalse((release / "staged").exists())
+            self.assertFalse(list(release.glob("embeddings*")))
             # Claims frames and embeddings only: the verifier derives every input.
             found = members(release / "parts/01/group-31.tar")
             self.assertEqual(len(found), 336 + 31)
@@ -217,6 +303,7 @@ class SessionIssue(unittest.TestCase):
             # One reply on its own keeps the flat layout of the adapter contract.
             release, row, names = issue("one", 1)
             self.assertEqual(names, [*groups, "openings.tar"])
+            self.assertFalse(list(release.glob("embeddings*")))
             self.assertNotIn("007.bf16", members(release / "parts/group-00.tar"))
             self.assertEqual((row["parts"], row["request_sha512"]), (33, row["request_sha512s"][0]))
             out = verify("one-honest", release / "parts", rows[0], OBORO_REPLAY_ARCHIVES="1")

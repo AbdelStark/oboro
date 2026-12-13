@@ -171,6 +171,35 @@ make it hard to attribute small differences in elapsed time to
 packing. Every run reproduced the same claim digest and all
 163,680 block records. All seven mutations failed in each run.
 
+## Appending authenticated embeddings to each archive
+
+[Job 2081](llama31-8b-h100-obpc-2081.json) compared two ways to
+write the same 5,115 authenticated embedding rows. The first
+method created a directory and file per row, then copied each
+file into its group archive. Direct append writes each row to
+the staged archive after checking it against the pinned request
+and registration. It also checks background write failures before
+publishing. The [local comparison](llama31-8b-embedding-appends-cpu.json)
+found identical bytes in all 160 staged group archives.
+
+| Writer | Arms | Preparation (s) | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Per-position files | 0, 3 | 2.380 | 108.745 | 21.749 | 410.97 |
+| Direct append | 1, 2 | 0.215 | 108.550 | 21.710 | 407.66 |
+
+Preparation fell by 90.97% using the same subtraction as the
+packing comparison. This interval includes staging the requests.
+Each row reports the midpoint of two runs. The prove clock fell
+by 0.46 s in the first pair and rose by 0.07 s in the reverse
+pair. These runs show a preparation saving. They do not establish
+a repeatable end-to-end speedup.
+
+All four runs reproduced the 53,760 original claim frames by
+digest. Each receiver verified the five replies and rejected all
+seven alterations, including the changed embedding. Both builds
+predate the layer trace optimization below. The model, lane count,
+proof format and verifier were the same in both arms.
+
 ## Verifying the same receipt four times
 
 The public receiver hashes a separate SHA-512 message for each
@@ -258,3 +287,12 @@ Leave room for the 99.63 GB release and copies of the mutated parts.
 claims=3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9
 export ARMS="--lanes 10 --expected-claims-sha512 $claims"
 ```
+
+For the embedding comparison, keep the same ten lanes and
+claim digest. Use these revisions in order, registering afresh
+and generating all five replies for each arm.
+
+| Writer | Job arms | Checkout |
+| --- | --- | --- |
+| Per-position files | 0, 3 | `e42601826200e12bcb06b95c29c8b07d9888891b` |
+| Direct append | 1, 2 | `c515c5902982a9c5c0dfab6aa434053f33c48e61` |

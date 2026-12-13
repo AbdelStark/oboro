@@ -574,3 +574,31 @@ on the median adapter clock. The adapter adds about 17 seconds
 on this receipt. Measure both clocks, and count the two reads
 of the claims separately from the archive size. A change to
 the verifier alone cannot improve generation or issuance.
+
+### 2026-12-13 · Staged archives and writeback
+
+The 5,115 authenticated rows take 47,815,020 bytes, or 52,377,600
+with USTAR headers and padding. Reuse the claims writer and decode the
+same pinned request. One append-mode write per member keeps a concurrent
+claims writer from splitting an embedding. The stage must be private
+and the filesystem must support atomic append. A short write invalidates
+the entire attempt.
+
+A thread join alone loses the worker's I/O error. Check the writeback
+future even when the foreground fsync would succeed. A request pin only
+releases a waiting worker once the atomic rename succeeds.
+
+### 2026-12-13 · Compare the saving with a contemporaneous control
+
+Job 2081 saved 2.165 s in the median request and embedding
+preparation interval. Median issuance rose 1.900 s. Prompt work
+can proceed while requests are prepared, so shifting the boundary
+can reassign time. The shorter preparation interval alone cannot
+support a claim about the full prove clock.
+
+Over the final 28–31 s of sampling, node-wide dirty bytes fell
+from 31.81–34.74 GB to at most 0.29 GB on every run. The counters
+include other processes and the sampler omits Ceph block I/O.
+Use a controlled change to bytes written or the writeback schedule
+to test causation. The final explicit synchronization timer covers
+only a part of that interval.

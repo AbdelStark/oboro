@@ -92,18 +92,6 @@ def publish_parts(stage, destination, parts):
     sync_directory(destination.parent)
 
 
-def append(part, name, chunks):
-    """Append one canonical USTAR member, header, payload and zeros to a block, in a
-    single write: other writers append to the same part, and an append-mode write
-    lands whole at its end. A short write would tear the member, so it fails."""
-    size = sum(len(c) for c in chunks)
-    info = tarfile.TarInfo(name)
-    info.size = size
-    header, pad = info.tobuf(tarfile.USTAR_FORMAT), bytes(-size % tarfile.BLOCKSIZE)
-    if os.writev(part, [header, *chunks, pad]) != len(header) + size + len(pad):
-        raise OSError("short archive append")
-
-
 def stage_parts(release, replies):
     """The staged release: an empty part for every group of every reply, and one for
     the openings. Writers append members to them in any order."""
@@ -144,14 +132,11 @@ class Lanes:
         if any("," in path for path in captures):
             raise ValueError("capture paths are passed as one comma-separated argument")
         os.link(reg, stage / "registry.bin")
-        self.release, self.released = release, set()
+        self.release, self.waiting_for_pins = release, set()
         # Every part a reply's lanes and writers append to, flushed from the start.
         self.parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(captures)) for g in range(GROUPS)]
         self.parts.append(stage / "openings.tar")
         self.flushed = threading.Event()
-        self.flusher = threading.Thread(target=write_back, args=(self.parts, self.flushed))
-        self.flusher.start()
-        self.pool = ThreadPoolExecutor(len(LANES))
         extra_early = {}
         if early_first_groups is not None:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
@@ -170,21 +155,30 @@ class Lanes:
         # Only the legacy issuer has prefill work. Queueing a device context
         # while other lanes prove can exceed the orphaned-worker timeout.
         self.start = start
-        self.running = [None if windowed else start(*lane) for lane in LANES]
+        self.running = [None] * len(LANES)
+        # Keep a worker for writeback even when every lane is waiting for its pin.
+        self.pool = ThreadPoolExecutor(len(LANES) + 1)
+        try:
+            self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
+            if not windowed:
+                for i, lane in enumerate(LANES):
+                    self.waiting_for_pins.add(i)
+                    self.running[i] = start(*lane)
+        except BaseException:
+            self.stop()
+            raise
 
     def go(self, first):
         return self.release / f"go-{first:03}"
 
     def let_go(self, i, pins):
-        if i not in self.released:
-            self.released.add(i)
-            if not pins and self.running[i] is None:
-                return
-            path = self.go(LANES[i][0])
-            path.with_name(path.name + ".tmp").write_text(",".join(pins))
-            path.with_name(path.name + ".tmp").rename(path)
-            if self.running[i] is None:
-                self.running[i] = self.start(*LANES[i])
+        path = self.go(LANES[i][0])
+        pending = path.with_name(path.name + ".tmp")
+        pending.write_text(",".join(pins))
+        pending.rename(path)
+        self.waiting_for_pins.discard(i)
+        if self.running[i] is None:
+            self.running[i] = self.start(*LANES[i])
 
     def finish(self, pins, lanes):
         """Release the lanes `lanes` at a time, since an open tile holds its codeword on
@@ -202,19 +196,31 @@ class Lanes:
                     if (i := next(order, None)) is not None:
                         self.let_go(i, pins)
                         waiting.add(self.running[i])
-            return [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
+            rows = [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
         finally:
             self.stop()
+        # A later fsync can succeed after an earlier writeback error. Refuse
+        # publication on either error, preserving the original failure on abort.
+        self.flusher.result()
+        return rows
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
+        error = None
         try:
-            for i in range(len(LANES)):
-                self.let_go(i, [])
-            self.pool.shutdown()
+            # Empty files signal abort atomically, even after a failed pin rename.
+            # One bad path must not strand every other worker.
+            for i in sorted(self.waiting_for_pins):
+                try:
+                    self.go(LANES[i][0]).touch(exist_ok=False)
+                    self.waiting_for_pins.remove(i)
+                except OSError as exc:
+                    error = error or exc
         finally:
             self.flushed.set()
-            self.flusher.join()
+            self.pool.shutdown()
+        if error is not None:
+            raise error
 
 
 def write_back(parts, done):
@@ -252,23 +258,14 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
         data = (numerics[b] / "request.bin").read_bytes()
         if data[:16] != b"OBRQ\x01\0\0\0" + struct.pack("<II", 512, 512) or len(data) != 4112:
             raise ValueError("expected a 512 + 512 token request")
-        tokens = struct.unpack_from("<1024I", data, 16)
         suffix = f"-{b:02}" if many else ""
-        directory = release / f"embeddings{suffix}"
-        run_command([issuer, "open-enrolled-embedding", session / "enrolled", pin,
-                     enroll["private_index_sha512"], directory,
-                     *map(str, tokens[:-1]), "--", *shards], release / f"open{suffix}.json")
         folder = stage / f"{b:02}"
+        request_pin = hashlib.sha512(data).hexdigest()
         (folder / "request.bin").write_bytes(data)
-        for g in range(GROUPS):
-            part = os.open(folder / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
-            try:
-                for pos in range(GROUP * g, min(POSITIONS, GROUP * (g + 1))):
-                    append(part, f"emb-{pos % GROUP}.bin",
-                           [(directory / str(pos) / "embedding.bin").read_bytes()])
-            finally:
-                os.close(part)
-        return hashlib.sha512(data).hexdigest()
+        run_command([issuer, "append-enrolled-embeddings", session / "enrolled", pin,
+                     enroll["private_index_sha512"], folder, request_pin, *shards],
+                    release / f"open{suffix}.json")
+        return request_pin
     try:
         with ThreadPoolExecutor(len(numerics)) as pool:
             req_pins = list(pool.map(prepare, range(len(numerics))))
