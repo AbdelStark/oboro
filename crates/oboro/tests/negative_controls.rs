@@ -2466,3 +2466,13 @@ fn nc30_1_public_input_slices_reject_aliases_and_a_false_even_midpoint() {
         Err(NativeFpError::EnclosureMismatch)
     );
 }
+
+#[cfg(feature = "proving")]
+#[path = "support/input_slice_opening.rs"]
+mod input_slice_opening;
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_2_first_position_shifts_in_two_replies_fail_the_real_opening() {
+    input_slice_opening::shifted_cohorts();
+}

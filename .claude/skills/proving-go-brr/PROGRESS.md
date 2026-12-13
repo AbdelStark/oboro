@@ -1348,3 +1348,27 @@ the default and the verifier-only builds. A deterministic sweep of
 336 tile schedules checked every accepted endpoint against direct
 BF16 dots. The results are still provisional without an opening.
 No wire reader, serving mode or benchmark changed.
+
+### 2026-12-13 · Exercise the plane sumcheck against a real opening
+
+| Test-only CPU fixture | Outcome |
+| --- | --- |
+| 1, 3 and 8 planes, five outputs, K = 7 | All exact BF16 bits and registered openings matched |
+| First claim of two replies shifted by +1 and −1 | Same rounded outputs, fresh opening rejected |
+| G changed by +1 and −1 | Same sum, fresh opening rejected |
+| Norm pin, last context, position order, group count, terminal value | Each mutation rejected |
+
+The typed fixture uses a separate domain and deterministic test salts.
+It binds all four positions before sampling, interpolates G, and gives
+a dishonest sender a real opening for the true value at its chosen
+point. The verifier knows no raw weight words. The largest message
+contained 15 Ext16 words (960 bytes), as predicted. All 175 default
+plus SIMD negative controls passed. The new cases passed on Rust 1.80.
+No release format or performance claim follows from this test.
+
+Next, give unsupported positions a deterministic exact-diagonal mode
+**inside the same reduction**. For grids up to eight planes this adds
+at most seven to the algebraic degree and retains one registered
+opening. Require it to handle the 14,336-column counterexample
+exactly and reject mixed-mode substitutions. This could eliminate the
+need to select every schedule before starting the first prefill group.

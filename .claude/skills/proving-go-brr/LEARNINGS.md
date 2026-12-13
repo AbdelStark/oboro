@@ -466,3 +466,11 @@ an honest coefficient may fit HALF_M31 while the bound on its
 difference from the asserted integer does not. Reject an unsupported
 schedule explicitly. Bind the single global position index across
 all cohorts and replies before reducing any accepted claims.
+
+### 2026-12-13 · Test the last step of a sumcheck forgery
+
+A changed G with the same sum passes the first verifier equation.
+Recompute the challenge after the change and let the sender generate
+a valid proof at the resulting point using the real matrix. Require
+the verifier to derive its value from G and reject the proof. Testing
+a stale proof alone could hide a missing final-value check.
