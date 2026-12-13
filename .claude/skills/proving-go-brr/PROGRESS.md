@@ -3400,3 +3400,12 @@ variants free opening and aggregation work and checks no new
 proof. A different mask per row block breaks the existing
 rank-one opening. Do not assign these bytes to an accepted
 receipt or estimate a measured performance gain from them.
+
+The first pass at 1561ce2 saved 6.93% on the eight full traces
+and 6.95% on the all-tile prefix at 256 rows. Both miss 10%.
+Before interpreting smaller blocks, hold each position's
+original schedule fixed while making the exact same cuts in the
+packed data and repeating the original mask. Predict zero
+change in packed value bytes at 256 rows, the codec's native
+boundary. Changes at smaller sizes will separate packing and
+mask overhead from the benefit of local schedule selection.
