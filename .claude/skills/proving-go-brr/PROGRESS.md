@@ -3315,6 +3315,63 @@ contraction and opening. The grouped verifier is 48.15% slower.
 Keep complete diagonals for the session. A new approach needs
 to cut the fold cost as well as the bytes. No CO-9 change.
 
+### 2026-12-13 · Fold grouped cohorts in their original order
+
+Job 2139 priced all four trials. The 3.983 s grouped opening
+alone exceeded the 3.436 s complete issuer and opener. Even a
+free opening leaves 4.812 s in issuance. Host selection and
+packing account for 3.650 s. No one change to just one of these
+phases can close the gap. A deployment must also deal with the
+4.894 s receiver, which took 48% longer than the complete one.
+
+First test the row work shared by the retained prover and the
+receiver. Use the same optional four-way CPU split as the slice
+receiver. Keep the transcript and every challenge draw on the
+calling thread. Give each worker a contiguous range with the
+preassigned position coefficients. Reassemble partial sums and
+activation references in order. Never materialize a table of
+all decoded claims. Preserve the one-worker path and the
+original wire format. Test a pair of opposite changes that
+would disappear if position zero restarted at a worker boundary.
+
+Use the same H100 workload, freshly registered weights and
+both orders with serial and parallel implementations built
+with identical features. Verify fixed-salt parity on small
+tiles. Check every frame, digest and proof on the real ones.
+Predict at least 10% less time for the grouped opening and
+25% less time for the grouped verification call. The best
+possible improvement from eliminating the entire grouped
+opening on this trace is 1.83×. Removing grouped verification
+alone cannot improve CO-9. These measurements do not predict
+the outcome of a saturated session. Do not change the default
+session or allocate four workers to every live issuer lane.
+
+#### Ordered folds on the same public positions
+
+[H100 job 2140](../../../docs/measurements/obpc-grouped-ordered-h100-2140.json)
+ran both implementations in each issue order. Times in seconds
+are medians over two sums of eight tiles. Both builds enabled
+the same features. An independent ARM verifier checked every
+proof with the opposite implementation.
+
+| Grouped work | Issue | Open | Issue + open | Verify |
+| --- | ---: | ---: | ---: | ---: |
+| Serial 8f85b77 | 4.897 | 4.026 | 8.924 | 4.865 |
+| Ordered 0464a95 | 4.825 | 3.130 | 7.955 | 2.358 |
+
+The opening saved 22.25% and verification saved 51.54%, above
+the respective 10% and 25% predictions. Issuance plus opening
+fell 10.85%. The grouped claims and openings used 25.91% fewer
+bytes than complete diagonals in the ordered trials. Both
+orders still favored complete diagonals for producing a proof.
+The [four trials](../../../docs/measurements/obpc-grouped-diagonals.md#folding-grouped-rows-in-parallel)
+leave the public session and CO-9 unchanged.
+
+Host grouping and packing took 3.675 s. Removing all of it
+would still leave 4.279 s against 3.456 s for complete diagonals.
+Before writing another kernel, revisit the full session and
+weigh the cost of sending these claims at all.
+
 ### 2026-12-13 · Account for the end of the public prove clock
 
 Re-profile a full frozen slot 1 on one H100. The grouped

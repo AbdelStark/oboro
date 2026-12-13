@@ -33,6 +33,14 @@ struct BoundCohort<'a> {
     positions: Vec<F>,
 }
 
+fn cohort_workers(count: usize) -> usize {
+    if cfg!(feature = "parallel-reply") && count > 1 {
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+    } else {
+        1
+    }
+}
+
 struct PartialFold {
     value: F,
     accumulators: Vec<[i64; 16]>,
@@ -240,11 +248,7 @@ impl RegisteredTile<'_> {
         draw_positions(&mut transcript, &mut bound)?;
 
         // Each worker needs at most 8 * 16384 * 128 B of accumulators.
-        let workers = if cfg!(feature = "parallel-reply") && bound.len() > 1 {
-            std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
-        } else {
-            1
-        };
+        let workers = cohort_workers(bound.len());
         let mut parts = joint::ordered_chunks(&bound, workers, |chunk| {
             self.fold_cohorts(chunk, &alpha, z, limits)
         })?

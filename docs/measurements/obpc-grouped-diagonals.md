@@ -216,3 +216,68 @@ accepted 32 pairs with 64 distinct opening hashes and rejected
 openings from a different registration with identical claims.
 The GPU job rejected 20 registry or pin changes and four
 altered registration salt files.
+
+## Folding grouped rows in parallel
+
+[Job 2140](obpc-grouped-ordered-h100-2140.json) measured the
+same eight tiles and one new registration. A is the
+[serial fold](https://github.com/AbdelStark/oboro/tree/8f85b770b501cf8a4b406629d1fa46489b862b37).
+B is the [ordered fold](https://github.com/AbdelStark/oboro/tree/0464a95bc60d6c3553dde684d5d02b5d2a2adbea).
+Use the registrar at 8f85b77 for both. The labels here refer
+to the grouped row fold only. This fold and the verifier ran
+on the Xeon CPU. The issuers used the H100 for contractions
+and for matrix work in the openings.
+Both issuers used `--no-default-features --features cuda,simd-sha512,parallel-reply`.
+Both receivers used `--no-default-features --features verifier-only,simd-sha512,parallel-reply`.
+Run the [same commands](#checks-and-reproduction) in the order
+below. Select the corresponding receiver with each issuer.
+The first format column identifies which format the issuer
+computed and opened first. The receiver always checked
+complete diagonals first.
+
+Each time is a sum of host elapsed seconds over all eight tiles.
+Calculate percentages and differences before rounding.
+The two totals include issue and opening. Verification covers
+the grouped API only.
+
+| Trial | First format | Grouped issue | Grouped opening | Grouped total | Complete total | Grouped verify |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0A | Complete | 4.795 | 3.919 | 8.714 | 3.658 | 4.867 |
+| 1B | Complete | 4.773 | 2.977 | 7.751 | 3.512 | 2.354 |
+| 2B | Grouped | 4.876 | 3.283 | 8.159 | 3.399 | 2.362 |
+| 3A | Grouped | 5.000 | 4.133 | 9.133 | 3.446 | 4.863 |
+
+With complete diagonals first, the grouped opening took 24.03%
+less time. With grouped claims first, it took 20.57% less.
+Across the two orders the median fell from 4.026 to 3.130 s
+(22.25%). Grouped verification fell from 4.865 to 2.358 s
+(51.54%). Both exceeded the planned reductions of 10% and 25%.
+Each median has just two observations on a shared node.
+
+The grouped issuer and opener together fell from 8.924 to
+7.955 s (10.85%). The complete path in B took 3.456 s. Even
+eliminating the entire 3.675 s host packing interval would
+leave 4.279 s. The remaining work includes returning every
+raw product and folding the omitted values. Any further
+comparison needs to charge both.
+
+The caller draws all position and row challenges once. Up to
+four workers fold contiguous ranges. Each worker returns one
+partial sum per schedule and coordinate. The caller combines
+them and appends activation references in the original order
+before continuing the transcript. [NC31.7](../../crates/oboro/tests/support/input_slice_opening/wire/grouped.rs)
+pins the serial proof with test salts. It applies opposite
+changes on either side of a reply boundary where the grouped
+frames and rounded words stay fixed.
+
+All 1,024 grouped frames matched the pinned CPU replay.
+All 1,024 complete frames matched their archived digests.
+Each trial checked 31,688,448 BF16 words. The x86 and ARM
+verifiers each accepted 32 proof pairs and rejected 320
+mutations. The new ARM receiver verified A, and the original
+ARM receiver verified B. All 16 substitutions of valid grouped
+openings from another registration failed with `OBR-PCS-005`.
+See [RFC 0022](../rfcs/RFC-0022-grouped-public-diagonals.md)
+for arithmetic and memory bounds. These are isolated public
+projection costs. The five-request session still uses complete
+diagonals.
