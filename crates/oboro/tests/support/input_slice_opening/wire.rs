@@ -141,8 +141,10 @@ fn nc30_8_pinned_opening_rejects_bad_envelopes_polynomials_and_budgets() {
     let mut bad = proof.clone();
     let at = 16 + 4 * 64;
     let v = F::from_le_bytes(bad[at..at + 64].try_into().unwrap()).unwrap();
-    bad[at..at + 64].copy_from_slice(&(v + F::ONE).to_le_bytes());
-    reject(&bad);
+    for delta in [F::ONE, F::Z] {
+        bad[at..at + 64].copy_from_slice(&(v + delta).to_le_bytes());
+        reject(&bad);
+    }
     // Keep a valid outer header on trailing or truncated proof bytes.
     for n in [
         16,

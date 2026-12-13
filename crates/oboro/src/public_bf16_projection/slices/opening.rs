@@ -214,10 +214,18 @@ fn interpolate(planes: &[Vec<F>], coefficients: &[F]) -> Vec<F> {
     debug_assert_eq!(planes.len(), coefficients.len());
     let mut out = vec![F::ZERO; planes[0].len()];
     for (plane, &c) in planes.iter().zip(coefficients) {
-        if c != F::ZERO {
+        if c == F::ZERO {
+            continue;
+        }
+        // At integer nodes all Lagrange coefficients are in M31.
+        // At the transcript point the first limb alone is insufficient.
+        let s = c.to_m31_limbs()[0];
+        if c == F::from_m31(s) {
             for (dst, &v) in out.iter_mut().zip(plane) {
-                *dst += v * c;
+                *dst += v.scale_m31(s);
             }
+        } else {
+            F::add_scaled_slice(&mut out, plane, c);
         }
     }
     out
@@ -395,6 +403,40 @@ mod tests {
                 let mut expected = vec![F::ZERO; n];
                 expected[i] = F::ONE;
                 assert_eq!(basis(n, F::from_i64(i as i64)), expected);
+            }
+        }
+    }
+
+    /// An extension challenge can share the first limb of any integer
+    /// coefficient. Exercise all high limbs, zero, negative scalars and
+    /// incomplete vector blocks against the full field operation.
+    #[test]
+    fn interpolation_preserves_all_extension_limbs() {
+        for k in [1, 7, 8, 15, 16, 33] {
+            let planes = (0..4)
+                .map(|p| {
+                    (0..k)
+                        .map(|i| {
+                            F::from_m31_limbs(std::array::from_fn(|j| {
+                                M31::from_i64((i * 3 + p * 37 + j * 101) as i64 - 703)
+                            }))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            for limb in 1..16 {
+                let mut high = [M31::ZERO; 16];
+                high[limb] = M31::from_i64(-1);
+                let u = F::from_m31_limbs(high);
+                let coeffs = [F::ZERO, F::from_i64(-84_084), u, u + F::ONE];
+                let got = interpolate(&planes, &coeffs);
+                for (i, &v) in got.iter().enumerate() {
+                    let expected = planes
+                        .iter()
+                        .zip(coeffs)
+                        .fold(F::ZERO, |s, (p, c)| s + p[i] * c);
+                    assert_eq!(v, expected);
+                }
             }
         }
     }

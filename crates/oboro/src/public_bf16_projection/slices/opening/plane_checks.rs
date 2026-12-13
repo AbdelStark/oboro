@@ -46,6 +46,28 @@ fn split(f: &Fold, packed: &[i8]) -> Vec<F> {
         }
         a.push(row);
     }
+    evaluate(f, &a)
+}
+
+fn combined_full_field(f: &Fold, packed: &[i8]) -> Vec<F> {
+    let k = f.inputs[0].len();
+    let stride = k.next_power_of_two();
+    let alpha = F::outer_product(&f.hi, &f.lo);
+    let mut weights = Vec::new();
+    for plane in packed
+        .chunks_exact(alpha.len() * stride)
+        .take(f.inputs.len())
+    {
+        let mut row = checked_weight_gemv(&CpuReferenceGpuBackend, &alpha, plane, stride).unwrap();
+        row.truncate(k);
+        weights.push(row);
+    }
+    evaluate(f, &weights)
+}
+
+fn evaluate(f: &Fold, a: &[Vec<F>]) -> Vec<F> {
+    let d = a.len();
+    let k = f.inputs[0].len();
     let mut message: Vec<_> = a.iter().zip(&f.inputs).map(|(x, y)| F::dot(x, y)).collect();
     for j in d..2 * d - 1 {
         let l = basis(d, F::from_i64(j as i64));
@@ -58,7 +80,7 @@ fn split(f: &Fold, packed: &[i8]) -> Vec<F> {
             }
             out
         };
-        message.push(F::dot(&at(&a), &at(&f.inputs)));
+        message.push(F::dot(&at(a), &at(&f.inputs)));
     }
     message
 }
@@ -85,10 +107,20 @@ fn plane_messages_match_split_coordinates() {
 #[test]
 #[ignore = "CPU diagnostic with full public projection dimensions"]
 fn time_plane_messages() {
+    time_messages(split)
+}
+
+#[test]
+#[ignore = "CPU diagnostic with full public projection dimensions"]
+fn time_base_field_messages() {
+    time_messages(combined_full_field)
+}
+
+fn time_messages(oracle: fn(&Fold, &[i8]) -> Vec<F>) {
     use std::{hint::black_box, time::Instant};
     for (d, k, hi, lo) in [(5, 4096, 16, 64), (6, 4096, 128, 64), (6, 14_336, 128, 16)] {
         let (f, data) = fixture(d, k, hi, lo);
-        let reference = split(&f, &data);
+        let reference = oracle(&f, &data);
         assert_eq!(
             f.message(&data, &CpuReferenceGpuBackend).unwrap(),
             reference
@@ -106,7 +138,7 @@ fn time_plane_messages() {
         for arm in "ABBABAAB".chars() {
             let start = Instant::now();
             let message = if arm == 'A' {
-                split(black_box(&f), black_box(&data))
+                oracle(black_box(&f), black_box(&data))
             } else {
                 black_box(&f)
                     .message(black_box(&data), &CpuReferenceGpuBackend)
