@@ -87,13 +87,16 @@ def sync_part(path):
 
 
 def publish_parts(stage, destination, parts):
+    """Publish the complete stage and report when the last part was synced."""
     for path in parts:
         sync_part(path)
+    files_synced_ns = time.monotonic_ns()
     for folder in sorted({path.parent for path in parts} - {stage}):
         sync_directory(folder)
     sync_directory(stage)
     stage.rename(destination)
     sync_directory(destination.parent)
+    return files_synced_ns
 
 
 def stage_parts(release, replies):
@@ -186,7 +189,7 @@ class Lanes:
 
     def finish(self, pins, lanes):
         """Release the lanes `lanes` at a time, since an open tile holds its codeword on
-        the device, and return their rows."""
+        the device. Return their rows and the time just before pool shutdown."""
         try:
             order = iter(range(len(LANES)))
             waiting = set()
@@ -201,12 +204,13 @@ class Lanes:
                         self.let_go(i, pins)
                         waiting.add(self.running[i])
             rows = [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
+            shutdown_ns = time.monotonic_ns()
         finally:
             self.stop()
         # A later fsync can succeed after an earlier writeback error. Refuse
         # publication on either error, preserving the original failure on abort.
         self.flusher.result()
-        return rows
+        return rows, shutdown_ns
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
@@ -270,10 +274,10 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
         with ThreadPoolExecutor(len(numerics)) as pool:
             req_pins = list(pool.map(prepare, range(len(numerics))))
         start = time.monotonic_ns()
-        rows = running.finish(req_pins, lanes)
+        rows, shutdown_ns = running.finish(req_pins, lanes)
     finally:
         running.stop()
-    kernel_wall = (time.monotonic_ns() - start) / 1e9
+    issued_ns = time.monotonic_ns()
     if sum(r["receipts_published"] for r in rows) != 336 or any(r["receipts_reused"] for r in rows):
         raise ValueError("expected 336 fresh openings")
     sync_started_ns = time.monotonic_ns()
@@ -291,9 +295,17 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
     if any(p.stat().st_size > 64 << 30 for p in parts):
         raise ValueError("invalid part extent")
     # Synchronize the staged package before exposing the release directory.
-    publish_parts(stage, release / "parts", parts)
+    files_started_ns = time.monotonic_ns()
+    files_synced_ns = publish_parts(stage, release / "parts", parts)
     sync_finished_ns = time.monotonic_ns()
-    return {"issuance_wall_seconds": kernel_wall,
+    return {"issuance_wall_seconds": (issued_ns - start) / 1e9,
+            "issue_breakdown_ns": {
+                "lanes": shutdown_ns - start,
+                "shutdown": issued_ns - shutdown_ns,
+                "trailers": files_started_ns - sync_started_ns,
+                "files": files_synced_ns - files_started_ns,
+                "directories": sync_finished_ns - files_synced_ns,
+            },
             "sync_started_mono_ns": sync_started_ns, "sync_finished_mono_ns": sync_finished_ns,
             "durability_wall_seconds": (sync_finished_ns - sync_started_ns) / 1e9,
             "request_sha512s": req_pins, "registry_sha512": pin, "parts": len(parts),
@@ -303,6 +315,7 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
 def issue(base, session, request, numeric, shards, lanes, *, run_command=measured):
     """One reply on its own: a session of one."""
     row = issue_session(base, session, request, [numeric], shards, lanes, run_command=run_command)
+    del row["issue_breakdown_ns"]  # Keep the single-reply adapter evidence unchanged.
     return dict(row, request_sha512=row["request_sha512s"][0])
 
 

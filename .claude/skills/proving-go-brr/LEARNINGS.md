@@ -963,3 +963,16 @@ avoid rederiving its signed inputs during the opening.
   still took 2.30× as long. Parallelism on a single tile does
   not predict throughput across 33 concurrent ranges. Keep
   NC31.7 across reply boundaries and compare both call orders.
+
+Of the 23.56 s after the last lane report in job 2142,
+0.892 s went to the final file sync. Waiting for the worker pool
+to stop and checking its background sweep took 22.659 s. Every
+sync must succeed, including work begun while the lanes were
+still writing. Count the unrounded nanoseconds before adding
+the intervals. The rounded parent clocks lose precision.
+
+At 256 rows the packed integer codec already restarts. Splitting
+the whole-tile grouped sums there adds only the repeated masks.
+Smaller blocks also change the widths chosen by the codec. Hold
+the sums fixed and split at identical boundaries before attributing
+any byte delta to the grouping rule (260e918).

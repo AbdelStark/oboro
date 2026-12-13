@@ -3372,6 +3372,99 @@ would still leave 4.279 s against 3.456 s for complete diagonals.
 Before writing another kernel, revisit the full session and
 weigh the cost of sending these claims at all.
 
+### 2026-12-13 · Account for the end of the public prove clock
+
+Re-profile a full frozen slot 1 on one H100. The grouped
+diagnostics saved bytes but still took 2.30× as long to issue
+and open on the eight sampled tiles. Keep the complete session
+unchanged. Job 2115 B measured 7.308 GPU-s per reply in
+generation, 0.048 in preparation, 10.634 in remaining issuance
+and 3.022 in final publication. Removing both latter phases
+could buy at most 2.86× with other clocks fixed. Eliminating
+final publication alone buys at most 1.17×. Generation alone
+offers at most 1.53×.
+
+The sampled interval with under two CPU-seconds left in 2115 B
+spanned a median 24.01 s over the five requests. The issuer clock includes
+waiting for a background sweep. It cannot say whether the
+remaining wait falls inside that sweep or inside the final
+publication barrier. Track the period after the workers return
+and the final file and directory syncs separately. Predict at
+least 15 s combined after the last lane report, including at
+least 5 s inside the worker pool shutdown. Check against the
+unchanged outer prove clock, including every durability step.
+
+Rank the next change by its measured ceiling. If the delay
+actually falls before shutdown, look at the late claims work.
+If file sync or shutdown accounts for most of it, check what
+can overlap with issuance. Neither removes the need to reduce
+the total bytes. No receipt, verifier or arithmetic changes.
+
+| 2026-12-13 | [H100 job 2142](../../../docs/measurements/llama31-8b-h100-obpc-2142.json), d08f219 | Five fresh public BF16 replies, 105.76 s, 21.152 GPU-s per reply, 99,632,885,760 B | 331.34 s to verify, seven mutation rejections, 210 negative controls |
+
+Per reply, staging and generation took 7.352 GPU-s, the lanes after request
+preparation 8.869, shutdown 4.532, publication 0.180 and other
+work 0.218. The full measurement met both predictions. Of 23.56 s
+after lane reports, 22.66 s were inside shutdown. The clock
+includes joining the background sweep and checking its result.
+Every sync and error check remains inside the prove wall.
+
+Re-rank by conditional ceilings with other intervals held fixed.
+Eliminating issuance and publication after preparation gives about
+2.79×. Generation gives 1.53×, the time after lane reports
+1.29× and the last file sync 1.009×. Even deleting that whole
+23.56 s leaves 82.20 s, short of the 73.625 s tenfold budget.
+Prioritize reducing bytes and overlapping work before the last
+report. Test alternatives against complete GPU packing, opening
+and publication. A shorter shutdown on its own can just move
+work into the other intervals.
+
+### 2026-12-13 · Check the byte ceiling of local rounding decisions
+
+Job 2140 saved 25.91% of claims plus opening bytes on eight
+traces, at 2.30× the production cost. Its grouped frames use
+315,107,049 bytes against 443,289,010 bytes of complete claims.
+The 2115 session spent a median 21.012 GPU-s per reply with
+eight sync workers. Even if the entire session time scaled
+with the byte count, a 25.91% reduction would still leave
+15.57 GPU-s per reply, above 14.725. This is a conditional
+model only, tagged
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Before considering another protocol, price the effect of
+requiring every row at a position to use the same grouping.
+Use existing registered tile norms throughout. Consider the
+whole tile and contiguous groups of 256, 128, 64 and 32 rows.
+Select the longest legal suffix groups independently in each
+block, charge the two-byte mask each time and run the actual
+integer codec. Compare every decoded BF16 word with complete
+diagonals. Repeat on the first cohort of all 336 tiles.
+Predict at least 10% fewer claim bytes at 256 rows than at
+whole-tile granularity on both datasets.
+
+This is a CPU byte-count diagnostic. It grants the block
+variants free opening and aggregation work and checks no new
+proof. A different mask per row block breaks the existing
+rank-one opening. Do not assign these bytes to an accepted
+receipt or estimate a measured performance gain from them.
+
+The first pass at 1561ce2 saved 6.93% on the eight full traces
+and 6.95% on the all-tile prefix at 256 rows. Both miss 10%.
+Before interpreting smaller blocks, hold each position's
+original schedule fixed while making the exact same cuts in the
+packed data and repeating the original mask. Predict zero
+change in packed value bytes at 256 rows, the codec's native
+boundary. Changes at smaller sizes will separate packing and
+mask overhead from the benefit of local schedule selection.
+
+| 2026-12-13 | Public grouped claim bytes, CPU, 260e918 | 256-row schedules saved 6.95% on 336 prefixes and 6.93% on eight full traces | Both missed 10%. Fixed masks changed zero packed value bytes at 256 on all 344 entries. [Counts and controls](../../../docs/measurements/obpc-grouped-blocks-cpu.json). |
+
+The fixed-sum control attributes the saving at 256 rows to
+local choices. Even the 32-row case saves only
+15.23% on the eight full traces before paying for a new opening.
+Keep the working factorization and look for ways to avoid
+transmitting the individual sums.
+
 ### 2026-12-13 · Account for the CPU cost of shorter claims
 
 Job 2142 took 105.76 s for five replies. Reaching ten times

@@ -242,6 +242,52 @@ All four releases used the same public statement. This comparison
 does not establish confidential inference or a concrete
 noninteractive soundness bound.
 
+## Where the last 23.56 seconds went
+
+[Job 2142](llama31-8b-h100-obpc-2142.json) repeated the five
+requests once with the same ten lanes and eight background sync
+workers. The release took **105.76 s** on one H100, or **21.152
+GPU-s per reply**. The first clock below includes work that
+issuers did while the GPU generated the replies.
+
+| Prove interval | Seconds for five replies |
+| --- | ---: |
+| Initial staging, lane startup and generation | 36.76 |
+| After request preparation through reading the last lane report | 44.347 |
+| Stopping workers and checking the background sync result | 22.659 |
+| Closing archives, removing temporary inputs and checking sizes | 0.008 |
+| Final sync of 161 files | 0.892 |
+| Syncing directories, renaming and syncing the parent | 0.003 |
+| Other work including request and embedding preparation, by subtraction | 1.09 |
+
+The issuer charged 67.01 s for the lanes and shutdown together.
+The final durability clock covered the next three steps, just
+0.90 s. Both predictions held. After the last report, these
+counters accounted for more than 15 s, including more than
+5 s in shutdown. The outer clock includes all of them.
+
+Shutdown waits for a background sync pass already in progress.
+Ignoring that wait would also ignore a possible write error.
+In the last 25.01 s of samples, the job used 1.71 CPU-seconds
+and dirty memory on the node fell from 28.44 GB to 0.10 GB.
+Other processes can affect that counter. We have no measurement
+of this job's Ceph traffic.
+
+As an upper bound with all other phases fixed, eliminating
+the final file sync would save under 1%. Even removing all
+23.56 s would leave 82.20 s for five replies, above the 73.625 s
+needed for a tenfold improvement over the original H100 baseline.
+This single profile measures where the time went. It cannot
+estimate the effect of changing the sync schedule.
+
+The independent CPU receiver accepted all five replies in
+331.34 s including the adapter. All 5,115 position records and
+163,680 block records matched the earlier replay. The 53,760
+claims matched the reference digest. All 336 openings were
+fresh and distinct from the 1,344 in job 2115. The receiver
+rejected all seven mutations. This measures the public BF16
+statement only.
+
 ## Verifying the same receipt four times
 
 The public receiver hashes a separate SHA-512 message for each

@@ -412,6 +412,7 @@ def run(a, base, scratch):
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
     out["durability_s"] = round(row["durability_wall_seconds"], 2)
+    out["issue_breakdown_ns"] = row["issue_breakdown_ns"]
     out["proof_bytes"] = row["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
     threads = {}  # thread-seconds by issuer phase, summed over the lanes
