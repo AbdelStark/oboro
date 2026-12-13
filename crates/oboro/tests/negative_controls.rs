@@ -2865,3 +2865,9 @@ fn nc30_19_rounded_last_retry_still_requires_all_columns_and_an_opening() {
 fn nc30_20_an_issuer_chosen_zero_residual_bound_changes_a_verified_output() {
     input_slice_opening::forged_norm_pin();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_22_unsigned_midpoint_and_missing_carry_keep_the_dot_but_fail_the_opening() {
+    input_slice_opening::unsigned_midpoint();
+}

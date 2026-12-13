@@ -606,4 +606,5 @@ fn nc30_6_adaptive_plane_polynomial_cannot_keep_a_presampled_challenge() {
 mod wire;
 pub(crate) use wire::{
     forged_final_retry, forged_norm_pin, omitted_signed_correction, swapped_batched_frames,
+    unsigned_midpoint,
 };

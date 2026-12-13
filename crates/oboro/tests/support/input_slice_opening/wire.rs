@@ -543,16 +543,57 @@ pub(crate) fn omitted_signed_correction() {
     };
     assert_eq!(frame(true), issued.frames[0]);
     let forged = frame(false);
-    assert_ne!(issued.frames[0], forged);
+    reject_rounded_forgery(&f, input, expected, issued.frames, forged);
+}
+
+// The first activation is 32768 in grid units. Interpreting its low
+// half as unsigned and suppressing the carry preserves the exact dot.
+pub(crate) fn unsigned_midpoint() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let input = vec![vec![0x3f80, 0x3800, 0, 0, 0, 0, 0]];
+    let expected = vec![vec![0x3f80; ROWS]];
+    let issued = tile
+        .issuer(&f.source)
+        .unwrap()
+        .issue(&CpuReferenceGpuBackend, &input, &expected, &limits)
+        .unwrap();
+    let frame = |pair: [i32; 2]| {
+        tile.encode_claims(
+            &input,
+            &[PositionClaims {
+                cut: 0,
+                widths: &[16, 16],
+                sums: &pair.repeat(ROWS),
+            }],
+            &limits,
+        )
+        .unwrap()
+    };
+    assert_eq!(frame([-32767, 1]), issued.frames[0]);
+    let forged = frame([32769, 0]);
+    reject_rounded_forgery(&f, input, expected, issued.frames, forged);
+}
+
+fn reject_rounded_forgery(
+    f: &Fixture,
+    input: Vec<Vec<u16>>,
+    expected: Vec<Vec<u16>>,
+    honest: Vec<Vec<u8>>,
+    forged: Vec<u8>,
+) {
+    let limits = WireLimits::default();
+    let tile = tile(f);
+    assert_ne!(honest[0], forged);
     assert_eq!(
         tile.unverified_outputs(&input, &forged, &limits).unwrap(),
         expected
     );
     let inputs = [input];
-    let honest = issued.frames;
     let bad = [forged];
-    let a = cohorts(&f, &tile, &inputs, &honest);
-    let b = cohorts(&f, &tile, &inputs, &bad);
+    let a = cohorts(f, &tile, &inputs, &honest);
+    let b = cohorts(f, &tile, &inputs, &bad);
     let proof = tile
         .prove_opening(&[&a], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
         .unwrap();
