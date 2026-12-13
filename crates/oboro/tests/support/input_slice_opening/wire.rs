@@ -1132,3 +1132,6 @@ pub(crate) fn stale_streamed_source() {
 
 #[path = "wire/grouped.rs"]
 pub(crate) mod grouped;
+
+#[path = "wire/indexed.rs"]
+pub(crate) mod indexed;

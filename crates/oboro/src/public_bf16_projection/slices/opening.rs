@@ -4,6 +4,7 @@
 use super::*;
 
 mod grouped;
+mod indexed;
 #[cfg(feature = "proving")]
 pub use grouped::RetainedDiagonals;
 
@@ -25,6 +26,7 @@ pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
 enum Protocol {
     Slices,
     Grouped,
+    Indexed,
 }
 
 struct BoundCohort<'a> {
@@ -138,6 +140,10 @@ impl RegisteredTile<'_> {
             Protocol::Grouped => (
                 Transcript512::new(b"OBORO-public-bf16-grouped-diagonals-v1"),
                 grouped::CLAIMS,
+            ),
+            Protocol::Indexed => (
+                Transcript512::new(b"OBORO-public-bf16-indexed-diagonals-v1"),
+                indexed::CLAIMS,
             ),
         };
         let batch = if replies.len() > 1 {

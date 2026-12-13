@@ -1,4 +1,4 @@
-//! Experimental public projection frames from OBORO-RFC-0021 and 0022.
+//! Experimental public projection frames from OBORO-RFC-0021, 0022 and 0023.
 //!
 //! Registration, including the norm catalog, comes from an independent
 //! checkpoint authority. These tiles are never accepted as session receipts.

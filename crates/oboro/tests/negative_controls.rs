@@ -2973,3 +2973,9 @@ fn nc31_7_grouped_position_coefficients_do_not_restart_at_chunk_boundaries() {
 fn nc31_8_zero_cut_rejects_last_row_bf16_overflow() {
     input_slice_opening::grouped::finite_zero_cut();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_1_indexed_openings_bind_rows_positions_and_reply_boundaries() {
+    input_slice_opening::indexed::batch_and_padding();
+}

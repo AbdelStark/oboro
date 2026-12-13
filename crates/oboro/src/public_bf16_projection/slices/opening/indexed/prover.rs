@@ -1,0 +1,116 @@
+//! Public prover for the indexed product. No committed witness table.
+use super::*;
+
+impl RegisteredTile<'_> {
+    /// Open all cohorts in order. Supply one complete row-major diagonal
+    /// matrix per position, in reply, cohort and then position order.
+    pub fn prove_indexed_opening(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        products: &[Vec<i32>],
+        backend: &dyn GpuKernelBackend,
+        source: TileSource<'_>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        let limits = opening_limits(limits)?;
+        let a = self.anchor;
+        // First fold rows with a common mask. The degree-28 convolution
+        // then runs once per schedule, independently of the tile height.
+        let mut totals = BTreeMap::new();
+        let mut rows = Vec::new();
+        let (batch, _) =
+            self.indexed_batch(replies, &limits, |p, lambda, s, members, weights| {
+                let d = s.width();
+                let full = products
+                    .get(p)
+                    .filter(|v| v.len() == a.rows * d)
+                    .ok_or_else(|| invalid("wrong indexed product shape"))?;
+                rows.clear();
+                for &o in members {
+                    rows.extend_from_slice(&full[o * d..(o + 1) * d]);
+                }
+                if rows
+                    .iter()
+                    .any(|v| v.unsigned_abs() as usize > 2 * a.k * 127 * 127)
+                {
+                    return Err(invalid("indexed product exceeds integer bound"));
+                }
+                let (folded, _) = joint::fold_rows_with_max(weights, &rows, d);
+                let sum = totals.entry(s).or_insert([F::ZERO; MAX_GROUPS]);
+                for (dst, v) in sum.iter_mut().zip(folded) {
+                    *dst += lambda * v;
+                }
+                Ok(())
+            })?;
+        if batch.positions.len() != products.len() {
+            return Err(invalid("extra indexed products"));
+        }
+        let mut q = [F::ZERO; COEFFICIENTS];
+        for (s, sum) in totals {
+            let mask = batch.mask(s);
+            for (i, &v) in sum[..s.width()].iter().enumerate() {
+                for (j, &m) in mask.iter().enumerate() {
+                    q[i + j] += v * m;
+                }
+            }
+        }
+        source.open(
+            a,
+            backend,
+            successor_salts,
+            &limits,
+            (OPENING, batch.word_count()),
+            |_| batch.prove(a, products, q),
+        )
+    }
+}
+
+fn table(n: usize) -> Result<Vec<F>, OboroError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(n)
+        .map_err(|_| invalid("indexed product allocation failed"))?;
+    out.resize(n, F::ZERO);
+    Ok(out)
+}
+
+impl Batch<'_> {
+    fn prove(
+        mut self,
+        a: &Bf16ProjectionAnchor,
+        products: &[Vec<i32>],
+        q: [F; COEFFICIENTS],
+    ) -> Result<(Prepared, Vec<F>), OboroError> {
+        let mut message = Vec::with_capacity(self.word_count());
+        message.extend(q);
+        let mut check = self.start(&q)?;
+        let z = powers(check.z, MAX_GROUPS);
+        let mut left = table(1 << self.rounds)?;
+        let mut right = table(left.len())?;
+        let mut digits = [M31::ZERO; MAX_GROUPS];
+        for (p, (position, full)) in self.positions.iter().zip(products).enumerate() {
+            let d = position.grid.len() + a.weight_grid.len() - 1;
+            for (o, (&id, row)) in position.ids.iter().zip(full.chunks_exact(d)).enumerate() {
+                let index = p * self.alpha.len() + o;
+                left[index] = position.lambda * self.alpha[o] * check.multipliers[id as usize];
+                for (v, &x) in digits.iter_mut().zip(row) {
+                    *v = M31::from_i64(i64::from(x));
+                }
+                right[index] = F::scale_dot_m31(&z[..d], &digits[..d]);
+            }
+        }
+        for _ in 0..self.rounds {
+            let pair = F::quad_round_interleaved_sum(&left, &right);
+            message.extend(pair);
+            let r = self.advance(&mut check, pair)?;
+            for t in [&mut left, &mut right] {
+                F::fold_interleaved_pairs_in_place(t, r);
+                t.truncate(t.len() / 2);
+            }
+        }
+        let terminal = right[0];
+        message.push(terminal);
+        drop((left, right));
+        Ok((self.finish(a, check, terminal)?, message))
+    }
+}
