@@ -2746,3 +2746,47 @@ runs once per model. The first request-side decision remains
 whether to avoid checking a frame twice when opening it. Keep
 the catalog loader out of the default session until that cost
 and the noninteractive analysis are understood.
+
+### 2026-12-13 · Re-rank the next public projection experiments
+
+Job 2081 still sets the paired session reference on h100-sxm-1.
+The four parts of arm B's median 21.710 GPU-s/reply were generation
+7.560, preparation 0.043, remaining issuance 13.527 and final
+synchronization 0.580. Early issuance overlaps generation. Removing
+all remaining issuance would give at most 2.65× at fixed other
+costs. Removing generation alone would give at most 1.53×.
+The 97.34 GB of diagonals in the 99.63 GB release are the first
+target. Even at zero cost elsewhere, 1.4725 s per reply requires
+13.53 GB/s at the current size. The last paired run averaged
+0.92 GB/s including compute. That ratio includes computation and writeback.
+
+Re-profile the standalone alternative before changing it. The
+[first serial M4 profile](../../../docs/measurements/obpc-input-slices-issuer-profile-cpu.json) of the combined enrollment and ordered
+fold code used the eight full traces from job 2104. Across the
+traces, selecting the schedule took 4.384 s and building the
+very same factors took another 4.056 s. These accounted for
+8.440 s of 12.520 s outside the CPU byte backend. There were
+95 retries, 256 exact frames and eight independently verified
+pairs. The last tile was unusually slow. Use the profile only
+to choose work, then measure in both orders.
+
+1. Reuse the balanced digits as the selector consumes them.
+   Eliminating the second pass at no cost would reduce time
+   outside the CPU byte backend by at most 32.4%. Keep the
+   verifier's independent derivation, exact bounds, checks of
+   both rounding endpoints and complete-diagonal retry.
+2. Avoid duplicate work between issuance and opening. On this
+   profile the whole fold took 10.48 s of 26.86 s for the
+   opening. Removing every fold operation would be at most
+   1.64× on that phase. Keep the sumcheck and all source checks.
+3. Re-evaluate the size and throughput of complete and sliced
+   contractions on the same fresh captures before any new
+   session integration. The current public experiment has no
+   concrete noninteractive bound. No CO-9 gain is counted.
+
+Predict at least 20% less elapsed time to select and materialize
+all 8,184 proposals with matching flags. Require identical cuts,
+widths, signed factors, residual bounds and issued frames. Test
+a forged unsigned midpoint with the same integer value but a
+different pair of groups. Check every opened word and mutation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
