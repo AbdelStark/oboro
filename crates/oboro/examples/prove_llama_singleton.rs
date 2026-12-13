@@ -323,7 +323,10 @@ fn main() -> Result<()> {
             return embedding_catalog::enroll_changed_k(rest);
         }
         if stage == "open-enrolled-embedding" {
-            return embedding_catalog::open(rest);
+            return embedding_catalog::open(rest, embedding_catalog::Destination::Files);
+        }
+        if stage == "append-enrolled-embeddings" {
+            return embedding_catalog::open(rest, embedding_catalog::Destination::ReplyParts);
         }
         if stage == "generation-register" {
             return generation::register(rest);

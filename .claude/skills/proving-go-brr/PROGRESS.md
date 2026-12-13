@@ -1773,6 +1773,83 @@ the issuer. Keep reducing the amount of public data both must
 process. Preserve the slower direct audit path for callers that
 can reject a layer before the next projection.
 
+### 2026-12-13 · Eliminate per-position embedding files in a session
+
+Job 2062 arm 0 at 2556424 spent 39.81 s in generation, 54.75 s
+issuing the remaining work, and 8.23 s in final synchronization.
+Of the 113.91 s prove clock, 11.12 s remained for request and
+embedding preparation. On Ceph, the first and last temporary
+embedding files of request 0 were 10.478 s apart. The five replies
+created 5,115 directories and 5,115 temporary files containing
+47,815,020 bytes of authenticated rows. The driver read them back
+to append the same bytes to 160 archives.
+
+Append each verified opening to its existing staged archive through
+the issuer's single-write USTAR encoder. Keep the standalone row
+command and the final durable publication boundary. Preserve per-row
+authentication, shard, registry and index pins, group-relative names,
+and all 5,115 positions. A failed stage must never publish.
+
+Even eliminating the whole gap would cap the gain at 1.108× on the
+first run. Early prompt claims continued to 45.66 s. Their overlap
+may hide some of the saving. Predict at least 75% less time preparing
+embeddings and at least 4% lower median CO-9 on identical ten-lane
+runs. Repeat in ABBA order and require the complete gates, including
+an embedding mutation. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the staged embedding archives
+
+| Five-request preparation | Per-position files | Direct append | Status |
+| --- | ---: | ---: | --- |
+| First eight runs on M4 Max | 612.60 ms | 144.92 ms | Local storage only |
+| Follow-up, 24 runs | 728.04 ms | 116.90 ms | Local storage only |
+
+[Times and controls](../../../docs/measurements/llama31-8b-embedding-appends-cpu.json)
+cover all 5,115 inputs. At 4aab819, the 160 unsealed group archives
+matched the old writer byte for byte on every trial. An independent
+Python checker read each physical row and reconstructed the registered
+root from its salt and 17 siblings. Changing one word in a separate
+checkpoint copy failed at the first row. The original CLI still
+returned the same bytes at both ends of the vocabulary and on a repeat.
+
+The first four direct appends ranged from 97 to 376 ms. Twelve more
+ranged from 100 to 150 ms. Both medians beat the 75% phase prediction
+on local storage. Neither measures Ceph or the prove clock. The next
+comparison still requires two full sessions per method and rejection
+of a corrupted embedding in every session.
+
+Review also found a missed background fsync error. The regression
+published a release before 69536e1. The driver now checks the worker
+result before publication. At 03a8fdb the driver signals every waiting
+lane even if another lane failed to start or receive its request pin.
+All 16 session and generator tests passed after these fixes.
+
+### 2026-12-13 · Check direct archive appends on Ceph
+
+| Job 2081 | Preparation | Prove | GPU-s per reply | Receiver |
+| --- | ---: | ---: | ---: | ---: |
+| e426018, arms 0 and 3 | 2.380 s | 108.745 s | 21.749 | 410.97 s |
+| c515c59, arms 1 and 2 | 0.215 s | 108.550 s | 21.710 | 407.66 s |
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-obpc-2081.json)
+passed on one H100 with ten issuer lanes. For each, the verifier
+matched every token, full-vocabulary digest and block record and
+rejected all seven mutations. The 53,760 claims and all 336 fresh
+openings passed. Each build passed 171 negative controls.
+
+Preparation fell by 90.97% as a residual of four rounded clocks.
+This cleared the phase prediction. The 0.18% median prove change
+missed the 4% prediction. The two paired changes had opposite
+signs. Keep the simpler staging path and fail closed on writeback
+errors. Do not claim a new speed milestone.
+
+In these controls the whole preparation residual was only 2.19%
+of the prove clock. The earlier 11.12 s estimate came from an
+unusually slow arm. All four runs spent the last 28–31 s of
+sampling using less than two additional CPU-seconds in the job cgroup.
+Next target the 97.34 GB of claims that every release writes
+once and its receiver reads twice.
+
 ### 2026-12-13 · Test an opening for public input slices
 
 Job 2062 published 97,336,999,638 bytes of OBPC claim bodies and
