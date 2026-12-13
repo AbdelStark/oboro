@@ -767,13 +767,17 @@ fn eight_cohorts_retry_across_boundaries_and_validate_every_frame() {
         activations: &x[..1],
         expected: &expected[..1],
     };
-    let cap = WireLimits {
-        max_obp_bytes: 256,
-        ..limits
-    };
-    assert!(joined(&[small], &cap).is_ok());
-    assert!(joined(&[small, groups[0]], &cap).is_err());
-    assert!(joined(&[groups[0], small], &cap).is_err());
+    // The smaller cap fails at preflight. The 720-byte cap admits
+    // both lower bounds, then the actual second schedule is too large.
+    for max_obp_bytes in [256, 16 + 32 * (2 + 4 * ROWS)] {
+        let cap = WireLimits {
+            max_obp_bytes,
+            ..limits
+        };
+        assert!(joined(&[small], &cap).is_ok());
+        assert!(joined(&[small, groups[0]], &cap).is_err());
+        assert!(joined(&[groups[0], small], &cap).is_err());
+    }
     let mut wrong = groups[4].expected.to_vec();
     wrong[31][ROWS - 1] ^= 1;
     groups[4].expected = &wrong;
