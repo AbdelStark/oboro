@@ -102,11 +102,21 @@ impl Bf16ResidentSource {
         indices: &[usize],
     ) -> Result<Vec<Vec<M31>>, ProverError> {
         let n = 1usize << self.tree.depth();
+        let rows = self.tree.active_rows() as usize;
+        if rows == 0
+            || rows.checked_mul(self.width) != Some(self.packed.len())
+            || indices.iter().any(|&i| i >= n)
+        {
+            return Err(NativeFpError::Shape.into());
+        }
+        let count = rows
+            .checked_mul(indices.len())
+            .ok_or(NativeFpError::Shape)?;
         let flat = backend.circle_source_columns(&self.packed, self.width, n, indices)?;
-        Ok(flat
-            .chunks_exact(self.packed.len() / self.width)
-            .map(<[M31]>::to_vec)
-            .collect())
+        if flat.len() != count {
+            return Err(NativeFpError::Shape.into());
+        }
+        Ok(flat.chunks_exact(rows).map(<[M31]>::to_vec).collect())
     }
 }
 

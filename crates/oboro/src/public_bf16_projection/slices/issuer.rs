@@ -35,11 +35,27 @@ impl RegisteredTile<'_> {
         &'a self,
         source: &'a Bf16DigitSource,
     ) -> Result<SliceIssuer<'a>, OboroError> {
+        self.checked_issuer(&source.packed, &source.tree)
+    }
+
+    /// Issue the same frames without retaining level-zero columns.
+    pub fn streamed_issuer<'a>(
+        &'a self,
+        source: &'a Bf16ResidentSource,
+    ) -> Result<SliceIssuer<'a>, OboroError> {
+        self.checked_issuer(&source.packed, &source.tree)
+    }
+
+    fn checked_issuer<'a>(
+        &'a self,
+        packed: &'a [i8],
+        tree: &SaltedMerkleTree512,
+    ) -> Result<SliceIssuer<'a>, OboroError> {
         let a = self.anchor;
         let size = a.rows.next_power_of_two() * a.k.next_power_of_two();
-        if source.tree.root() != a.root
-            || source.packed.len() != size * a.weight_grid.len().next_power_of_two()
-            || source.packed.contains(&i8::MIN)
+        if tree.root() != a.root
+            || packed.len() != size * a.weight_grid.len().next_power_of_two()
+            || packed.contains(&i8::MIN)
         {
             return Err(invalid("wrong registered slice planes"));
         }
@@ -51,10 +67,7 @@ impl RegisteredTile<'_> {
         );
         oboro_core::check_integer_span(2 * 127 * 255 * MAX_NATIVE_DOT_LEN as i128)
             .map_err(|_| invalid("slice product exceeds the integer span"))?;
-        Ok(SliceIssuer {
-            tile: self,
-            packed: &source.packed,
-        })
+        Ok(SliceIssuer { tile: self, packed })
     }
 }
 

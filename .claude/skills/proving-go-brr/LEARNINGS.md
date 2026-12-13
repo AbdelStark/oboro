@@ -887,3 +887,28 @@ In job 2115 the two controls differed by 27.92 s in issuance
 but only 3.61 s in issuance plus final sync. Those intervals
 share a boundary at the end of the last background pass.
 Report them together and check the full clock in both orders.
+
+### 2026-12-13 · Check the second encoding against its own tree
+
+The [serial profile](../../../docs/measurements/obpc-input-slices-after-plan-cpu.json)
+used the crates from 2dc4a88. It times the whole public slice
+opening. A single opening from a streamed source needs two
+encodings. The paired comparison needs three, since each
+independent transcript selects its own columns after the shared
+tree is built. Count all three in the process clock.
+
+A zero input padding lane makes a changed coefficient invisible
+to every product in nc30_23. Comparing the regenerated column
+with the saved leaf rejects it before proving. An independent
+path check also rejects the regenerated column at the old root.
+A partial last column can disappear in chunks_exact. Derive
+its extent from the tree and check the whole buffer first.
+
+### 2026-12-13 · Include backend creation in the process clock
+
+In job 2132 B opened the CUDA backend during reconstruction.
+A opened it later, outside that timer. The paired process
+clock includes the setup in both cases. Its median saving was
+9.969 s for eight tiles. Host peak RSS excludes device memory.
+Compare the largest issuer in each trial, since the vocabulary
+process also reads the full tensor before extracting its tile.

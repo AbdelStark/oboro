@@ -1043,3 +1043,89 @@ pub(crate) fn forged_norm_pin() {
         .is_err());
     assert!(genuine.verify_opening(&[&c], &proof, &limits).is_err());
 }
+
+pub(crate) fn stale_streamed_source() {
+    use oboro::core::{ErrorCode, OboroErrorCode};
+    use oboro::prover::native_projection::Bf16ResidentSource;
+
+    let f = fixture(3);
+    let tile = tile(&f);
+    let a = &f.registry.anchor;
+    let backend = CpuReferenceGpuBackend;
+    let limits = WireLimits::default();
+    let mut registration: Vec<_> = (0..32u8).map(|i| sha512(&[16, i])).collect();
+    let build = |salts| {
+        Bf16ResidentSource::from_planes(
+            &backend,
+            f.source.packed.clone(),
+            &a.levels[0],
+            a.source_ids[0],
+            salts,
+        )
+        .unwrap()
+    };
+    let mut streamed = build(registration.clone());
+    assert_eq!(streamed.tree.root(), a.root);
+    let x = [f
+        .statements
+        .iter()
+        .map(|s| s.input.to_vec())
+        .collect::<Vec<_>>()];
+    let issue = |issuer: oboro::public_bf16_projection::slices::SliceIssuer<'_>| {
+        issuer
+            .issue(&backend, &x[0], &f.expected, &limits)
+            .unwrap()
+            .frames
+    };
+    let frames = issue(tile.issuer(&f.source).unwrap());
+    assert_eq!(issue(tile.streamed_issuer(&streamed).unwrap()), frames);
+    let c = cohorts(&f, &tile, &x, &frames);
+    let proof = tile
+        .prove_streamed_opening(&[&c], &backend, &streamed, salts(), &limits)
+        .unwrap();
+    assert_eq!(
+        proof,
+        tile.prove_opening(&[&c], &backend, &f.source, salts(), &limits)
+            .unwrap()
+    );
+    assert_eq!(
+        tile.verify_opening(&[&c], &proof, &limits).unwrap(),
+        [vec![f.expected.clone()]]
+    );
+
+    registration[31][63] ^= 1;
+    let foreign = build(registration);
+    assert_ne!(foreign.tree.root(), a.root);
+    assert!(tile.streamed_issuer(&foreign).is_err());
+    assert!(tile
+        .prove_streamed_opening(&[&c], &backend, &foreign, salts(), &limits)
+        .is_err());
+
+    // A changed padding coefficient leaves every dot and the saved tree intact.
+    // The second encoding must still authenticate against the first root.
+    assert_eq!(streamed.packed[K], 0);
+    streamed.packed[K] = 1;
+    assert_eq!(issue(tile.streamed_issuer(&streamed).unwrap()), frames);
+    let error = tile
+        .prove_streamed_opening(&[&c], &backend, &streamed, salts(), &limits)
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::PCS_005);
+
+    let column = streamed.columns(&backend, &[0]).unwrap();
+    let path = streamed.tree.open(0).unwrap();
+    let verify = |values: &[oboro::core::M31]| {
+        oboro::pcs::SaltedMerkleTree512::verify_opening(
+            &a.root,
+            a.source_ids[0],
+            streamed.tree.active_rows(),
+            streamed.tree.depth(),
+            values,
+            &path,
+        )
+    };
+    verify(&f.source.columns[0]).unwrap();
+    assert!(matches!(
+        verify(&column[0]),
+        Err(oboro::pcs::MerkleError::RootMismatch)
+    ));
+}

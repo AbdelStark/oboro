@@ -1,7 +1,8 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
-//! With proving and cuda, only the reissue uses CUDA. Timings include
-//! selection, byte products, retries and OBPX encoding, without registration.
+//! With CUDA, stream the source and use the device for both openings.
+//! Product timings cover selection, byte products, retries and OBPX encoding.
+//! The source timer includes CUDA setup when enabled.
 //! OBORO_SLICE_COHORTS sets the number of frames per call (1 through 8).
 //! products.txt columns are first group, positions, rows, K, total lanes,
 //! correction lanes, elapsed microseconds, retries, weight bytes, lane
@@ -209,10 +210,13 @@ fn issue(
     salt_path: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use oboro::core::secret::OsCsprng;
-    use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::ir::native_fp::Bf16DigitGrid;
     use oboro::prover::certify::Llama31Bf16Checkpoint;
-    use oboro::prover::{native_projection::Bf16DigitSource, sample_salt_levels};
+    #[cfg(not(feature = "cuda"))]
+    use oboro::prover::native_projection::Bf16DigitSource as Source;
+    #[cfg(feature = "cuda")]
+    use oboro::prover::native_projection::Bf16ResidentSource as Source;
+    use oboro::prover::sample_salt_levels;
     use oboro::public_bf16_model::{projection_name, projection_shape};
     use std::io::Read;
 
@@ -239,8 +243,11 @@ fn issue(
     if f.read(&mut [0u8; 1])? != 0 {
         return Err("trailing registration salt bytes".into());
     }
-    let backend = CpuReferenceGpuBackend;
-    let src = Bf16DigitSource::build(
+    #[cfg(feature = "cuda")]
+    let backend = oboro::cuda::CudaKernelBackend::open(0)?;
+    #[cfg(not(feature = "cuda"))]
+    let backend = oboro::cuda::CpuReferenceGpuBackend;
+    let src = Source::build(
         &backend,
         tile_words,
         a.k,
@@ -265,17 +272,16 @@ fn issue(
     // The shorter oracle corpus may use a different schedule.
     if x.groups.len() == 32 {
         use oboro::ir::native_fp::Bf16ProjectionContractions;
-        #[cfg(feature = "cuda")]
-        let product_backend = oboro::cuda::CudaKernelBackend::open(0).unwrap();
-        #[cfg(not(feature = "cuda"))]
-        let product_backend = CpuReferenceGpuBackend;
         use oboro::public_bf16_projection::slices::CohortInputs;
         let width: usize = std::env::var("OBORO_SLICE_COHORTS")
             .unwrap_or_else(|_| "8".into())
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
-        let issuer = tile.issuer(&src).unwrap();
+        #[cfg(feature = "cuda")]
+        let issuer = tile.streamed_issuer(&src)?;
+        #[cfg(not(feature = "cuda"))]
+        let issuer = tile.issuer(&src)?;
         let mut counters = String::new();
         for (i, panel) in x.groups.chunks(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
@@ -307,7 +313,7 @@ fn issue(
                     expected: e,
                 })
                 .collect::<Vec<_>>();
-            let m = meter::Meter(&product_backend, Default::default());
+            let m = meter::Meter(&backend, Default::default());
             let start = Instant::now();
             let issued = issuer.issue_cohorts(&m, &inputs, &limits).unwrap();
             let us = start.elapsed().as_micros();
@@ -361,6 +367,10 @@ fn issue(
     let mut fresh = || sample_salt_levels(&mut rng, a.levels[1..].iter().map(count)).unwrap();
     let salts = fresh();
     let start = Instant::now();
+    #[cfg(feature = "cuda")]
+    let columns = (&src, &backend as &dyn oboro::cuda::GpuKernelBackend);
+    #[cfg(not(feature = "cuda"))]
+    let columns = src.columns.as_slice();
     let old = a
         .prove_session_opening_from(
             &contexts,
@@ -369,7 +379,7 @@ fn issue(
             &backend,
             &src.packed,
             &src.tree,
-            &src.columns.as_slice(),
+            &columns,
             salts,
             &limits,
             || {},
@@ -378,9 +388,10 @@ fn issue(
     let old_us = start.elapsed().as_micros();
     let salts = fresh();
     let start = Instant::now();
-    let new = tile
-        .prove_opening(&[&groups], &backend, &src, salts, &limits)
-        .unwrap();
+    #[cfg(feature = "cuda")]
+    let new = tile.prove_streamed_opening(&[&groups], &backend, &src, salts, &limits)?;
+    #[cfg(not(feature = "cuda"))]
+    let new = tile.prove_opening(&[&groups], &backend, &src, salts, &limits)?;
     let new_us = start.elapsed().as_micros();
     fs::write(x.dir.join("original.obpo"), &old).unwrap();
     fs::write(x.dir.join("sliced.obxo"), &new).unwrap();

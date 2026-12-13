@@ -2975,3 +2975,52 @@ The [full breakdown](../../../docs/measurements/llama31-8b-h100-public-session.m
 shows why issuance alone is a poor metric here. Compare the
 cost of producing fewer claim bytes before increasing worker
 counts again.
+
+### 2026-12-13 · Reuse the session's streamed source for public slices
+
+Job 2113 B spent 10.550 s reconstructing eight registered
+sources, 8.116 s issuing, 2.205 s opening the original claims
+and 13.228 s opening slices. Only the products used CUDA.
+The whole issuer processes took 47.670 s. With all else held
+fixed the ceilings from eliminating the source, both openings
+or all three costs are respectively 1.28×, 1.48× and 2.20×.
+These are derived limits on this comparison harness.
+
+A local CPU profile after #305 checked the same 31,688,448
+outputs and rejected 80 mutations. Of 31.412 s in the sliced
+opening it spent 10.216 s folding, 6.998 s reducing and
+14.154 s opening the reduced claim. The reduction and fold
+still need CPU work. Product calls took 269.239 of 278.389 s
+in issuance on this unpinned host. Do not extrapolate to GPU.
+
+Try the existing two-pass device source for construction and
+both openings. Keep packed coefficients and the salted tree,
+then re-encode for the actual queries. Keep the CPU reference
+for replay. Predict at least 50% less source time and 15%
+less wall time across the eight issuer processes in an H100
+A/B/B/A run, including re-encoding and CUDA setup. Check RSS,
+all frames and BF16 words, fresh openings, verifier-only
+replay and tamper rejection. This is a standalone RFC 0021
+experiment. No session or confidential performance credit.
+
+### 2026-12-13 · Check the streamed source in both orders
+
+[H100 job 2132](../../../docs/measurements/obpc-input-slices-stream-h100-2132.json)
+ran the eight full traces in A B B A order. Each row gives
+the median of two runs. Process time includes construction,
+reissue of the slices, both kinds of opening and I/O.
+
+| Source | Reconstruct (s) | Open slices (s) | Whole issuer processes (s) | Peak host GiB |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 10.443 | 13.215 | 47.209 | 3.685 |
+| Streamed | 3.099 | 12.879 | 37.240 | 1.695 |
+
+The 70.33% and 21.12% reductions exceed the 50% source
+and 15% process predictions. All four sets of 256 slice frames
+matched, including 95 retries each. Both platforms accepted
+32 pairs and rejected 320 mutations each. All 64 opening hashes
+were distinct. This measures a public standalone API only.
+
+Opening slices still takes 6.07× as long as opening the
+diagonals from digests. Measure both issuers from activations
+before deciding which work to remove. No CO-9 credit.

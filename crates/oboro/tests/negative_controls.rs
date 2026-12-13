@@ -2877,3 +2877,9 @@ fn nc30_20_an_issuer_chosen_zero_residual_bound_changes_a_verified_output() {
 fn nc30_22_unsigned_midpoint_and_missing_carry_keep_the_dot_but_fail_the_opening() {
     input_slice_opening::unsigned_midpoint();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_23_streamed_padding_change_preserves_products_but_fails_authentication() {
+    input_slice_opening::stale_streamed_source();
+}
