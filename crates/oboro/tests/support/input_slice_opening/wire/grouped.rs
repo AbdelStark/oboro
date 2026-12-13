@@ -524,3 +524,71 @@ fn retained_groups_follow_canonical_schedule_order_across_positions() {
     let words = tile.verify_grouped_opening(&[&c], &saved, &limits).unwrap();
     assert_eq!(words[0][0], [vec![0x4480; ROWS], vec![0xc2fe; ROWS]]);
 }
+
+pub(crate) fn chunk_boundary() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![vec![vec![0x4480, 0x3f80, 0, 0xbf80, 0, 0, 0]]; 4];
+    // Exactly 1024 in every row. The wider input norm permits either
+    // low digit without changing the high sum or the rounded word.
+    let issue = |low: [i32; 4]| {
+        x.iter()
+            .zip(low)
+            .map(|(input, v)| {
+                let mut d = [0, 8].repeat(ROWS);
+                d[0] = v;
+                tile.retain_grouped_claims(input, &[d], &limits).unwrap()
+            })
+            .unzip::<_, _, Vec<_>, Vec<_>>()
+    };
+    let (frames, honest) = issue([0; 4]);
+    let c = cohorts(&f, &tile, &x, &frames);
+    let replies = [&c[..2], &c[2..]];
+    let open = |cache| {
+        tile.prove_retained_grouped_opening(
+            &replies,
+            cache,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let reference = tile
+        .prove_grouped_opening(
+            &replies,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(open(honest), reference);
+    assert_eq!(&reference[16..80], &[0; 64]);
+    let words = tile
+        .verify_grouped_opening(&replies, &reference, &limits)
+        .unwrap();
+    assert_eq!(words, vec![vec![vec![vec![0x4480; ROWS]]; 2]; 2]);
+    // Positions 0 and 2 start different chunks with two or four workers.
+    // Giving both coefficient one would cancel the opposite errors.
+    let (same, forged) = issue([1, 0, -1, 0]);
+    assert_eq!(same, frames);
+    let changed = open(forged);
+    assert_ne!(&changed[16..80], &reference[16..80]);
+    assert!(tile
+        .verify_grouped_opening(&replies, &changed, &limits)
+        .is_err());
+    // SHA-512 of the serial proof with the fixed salts above.
+    assert_eq!(
+        sha512(&reference),
+        [
+            0x5e, 0xab, 0xbc, 0x0b, 0xbd, 0x5f, 0x84, 0x96, 0xe3, 0x85, 0x63, 0xd3, 0x81, 0xe3,
+            0x5c, 0xeb, 0xb9, 0x8b, 0x17, 0x52, 0x04, 0x8e, 0xe5, 0x19, 0x4e, 0x31, 0x4f, 0x48,
+            0xfa, 0x63, 0x6d, 0x1b, 0x97, 0xbb, 0x9a, 0x27, 0xec, 0x5e, 0x7c, 0xba, 0xf8, 0xf6,
+            0x6b, 0x6f, 0xba, 0x6f, 0x7f, 0x37, 0x92, 0x99, 0xed, 0x4e, 0x89, 0x94, 0x0d, 0x40,
+            0xa2, 0x85, 0x36, 0x57, 0x7e, 0xb3, 0x7f, 0x2d
+        ]
+    );
+}

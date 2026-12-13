@@ -2961,3 +2961,9 @@ fn nc31_5_grouped_schedules_reject_extra_bits_changed_pins_and_bad_extents() {
 fn nc31_6_a_changed_retained_coordinate_keeps_every_claim_byte_but_fails_the_opening() {
     input_slice_opening::grouped::retained_coordinates();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc31_7_grouped_position_coefficients_do_not_restart_at_chunk_boundaries() {
+    input_slice_opening::grouped::chunk_boundary();
+}
