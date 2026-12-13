@@ -7,6 +7,7 @@
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
 | OBPC v3, ten lanes | **21.75** median with compact download, 99.63 GB for five replies | 6.77 time, 1.59 size | [2062, arms 3 and 4](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, eight sync workers | **21.012** in both runs, 99.63 GB for five replies | 7.01 time, 1.59 size | [2115, arms 1 and 2](../../../docs/measurements/llama31-8b-h100-obpc-2115.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -14,7 +15,7 @@
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
 
-*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/swarm-bench.sh --full`. Round 1: `docs/measurements/swarm-final-cpu-surrogate.json` on clean `main` `8504887` (34 merged swarm PRs #243–#276). Round 2: `docs/measurements/swarm-round2-cpu-surrogate.json` on clean `main` `8700be5` (12 more merged PRs #278–#289, `git_dirty: false`, single calm-host run with no other builds) plus `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md`. Best gated GPU rung remains **27.65 GPU-s/reply (5.33x)** until measured end-to-end on a GPU node.*
+*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/swarm-bench.sh --full`. Round 1: `docs/measurements/swarm-final-cpu-surrogate.json` on clean `main` `8504887` (34 merged swarm PRs #243–#276). Round 2: `docs/measurements/swarm-round2-cpu-surrogate.json` on clean `main` `8700be5` (12 more merged PRs #278–#289, `git_dirty: false`, single calm-host run with no other builds) plus `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md`. The fastest public GPU session is tracked separately in the scoreboard above.*
 
 #### 1. Core Projection & Micro-Kernel Surrogate (`128x4096x32`, 4-level Policy 3 `cpu-bench.sh`)
 
@@ -2898,6 +2899,83 @@ Opening now takes longer than issuing the slices. Revisit
 how the issuer builds the opening before adding concurrency.
 The public experiment carries no CO-9 or confidential credit.
 
+### 2026-12-13 · Check the storage floor before changing issuance
+
+[Job 2081](../../../docs/measurements/llama31-8b-h100-obpc-2081.json)
+measured 21.710 GPU-s per reply with direct appends. Its median
+five-request clock was 108.55 s. In the two runs, fewer than two
+CPU-seconds were spent during the final 28.013 and 31.015 s.
+Node-wide dirty bytes fell by 31.52 and 34.74 GB. This includes
+unrelated traffic. The archive loop waits on up to 161 file
+synchronizations in sequence before it can revisit the first one.
+
+If all of that idle interval disappeared with everything else
+fixed, the saving would be about 5.90 GPU-s per reply, at most
+1.37×. This could matter more than another packing change.
+Test whether independent parts can drain concurrently to the
+same durable filesystem. Compare the same bytes and final
+publication barrier with one and eight workers. Predict at
+least 20% less write-and-sync time in a controlled probe, then
+at least 10% less prove time if the reduction carries through.
+Check a late synchronization failure. It must leave the stage
+unpublished, even when earlier parts succeed.
+
+If the storage probe cannot distinguish the two paths, avoid
+extra workers in production. Focus instead on omitting bytes.
+The probe cannot establish session performance. The conditional
+savings are DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check a fixed writeback pass
+
+[CPU job 2114](../../../docs/measurements/llama31-8b-archive-sync-cpu-2114.json)
+used fresh private stages with 161 equal-sized synthetic files,
+5,402,263,552 bytes per pass. The one-worker and eight-worker
+versions both checked every byte after the same publication
+barrier. Both reported a missing final part.
+
+| Workers | Write, sweep and publish | Sweep only |
+| --- | ---: | ---: |
+| 1 | 6.809 s | 6.260 s |
+| 8 | 5.002 s | 4.604 s |
+
+The 26.54% saving exceeds the 20% threshold for the probe.
+This trial wrote all parts before the timed sweep. In a real
+session issuers can append to a file while it is being synced.
+Use the four complete sessions in job 2115 to measure that
+overlap. The control is the tree of 6c2a234 at 7eaa2e8.
+The candidate d13b1d2 uses the same final publication barrier.
+Neither elapsed time above enters the session scoreboard.
+
+### 2026-12-13 · Check concurrent writeback in a full session
+
+[H100 job 2115](../../../docs/measurements/llama31-8b-h100-obpc-2115.json)
+used ten opening lanes in both orders. Each row gives the
+median of two fresh five-reply sessions. Phase times are GPU-s
+per reply. Verification is CPU wall time for all five.
+
+| Workers | Generation | Preparation | Issuance | Final sync | CO-9 | Verify (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 7.506 | 0.040 | 11.060 | 3.005 | 21.611 | 334.290 |
+| 8 | 7.308 | 0.048 | 10.634 | 3.022 | 21.012 | 337.445 |
+
+The median fell 2.77%, short of the predicted 10%.
+Both pairs favored eight workers on the full clock. Issuance
+plus sync fell by 4.25 s and rose by 0.16 s. Faster generation
+explains the saving in the second pair. The intervals with
+under two CPU-seconds left spanned 29.0 and 24.0 s respectively.
+This includes other waits. Ceph traffic is unmeasured.
+
+All four runs reproduced the frozen tokens, vocabulary hashes,
+block records and claim digest. Each used 336 fresh openings,
+passed all 199 controls on its revision and rejected seven
+altered releases. The historical baseline took 7.01× as long.
+This public result leaves the 10× target open. It carries no
+confidential or concrete noninteractive soundness claim.
+The [full breakdown](../../../docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write)
+shows why issuance alone is a poor metric here. Compare the
+cost of producing fewer claim bytes before increasing worker
+counts again.
+
 ### 2026-12-13 · Reuse the session's streamed source for public slices
 
 Job 2113 B spent 10.550 s reconstructing eight registered
@@ -2924,6 +3002,28 @@ A/B/B/A run, including re-encoding and CUDA setup. Check RSS,
 all frames and BF16 words, fresh openings, verifier-only
 replay and tamper rejection. This is a standalone RFC 0021
 experiment. No session or confidential performance credit.
+
+### 2026-12-13 · Check the streamed source in both orders
+
+[H100 job 2132](../../../docs/measurements/obpc-input-slices-stream-h100-2132.json)
+ran the eight full traces in A B B A order. Each row gives
+the median of two runs. Process time includes construction,
+reissue of the slices, both kinds of opening and I/O.
+
+| Source | Reconstruct (s) | Open slices (s) | Whole issuer processes (s) | Peak host GiB |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 10.443 | 13.215 | 47.209 | 3.685 |
+| Streamed | 3.099 | 12.879 | 37.240 | 1.695 |
+
+The 70.33% and 21.12% reductions exceed the 50% source
+and 15% process predictions. All four sets of 256 slice frames
+matched, including 95 retries each. Both platforms accepted
+32 pairs and rejected 320 mutations each. All 64 opening hashes
+were distinct. This measures a public standalone API only.
+
+Opening slices still takes 6.07× as long as opening the
+diagonals from digests. Measure both issuers from activations
+before deciding which work to remove. No CO-9 credit.
 
 ### 2026-12-13 · Compare the two issuers from the same inputs
 

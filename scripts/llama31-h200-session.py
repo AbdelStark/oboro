@@ -76,15 +76,19 @@ def sync_directory(path):
         os.close(fd)
 
 
+def sync_part(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected regular proof part")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def publish_parts(stage, destination, parts):
     for path in parts:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError("expected regular proof part")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        sync_part(path)
     for folder in sorted({path.parent for path in parts} - {stage}):
         sync_directory(folder)
     sync_directory(stage)
@@ -224,15 +228,11 @@ class Lanes:
 
 
 def write_back(parts, done):
-    """Keep writing out what the lanes have appended, so that the final
-    synchronization of the release waits only for the last few members."""
-    while not done.wait(1):
-        for path in parts:
-            fd = os.open(path, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+    """Flush independent parts while issuers append. Publication syncs them again."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while not done.wait(1):
+            # Consume every result before another pass so even a late error aborts publication.
+            list(pool.map(sync_part, parts))
 
 
 def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured,
