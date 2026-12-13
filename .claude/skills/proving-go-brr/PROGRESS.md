@@ -1893,3 +1893,32 @@ all three. For long input vectors the digit checks and repeated
 accumulator updates still exceed the diagonal receiver cost.
 These release timings used different overflow-check settings
 from the split arithmetic trials.
+
+### 2026-12-13 · Contract selected slices through the byte backend
+
+The archived session uses 97.34 GB of claims in 99.63 GB. Even
+eliminating the remaining bytes saves at most 2.3% of storage.
+In job 2062 the issuer cut more CPU work from packing than the
+change in elapsed time suggests. Test whether writing fewer bytes
+could move the limiting phase. The standalone selector saved 33.6%
+on the first group, with about 92% of the original byte products.
+If this fraction held across the whole session, the storage-only
+ceiling would be a factor of about 1.49. This estimate makes no
+allowance for generation, overlap, opening costs or selector time.
+
+Batch public positions by registered weight plane. Send one unit
+lane per active plane for all signed corrections. Per factor send
+one byte when possible, else an unsigned low byte and signed high
+byte. Skip factors that are zero. Keep all reassembly in integers.
+Reissue only ambiguous positions with complete diagonals before
+encoding. Compare the complete BF16 row set against the independent
+capture. Check every opening separately.
+
+Predict at least 5% fewer byte products, including correction
+and retry lanes, than the dense diagonal product count across
+the eight full-request tiles. Require identical canonical OBPX
+frames to the scalar implementation, including the final partial
+cohort. Also compare K padding, signed extrema, accidental
+omission of a correction, a late wrong output and a rejected
+opening. Profile data transfers before using this path for a
+session. DerivedRoofline, measured_hardware_claims_permitted=false.
