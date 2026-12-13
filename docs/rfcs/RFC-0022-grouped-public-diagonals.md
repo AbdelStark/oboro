@@ -108,9 +108,25 @@ OBDC against both the transmitted cap and the same cap on its
 restored size. Deduct the header, then the mask and four bytes
 per group per live row before unpacking each position. Charge
 the OBDO header and all auxiliary words before validating the
-nested wire and restored lengths. Store at most one folded
-diagonal vector per observed schedule. Stream the public
-activations into a single vector after sampling μ and z.
+nested wire and restored lengths.
+
+The caller draws all row and position challenges before
+splitting the ordered cohorts into at most four contiguous
+chunks. Each worker keeps at most one folded diagonal vector
+per schedule it observes. Across chunks the 5 × 32 × 32
+position cap bounds the number of these vectors by 5,120.
+At most 15 field elements of 64 bytes each cost 4,915,200
+bytes in total, excluding metadata. Merge equal schedules by
+field addition and append their activation references in chunk
+order. Keep one vector per schedule before deriving μ and z.
+Stream the public activations into a single vector after both
+challenges. Workers never receive a transcript.
+
+A prover that retained signed coefficients keeps the records
+until the row folds finish and releases them before opening
+the registered source. At 8,192 rows and 14 retained columns,
+the 5,120 positions cost at most 2,348,810,240 coefficient
+bytes before metadata.
 
 Use version-one 16-byte public headers with three zero reserved
 bytes and an exact little-endian u64 payload length. OBDC carries
