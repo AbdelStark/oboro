@@ -14,10 +14,6 @@
 //! This diagnostic trusts prepared local fixture files and runs no session.
 use oboro::core::{sha512, WireLimits};
 use oboro::public_bf16_model::{projection_role, ModelRegistry, MAX_REGISTRY_BYTES};
-#[path = "../../crates/oboro/examples/support/public_files.rs"]
-mod public_files;
-#[path = "../../crates/oboro/examples/support/sha512_pin.rs"]
-mod sha512_pin;
 use oboro::public_bf16_projection::{
     slices::{Cohort, RegisteredTile},
     Bf16ProjectionAnchor, PublicProjectionContext,
@@ -26,6 +22,11 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+#[path = "support/public_files.rs"]
+mod public_files;
+#[path = "support/sha512_pin.rs"]
+mod sha512_pin;
 
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::new();
