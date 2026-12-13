@@ -2691,3 +2691,24 @@ The maximum direct CO-9 gain from this change is 1.00×. Registration
 is outside the prove clock. This is a prerequisite for testing whether
 a smaller public receipt can outweigh its extra computation.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the public bound at every registered tile
+
+The Rust registrar reproduced all 17,603 bytes under the earlier
+pin. A second implementation reduced the physical BF16 magnitudes
+to integer units of 2^-133, found the shared occupied bits and
+split each row into unsigned radix-128 digits. All 1,947 triples
+agreed. A changed final vocabulary weight prevented publication.
+NC30.20 demonstrates why the trusted catalog matters. With an
+invented zero bound the retained products open correctly but the
+first output changes from 1 + 1/128 to 1.
+
+Exercise fresh salts as well. On the CPU, check a 32-position
+prefix at every authenticated slot and row offset. Predict 336
+opening pairs, 48,144,384 words and 2,688 rejections. Then compare
+the existing eight full-length tile traces under CPU and H100
+registration. Require identical words, distinct roots, all 95
+fallbacks per run, rejection of a wrong root, understated catalog,
+crossed pins, catalog replay and altered private salt. Distribute
+only the public artifacts to the verifier. These checks cover
+standalone public projections and carry no session timing credit.
