@@ -482,3 +482,11 @@ digit at g − i or zero outside the input grid. This reduces the
 complete convolution with exactly the same plane sumcheck. The
 maximum group count is 15. The wide accumulator remains necessary
 even though the window of accepted balanced shifts fits in i128.
+
+### Check the restored size independently
+
+All 10,752 oracle schedules fit in 55,234 bytes and shared 1,947
+weight-plane triples. The largest encoded OBPX frame in the sample
+used 2,127,958 bytes. The cap must also cover the restored row-major
+i32 matrices, the schedules and the header. Check this before
+allocating each matrix, including the complete-diagonal path.

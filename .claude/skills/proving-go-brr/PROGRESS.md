@@ -1418,3 +1418,25 @@ encodings, mode swaps, reordered claims and opening tampering.
 An additional 2d−1 Ext16 values per tile cost at most 322,560 bytes
 over 336 tiles with d ≤ 8. This is a byte bound on the new messages.
 No production speed or noninteractive soundness claim follows.
+
+### 2026-12-13 · Reconstruct the proposed frames on the registered weights
+
+The [checked replay](../../../docs/measurements/obpc-input-slices-checked-cpu.json)
+used the oracle's 10,752 schedules and authenticated tensor hashes.
+Splitting signed input digits into byte products reproduced all
+48,144,384 words and every measured matrix size. We also exercised
+each of the 65,536 signed digits individually and at K = 16,384.
+
+| Component | Bytes |
+| --- | ---: |
+| Original 336 OBPC frames | 612,944,170 |
+| Sliced matrices | 378,486,797 |
+| Schedules | 55,234 |
+| Frame headers | 5,376 |
+| Combined 336 OBPX frames | 378,547,407 |
+| OBNX catalog, once per registry | 17,603 |
+
+The 38.241% frame reduction excludes the recursive proof. The
+additional 3,558 Ext16 evaluations would occupy 227,712 bytes
+across the 336 tiles. This last number is an analytical count.
+The replay created claims only, with no opening or GPU timing.
