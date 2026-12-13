@@ -1125,6 +1125,19 @@ impl Bf16ProjectionAnchor {
             .collect()
     }
 
+    fn reply_body<'a>(
+        &self,
+        opening: &'a [u8],
+        version: u8,
+        cap: usize,
+        limits: &WireLimits,
+    ) -> Result<(&'a [u8], oboro_pcs::CompactL0Layout, WireLimits), OboroError> {
+        let mut cur = open_frame(opening, OPENING, version, cap)?;
+        let body = cur.read_exact(cur.remaining())?;
+        let (wire, restored) = super::wire::compact_budgets(limits, cap, opening, body);
+        Ok((body, self.validate_portable_compact(&wire)?, restored))
+    }
+
     /// Verify one OBPO v4 compact opening of this tile for every position of every
     /// cohort. All contexts and claims are absorbed before the first challenge.
     /// Returns each cohort's served words, by position.
@@ -1186,13 +1199,7 @@ impl Bf16ProjectionAnchor {
         )?;
         let version = OPENING_COMPACT_SINGLE_VERSION + u8::from(replies > 1);
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
-        let mut cur = open_frame(opening, OPENING, version, cap)?;
-        let nested = WireLimits {
-            max_obp_bytes: cur.remaining(),
-            ..*limits
-        };
-        let l0_layout = self.validate_portable_compact(&nested)?;
-        let body = cur.read_exact(nested.max_obp_bytes)?;
+        let (body, l0_layout, nested) = self.reply_body(opening, version, cap, limits)?;
         let claims = self.claims_digests(&bound, workers, cap, precomputed_claims)?;
         let Prepared {
             mut transcript,
@@ -1301,13 +1308,7 @@ impl Bf16ProjectionAnchor {
         }
 
         let version = OPENING_COMPACT_SINGLE_VERSION + u8::from(replies > 1);
-        let mut cur = open_frame(opening, OPENING, version, cap)?;
-        let nested = WireLimits {
-            max_obp_bytes: cur.remaining(),
-            ..*limits
-        };
-        let l0_layout = self.validate_portable_compact(&nested)?;
-        let body = cur.read_exact(nested.max_obp_bytes)?;
+        let (body, l0_layout, nested) = self.reply_body(opening, version, cap, limits)?;
 
         // Enforce M31 integer-faithfulness bound once up front before streaming diagonals.
         let bound = 2 * self.k as i32 * 127 * 127;
@@ -2065,12 +2066,12 @@ mod tests {
     #[cfg(feature = "proving")]
     #[test]
     fn streaming_obpc_v3_verify_from_frames_accepts_honest_and_rejects_tamper_and_alias() {
-        use oboro_core::{sha512, M31_PRIME};
+        use oboro_core::{sha512, ErrorCode, OboroErrorCode, M31_PRIME};
         use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512};
 
-        // 32 rows guarantees canonical OBPC v3 is strictly shorter than raw v1,
-        // exercising the streaming single-scratch OBPC v3 path end-to-end.
-        let rows = 32usize;
+        // A wide L0 expands beyond the entire compact opening, even
+        // without omitting any padding rows. Both must fit the caller's cap.
+        let rows = 2048usize;
         let k = 4usize;
         let w = vec![0x3f80u16; rows * k];
         let x = [0x3f80u16, 0x3f80, 0, 0x3f80];
@@ -2092,7 +2093,7 @@ mod tests {
             levels: vec![
                 LigeritoLevelSpec {
                     level: 0,
-                    log_rows: 5,
+                    log_rows: rows.ilog2(),
                     log_cols: 2,
                     blowup_bits: 1,
                     cap_depth: 2,
@@ -2125,21 +2126,47 @@ mod tests {
         }];
         let backend = oboro_cuda::CpuReferenceGpuBackend;
         let packed_w = vec![1i8; rows * k];
-        let (frames, opening) = anchor
-            .prove_reply_opening(
-                &cohort,
-                &backend,
-                &packed_w,
-                &tree,
-                &columns.as_slice(),
-                vec![vec![[22; 64]; 4]],
-                &limits,
-                || {},
-            )
-            .unwrap();
+        let prove = |limits| {
+            anchor
+                .prove_reply_opening(
+                    &cohort,
+                    &backend,
+                    &packed_w,
+                    &tree,
+                    &columns.as_slice(),
+                    vec![vec![[22; 64]; 4]],
+                    limits,
+                    || {},
+                )
+                .map_err(|e| e.code())
+        };
+        let (frames, opening) = prove(&limits).unwrap();
         assert_eq!(frames[0][4], CLAIMS_PACKED_VERSION);
         let digest = raw_claims_frame_digest(&frames[0]);
         let shared = SharedCohortActivations::new(vec![activations.clone()]).unwrap();
+
+        assert!(opening.len() < HEADER_BYTES + 8 * (64 + rows * 4));
+        anchor
+            .verify_reply_opening(&cohort, &opening, &limits)
+            .unwrap();
+
+        let tight = WireLimits {
+            max_obp_bytes: opening.len(),
+            ..limits
+        };
+        assert_eq!(prove(&tight).err(), Some(ErrorCode::WIRE_011));
+        // Cap the whole artifact, including the header. Check both raw frame
+        // truncation and the case where only the expanded L0 exceeds the cap.
+        for max_obp_bytes in [opening.len() - 1, opening.len()] {
+            let tight = WireLimits {
+                max_obp_bytes,
+                ..limits
+            };
+            let err = anchor
+                .verify_reply_opening(&cohort, &opening, &tight)
+                .unwrap_err();
+            assert_eq!(err.code(), ErrorCode::WIRE_011);
+        }
 
         // Honest OBPC v3 streaming verification succeeds.
         anchor
