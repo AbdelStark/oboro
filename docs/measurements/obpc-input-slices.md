@@ -1,4 +1,4 @@
-# Public BF16 input slices on eight Llama 3.1 tiles
+# Public BF16 input slices on Llama 3.1
 
 A public projection receipt can carry fewer integers by splitting
 the activation into groups of bits chosen for that position. The
@@ -10,9 +10,10 @@ committing the frame.
 
 On eight tiles of request 00, the sliced claims and their openings
 took **328 MB** against **494 MB** for the original diagonals.
-The CPU verifier took **11.43 s** for slices and **6.16 s** for
-diagonals in the last configuration. These costs matter when
-deciding whether to use the format for a whole model.
+In job 2095 the CPU verifier took **11.43 s** for slices and
+**6.16 s** for diagonals in configuration C. At the shorter
+32-position prefix, opening size limited the combined saving to
+[7.33%](#independent-enrollment) across all 336 tiles.
 
 [OBORO-RFC-0021](../rfcs/RFC-0021-public-input-slices.md) specifies
 the experimental relation. The public schedule and products disclose
@@ -20,7 +21,7 @@ data. The bound is interactive and assumes authentic registration
 and binding. A concrete noninteractive bound for the new round is
 open. The normal session path continues to use its existing format.
 
-## What was measured
+## Original hardware comparison
 
 [Job 2095](obpc-input-slices-h100-2095.json) measured one H100
 with 15 logical CPUs available to each process. Each trial used
@@ -85,7 +86,7 @@ cargo test --locked --offline -p oboro --no-default-features \
   --features verifier-only --test negative_controls nc30
 ```
 
-For the hardware comparison, use the [standalone harness](../../scripts/brr/open-input-slices.rs)
+To reproduce job 2095, use the [historical harness](https://github.com/AbdelStark/oboro/blob/572a878ca53e4bf793cf8e5634d9a4ec5ac5aba0/scripts/brr/open-input-slices.rs)
 in the separate issuer and receiver builds recorded in the job.
 A and B use `88c5cfe251ac85bb343447c1b6e4e822649f2664`.
 C uses `572a878ca53e4bf793cf8e5634d9a4ec5ac5aba0`.
@@ -107,7 +108,8 @@ diagnostic a trusted setup in the issuer process builds a fresh
 single-tile descriptor and norm catalog from the pinned checkpoint.
 Pass its two hashes to the receiver separately. A real deployment
 requires an independently trusted registrar. Never accept pins
-supplied only by an untrusted proof.
+supplied only by an untrusted proof. The current example uses
+[independent enrollment](#independent-enrollment).
 
 Each trial matched 256 scalar frames, all 31,688,448 BF16 words and
 the reference counts for every contraction. Each of the 48 pairs
@@ -115,3 +117,101 @@ used fresh roots and openings. The receiver rejected swapping groups,
 splitting the reply, changing the last context or frame, substituting
 either opening format for the other, and changing the first or last
 opening payload byte. All 384 alterations failed.
+
+## Independent enrollment
+
+A valid opening can still lead to a wrong BF16 word if a prover
+can choose the bounds on what it discards. In `nc30_20` all retained
+products are genuine. Setting one plane's bound to zero lets the
+first output round to 1 instead of the exact 1 + 1/128. The honest
+catalog rejects the false bound, the frame and the opening.
+
+The registrar starts with a trusted salted registry. It checks all
+225 raw projection digests and derives the grid from each whole
+tensor before splitting it into tiles. A last tile can lack a bit
+present near the start of the tensor. For each of the 1,947 planes
+in 336 tiles the registrar records the largest absolute entry, row
+sum of absolute values and row sum of squares. It publishes the
+17,603-byte catalog only after all checks pass. The original source
+commitments still rely on trusted registration.
+
+[Job 2104](obpc-input-slices-enrollment-h100-2104.json) used separate
+registration, issuance and verification processes on one host. The
+registry took 85.65 s to prepare. The CPU catalog pass took another
+104.24 s. Both precede issuance. The receiver had a read-only mount
+of the public fixture. It saw neither the checkpoint nor the private
+registration salts. This tests separation of inputs on a trusted host.
+
+The [CPU checks](obpc-input-slices-enrollment-cpu.json) recomputed
+every bound from the raw BF16 integers. They also checked both
+opening formats at every tile on the first 32 positions. Across the
+eight complete traces, fresh ARM and H100-host registrations agreed
+on all 31,688,448 output words and the 95 retries. The registrations
+had distinct roots. The ARM receiver accepted the H100-host proofs
+under their own registration and rejected them under the ARM one.
+Fresh salts change the queries and can change opening lengths.
+
+The 336 prefix pairs reproduced all 48,144,384 words in order
+and rejected 2,688 mutations. For these short prefixes the claims
+shrank from 612,944,170 to 406,936,408 bytes (33.61%). Each tile
+still needed its own opening. Including openings, the totals were
+2,814,094,152 and 2,607,930,594 bytes (7.33% smaller). The 328 MB
+figure above covers a different workload with many more positions
+sharing each opening.
+
+### Run the current comparison
+
+The [Cargo example](../../crates/oboro/examples/open_input_slices.rs)
+uses the same fixture as job 2104. The example trusts the prepared
+local inputs and compares the two public formats. Use independent
+build directories so the binaries keep their respective features.
+
+```bash
+build=/tmp/oboro-target-slices
+cargo build --offline --locked --release -p oboro --no-default-features \
+  --features proving --target-dir "$build/issuer" \
+  --example prove_llama_singleton --example open_input_slices
+cargo build --offline --locked --release -p oboro --no-default-features \
+  --features verifier-only --target-dir "$build/receiver" \
+  --example open_input_slices
+registrar="$build/issuer/release/examples/prove_llama_singleton"
+issuer="$build/issuer/release/examples/open_input_slices"
+receiver="$build/receiver/release/examples/open_input_slices"
+```
+
+For a registered session, use `enrolled/public/registry.bin` and its
+trusted SHA-512 digest from `enroll.json`. The
+[session driver](../../scripts/llama31-h200-session.py) creates
+these in `setup`. On the registrar, pass absolute paths and all four
+shards in order. The command prints both digests as JSON.
+
+```bash
+"$registrar" enroll-slice-norms "$catalog" "$registry" "$registry_sha512" \
+  "$model_dir"/model-?????-of-00004.safetensors
+```
+
+Distribute the registry and catalog digests through a trusted channel
+before accepting a receipt. The catalog digest covers the complete
+OBNX frame, including the registry digest. A hash of just the norms
+cannot replace it. The issuer alone also needs the checkpoint under
+`model/` and the original level-zero salts. For example, to compare
+the last vocabulary tile, run the following in Bash with absolute
+paths. The output directory must be new. Give the receiver a public
+copy of it and of the two registration files.
+
+```bash
+args=(--reply "$registry" "$registry_sha512" "$catalog" "$catalog_sha512" 224 122880)
+(cd "$issuer_fixture" && OBORO_SLICE_COHORTS=8 "$issuer" "${args[@]}" \
+  "$output_dir" "$session/reg/registration/224/122880.salts")
+(cd "$receiver_fixture" && "$receiver" "${args[@]}" "$output_dir")
+```
+
+Both sides read `gen/00/request.bin`, the 32-position prefix in
+`diagonal-scope/all/`, the full activation lane in `lanes/` and the
+32 pairs of archived frames in `diagonal-scope/complete/224-122880/`.
+The issuer regenerates the sliced frames and compares their bytes
+before opening them. For a prefix only, use `--selected` on both
+sides. It reads the original frame in `diagonal-scope/all/` and the
+stored slice in `diagonal-scope/selected/` without reissuing either.
+The receiver compares both outputs word for word, runs the mutation
+checks and prints the digest of the little-endian BF16 words.

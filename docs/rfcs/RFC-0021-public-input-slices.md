@@ -39,6 +39,15 @@ bound
 
     N(i,v) = min(M_i Σ|v|, A_i max|v|, floor_sqrt(Q_i Σ v²)).
 
+[Enrollment](../measurements/obpc-input-slices.md#independent-enrollment)
+checks the physical tensor digest and whole-tensor grid before
+taking any tile bounds. The trusted registry already binds those
+tensors to the salted sources. Pin the complete OBNX frame, including
+the registry digest, independently of the issuer. In `nc30_20`,
+understating a single omitted plane leaves all opened products
+unchanged and changes a served word from `0x3f81` to `0x3f80`.
+This is why the receiver needs both pins.
+
 For a common cut m in 0–40, divide each `128^i X[k]` by `2^m` with
 nearest-even rounding to obtain H and remainder R. Then
 `L = Σ_i N(i,R_i)` bounds the omitted sum. Split each H from the bottom

@@ -2712,3 +2712,34 @@ fallbacks per run, rejection of a wrong root, understated catalog,
 crossed pins, catalog replay and altered private salt. Distribute
 only the public artifacts to the verifier. These checks cover
 standalone public projections and carry no session timing credit.
+
+### 2026-12-13 · Check the catalog under three registrations
+
+| Public enrollment | Positions per tile | Tile pairs | BF16 words | Rejected receipt changes |
+| --- | ---: | ---: | ---: | ---: |
+| [ARM prefixes](../../../docs/measurements/obpc-input-slices-enrollment-cpu.json) | 32 | 336 | 48,144,384 | 2,688 |
+| ARM full traces | 1,023 | 8 | 31,688,448 | 80 |
+| [H100 job 2104](../../../docs/measurements/obpc-input-slices-enrollment-h100-2104.json) | 1,023 | 8 | 31,688,448 | 80 |
+| Replay of 2104 on ARM | 1,023 | 8 | 31,688,448 | 80 |
+
+All predicted counts held. The original, freshly enrolled ARM
+and H100-host registries had 1,008 distinct projection roots.
+All 1,947 triples were identical. The two fresh registrations
+had different complete catalog pins. The ARM verifier rejected
+all eight H100-host pairs under the alternate registration.
+Each issuer also rejected one changed salt file. Each receiver
+rejected five changes to registry or catalog inputs.
+
+Job 2104 spent 85.65 s registering the sources and 104.24 s
+enrolling the bounds separately on the CPU. The 313 calls to
+the byte backend took 2.33 s inside 9.99 s of sliced issuance.
+All 95 retries matched. Sliced claims plus openings took
+327,983,015 bytes against 494,437,750 for full diagonals.
+This is one trial on eight tiles with public inputs. The session
+scoreboard and security budget stay unchanged.
+
+The extra scan costs more than the original registration. It
+runs once per model. The first request-side decision remains
+whether to avoid checking a frame twice when opening it. Keep
+the catalog loader out of the default session until that cost
+and the noninteractive analysis are understood.
