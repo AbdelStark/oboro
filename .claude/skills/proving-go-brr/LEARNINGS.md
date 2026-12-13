@@ -743,3 +743,13 @@ needs 34 and the transmitted frame uses 20. Both positions
 together show why refunding only the current schedule can still
 overcharge a later one. Keep bounded scratch separate and check
 the restored and encoded bytes on the frame that actually ships.
+
+### 2026-12-13 · Sharing weight arguments
+
+On request 00 across eight tiles, grouping eight frames removed
+1,593 plane calls and the same number of unit lanes. All 187,445
+data lanes remained. Weight arguments fell by 83.09%, total
+arguments and results by 75.90%. Peak argument and result bytes
+in one call more than doubled. Budget for that peak in addition
+to the public factors and any backend scratch. Keep each frame's
+restored and transmitted byte limits independent of its neighbors.

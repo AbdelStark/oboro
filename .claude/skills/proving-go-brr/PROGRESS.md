@@ -2479,3 +2479,26 @@ and K = 16,384, signed half ties, eight planes and nonzero
 residuals. Require byte parity on the existing frame and opening
 fixtures. No GPU or end-to-end projection.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check eight-cohort issuance on the CPU reference
+
+| One request on eight tiles | One cohort | Eight cohorts |
+| --- | ---: | ---: |
+| Active plane calls | 1,906 | 313 |
+| Weight arguments, bytes | 44,553,994,240 | 7,535,067,136 |
+| All inputs and results, bytes | 48,825,207,808 | 11,768,839,168 |
+| Largest single call, bytes | 39,636,992 | 80,629,760 |
+| Retried positions | 95 | 95 |
+
+[All four runs](../../../docs/measurements/obpc-input-slices-cohorts-cpu.json)
+matched the predicted call count and 83.09% weight saving.
+Each matched every frame and all 31,688,448 words. The separate
+receiver accepted 64 fresh openings across the runs and rejected
+256 alterations. No GPU transfer measurement yet.
+
+One-cohort issuance took 162.68 and 215.74 s, eight-cohort
+issuance 136.31 and 149.48 s. CPU load varied. The counts
+repeat exactly, but the timing spread warrants a paired device
+test. Each wider call still sends the same data lanes and
+returns the same per-lane products apart from fewer correction
+lanes. Measure those bytes separately before fusing anything.
