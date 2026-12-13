@@ -65,7 +65,7 @@ impl RegisteredTile<'_> {
     pub fn retain_grouped_claims(
         &self,
         activations: &[Vec<u16>],
-        diagonals: &[Vec<i32>],
+        diagonals: &[impl AsRef<[i32]>],
         limits: &WireLimits,
     ) -> Result<(Vec<u8>, RetainedDiagonals), OboroError> {
         let mut positions = Vec::new();
@@ -85,7 +85,7 @@ impl RegisteredTile<'_> {
     fn encode_grouped(
         &self,
         activations: &[Vec<u16>],
-        diagonals: &[Vec<i32>],
+        diagonals: &[impl AsRef<[i32]>],
         limits: &WireLimits,
         mut retain: impl FnMut(DiagonalGroups, &[i32]),
     ) -> Result<Vec<u8>, OboroError> {
@@ -98,6 +98,7 @@ impl RegisteredTile<'_> {
         let mut out = wire::begin_frame(CLAIMS, VERSION, 0, cap)?;
         let mut remaining = cap - HEADER_BYTES;
         for (x, full) in activations.iter().zip(diagonals) {
+            let full = full.as_ref();
             let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
             let (schedule, sums) = plan.group(a.rows, full)?;
             charge_position(&mut remaining, 0, sums.len())?;

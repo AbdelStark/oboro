@@ -1,6 +1,9 @@
 //! Paired issuance for the public input-slice diagnostic.
 use oboro::core::WireLimits;
-use oboro::public_bf16_projection::{slices::CohortInputs, Bf16ProjectionAnchor};
+use oboro::public_bf16_projection::{
+    slices::{CohortInputs, RegisteredTile, RetainedDiagonals},
+    Bf16ProjectionAnchor,
+};
 
 // The session's single-cohort helpers are useful here only in tests.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -11,22 +14,95 @@ mod joint_contractions;
 pub(super) enum Order {
     ReplayDiagonals,
     DiagonalsFirst,
-    SlicesFirst,
+    AlternativeFirst,
 }
 
 impl Order {
     pub(super) fn run<A, B>(
         self,
         diagonal: impl FnOnce() -> Result<A, Box<dyn std::error::Error>>,
-        sliced: impl FnOnce() -> Result<B, Box<dyn std::error::Error>>,
+        alternative: impl FnOnce() -> Result<B, Box<dyn std::error::Error>>,
     ) -> Result<(A, B), Box<dyn std::error::Error>> {
-        if self == Self::SlicesFirst {
-            let b = sliced()?;
+        if self == Self::AlternativeFirst {
+            let b = alternative()?;
             Ok((diagonal()?, b))
         } else {
-            Ok((diagonal()?, sliced()?))
+            Ok((diagonal()?, alternative()?))
         }
     }
+}
+
+fn pairs<'a>(
+    inputs: &[CohortInputs<'a>],
+) -> Result<Vec<joint_contractions::Cohort<'a>>, Box<dyn std::error::Error>> {
+    if !(1..=8).contains(&inputs.len()) {
+        return Err("expected one to eight cohorts".into());
+    }
+    Ok(inputs.iter().map(|g| (g.activations, g.expected)).collect())
+}
+
+pub(super) struct GroupedPanel {
+    pub(super) frames: Vec<(Vec<u8>, RetainedDiagonals)>,
+    pub(super) contraction_us: u128,
+    // Keep the raw sums until the caller can audit them outside the timer.
+    products: joint_contractions::PositionSums,
+}
+
+impl GroupedPanel {
+    /// Include the omitted digits in the comparison. Return positions and raw bytes.
+    pub(super) fn audit(
+        &self,
+        anchor: &Bf16ProjectionAnchor,
+        panel: &[super::Group],
+        limits: &WireLimits,
+    ) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+        let positions = self.products.slices();
+        let mut raw = positions.iter().copied();
+        let mut bytes = 0;
+        for g in panel {
+            for saved in anchor.read_cohort_claims(&g.activations, &g.original, limits)? {
+                if raw.next() != Some(saved.as_slice()) {
+                    return Err("grouped products differ from complete diagonals".into());
+                }
+                bytes += std::mem::size_of_val(saved.as_slice());
+            }
+        }
+        if raw.next().is_some() || self.frames.len() != panel.len() {
+            return Err("grouped panel extent mismatch".into());
+        }
+        Ok((positions.len(), bytes))
+    }
+}
+
+pub(super) fn grouped_panel(
+    backend: &dyn oboro::cuda::GpuKernelBackend,
+    anchor: &Bf16ProjectionAnchor,
+    tile: &RegisteredTile<'_>,
+    weights: &[i8],
+    inputs: &[CohortInputs<'_>],
+    limits: &WireLimits,
+) -> Result<GroupedPanel, Box<dyn std::error::Error>> {
+    let start = std::time::Instant::now();
+    let products = joint_contractions::contract_cohorts(backend, anchor, weights, &pairs(inputs)?)?;
+    let contraction_us = start.elapsed().as_micros();
+    let positions = products.slices();
+    let mut raw = positions.as_slice();
+    let mut frames = Vec::with_capacity(inputs.len());
+    for g in inputs {
+        let (sums, tail) = raw
+            .split_at_checked(g.activations.len())
+            .ok_or("missing grouped position")?;
+        frames.push(tile.retain_grouped_claims(g.activations, sums, limits)?);
+        raw = tail;
+    }
+    if !raw.is_empty() {
+        return Err("extra grouped position".into());
+    }
+    Ok(GroupedPanel {
+        frames,
+        contraction_us,
+        products,
+    })
 }
 
 pub(super) struct DiagonalPanel {
@@ -43,11 +119,7 @@ pub(super) fn diagonal_panel(
     inputs: &[CohortInputs<'_>],
     limits: &WireLimits,
 ) -> Result<DiagonalPanel, Box<dyn std::error::Error>> {
-    if !(1..=8).contains(&inputs.len()) {
-        return Err("expected one to eight cohorts".into());
-    }
-    let pairs: Vec<_> = inputs.iter().map(|g| (g.activations, g.expected)).collect();
-    let plan = joint_contractions::prepare(backend, anchor, weights, &pairs)?;
+    let plan = joint_contractions::prepare(backend, anchor, weights, &pairs(inputs)?)?;
     let blocks = plan.try_pack()?;
     let sums;
     let raw = if blocks.is_none() {
@@ -125,7 +197,11 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
         &a.levels[0],
     )
     .unwrap();
-    let xs = [vec![0x4000; 5], vec![0xbf80; 5], vec![0x3f80; 5]];
+    let xs = [
+        vec![0x4000; 5],
+        vec![0xbf80; 5],
+        vec![0x4a00, 0x3f80, 0, 0, 0],
+    ];
     let ys: Vec<_> = xs
         .iter()
         .map(|x| {
@@ -153,10 +229,28 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
             &WireLimits::default(),
         )
     };
+    let limits = WireLimits::default();
+    let norms =
+        oboro::ir::native_fp::input_slices::PlaneNorm::from_tile(a.weight_grid, &w, a.k).unwrap();
+    let mut cat = b"OBNX\x01\0\0\0".to_vec();
+    cat.extend(((64 + 9 * norms.len()) as u64).to_le_bytes());
+    cat.extend(oboro::core::sha512(&a.encode(&limits).unwrap()));
+    for n in norms {
+        cat.push(n.max);
+        cat.extend(n.one.to_le_bytes());
+        cat.extend(n.squared.to_le_bytes());
+    }
+    let tile = RegisteredTile::single(&a, &oboro::core::sha512(&cat), &cat, &limits).unwrap();
+    let run_grouped = |groups: &[CohortInputs<'_>]| {
+        grouped_panel(&CpuReferenceGpuBackend, &a, &tile, &packed, groups, &limits)
+    };
+    let grouped = run_grouped(&inputs).unwrap();
+    let mut original = Vec::new();
+    let mut raw_bytes = 0;
     let panel = run(&inputs).unwrap();
     assert!(!panel.device_packed);
     assert_eq!(panel.frames.len(), 2);
-    for (input, frame) in inputs.iter().zip(panel.frames) {
+    for ((input, frame), (claims, _)) in inputs.iter().zip(panel.frames).zip(&grouped.frames) {
         let sums = joint_contractions::check_cohort(
             &CpuReferenceGpuBackend,
             &a,
@@ -170,8 +264,64 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
             a.claims_frame(input.activations, &sums, &WireLimits::default())
                 .unwrap()
         );
+        assert_eq!(
+            *claims,
+            tile.grouped_claims(input.activations, &sums, &limits)
+                .unwrap()
+        );
+        raw_bytes += sums
+            .iter()
+            .map(|x| std::mem::size_of_val(x.as_slice()))
+            .sum::<usize>();
+        original.push(super::Group {
+            activations: input.activations.to_vec(),
+            original: frame.0,
+            alternative: vec![],
+            request: [0; 64],
+        });
     }
+    assert_eq!(
+        grouped.audit(&a, &original, &limits).unwrap(),
+        (3, raw_bytes)
+    );
+    assert!(grouped.audit(&a, &original[..1], &limits).is_err());
+    original.swap(0, 1);
+    assert!(grouped.audit(&a, &original, &limits).is_err());
+
+    original.swap(0, 1);
+    // Alter a low digit that neither the grouped frame nor BF16 reveals.
+    let x = &original[1].activations;
+    let mut changed = a
+        .read_cohort_claims(x, &original[1].original, &limits)
+        .unwrap();
+    changed[0][0] += 1;
+    assert_eq!(grouped.frames[1].0[16] & 1, 0);
+    assert_eq!(
+        tile.grouped_claims(x, &changed, &limits).unwrap(),
+        grouped.frames[1].0
+    );
+    assert_eq!(
+        Bf16ProjectionContractions::diagonal_outputs(
+            a.weight_grid,
+            Bf16DigitGrid::from_words(&x[0]).unwrap(),
+            a.k,
+            a.rows,
+            &changed[0],
+        )
+        .unwrap(),
+        ys[2],
+    );
+    original[1].original = a.claims_frame(x, &changed, &limits).unwrap().0;
+    assert_eq!(
+        grouped
+            .audit(&a, &original, &limits)
+            .unwrap_err()
+            .to_string(),
+        "grouped products differ from complete diagonals"
+    );
     inputs[1].expected = &ys[..2];
+    assert!(run_grouped(&inputs).is_err());
+    assert!(run_grouped(&[]).is_err());
     assert!(run(&inputs).is_err());
     assert!(run(&[]).is_err());
 }
@@ -181,7 +331,7 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
 fn reversing_calls_preserves_result_order() {
     for order in [
         Order::DiagonalsFirst,
-        Order::SlicesFirst,
+        Order::AlternativeFirst,
         Order::ReplayDiagonals,
     ] {
         let n = std::cell::Cell::new(0);
@@ -189,7 +339,7 @@ fn reversing_calls_preserves_result_order() {
         let pair = order.run(next, next).unwrap();
         assert_eq!(
             pair,
-            if order == Order::SlicesFirst {
+            if order == Order::AlternativeFirst {
                 (1, 0)
             } else {
                 (0, 1)
