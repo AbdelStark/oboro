@@ -3314,3 +3314,31 @@ would leave the 3.983 s opening above 3.436 s. Moving the
 contraction and opening. The grouped verifier is 48.15% slower.
 Keep complete diagonals for the session. A new approach needs
 to cut the fold cost as well as the bytes. No CO-9 change.
+
+### 2026-12-13 · Account for the end of the public prove clock
+
+Re-profile a full frozen slot 1 on one H100. The grouped
+diagnostics saved bytes but still took 2.30× as long to issue
+and open on the eight sampled tiles. Keep the complete session
+unchanged. Job 2115 B measured 7.308 GPU-s per reply in
+generation, 0.048 in preparation, 10.634 in remaining issuance
+and 3.022 in final publication. Removing both latter phases
+could buy at most 2.86× with other clocks fixed. Eliminating
+final publication alone buys at most 1.17×. Generation alone
+offers at most 1.53×.
+
+The sampled interval with under two CPU-seconds left in 2115 B
+spanned a median 24.01 s over the five requests. The issuer clock includes
+waiting for a background sweep. It cannot say whether the
+remaining wait falls inside that sweep or inside the final
+publication barrier. Track the period after the workers return
+and the final file and directory syncs separately. Predict at
+least 15 s combined after the last lane report, including at
+least 5 s inside the worker pool shutdown. Check against the
+unchanged outer prove clock, including every durability step.
+
+Rank the next change by its measured ceiling. If the delay
+actually falls before shutdown, look at the late claims work.
+If file sync or shutdown accounts for most of it, check what
+can overlap with issuance. Neither removes the need to reduce
+the total bytes. No receipt, verifier or arithmetic changes.
