@@ -3062,3 +3062,29 @@ registered opening could avoid the cost of the slice issuer.
    the 100× goal would need at least 13.22 GB/s on those bytes
    alone. The phase limits and throughput requirement are
    DerivedRoofline, measured_hardware_claims_permitted=false.
+
+#### RFC 0022 · Check the byte estimate before implementing a proof
+
+An exploratory offline replay on the M4 Max matched the saved
+SHA-512 pins for all 31,688,448 outputs on the eight full traces
+and all 48,144,384 outputs on the 336 first cohorts. Repacking the
+complete diagonals matched the original frames exactly. The table
+uses actual packed column lengths, two bytes per position, 16 per
+frame, 64 per free coordinate and the previously measured OBPO
+lengths. The opening sizes are estimates until a fresh proof
+passes verification. No GPU or end-to-end speed claim.
+
+| CPU scope | Rule | Claim B | Extra opening B | Reduction incl. old opening |
+| --- | --- | ---: | ---: | ---: |
+| 8 × 1,023 | Omit only | 386,060,989 | 10,048 | 11.57% |
+| 8 × 1,023 | Longest with 2B within span | 323,961,239 | 37,312 | 24.13% |
+| 8 × 1,023 | Longest with B + max abs within span | 315,107,049 | 41,536 | 25.92% |
+| 8 × 1,023 | Minimum packed length | 315,053,784 | 42,240 | 25.93% |
+| 336 × 32 | Longest with B + max abs within span | 449,379,348 | 723,072 | 5.79% |
+
+The full traces clear the 20% prediction. Use the greedy choice.
+Testing more partitions would save only 53,265 claim bytes at a
+cost of 704 more opening bytes. The fixed opening cost still
+dominates short cohorts. Recheck the greedy count from actual
+OBDC frames, then time fresh proofs and independent verification
+before making any session decision.

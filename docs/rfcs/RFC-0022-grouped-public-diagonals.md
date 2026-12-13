@@ -103,6 +103,15 @@ A concrete noninteractive PQ-QROM bound remains open.
 
 ## Framing and rejection
 
+Each frame has a cap of min(32 MiB, max_obp_bytes). Charge
+OBDC against both the transmitted cap and the same cap on its
+restored size. Deduct the header, then the mask and four bytes
+per group per live row before unpacking each position. Charge
+the OBDO header and all auxiliary words before validating the
+nested wire and restored lengths. Store at most one folded
+diagonal vector per observed schedule. Stream the public
+activations into a single vector after sampling μ and z.
+
 Use version-one 16-byte public headers with three zero reserved
 bytes and an exact little-endian u64 payload length. OBDC carries
 a little-endian u16 bit mask of starts and canonical OBPC v3
@@ -116,3 +125,6 @@ opening. Deduct all overhead from the budget. At most 5 replies,
 Reject changes to the norms, schedule, coefficients, auxiliary
 words or context. Test a genuine opening against a forged grouped
 claim whose cross-schedule errors cancel under an early mix.
+Also reissue a proof with z known before choosing the free
+coordinates. Both deliberately early challenges permit errors
+that a correctly ordered verifier must reject.
