@@ -112,13 +112,19 @@ fn fixture(d: usize) -> Fixture {
         }
     });
     let reports = std::array::from_fn(|p| {
-        let (cut, widths) = if p % COHORTS == 0 {
+        let (cut, widths) = if p == POSITIONS - 1 {
+            (0, vec![])
+        } else if p % COHORTS == 0 {
             (0, vec![10; 7])
         } else {
             (2, vec![9; 8])
         };
-        let plan =
-            InputSlices::new(grid, &registry.norms, &statements[p].input, cut, &widths).unwrap();
+        let plan = if widths.is_empty() {
+            InputSlices::diagonals(grid, &statements[p].input)
+        } else {
+            InputSlices::new(grid, &registry.norms, &statements[p].input, cut, &widths)
+        }
+        .unwrap();
         let mut claims = Vec::new();
         for row in w.chunks_exact(K) {
             for group in plan.groups() {
@@ -215,7 +221,7 @@ fn fold(
     }
     let d = a.weight_grid.len();
     let row_bits = ROWS.next_power_of_two().ilog2();
-    require_composed_recursive_budget::<F>(&a.levels, row_bits + 8 + 2 * (d as u32 - 1)).unwrap();
+    require_composed_recursive_budget::<F>(&a.levels, row_bits + 15 + 2 * (d as u32 - 1)).unwrap();
     let mut tr = Transcript512::new(b"OBORO-nc30-typed-slices-ext16-v1");
     let flags = RegimeFlags::from_bits_checked(RegimeFlags::B_SYNC).unwrap();
     tr.absorb_wire_header(&ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode())
@@ -233,13 +239,17 @@ fn fold(
     let mut outputs = Vec::new();
     let mut plans = Vec::new();
     for (p, (s, report)) in statements.iter().zip(reports).enumerate() {
-        let plan = InputSlices::new(
-            a.weight_grid,
-            &reg.norms,
-            &s.input,
-            report.cut,
-            &report.widths,
-        )
+        let plan = if report.widths.is_empty() && report.cut == 0 {
+            InputSlices::diagonals(a.weight_grid, &s.input)
+        } else {
+            InputSlices::new(
+                a.weight_grid,
+                &reg.norms,
+                &s.input,
+                report.cut,
+                &report.widths,
+            )
+        }
         .map_err(|_| Reject::Arithmetic)?;
         outputs.push(
             plan.unverified_outputs(ROWS, &report.claims)
@@ -273,7 +283,7 @@ fn fold(
             tr.squeeze_ext(ChallengePhase::Sumcheck, b"position")
                 .unwrap()
         };
-        let stride = report.widths.len();
+        let stride = plan.groups().len();
         for (g, group) in plan.groups().enumerate() {
             for (row, &weight) in report.claims.chunks_exact(stride).zip(&alpha) {
                 value += scalar * weight * F::from_i64(i64::from(row[g]));
@@ -514,5 +524,39 @@ fn nc30_4_pins_schedules_message_extent_and_actual_opening() {
     assert_eq!(
         verify(&f.registry, &f.statements, &f.reports, &proof),
         Err(Reject::Opening)
+    );
+}
+
+#[test]
+fn nc30_5_cannot_substitute_a_complete_diagonal_mode() {
+    // At five weight planes and three input planes the complete diagonal
+    // mode has the same number of coefficients as the first seven groups.
+    let f = fixture(5);
+    let proof = prove(&f, &f.reports, false);
+    let mut reports = f.reports.clone();
+    let last = reports.last_mut().unwrap();
+    assert_eq!(last.claims.len(), ROWS * 7);
+    assert!(last.widths.is_empty());
+    last.cut = 1;
+    assert_eq!(
+        verify(&f.registry, &f.statements, &reports, &proof),
+        Err(Reject::Arithmetic)
+    );
+    let mut changed = f.reports.clone();
+    changed[0].widths.clear();
+    assert_eq!(changed[0].claims.len(), ROWS * 7);
+    // The alternate shape is admissible and its reports are in range.
+    // The transcript and reduction must still authenticate the choice.
+    fold(&f.registry, &f.statements, &changed).unwrap();
+    assert_eq!(
+        verify(&f.registry, &f.statements, &changed, &proof),
+        Err(Reject::Sum)
+    );
+    let mut changed = f.reports.clone();
+    let last = changed.last_mut().unwrap();
+    last.claims[0] = i32::MIN;
+    assert_eq!(
+        verify(&f.registry, &f.statements, &changed, &proof),
+        Err(Reject::Arithmetic)
     );
 }

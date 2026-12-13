@@ -95,7 +95,10 @@ fn nonzero_tail_must_decide_both_endpoints_including_zero_sign() {
     let grid = Bf16DigitGrid::from_words(&w).unwrap();
     let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
     let plan = InputSlices::new(grid, &norms, &x, 2, &[10]).unwrap();
-    assert_eq!(plan.tail_bound, 1);
+    assert!(matches!(
+        plan.rounding,
+        Rounding::Balanced { tail_bound: 1, .. }
+    ));
     assert_eq!(plan.unverified_outputs(1, &[256]).unwrap(), [0x3f80]);
     // The true dot is 1029. The lower endpoint straddles the midpoint at 1028.
     let extra = PlaneNorm::from_tile(grid, &[0x3f80; 3], 3).unwrap();
@@ -165,14 +168,19 @@ fn honest_but_unsupported_tile_never_discards_unproved_low_bits() {
         Err(NativeFpError::Bound)
     ));
     let plan = InputSlices::new(grid, &norms, &x, 39, &[11; 6]).unwrap();
-    assert!(plan.tail_bound > 0);
+    assert!(matches!(plan.rounding,Rounding::Balanced{tail_bound,..} if tail_bound>0));
     assert_eq!(
         plan.unverified_outputs(1, &[0; 6]),
         Err(NativeFpError::EnclosureMismatch)
     );
-    for row in w.chunks_exact(k) {
-        bf16_dot(row, &x).unwrap();
+    let full = InputSlices::diagonals(grid, &x).unwrap();
+    assert_eq!(full.groups().len(), 15);
+    let claims = product(&full, grid, &w, k);
+    let outputs = full.unverified_outputs(9, &claims).unwrap();
+    for (row, &y) in w.chunks_exact(k).zip(&outputs) {
+        assert_eq!(bf16_dot(row, &x).unwrap().bits, y);
     }
+    assert_eq!(outputs.last(), Some(&0));
 }
 
 #[test]
@@ -188,7 +196,7 @@ fn both_sides_count_towards_an_integer_identity() {
     let one = InputSlices::new(grid, &norms, &x, 0, &[13]).unwrap();
     let sums = product(&one, grid, &w, x.len());
     assert_eq!(sums, [-1_065_223_168]);
-    check_integer_span(one.bounds[0]).unwrap();
+    check_integer_span(i128::from(sums[0]).abs()).unwrap();
     assert_eq!(one.unverified_outputs(1, &sums), Err(NativeFpError::Bound));
     let two = InputSlices::new(grid, &norms, &x, 0, &[7, 7]).unwrap();
     let exact = two

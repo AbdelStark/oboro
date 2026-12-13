@@ -474,3 +474,11 @@ Recompute the challenge after the change and let the sender generate
 a valid proof at the resulting point using the real matrix. Require
 the verifier to derive its value from G and reject the proof. Testing
 a stale proof alone could hide a missing final-value check.
+
+### 2026-12-13 · Keep the original diagonals as a mode of the same proof
+
+The factor at plane i and group g can be the original activation
+digit at g − i or zero outside the input grid. This reduces the
+complete convolution with exactly the same plane sumcheck. The
+maximum group count is 15. The wide accumulator remains necessary
+even though the window of accepted balanced shifts fits in i128.

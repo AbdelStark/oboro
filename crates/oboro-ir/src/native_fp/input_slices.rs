@@ -127,10 +127,21 @@ fn split(x: i128, m: u8) -> (i128, i128) {
 pub struct InputSlices {
     digits: Vec<i16>,
     stride: usize,
-    exponent: i32,
-    offsets: Vec<u8>,
-    bounds: Vec<i128>,
-    tail_bound: i128,
+    rounding: Rounding,
+}
+
+enum Rounding {
+    Balanced {
+        exponent: i32,
+        offsets: Vec<u8>,
+        bounds: Vec<i128>,
+        tail_bound: i128,
+    },
+    Complete {
+        weight: Bf16DigitGrid,
+        activation: Bf16DigitGrid,
+        k: usize,
+    },
 }
 
 impl InputSlices {
@@ -209,10 +220,47 @@ impl InputSlices {
         Ok(Self {
             digits,
             stride,
-            exponent: weight.exponent() + activation.exponent(),
-            offsets,
-            bounds,
-            tail_bound,
+            rounding: Rounding::Balanced {
+                exponent: weight.exponent() + activation.exponent(),
+                offsets,
+                bounds,
+                tail_bound,
+            },
+        })
+    }
+
+    /// Exact alternative for a position without an admissible balanced schedule.
+    /// The issuer explicitly selects this mode before committing the claims.
+    /// Its products are the original signed diagonals, in increasing order.
+    pub fn diagonals(weight: Bf16DigitGrid, input: &[u16]) -> Result<Self, NativeFpError> {
+        let k = input.len();
+        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) || weight.len() > MAX_PLANES {
+            return Err(NativeFpError::Shape);
+        }
+        let activation = Bf16DigitGrid::from_words(input)?;
+        if activation.len() > MAX_PLANES {
+            return Err(NativeFpError::Shape);
+        }
+        let stride = k * weight.len();
+        let groups = weight.len() + activation.len() - 1;
+        // g=i+j. The materialized reference factors are public inputs,
+        // never PCS tables. At most 15 * 8 * 16384 signed 16-bit cells.
+        let mut digits = vec![0i16; stride * groups];
+        for (t, &word) in input.iter().enumerate() {
+            for (j, digit) in activation.nonzero_digits(word)? {
+                for i in 0..weight.len() {
+                    digits[(i + j) * stride + i * k + t] = i16::from(digit);
+                }
+            }
+        }
+        Ok(Self {
+            digits,
+            stride,
+            rounding: Rounding::Complete {
+                weight,
+                activation,
+                k,
+            },
         })
     }
 
@@ -228,14 +276,37 @@ impl InputSlices {
         rows: usize,
         claims: &[i32],
     ) -> Result<Vec<u16>, NativeFpError> {
-        let groups = self.bounds.len();
+        let groups = self.groups().len();
         if !(1..=MAX_ROWS).contains(&rows) || claims.len() != rows * groups {
             return Err(NativeFpError::Shape);
         }
+        let (exponent, offsets, bounds, tail_bound) = match &self.rounding {
+            Rounding::Balanced {
+                exponent,
+                offsets,
+                bounds,
+                tail_bound,
+            } => (*exponent, offsets, bounds, *tail_bound),
+            Rounding::Complete {
+                weight,
+                activation,
+                k,
+            } => {
+                // This path checks 4*K*127² and supports top shifts of 98.
+                // A hostile high coefficient can overflow a single i128.
+                return super::Bf16ProjectionContractions::diagonal_outputs(
+                    *weight,
+                    *activation,
+                    *k,
+                    rows,
+                    claims,
+                );
+            }
+        };
         let mut outputs = Vec::with_capacity(rows);
         for row in claims.chunks_exact(groups) {
             let mut center = 0i128;
-            for ((&claim, &offset), &bound) in row.iter().zip(&self.offsets).zip(&self.bounds) {
+            for ((&claim, &offset), &bound) in row.iter().zip(offsets).zip(bounds) {
                 let v = i128::from(claim);
                 check_integer_span(bound + v.abs()).map_err(|_| NativeFpError::Bound)?;
                 if v.abs() > bound {
@@ -245,8 +316,8 @@ impl InputSlices {
                 // at least two. The entire sum has magnitude below 2^125.
                 center += v << offset;
             }
-            let low = round_dyadic(center - self.tail_bound, self.exponent)?;
-            let high = round_dyadic(center + self.tail_bound, self.exponent)?;
+            let low = round_dyadic(center - tail_bound, exponent)?;
+            let high = round_dyadic(center + tail_bound, exponent)?;
             if low != high {
                 return Err(NativeFpError::EnclosureMismatch);
             }

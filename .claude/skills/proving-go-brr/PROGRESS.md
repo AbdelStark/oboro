@@ -1372,3 +1372,22 @@ at most seven to the algebraic degree and retains one registered
 opening. Require it to handle the 14,336-column counterexample
 exactly and reject mixed-mode substitutions. This could eliminate the
 need to select every schedule before starting the first prefill group.
+
+### 2026-12-13 · Check complete diagonals and slices together
+
+Complete diagonals reproduced all nine rows of the 14,336-column
+case, including exact positive zero. The test uses all 15 diagonals,
+so the highest shift is 98. Reuse the wide diagonal accumulator.
+
+The mixed proof still needs one opening. The worst-case algebraic
+degree rose from 35 to 42 as predicted. At 336 tiles this term is
+below 2^-482 over Ext16. The sumcheck size did not change.
+In nc30_5 the two representations both have seven coefficients.
+The alternative claims pass local decoding and integer bounds,
+then fail the sumcheck. A changed cut on a complete group also fails.
+All nine arithmetic tests and the five nc30 cases passed locally.
+
+Next, replay the selected schedules on the 225-slot prefill sample
+using the checked implementation. Compare each endpoint and price
+the schedules, norm catalog and proof overhead independently. The
+protocol remains a CPU experiment. No production decoder has changed.
