@@ -141,8 +141,8 @@ device contraction, data transfer and session publication.
 ## Issuing both formats from the weights on an H100
 
 [Job 2139](obpc-grouped-diagonals-h100-2139.json) repeated the
-comparison starting with the same resident weights and public
-activations. Grouping saved **25.92%** of the transmitted bytes.
+comparison starting with the same packed weights in host
+memory and the same public activations. Grouping saved **25.92%** of the transmitted bytes.
 Issuing and opening took **2.56 times as long**. The public
 session still uses complete diagonals.
 
@@ -167,8 +167,8 @@ across the eight processes. The [memory limits](#retaining-the-missing-diagonal-
 apply to each tile.
 
 Of the grouped issue time, 1.161 s went to preparing digit
-lanes, computing and returning the products and joining row
-chunks. Group selection, endpoint checks, retention, encoding
+lanes and computing and returning the products. Each panel
+fit in one row chunk. Group selection, endpoint checks, retention, encoding
 and hashing took 3.650 s. These clocks overlap neither the
 opening nor the subsequent audit. For each trial, even the
 grouped opening alone took longer than the complete issue
