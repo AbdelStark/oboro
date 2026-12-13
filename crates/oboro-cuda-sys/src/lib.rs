@@ -264,11 +264,19 @@ impl CudaDevice {
         if !plan.enable_packing(planes, digits)? {
             return Ok(false);
         }
-        let size = (plan.cells + 1).checked_mul(4).ok_or(DeviceError::Shape)?;
-        // Each position adds an eight-byte descriptor to the plain plan.
+        // Cap staging at five eighths of the diagonal extent. A longer
+        // encoding retries on the ordinary path, preserving its exact bytes.
+        let raw = 4 * plan.cells;
+        let size = raw / 8 * 5 + plan.directory_bytes();
         match check_bytes(
-            [lanes.len(), rows * stride * planes, size, plan.table.len()],
-            [1, 1, 1, 8],
+            [
+                lanes.len(),
+                rows * stride * planes,
+                size,
+                plan.table.len(),
+                raw,
+            ],
+            [1, 1, 1, 8, 1],
             self.arena.cap_bytes(),
         ) {
             Err(DeviceError::HbmBudgetExceeded { .. }) => return Ok(false),
@@ -296,18 +304,20 @@ impl CudaDevice {
                 }
                 result => result?,
             }
-            if out[size - 4] != 0 {
+            if out[..4] == [0; 4] {
                 return Ok(false);
             }
             // Reserve every destination before publishing the first byte.
-            for (position, len) in positions.iter_mut().zip(lengths) {
+            for (position, &len) in positions.iter_mut().zip(&lengths) {
                 position
                     .try_reserve(len)
                     .map_err(|_| DeviceError::Allocation)?;
             }
-            plan.visit_blocks(&out[..size - 4], |i, bytes| {
-                positions[i].extend_from_slice(bytes)
-            });
+            let mut start = plan.directory_bytes();
+            for (position, len) in positions.iter_mut().zip(lengths) {
+                position.extend_from_slice(&out[start..start + len]);
+                start += len;
+            }
             Ok(true)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -511,7 +521,7 @@ impl DiagonalPlan {
         let rows = self.shape[1] as usize;
         if self.work != 0
             || rows % 256 != 0
-            || u32::try_from(self.cells).is_err()
+            || self.cells > u32::MAX as usize / 4
             || digits.iter().any(|&g| planes + g - 1 > 16)
         {
             return Ok(false);
@@ -528,38 +538,45 @@ impl DiagonalPlan {
         Ok(true)
     }
 
-    #[cfg(any(oboro_hopper_image, test))]
-    fn valid_blocks(&self, out: &[u8], lengths: &mut [usize]) -> bool {
-        let Some((data, status)) = out.split_last_chunk::<4>() else {
-            return false;
-        };
-        data.len() == self.cells * 4
-            && match u32::from_le_bytes(*status) {
-                0 => self.visit_blocks(data, |i, block| lengths[i] += block.len()),
-                1 => true, // Retry uncompressed. None of the records will be read.
-                _ => false,
-            }
+    fn directory_bytes(&self) -> usize {
+        let positions = self.table.len() - 2 * (self.shape[2] as usize - 1);
+        4 * (1 + positions * (self.shape[1] as usize / 256))
     }
 
     #[cfg(any(oboro_hopper_image, test))]
-    fn visit_blocks(&self, data: &[u8], mut visit: impl FnMut(usize, &[u8])) -> bool {
+    fn valid_blocks(&self, out: &[u8], lengths: &mut [usize]) -> bool {
+        let header = self.directory_bytes();
+        let Some((dir, _)) = out.split_at_checked(header) else {
+            return false;
+        };
+        let mut words = dir
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()) as usize);
+        let used = words.next().unwrap();
+        if used == 0 {
+            return true;
+        } // Raw retry. No records will be read.
         let desc = &self.table[2 * (self.shape[2] as usize - 1)..];
-        let mut remaining = data;
-        for (i, &word) in desc.iter().enumerate() {
+        if used > out.len() || lengths.len() != desc.len() {
+            return false;
+        }
+        let mut start = 0;
+        for (len, &word) in lengths.iter_mut().zip(desc) {
             let pitch = (word >> 32) as usize;
+            let position = start;
             for _ in 0..self.shape[1] / 256 {
-                let Some((block, rest)) = remaining.split_at_checked(1024 * pitch) else {
+                let end = words.next().unwrap();
+                let Some(n) = end.checked_sub(start) else {
                     return false;
                 };
-                let n = u32::from_le_bytes(block[..4].try_into().unwrap()) as usize;
-                if n < pitch || n > block.len() - 4 {
+                if n < pitch || n > 1024 * pitch - 4 {
                     return false;
                 }
-                visit(i, &block[4..4 + n]);
-                remaining = rest;
+                start = end;
             }
+            *len = start - position;
         }
-        remaining.is_empty()
+        used.checked_sub(header) == Some(start)
     }
 }
 
@@ -761,30 +778,32 @@ mod tests {
         };
         assert!(plan.enable_packing(2, &[1, 2]).unwrap());
         assert_eq!(&plan.table[6..], &[2 << 32, (3 << 32) + 1024]);
-        let mut out = vec![0u8; plan.cells * 4 + 4];
-        let end = out.len() - 4;
-        let mut at = 0;
-        for (i, pitch) in [2, 2, 3, 3].into_iter().enumerate() {
-            out[at..at + 4].copy_from_slice(&(pitch as u32).to_le_bytes());
-            out[at + 4..at + 4 + pitch].fill(i as u8);
-            at += 1024 * pitch;
+        let mut out = vec![0u8; plan.directory_bytes() + 10];
+        for (item, value) in out.chunks_exact_mut(4).zip([30u32, 2, 4, 7, 10]) {
+            item.copy_from_slice(&value.to_le_bytes());
         }
         let mut sizes = [0; 2];
         assert!(plan.valid_blocks(&out, &mut sizes));
         assert_eq!(sizes, [4, 6]);
-        let mut joined = [Vec::<u8>::new(), Vec::new()];
-        assert!(plan.visit_blocks(&out[..end], |i, block| joined[i].extend_from_slice(block)));
-        assert_eq!(joined[0], [0, 0, 1, 1]);
-        assert_eq!(joined[1], [2, 2, 2, 3, 3, 3]);
-        assert!(!plan.valid_blocks(&out[1..], &mut [0; 2]));
-        for size in [0u32, 2, 3072 - 3, u32::MAX] {
-            out[end - 3072..end - 3068].copy_from_slice(&size.to_le_bytes());
-            assert!(!plan.valid_blocks(&out, &mut [0; 2]));
+        assert!(!plan.valid_blocks(&out[..29], &mut sizes));
+        for (at, value) in [
+            (0, 29u32),
+            (0, 31),
+            (1, 1),
+            (2, 2),
+            (3, 3),
+            (4, 9),
+            (4, u32::MAX),
+        ] {
+            let mut corrupt = out.clone();
+            corrupt[4 * at..4 * at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(!plan.valid_blocks(&corrupt, &mut sizes));
         }
-        out[end] = 1;
-        assert!(plan.valid_blocks(&out, &mut [0; 2]));
-        out[end + 1] = 1;
-        assert!(!plan.valid_blocks(&out, &mut [0; 2]));
+        out[..4].fill(0);
+        assert!(plan.valid_blocks(&out, &mut sizes));
+        plan.cells = u32::MAX as usize / 4 + 1;
+        assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
+        plan.cells = 512 * 5;
         plan.work = 8;
         assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
         plan.work = 0;

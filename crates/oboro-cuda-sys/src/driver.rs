@@ -391,7 +391,7 @@ impl Driver {
             (Kernel::PackedDiagonals, plan.shape, plan.packed),
             |bytes| plan.valid_blocks(bytes, lengths),
             &plan.table,
-            0,
+            4 * plan.cells,
         )
     }
 

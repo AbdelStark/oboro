@@ -519,3 +519,30 @@ first, the same intervals took 64.19 s and 0.99 s. Ending the
 clock at issuance would exaggerate both the absolute gain and its
 variation. Compare the entire prove clock and show CPU counters
 separately.
+
+### Separate the block, transfer and live HBM limits
+
+A 256-row Raw20 block needs 641 bytes. It fits its own 1,020-byte
+slot but exceeds the 640-byte payload allowance by one. Test this
+separately from Raw32 expansion. In the successful path, compare
+257 groups to exercise both the CTA-wide scan and the carry into
+a partial second tile. Reserve the raw payload budget in a shared
+device arena to check that staging failure permits a plain retry.
+Other device tests in the same process must release the arena
+before that probe starts.
+
+### Time the durable session through the final sync
+
+In 2062 the first compact-transfer arm saved 11.17 CPU-s per reply
+on the four packing counters. The final durability wait rose by
+12.35 wall seconds across five replies. Compare the entire CO-9
+interval. The time between pin release and the last worker exit can
+miss a large share of the write cost.
+
+### 2026-12-13 · Measure the durable byte rate separately
+
+Changing the download left 97,336,999,638 bytes of published claims
+unchanged. Both compact runs used about 40 packing CPU-s per reply
+and accumulated about 37 GB of dirty memory at the node peak.
+Those node samples include other processes. Linux block I/O counters
+alone do not measure traffic to Ceph.

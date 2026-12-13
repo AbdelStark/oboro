@@ -6,7 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
-| OBPC v3, ten lanes | **21.91** median with device packing, 99.63 GB for five replies | 6.72 time, 1.59 size | [2062, arms 2 and 5](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, ten lanes | **21.75** median with compact download, 99.63 GB for five replies | 6.77 time, 1.59 size | [2062, arms 3 and 4](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -1595,3 +1595,95 @@ The preparation interval alone shrank by 4.07 s while the final
 storage wait grew by 6.90 s. These two pairs cannot isolate a
 wall-time gain from device encoding. Retain the CPU result and
 keep the durability barrier in the headline clock.
+
+### 2026-12-12 · Bound the return trip for packed claims
+
+Step 2060.0 on h100-sxm-1 reproduced all 19,118,643 bytes of the
+first ten claim payloads, covering 49,432 columns of 256 diagonals.
+Across ten repeats the kernel, download and host concatenation medians
+were 96, 2,999 and 2,382.5 µs. The median of their sum was 5,476.5 µs.
+Deleting the transfer entirely would cap this probe near 2.21×. A real
+layer also pays for contractions, hashing and openings.
+
+Test returning only the occupied bytes. Compare a compact contiguous
+download with the existing fixed-size result. Keep the order, raw
+fallback, complete byte caps and zeroization. Account for all HBM
+and bound any staging space before launching. Predict at least a 35%
+cut in kernel, transfer and assembly time for the real group. Promote
+only if a full real layer also benefits without exhausting concurrency
+headroom. Verify byte parity, malformed range rejection, unchanged
+claims and every release gate. This is a phase hypothesis only.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Return only occupied claim bytes
+
+| Probe | Fixed return | Compact return | Status |
+| --- | ---: | ---: | --- |
+| Resident sums, download and assembly | 5,488 µs | 3,361 µs | 38.76% lower median |
+| Layer zero, five requests, two ABBA sequences | 10.0483 s | 9.2291 s | Unverified full session |
+
+[Job 2060, steps 4–9](../../../docs/measurements/h100-obpc-compact-transfer.json)
+cleared the 35% phase prediction. All eight real issuances matched
+the original 1,600 claim frames. A fixed-size return still allocated
+less device memory. The live-budget test first failed on H100 with
+a 652-byte shortfall. After the fix, the issuer can use the plain
+path with only 5,172 bytes available. Launch, validation and
+cleanup failures still stop the session.
+
+Insert a fourth arm, a8c0729 (D), at the midpoint of the declared
+comparison. Use ABCDDCBA on one H100. Each subset remains balanced.
+At C the three grouped counters were 37.93% of layer-zero worker
+CPU time, a 1.61× maximum gain on that sum if they vanished.
+On the complete session predict a 3% reduction in median CO-9
+from C to D. Measure memory pressure as well. If the gain is lost
+under ten-way concurrency, leave the transfer change out of main.
+The release must pass the same gates and byte pin as C. Prediction
+only. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Pin the release candidates after the live-budget checks
+
+Steps 2060.12–14 reproduced the eight-byte descriptor shortfall
+in the fixed-size arm, then passed all four simultaneous test
+entries on both candidates, plus the two fixed and three compact
+packing probes. The remaining sparse Circle test now takes the
+same arena lock. This last change touches tests only in D.
+
+Pin **C to a9fcea3 and D to e1c957b**. Keep the same A and B pins,
+ABCDDCBA order, ten lanes, hypotheses and gate requirements.
+The diagnostic layer measurements retain their original revisions.
+
+### 2026-12-13 · Check the outward transfer comparison in 2062
+
+D completed in 108.69 s after C at 110.16 s on the same H100.
+The proof charged 21.74 GPU-s per reply and 99,633,100,800 bytes
+across five replies. Replay took 406.27 s. All seven mutations
+failed. The position report, claims pin and 336 fresh opening
+digests passed, as did 171 negative controls and the device suite.
+
+The four packing counters fell from 51.123 to 39.954 CPU-s per
+reply. Wall time fell by 1.33%, below the 3% forecast. Issuance
+after the pins fell from 64.19 to 55.33 s, then the final durability
+wait grew from 0.99 to 13.34 s. Keep the reverse order in the job
+before judging the change. These public runs give no privacy claim.
+
+### 2026-12-13 · Account for the complete download comparison
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+| Compact download (e1c957b) | 3, 4 | 40.01 | 104.17 | 108.76 | 21.75 | 406.59 |
+
+Both orders in H100 job 2062 showed lower packing and total issuer
+CPU work under ten-way concurrency. Median packing fell 21.95%
+and the sum of all timed issuer counters fell 10.05%. The maximum
+sampled memory was 67,185 MiB on C and 65,775 MiB on D. The device
+probe and all eight layer trials remain the direct evidence for
+transfer and layer latency.
+
+The prove clock fell by 1.47 s in one direction and 0.07 s in
+the other. The median fell 0.70%, below the 3% prediction. Final
+synchronization ranged from 0.99 to 25.80 s in these four runs.
+The transfer saving survived in CPU work. Its effect on elapsed
+time remains unresolved. All four public sessions validated every
+position, the original 53,760-frame pin and 336 fresh openings.
+The four sets of seven mutations failed.

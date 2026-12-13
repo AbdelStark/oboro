@@ -139,7 +139,7 @@ __device__ __forceinline__ unsigned encode(const int32_t *src, unsigned stride, 
 // A group that cannot fit a length and its payload requests a raw retry.
 extern "C" __global__ __launch_bounds__(512)
 void oboro_pack_obpc_sm90(int32_t *sums, const uint64_t *positions,
-                          unsigned groups, unsigned cells) {
+                          unsigned groups, unsigned *out_sizes) {
     using namespace obpc;
     const unsigned lane = threadIdx.x & 31, col = threadIdx.x / 32;
     const uint64_t desc = positions[blockIdx.x / groups];
@@ -162,14 +162,58 @@ void oboro_pack_obpc_sm90(int32_t *sums, const uint64_t *positions,
     __syncthreads();
     const unsigned total = offsets[pitch];
     if (total + 4 > 4 * ROWS * pitch) {
-        if (!threadIdx.x) atomicExch(sums + cells, 1);
+        if (!threadIdx.x) {
+            atomicExch(out_sizes, 1u);
+            out_sizes[blockIdx.x + 1] = 0;
+        }
         return;
     }
-    if (!threadIdx.x) sums[start] = int32_t(total);
+    if (!threadIdx.x) out_sizes[blockIdx.x + 1] = total;
     if (col < pitch) {
         uint8_t *out = reinterpret_cast<uint8_t *>(sums + start + 1);
         const uint8_t *data = reinterpret_cast<const uint8_t *>(scratch[col]);
         for (unsigned i = offsets[col] + lane; i < offsets[col + 1]; i += 32)
             out[i] = data[i - offsets[col]];
     }
+}
+
+// Turn group lengths into inclusive payload offsets in 256-row group order.
+// A zero length means that at least one group did not fit. Cap the total
+// with the raw extent checked by the host, so the scan cannot overflow u32.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_obpc_offsets_sm90(unsigned *out, unsigned blocks, unsigned capacity) {
+    using namespace obpc;
+    const unsigned tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+    __shared__ unsigned sums[8];
+    unsigned carry = 0;
+    for (unsigned base = 0; base < blocks; base += 256) {
+        unsigned i = base + tid;
+        unsigned n = prefix(i < blocks ? out[1 + i] : 0);
+        if (lane == 31) sums[warp] = n;
+        __syncthreads();
+        if (warp == 0) {
+            unsigned end = prefix(lane < 8 ? sums[lane] : 0);
+            if (lane < 8) sums[lane] = end;
+        }
+        __syncthreads();
+        if (i < blocks) out[1 + i] = carry + (warp ? sums[warp - 1] : 0) + n;
+        carry += sums[7];
+        __syncthreads();
+    }
+    if (!tid) out[0] = !out[0] && carry <= capacity ? carry + 4 * (blocks + 1) : 0;
+}
+
+// Gather only after the final length and every offset are fixed.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_obpc_gather_sm90(const int32_t *sums, const uint64_t *positions,
+                            unsigned groups, unsigned *out) {
+    const unsigned i = blockIdx.x;
+    if (!out[0]) return;
+    const uint64_t desc = positions[i / groups];
+    const unsigned start = unsigned(desc) + i % groups * 256 * unsigned(desc >> 32);
+    const uint8_t *src = reinterpret_cast<const uint8_t *>(sums + start + 1);
+    uint8_t *data = reinterpret_cast<uint8_t *>(out + 1 + gridDim.x);
+    const unsigned offset = i ? out[i] : 0;
+    const unsigned n = out[i + 1] - offset;
+    for (unsigned j = threadIdx.x; j < n; j += 256) data[offset + j] = src[j];
 }
