@@ -1,8 +1,8 @@
-//! CPU-only timing of the fixed public selector. Read the eight
-//! standalone registrations from open-input-slices and the 1,023
-//! checked activation lanes from the same public fixture directory.
-//! Only use trusted local files. Supply the registration directory
-//! and an optional number of positions per tile on the command line.
+//! CPU selector probe for the eight archived standalone registrations
+//! from a8f959f and the matching 1,023-position activation lanes.
+//! Trusted local files only. Pass DIR POSITIONS separate|combined|check.
+//! Each timed panel keeps up to 256 plans alive, as in the issuer.
+//! Use check to compare every signed factor outside the timed runs.
 use oboro_core::sha512;
 use oboro_ir::native_fp::{
     input_slices::{InputSlices, PlaneNorm, SliceSchedule},
@@ -16,10 +16,8 @@ use std::time::Instant;
 
 fn main() {
     let dir = std::env::args().nth(1).unwrap();
-    let n: usize = std::env::args()
-        .nth(2)
-        .map(|s| s.parse().unwrap())
-        .unwrap_or(1023);
+    let n: usize = std::env::args().nth(2).unwrap().parse().unwrap();
+    let mode = std::env::args().nth(3).unwrap();
     assert!((1..=1023).contains(&n));
     for (slot, offset) in [
         (0, 0),
@@ -58,23 +56,43 @@ fn main() {
             .chunks_exact(2)
             .map(|p| u16::from_le_bytes([p[0], p[1]]))
             .collect();
-        let start = Instant::now();
-        let candidates: Vec<_> = words
-            .chunks_exact(k)
-            .take(n)
-            .map(|x| SliceSchedule::suggest(grid, &norms, black_box(x), rows).unwrap())
-            .collect();
-        let selection = start.elapsed().as_nanos();
-        let start = Instant::now();
-        for (x, c) in words.chunks_exact(k).zip(&candidates) {
-            let plan = match c {
+        let separate = |x: &[u16]| {
+            let schedule = SliceSchedule::suggest(grid, &norms, black_box(x), rows).unwrap();
+            let plan = match &schedule {
                 Some(c) => InputSlices::new(grid, &norms, x, c.cut, &c.widths),
                 None => InputSlices::diagonals(grid, x),
             }
             .unwrap();
-            black_box(plan);
+            (schedule, plan)
+        };
+        let combined =
+            |x: &[u16]| SliceSchedule::suggest_with_plan(grid, &norms, black_box(x), rows).unwrap();
+        let mut elapsed_ns = 0;
+        let mut factors = 0;
+        let mut candidates = Vec::with_capacity(n);
+        for panel in words[..n * k].chunks(256 * k) {
+            let start = Instant::now();
+            let plans: Vec<_> = panel
+                .chunks_exact(k)
+                .map(|x| match mode.as_str() {
+                    "separate" => separate(x),
+                    "combined" => combined(x),
+                    "check" => {
+                        let a = separate(x);
+                        let b = combined(x);
+                        assert_eq!(a.0, b.0);
+                        assert!(a.1.groups().eq(b.1.groups()));
+                        a
+                    }
+                    _ => panic!("expected separate, combined or check"),
+                })
+                .collect();
+            elapsed_ns += start.elapsed().as_nanos();
+            for (s, p) in black_box(plans) {
+                factors += p.groups().map(|g| g.len()).sum::<usize>();
+                candidates.push(s);
+            }
         }
-        let planning = start.elapsed().as_nanos();
         let mut bytes = Vec::new();
         let mut widths = [0; 17];
         let mut cuts = [0; 41];
@@ -94,6 +112,6 @@ fn main() {
         for b in sha512(&bytes) {
             write!(digest, "{b:02x}").unwrap();
         }
-        println!("{{\"slot\":{slot},\"offset\":{offset},\"k\":{k},\"rows\":{rows},\"planes\":{d},\"positions\":{n},\"select_ns\":{selection},\"plan_ns\":{planning},\"widths\":{widths:?},\"cuts\":{cuts:?},\"proposal_sha512\":\"{digest}\"}}");
+        println!("{{\"slot\":{slot},\"offset\":{offset},\"k\":{k},\"rows\":{rows},\"planes\":{d},\"positions\":{n},\"mode\":\"{mode}\",\"elapsed_ns\":{elapsed_ns},\"factors\":{factors},\"widths\":{widths:?},\"cuts\":{cuts:?},\"proposal_sha512\":\"{digest}\"}}");
     }
 }

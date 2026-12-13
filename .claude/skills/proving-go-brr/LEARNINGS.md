@@ -845,3 +845,26 @@ With eight cohorts, the first positions of chunks of size three
 are 0, 3 and 6. A control on 0 and 4 alone misses a reset on a
 three-worker host. Removing the intervening fourth cohort places
 the opposing error at 3. The second test case caught the reset.
+
+### 2026-12-13 · Keep the full quotient through the last digit
+
+The cached low word suffices to sign-extend a selected digit.
+It cannot determine the carry. A zero low word can hide a live
+quotient. The verifier still derives all factors from the full
+input. Check the actual signed factors before comparing timings.
+
+Reserving four groups looked helpful across separate M4 runs.
+An interleaved comparison against ordinary growth gave 2.505 s
+versus 2.523 s. That small difference did not warrant extra
+capacity for short schedules. The checked-in issuer grows one
+group at a time and frees rejected factors before fallback.
+
+### 2026-12-13 · Separate byte product timing from the issuer
+
+Saving the factors changed no byte lanes, backend calls or
+retries on the eight full traces. The unchanged product calls
+still differed by 0.130 s between paired means. Subtract their
+host times on each run before comparing the work around them.
+The measured saving there was 1.629 s. Selection accounts for
+only part of the proof. The public sliced opening still took
+13.23 s against 2.21 s for the complete-diagonal opening on B.

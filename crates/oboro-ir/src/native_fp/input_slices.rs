@@ -139,6 +139,7 @@ pub struct InputSlices {
     rounding: Rounding,
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 enum Rounding {
     Balanced {
         exponent: i32,
