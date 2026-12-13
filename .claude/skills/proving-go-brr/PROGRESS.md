@@ -1260,3 +1260,27 @@ The extra lanes shortened prove time by 14.1% in this pair. Issuance
 still took 95.5% of the eleven-lane clock. Rounding used 166.3 of
 381.5 summed worker CPU-seconds per reply. Profile it separately
 before changing the protocol. Job 2062 covers the direct OBPC path.
+
+### 2026-12-13 · Eliminate per-position embedding files in a session
+
+Job 2062 arm 0 at 2556424 spent 39.81 s in generation, 54.75 s
+issuing the remaining work, and 8.23 s in final synchronization.
+Of the 113.91 s prove clock, 11.12 s remained for request and
+embedding preparation. On Ceph, the first and last temporary
+embedding files of request 0 were 10.478 s apart. The five replies
+created 5,115 directories and 5,115 temporary files containing
+47,815,020 bytes of authenticated rows. The driver read them back
+to append the same bytes to 160 archives.
+
+Append each verified opening to its existing staged archive through
+the issuer's single-write USTAR encoder. Keep the standalone row
+command and the final durable publication boundary. Preserve per-row
+authentication, shard, registry and index pins, group-relative names,
+and all 5,115 positions. A failed stage must never publish.
+
+Even eliminating the whole gap would cap the gain at 1.108× on the
+first run. Early prompt claims continued to 45.66 s. Their overlap
+may hide some of the saving. Predict at least 75% less time preparing
+embeddings and at least 4% lower median CO-9 on identical ten-lane
+runs. Repeat in ABBA order and require the complete gates, including
+an embedding mutation. DerivedRoofline, measured_hardware_claims_permitted=false.
