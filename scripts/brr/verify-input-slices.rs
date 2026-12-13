@@ -1,5 +1,6 @@
 //! CPU replay of the public schedules emitted by diagonal-scope --all-slices.
 //! Use --select in place of a schedule file to choose from public inputs alone.
+//! For 1,023 positions use SLOT SLOT_PLUS_ONE --reply ROW_OFFSET.
 //! Produce diagnostic frame bodies and check the integer arithmetic against
 //! the original public diagonals. This is not a verifier for arbitrary files.
 use oboro_core::{check_integer_span, sha512, WireCursor, WireError as OboroError};
@@ -95,14 +96,154 @@ fn contract(planes: &[Vec<i8>], plan: &InputSlices, rows: usize, k: usize) -> (V
     (out, products)
 }
 
-fn frame(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
+fn frame(magic: &[u8; 4], version: u8, body: &[u8]) -> Vec<u8> {
     assert!(body.len() + 16 <= 32 << 20);
     let mut b = Vec::with_capacity(body.len() + 16);
     b.extend(magic);
-    b.extend([1, 0, 0, 0]);
+    b.extend([version, 0, 0, 0]);
     b.extend((body.len() as u64).to_le_bytes());
     b.extend(body);
     b
+}
+
+struct Contraction {
+    schedule: Option<SliceSchedule>,
+    plan: InputSlices,
+    sums: Vec<i32>,
+    byte_count: usize,
+    charged: usize,
+    attempts: usize,
+}
+
+fn evaluate(
+    grid: Grid,
+    norms: &[PlaneNorm],
+    planes: &[Vec<i8>],
+    input: &[u16],
+    rows: usize,
+    proposed: Option<SliceSchedule>,
+    select: bool,
+) -> Contraction {
+    let k = input.len();
+    let (mut schedule, mut charged, mut attempts) = (proposed, 0, 0);
+    loop {
+        let plan = match &schedule {
+            Some(s) => InputSlices::new(grid, norms, input, s.cut, &s.widths).unwrap(),
+            None => InputSlices::diagonals(grid, input).unwrap(),
+        };
+        let (sums, byte_count) = contract(planes, &plan, rows, k);
+        charged += byte_count;
+        attempts += 1;
+        match plan.unverified_outputs(rows, &sums) {
+            Ok(_) => {
+                return Contraction {
+                    schedule,
+                    plan,
+                    sums,
+                    byte_count,
+                    charged,
+                    attempts,
+                }
+            }
+            Err(NativeFpError::EnclosureMismatch | NativeFpError::Overflow)
+                if select && schedule.is_some() =>
+            {
+                schedule = None
+            }
+            Err(err) => panic!("unexpected product failure {err:?}"),
+        }
+    }
+}
+
+fn schedule_header(body: &mut Vec<u8>, schedule: Option<&SliceSchedule>) {
+    if let Some(s) = schedule {
+        body.extend([s.cut, s.widths.len() as u8]);
+        body.extend(&s.widths);
+    } else {
+        body.extend([0, 0]);
+    }
+}
+
+// One full reply for a tile with a previously authenticated input capture.
+// Construct the old diagonals separately after the selected contraction.
+fn reply(
+    slot: usize,
+    offset: usize,
+    rows: usize,
+    grid: Grid,
+    k: usize,
+    weights: &[u16],
+    prefix: &[u16],
+) {
+    let role = if slot == 1 { 0 } else { slot };
+    let inputs = decode(&fs::read(format!("lanes/{role}.u16")).unwrap());
+    assert_eq!(inputs.len(), 1023 * k);
+    assert!(inputs.starts_with(prefix));
+    let widths = fs::read("gen/00/activation-grid-widths.u8").unwrap();
+    assert_eq!(widths.len(), 1023 * 225);
+    let norms = PlaneNorm::from_tile(grid, weights, k).unwrap();
+    let planes = pack(grid, weights);
+    let name = format!("{slot:03}-{offset:06}");
+    let dest = Path::new("diagonal-scope/complete").join(&name);
+    fs::create_dir(&dest).unwrap();
+    println!("group count baseline obpx metadata complete retries charged_products reference_products original_sha512 sliced_sha512 words_sha512");
+    for (g, batch) in inputs.chunks(32 * k).enumerate() {
+        let mut original = Vec::new();
+        let mut sliced = Vec::new();
+        let mut output = Vec::new();
+        let (mut metadata, mut complete, mut retries, mut charged, mut baseline) = (0, 0, 0, 0, 0);
+        for (t, input) in batch.chunks_exact(k).enumerate() {
+            let xg = Grid::from_words(input).unwrap();
+            assert_eq!(usize::from(widths[(g * 32 + t) * 225 + slot]), xg.len());
+            let proposed = SliceSchedule::suggest(grid, &norms, input, rows).unwrap();
+            let c = evaluate(grid, &norms, &planes, input, rows, proposed, true);
+            let actual = c.plan.unverified_outputs(rows, &c.sums).unwrap();
+            let old = InputSlices::diagonals(grid, input).unwrap();
+            let (diag, lanes) = contract(&planes, &old, rows, k);
+            let n = grid.len() + xg.len() - 1;
+            assert_eq!(old.groups().len(), n);
+            let expected = Reference::diagonal_outputs(grid, xg, k, rows, &diag).unwrap();
+            assert_eq!(actual, expected);
+            assert!(packed::write(&mut original, &diag, n, 32 << 20));
+            let start = sliced.len();
+            schedule_header(&mut sliced, c.schedule.as_ref());
+            metadata += sliced.len() - start;
+            assert!(packed::write(
+                &mut sliced,
+                &c.sums,
+                c.plan.groups().len(),
+                32 << 20
+            ));
+            charged += c.charged * rows * k;
+            baseline += lanes * rows * k;
+            complete += usize::from(c.schedule.is_none());
+            retries += c.attempts - 1;
+            output.extend(actual.iter().flat_map(|x| x.to_le_bytes()));
+        }
+        let old = frame(b"OBPC", 3, &original);
+        let new = frame(b"OBPX", 1, &sliced);
+        if g == 0 {
+            assert_eq!(
+                old,
+                fs::read(format!("diagonal-scope/all/{name}.obpr")).unwrap()
+            );
+            assert_eq!(
+                new,
+                fs::read(format!("diagonal-scope/selected/{name}.obpx")).unwrap()
+            );
+        }
+        fs::write(dest.join(format!("{g:02}.obpr")), &old).unwrap();
+        fs::write(dest.join(format!("{g:02}.obpx")), &new).unwrap();
+        println!(
+            "{g} {} {} {} {metadata} {complete} {retries} {charged} {baseline} {} {} {}",
+            batch.len() / k,
+            old.len(),
+            new.len(),
+            hex(&sha512(&old)),
+            hex(&sha512(&new)),
+            hex(&sha512(&output))
+        );
+    }
 }
 
 fn main() {
@@ -112,7 +253,11 @@ fn main() {
     let end = args.next().unwrap().parse::<usize>().unwrap();
     assert!(first < end && end <= 225);
     let source = args.next().unwrap();
-    let select = source == "--select";
+    let full = (source == "--reply").then(|| {
+        assert_eq!(end, first + 1);
+        args.next().unwrap().parse::<usize>().unwrap()
+    });
+    let select = full.is_some() || source == "--select";
     let dest = Path::new(if select {
         "diagonal-scope/selected"
     } else {
@@ -137,7 +282,9 @@ fn main() {
     let layout = fs::read_to_string(base.join("layout")).unwrap();
     let index = fs::read_to_string(base.join("index")).unwrap();
     let mut norm_bytes = Vec::new();
-    println!("slot offset rows k dw baseline claims schedule obpx proof_message byte_products words_sha512 frame_sha512");
+    if full.is_none() {
+        println!("slot offset rows k dw baseline claims schedule obpx proof_message byte_products words_sha512 frame_sha512");
+    }
     for slot in first..end {
         let fields: Vec<_> = layout
             .lines()
@@ -158,6 +305,29 @@ fn main() {
         let grid = Grid::from_words(&weights).unwrap();
         let inputs = decode(&fs::read(base.join(format!("{slot}.u16"))).unwrap());
         assert_eq!(inputs.len(), 32 * k);
+        if let Some(start) = full {
+            let name = format!("{slot:03}-{start:06}.obpr");
+            let line = index
+                .lines()
+                .find(|line| line.split_whitespace().next() == Some(&name))
+                .unwrap();
+            let rows = line
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            reply(
+                slot,
+                start,
+                rows,
+                grid,
+                k,
+                &weights[start * k..(start + rows) * k],
+                &inputs,
+            );
+            return;
+        }
         let mut next = 0;
         for line in index.lines() {
             let fields: Vec<_> = line.split_whitespace().collect();
@@ -207,39 +377,25 @@ fn main() {
                     expected_counts = Some((n(28), n(26)));
                     Some(SliceSchedule { cut, widths })
                 };
-                let (mut schedule, mut charged, mut attempts) = (proposed, 0, 0);
-                let initial = schedule.clone();
-                let (plan, sums, byte_count) = loop {
-                    let plan = match &schedule {
-                        Some(s) => InputSlices::new(grid, &norms, input, s.cut, &s.widths).unwrap(),
-                        None => InputSlices::diagonals(grid, input).unwrap(),
-                    };
-                    let (sums, lanes) = contract(&planes, &plan, rows, k);
-                    charged += lanes;
-                    attempts += 1;
-                    match plan.unverified_outputs(rows, &sums) {
-                        Ok(_) => break (plan, sums, lanes),
-                        Err(NativeFpError::EnclosureMismatch | NativeFpError::Overflow)
-                            if select && schedule.is_some() =>
-                        {
-                            schedule = None
-                        }
-                        Err(err) => panic!("unexpected product failure {err:?}"),
-                    }
-                };
+                let initial = proposed.clone();
+                let Contraction {
+                    schedule,
+                    plan,
+                    sums,
+                    byte_count,
+                    charged,
+                    attempts,
+                } = evaluate(grid, &norms, &planes, input, rows, proposed, select);
                 // Complete the selection and contraction before reading
                 // any coefficient or word from the old diagonal stream.
                 let diag = packed::read(&mut reference, rows, grid.len() + xg.len() - 1).unwrap();
                 let expected = Reference::diagonal_outputs(grid, xg, k, rows, &diag).unwrap();
                 let groups = plan.groups().len();
                 products += charged * rows * k;
-                if let Some(s) = &schedule {
-                    body.extend([s.cut, s.widths.len() as u8]);
-                    body.extend(&s.widths);
-                    metadata += 2 + s.widths.len();
-                } else {
-                    body.extend([0, 0]);
-                    metadata += 2;
+                let start_meta = body.len();
+                schedule_header(&mut body, schedule.as_ref());
+                metadata += body.len() - start_meta;
+                if schedule.is_none() {
                     assert_eq!(sums, diag);
                 }
                 let old = body.len();
@@ -283,7 +439,7 @@ fn main() {
             }
             assert_eq!(reference.remaining(), 0);
             assert_eq!(body.len(), count + metadata);
-            let bytes = frame(b"OBPX", &body);
+            let bytes = frame(b"OBPX", 1, &body);
             fs::write(dest.join(format!("{slot:03}-{start:06}.obpx")), &bytes).unwrap();
             println!(
                 "{slot} {start} {rows} {k} {} {} {count} {metadata} {} {} {products} {} {}",

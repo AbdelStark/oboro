@@ -1,4 +1,5 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
+//! Pass --reply to pair all 32 distinct groups of one frozen request.
 //! Pair the original OBPC and proposed OBPX claims on one public tile.
 //! Build once with proving, once with verifier-only. Read the registration
 //! pins from the registrar's output through the caller, never from proofs.
@@ -38,13 +39,24 @@ struct Fixture {
     slot: usize,
     offset: usize,
     dir: PathBuf,
+    groups: Vec<Group>,
+}
+
+struct Group {
     activations: Vec<Vec<u16>>,
     original: Vec<u8>,
     sliced: Vec<u8>,
     request: [u8; 64],
 }
+
 impl Fixture {
-    fn load(registry: [u8; 64], slot: usize, offset: usize, dir: PathBuf, claims: &Path) -> Self {
+    fn load(
+        registry: [u8; 64],
+        slot: usize,
+        offset: usize,
+        dir: PathBuf,
+        claims: Option<&Path>,
+    ) -> Self {
         let r = ModelRegistry::decode(&fs::read("embedding-archives/prior.bin").unwrap(), registry)
             .unwrap();
         let mut at = 0;
@@ -61,47 +73,77 @@ impl Fixture {
             .clone();
         let src = Path::new("diagonal-scope/all");
         let name = format!("{slot:03}-{offset:06}");
-        let words = decode(&fs::read(src.join(format!("{slot}.u16"))).unwrap());
-        assert_eq!(words.len(), 32 * prior.k);
-        let activations = words
-            .chunks_exact(prior.k)
-            .map(|row| row.to_vec())
-            .collect();
-        let original = fs::read(src.join(format!("{name}.obpr"))).unwrap();
-        let sliced = fs::read(claims.join(format!("{name}.obpx"))).unwrap();
         let mut metadata = b"OBORO-32-public-slice-check-v1".to_vec();
         metadata.extend(registry);
         metadata.extend(sha512(&fs::read("gen/00/request.bin").unwrap()));
         metadata.extend((slot as u32).to_le_bytes());
         metadata.extend((offset as u32).to_le_bytes());
-        let request = sha512(&metadata);
+        let prefix = fs::read(src.join(format!("{slot}.u16"))).unwrap();
+        assert_eq!(prefix.len(), 2 * 32 * prior.k);
+        let inputs = if claims.is_some() {
+            prefix
+        } else {
+            let role = if slot == 1 { 0 } else { slot };
+            let full = fs::read(format!("lanes/{role}.u16")).unwrap();
+            assert_eq!(full.len(), 2 * 1023 * prior.k);
+            assert!(full.starts_with(&prefix));
+            full
+        };
+        let groups = inputs
+            .chunks(2 * 32 * prior.k)
+            .enumerate()
+            .map(|(i, words)| {
+                let activations = words.chunks_exact(2 * prior.k).map(decode).collect();
+                let (original, sliced, request) = if let Some(claims) = claims {
+                    (
+                        src.join(format!("{name}.obpr")),
+                        claims.join(format!("{name}.obpx")),
+                        sha512(&metadata),
+                    )
+                } else {
+                    let root = Path::new("diagonal-scope/complete").join(&name);
+                    let mut binding = metadata.clone();
+                    binding.extend(b"full-reply");
+                    binding.extend((i as u32).to_le_bytes());
+                    (
+                        root.join(format!("{i:02}.obpr")),
+                        root.join(format!("{i:02}.obpx")),
+                        sha512(&binding),
+                    )
+                };
+                Group {
+                    activations,
+                    original: fs::read(original).unwrap(),
+                    sliced: fs::read(sliced).unwrap(),
+                    request,
+                }
+            })
+            .collect();
         Self {
             prior,
             slot,
             offset,
             dir,
-            activations,
-            original,
-            sliced,
-            request,
+            groups,
         }
     }
-    fn context(&self, registry_sha512: [u8; 64]) -> PublicProjectionContext {
-        // Slot and offset of a standalone projection are always zero.
-        // The real location in the prior model belongs in the context.
-        PublicProjectionContext {
-            registry_sha512,
-            source_slot: 0,
-            output_row_offset: 0,
-            request_sha512: self.request,
-        }
-    }
-    fn cohort(&self, context: PublicProjectionContext) -> Cohort<'_> {
-        Cohort {
-            context,
-            activations: &self.activations,
-            frame: &self.sliced,
-        }
+
+    fn cohorts(&self, registry_sha512: [u8; 64]) -> Vec<Cohort<'_>> {
+        // The standalone location is zero. The prior slot, offset and
+        // group index are bound into each request digest above.
+        self.groups
+            .iter()
+            .map(|g| Cohort {
+                context: PublicProjectionContext {
+                    registry_sha512,
+                    source_slot: 0,
+                    output_row_offset: 0,
+                    request_sha512: g.request,
+                },
+                activations: &g.activations,
+                frame: &g.sliced,
+            })
+            .collect()
     }
 }
 
@@ -178,19 +220,25 @@ fn issue(x: &Fixture) {
         hex(&id),
         hex(&catalog_pin)
     );
-    let ctx = x.context(id);
-    let diagonals = a
-        .read_cohort_claims(&x.activations, &x.original, &limits)
-        .unwrap();
-    let (frame, digest) = a.claims_frame(&x.activations, &diagonals, &limits).unwrap();
-    assert_eq!(frame, x.original);
+    let groups = x.cohorts(id);
+    let mut contexts = Vec::new();
+    let mut digests = Vec::new();
+    for (g, c) in x.groups.iter().zip(&groups) {
+        let diagonals = a
+            .read_cohort_claims(c.activations, &g.original, &limits)
+            .unwrap();
+        let (frame, digest) = a.claims_frame(c.activations, &diagonals, &limits).unwrap();
+        assert_eq!(frame, g.original);
+        digests.push(digest);
+        contexts.push((c.context, c.activations));
+    }
     let mut fresh = || sample_salt_levels(&mut rng, a.levels[1..].iter().map(count)).unwrap();
     let salts = fresh();
     let start = Instant::now();
     let old = a
         .prove_session_opening_from(
-            &[(ctx, &x.activations)],
-            &[digest],
+            &contexts,
+            &digests,
             1,
             &backend,
             &src.packed,
@@ -205,7 +253,7 @@ fn issue(x: &Fixture) {
     let salts = fresh();
     let start = Instant::now();
     let new = t
-        .prove_opening(&[&[x.cohort(ctx)]], &backend, &src, salts, &limits)
+        .prove_opening(&[&groups], &backend, &src, salts, &limits)
         .unwrap();
     let new_us = start.elapsed().as_micros();
     fs::write(x.dir.join("original.obpo"), &old).unwrap();
@@ -214,8 +262,8 @@ fn issue(x: &Fixture) {
         "issued {} {} {} {} {} {} {} {} {old_us} {new_us}",
         x.slot,
         x.offset,
-        x.original.len(),
-        x.sliced.len(),
+        x.groups.iter().map(|g| g.original.len()).sum::<usize>(),
+        x.groups.iter().map(|g| g.sliced.len()).sum::<usize>(),
         old.len(),
         new.len(),
         hex(&sha512(&old)),
@@ -236,24 +284,32 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
     assert_eq!(expected.encode(&limits).unwrap(), descriptor);
     let catalog = fs::read(x.dir.join("norms.obnx")).unwrap();
     let tile = RegisteredTile::single(&a, &catalog_pin, &catalog, &limits).unwrap();
-    let ctx = x.context(id);
     let old = fs::read(x.dir.join("original.obpo")).unwrap();
     let new = fs::read(x.dir.join("sliced.obxo")).unwrap();
     let start = Instant::now();
-    let diagonals = a
-        .read_cohort_claims(&x.activations, &x.original, &limits)
-        .unwrap();
-    let original = [ReplyClaims {
-        context: ctx,
-        activations: &x.activations,
-        diagonals: &diagonals,
-    }];
+    let sliced = x.cohorts(id);
+    let diagonals: Vec<_> = x
+        .groups
+        .iter()
+        .map(|g| {
+            a.read_cohort_claims(&g.activations, &g.original, &limits)
+                .unwrap()
+        })
+        .collect();
+    let original: Vec<_> = sliced
+        .iter()
+        .zip(&diagonals)
+        .map(|(c, diag)| ReplyClaims {
+            context: c.context,
+            activations: c.activations,
+            diagonals: diag,
+        })
+        .collect();
     let direct = a
         .verify_session_opening(&original, 1, &old, &limits)
         .unwrap();
     let old_us = start.elapsed().as_micros();
     let start = Instant::now();
-    let sliced = [x.cohort(ctx)];
     let actual = tile.verify_opening(&[&sliced], &new, &limits).unwrap();
     let new_us = start.elapsed().as_micros();
     assert_eq!(actual, [direct]);
@@ -264,7 +320,10 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
         .flatten()
         .flat_map(|x| x.to_le_bytes())
         .collect();
-    assert_eq!(result.len(), 64 * a.rows);
+    assert_eq!(
+        result.len(),
+        2 * a.rows * if sliced.len() == 1 { 32 } else { 1023 }
+    );
     let reject = |p: &[u8]| assert!(tile.verify_opening(&[&sliced], p, &limits).is_err());
     reject(&old);
     assert!(a
@@ -275,22 +334,29 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
         bad[at] ^= 1;
         reject(&bad);
     }
-    let mut bad = x.sliced.clone();
-    let last = bad.last_mut().unwrap();
-    *last ^= 1;
-    let changed = [Cohort {
-        context: ctx,
-        activations: &x.activations,
-        frame: &bad,
-    }];
+    let mut changed = x.cohorts(id);
+    let last = changed.last_mut().unwrap();
+    let mut altered = last.frame.to_vec();
+    *altered.last_mut().unwrap() ^= 1;
+    last.frame = &altered;
     assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
-    let mut other = ctx;
-    other.request_sha512[0] ^= 1;
-    assert!(tile
-        .verify_opening(&[&[x.cohort(other)]], &new, &limits)
-        .is_err());
+    let mut changed = x.cohorts(id);
+    changed.last_mut().unwrap().context.request_sha512[0] ^= 1;
+    assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
+    let mut rejected = 6;
+    if sliced.len() > 1 {
+        assert_eq!(sliced.len(), 32);
+        assert_eq!(sliced[31].activations.len(), 31);
+        let mut swapped = x.cohorts(id);
+        swapped.swap(0, 30);
+        assert!(tile.verify_opening(&[&swapped], &new, &limits).is_err());
+        assert!(tile
+            .verify_opening(&[&sliced[..16], &sliced[16..]], &new, &limits)
+            .is_err());
+        rejected += 2;
+    }
     println!(
-        "verified {} {} {} {} {old_us} {new_us} 6",
+        "verified {} {} {} {} {old_us} {new_us} {rejected}",
         x.slot,
         x.offset,
         result.len() / 2,
@@ -301,8 +367,11 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
 fn main() {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     let (claims, args) = match argv.split_first() {
-        Some((flag, rest)) if flag == "--selected" => (Path::new("diagonal-scope/selected"), rest),
-        _ => (Path::new("diagonal-scope/replay"), argv.as_slice()),
+        Some((flag, rest)) if flag == "--selected" => {
+            (Some(Path::new("diagonal-scope/selected")), rest)
+        }
+        Some((flag, rest)) if flag == "--reply" => (None, rest),
+        _ => (Some(Path::new("diagonal-scope/replay")), argv.as_slice()),
     };
     assert_eq!(args.len(),if cfg!(feature="proving"){4}else{6},
         "expected prior registry SHA-512, slot, offset, fresh directory and (receiver only) independently pinned OBPA and OBNX hashes");
