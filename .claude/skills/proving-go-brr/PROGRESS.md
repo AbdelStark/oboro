@@ -2665,3 +2665,84 @@ in 11.43 s for slices and 6.16 s for diagonals. Sliced proving
 also checks the frame contents while the original opening can
 start from digests. Leave session issuance unchanged. Measure
 and reduce the repeated factor checks before any rollout.
+
+### 2026-12-13 · Authenticate every input-slice bound before issuance
+
+Job 2095 used the same process to register and issue each standalone
+tile. A receiver must know the bound on each discarded term before
+it accepts an opening. A registry digest alone cannot authenticate
+a new list of bounds supplied with a proof.
+
+Move this check off the request path. Derive a single OBNX from a
+previously authenticated registry and the complete physical projection
+tensors, in a process with no request input. Check every raw SHA-512
+digest and rederive the digit grid over all rows before splitting
+a tensor. Keep the existing definition of trusted, salted registration.
+Do not add a new wire version.
+
+Predict 225 tensor reads, 336 tiles and 1,947 plane triples for
+17,603 bytes, byte-identical to the earlier offline catalog for
+the same registry. Recompute the triples independently using exact
+integer units of 2^-133. Check that the last tensor cannot change
+without preventing publication. Test the same method with fresh
+registration, a separate issuer and a verifier with no weight access.
+
+The maximum direct CO-9 gain from this change is 1.00×. Registration
+is outside the prove clock. This is a prerequisite for testing whether
+a smaller public receipt can outweigh its extra computation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the public bound at every registered tile
+
+The Rust registrar reproduced all 17,603 bytes under the earlier
+pin. A second implementation reduced the physical BF16 magnitudes
+to integer units of 2^-133, found the shared occupied bits and
+split each row into unsigned radix-128 digits. All 1,947 triples
+agreed. A changed final vocabulary weight prevented publication.
+NC30.20 demonstrates why the trusted catalog matters. With an
+invented zero bound the retained products open correctly but the
+first output changes from 1 + 1/128 to 1.
+
+Exercise fresh salts as well. On the CPU, check a 32-position
+prefix at every authenticated slot and row offset. Predict 336
+opening pairs, 48,144,384 words and 2,688 rejections. Then compare
+the existing eight full-length tile traces under CPU and H100
+registration. Require identical words, distinct roots, all 95
+fallbacks per run, rejection of a wrong root, understated catalog,
+crossed pins, catalog replay and altered private salt. Distribute
+only the public artifacts to the verifier. These checks cover
+standalone public projections and carry no session timing credit.
+
+### 2026-12-13 · Check the catalog under three registrations
+
+| Public enrollment | Positions per tile | Tile pairs | BF16 words | Rejected receipt changes |
+| --- | ---: | ---: | ---: | ---: |
+| [ARM prefixes](../../../docs/measurements/obpc-input-slices-enrollment-cpu.json) | 32 | 336 | 48,144,384 | 2,688 |
+| ARM full traces | 1,023 | 8 | 31,688,448 | 80 |
+| [H100 job 2104](../../../docs/measurements/obpc-input-slices-enrollment-h100-2104.json) | 1,023 | 8 | 31,688,448 | 80 |
+| Replay of 2104 on ARM | 1,023 | 8 | 31,688,448 | 80 |
+
+All predicted counts held. The original, freshly enrolled ARM
+and H100-host registries had 1,008 distinct projection roots.
+All 1,947 triples were identical. The two fresh registrations
+had different complete catalog pins. The ARM verifier rejected
+all eight H100-host pairs at the diagonal check under the
+alternate registration. In a separate test the receiver kept
+a valid diagonal proof fixed and rejected all 16 substitutions
+of just the sliced proof across the two registrations.
+Each issuer also rejected one changed salt file. Each receiver
+rejected five changes to registry or catalog inputs.
+
+Job 2104 spent 85.65 s registering the sources and 104.24 s
+enrolling the bounds separately on the CPU. The 313 calls to
+the byte backend took 2.33 s inside 9.99 s of sliced issuance.
+All 95 retries matched. Sliced claims plus openings took
+327,983,015 bytes against 494,437,750 for full diagonals.
+This is one trial on eight tiles with public inputs. The session
+scoreboard and security budget stay unchanged.
+
+The extra scan costs more than the original registration. It
+runs once per model. The first request-side decision remains
+whether to avoid checking a frame twice when opening it. Keep
+the catalog loader out of the default session until that cost
+and the noninteractive analysis are understood.

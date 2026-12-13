@@ -6,7 +6,7 @@ use oboro::public_bf16_projection::{
     PublicProjectionContext,
 };
 
-fn tile(f: &Fixture) -> RegisteredTile<'_> {
+fn catalog(f: &Fixture) -> Vec<u8> {
     let limits = WireLimits::default();
     let a = &f.registry.anchor;
     let registry = sha512(&a.encode(&limits).unwrap());
@@ -18,7 +18,18 @@ fn tile(f: &Fixture) -> RegisteredTile<'_> {
         cat.extend(n.one.to_le_bytes());
         cat.extend(n.squared.to_le_bytes());
     }
-    RegisteredTile::single(a, &sha512(&cat), &cat, &limits).unwrap()
+    cat
+}
+
+fn tile(f: &Fixture) -> RegisteredTile<'_> {
+    let cat = catalog(f);
+    RegisteredTile::single(
+        &f.registry.anchor,
+        &sha512(&cat),
+        &cat,
+        &WireLimits::default(),
+    )
+    .unwrap()
 }
 
 fn inputs(f: &Fixture) -> Vec<Vec<Vec<u16>>> {
@@ -875,4 +886,43 @@ pub(crate) fn forged_final_retry() {
     );
     let bad = cohorts(&f, &tile, &x, &forged);
     assert!(tile.verify_opening(&[&bad], &proof, &limits).is_err());
+}
+
+pub(crate) fn forged_norm_pin() {
+    let f = fixture(2);
+    let genuine = tile(&f);
+    let limits = WireLimits::default();
+    let mut fake = catalog(&f);
+    // Plane zero has one unit. With cut 1 the two active inputs round
+    // to zero on that plane, so all retained products are genuine.
+    assert_eq!(&fake[80..89], &[1, 1, 0, 0, 0, 1, 0, 0, 0]);
+    fake[80..89].fill(0);
+    let a = &f.registry.anchor;
+    assert!(RegisteredTile::single(a, &genuine.catalog_pin(), &fake, &limits).is_err());
+
+    // Accepting an issuer's own pin would make an authentic opening
+    // certify 1 instead of the exact 1 + 1/128 on the first row.
+    let untrusted = RegisteredTile::single(a, &sha512(&fake), &fake, &limits).unwrap();
+    let x = vec![vec![vec![0x3f80, 0x3f80, 0, 0, 0, 0, 0]]];
+    let row = [0x3c00, 0x3f80, 0x3f80, 0x3f80, 0x3f80, 0x3f80, 0x3f80];
+    assert_eq!(bf16_dot(&row, &x[0][0]).unwrap().bits, 0x3f81);
+    let frames = frames(
+        &untrusted,
+        &x,
+        &[Report {
+            cut: 1,
+            widths: vec![8],
+            claims: vec![64, 128, 128, 128, 128],
+        }],
+    );
+    let c = cohorts(&f, &untrusted, &x, &frames);
+    let proof = untrusted
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    let forged = untrusted.verify_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(forged[0][0][0][0], 0x3f80);
+    assert!(genuine
+        .unverified_outputs(&x[0], &frames[0], &limits)
+        .is_err());
+    assert!(genuine.verify_opening(&[&c], &proof, &limits).is_err());
 }

@@ -16,6 +16,11 @@ mod issuer;
 #[cfg(feature = "proving")]
 pub use issuer::{CohortInputs, IssuedClaims, SliceIssuer};
 
+#[cfg(feature = "proving")]
+mod registration;
+#[cfg(feature = "proving")]
+pub use registration::enroll_catalog;
+
 mod opening;
 pub use opening::{Cohort, TileOutputs};
 
