@@ -281,3 +281,68 @@ See [RFC 0022](../rfcs/RFC-0022-grouped-public-diagonals.md)
 for arithmetic and memory bounds. These are isolated public
 projection costs. The five-request session still uses complete
 diagonals.
+
+## Choosing sums for smaller groups of rows
+
+[Counting bytes on the CPU](obpc-grouped-blocks-cpu.json) gave
+**6.93%** less claim data on the eight full traces when the
+greedy choice could change every 256 rows. For the first 32
+positions of all 336 tiles the saving was **6.95%**. Both
+missed the 10% prediction. These samples overlap.
+
+| Rows sharing a schedule | 336 tiles × 32 positions (B) | 8 tiles × 1,023 positions (B) |
+| --- | ---: | ---: |
+| Complete diagonals | 612,944,170 | 443,289,010 |
+| Whole tile | 449,379,348 | 315,107,049 |
+| 256 | 418,155,710 | 293,260,118 |
+| 128 | 409,283,400 | 284,549,065 |
+| 64 | 400,006,238 | 275,287,044 |
+| 32 | 391,119,080 | 267,103,542 |
+
+The [diagnostic](../../scripts/brr/price-grouped-blocks.rs)
+also split the original grouped sums at the same boundaries.
+At 256 rows, the codec's native block size, that changed zero
+value bytes on every tile. Only the repeated two-byte masks
+cost extra. At 32 rows on the eight full traces, shorter runs
+cost 4,315,809 value bytes and repeated masks cost 1,964,160
+bytes. Choosing sums locally then saved 54,283,476 bytes
+against that control, for a net saving of 48,003,507 bytes
+(15.23%) against a single schedule per position.
+
+Every candidate includes one 16-byte header per cohort and
+round-trips the sums and the exact BF16 words. Only the
+whole-tile grouped control reproduces an existing OBDC frame.
+The current opening factors a common challenge vector across
+rows. Different schedules within one position break that
+factorization. The estimates exclude the cost of proving
+these sums. They establish neither a smaller receipt nor a
+faster session.
+
+To reproduce the table, run this POSIX shell in the repository
+with `FIXTURES` set to the trusted public trace directory and
+`MODEL_PIN` and `NORM_PIN` set to the independent registry and
+catalog digests recorded in the JSON. The full trace for slot
+1 shares slot 0's activation file. The output lists one line per
+tile and sample. Sum the original, whole and bN columns by the
+number of positions. For fixedN subtract whole and the extra
+mask bytes to isolate the change in packed value bytes.
+
+```sh
+set -eu
+umask 077
+CARGO_TARGET_DIR=$(mktemp -d /tmp/oboro-blocks.XXXXXXXX)
+export CARGO_TARGET_DIR
+cargo build --offline --locked --release --no-default-features --features oboro/verifier-only -p oboro -p oboro-ir -p oboro-core
+lib="$CARGO_TARGET_DIR/release"
+set --
+for p in "$lib"/deps "$lib"/build/*/*/out; do
+    if test -d "$p"; then
+        set -- "$@" -L "dependency=$p"
+    fi
+done
+rustc --edition 2021 -O -C overflow-checks=yes -D warnings "$@" \
+    --extern oboro="$lib/liboboro.rlib" --extern oboro_core="$lib/liboboro_core.rlib" \
+    --extern oboro_ir="$lib/liboboro_ir.rlib" scripts/brr/price-grouped-blocks.rs -o "$CARGO_TARGET_DIR/price"
+cd "$FIXTURES"
+"$CARGO_TARGET_DIR/price" "$MODEL_PIN" "$NORM_PIN"
+```

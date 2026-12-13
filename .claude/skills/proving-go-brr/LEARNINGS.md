@@ -963,3 +963,9 @@ avoid rederiving its signed inputs during the opening.
   still took 2.30× as long. Parallelism on a single tile does
   not predict throughput across 33 concurrent ranges. Keep
   NC31.7 across reply boundaries and compare both call orders.
+
+At 256 rows the packed integer codec already restarts. Splitting
+the whole-tile grouped sums there adds only the repeated masks.
+Smaller blocks also change the widths chosen by the codec. Hold
+the sums fixed and split at identical boundaries before attributing
+any byte delta to the grouping rule (260e918).

@@ -3409,3 +3409,11 @@ packed data and repeating the original mask. Predict zero
 change in packed value bytes at 256 rows, the codec's native
 boundary. Changes at smaller sizes will separate packing and
 mask overhead from the benefit of local schedule selection.
+
+| 2026-12-13 | Public grouped claim bytes, CPU, 260e918 | 256-row schedules saved 6.95% on 336 prefixes and 6.93% on eight full traces | Both missed 10%. Fixed masks changed zero packed value bytes at 256 on all 344 entries. [Counts and controls](../../../docs/measurements/obpc-grouped-blocks-cpu.json). |
+
+The fixed-sum control attributes the saving at 256 rows to
+local choices. Even the 32-row case saves only
+15.23% on the eight full traces before paying for a new opening.
+Keep the working factorization and look for ways to avoid
+transmitting the individual sums.
