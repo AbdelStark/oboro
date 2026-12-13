@@ -753,3 +753,20 @@ arguments and results by 75.90%. Peak argument and result bytes
 in one call more than doubled. Budget for that peak in addition
 to the public factors and any backend scratch. Keep each frame's
 restored and transmitted byte limits independent of its neighbors.
+
+### 2026-12-13 · Cache candidate digits without narrowing the carry
+
+Across the eight tiles the two most common widths, 16 and 12,
+account for 24,113 of 29,137 proposed groups. Probing those
+first shortens the search. Low 16 bits suffice to evaluate a
+candidate. An all-zero low word does not mean the quotient is
+zero. Keep every significant high bit through the carry. The
+squared residual must scale by twice the shift before taking
+the integer square root. Mutating each of these rules broke the
+independent reference or NC30_18.
+
+In the release comparison the 8,184 selected plans now take
+1.13 s to construct, close to the 1.26 s to choose schedules.
+Factor construction has become a substantial fraction of this
+particular probe. Its cost still excludes products, checking
+the output endpoints, writing frames and opening the source.

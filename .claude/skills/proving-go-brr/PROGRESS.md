@@ -2502,3 +2502,58 @@ repeat exactly, but the timing spread warrants a paired device
 test. Each wider call still sends the same data lanes and
 returns the same per-lane products apart from fewer correction
 lanes. Measure those bytes separately before fusing anything.
+
+### 2026-12-13 · Check the selector on all 8,184 proposals
+
+| Rust overflow checks | Selection A → B | Build factors A → B | Combined A → B |
+| --- | ---: | ---: | ---: |
+| On | 16.929 → 2.150 s | 1.985 → 1.965 s | 18.902 → 4.113 s |
+| Off | 8.398 → 1.261 s | 1.132 → 1.129 s | 9.533 → 2.388 s |
+
+[Four passes per arm](../../../docs/measurements/obpc-input-slices-schedule-cpu.json)
+gave 87.30% and 84.99% less median selection time. With factor
+construction included the reductions were 78.24% and 74.95%,
+above the 35% target. Each pass matched the SHA-512 digest of
+the ordered proposals on every tile, including all 29,137 widths.
+The probe stops before products and retry decisions.
+
+A fresh reissue matched all 256 frames byte for byte with the
+same 95 retries. Independent verification matched 31,688,448
+words and rejected 64 alterations. A separate verifier without
+the model also rechecked 352 previous proof pairs and rejected
+2,128 alterations. These are CPU checks on public data. The
+session writer and receiver do not use this experiment.
+
+### 2026-12-13 · Avoid reconstructing accepted plans in the issuer
+
+The checked CPU reissue took 152.57 s inside issuance calls.
+The byte backend accounted for 138.42 s of that. The rest
+included proposing, constructing, testing and encoding each
+plan. Eliminating all of those steps would save just 9.28% on
+that CPU path. The balance can change on an accelerator.
+
+Once the issuer accepts the exact BF16 endpoints, it reconstructs
+the same plan and checks the same endpoints again to encode the
+frame. Reuse that decision inside the issuer. Keep the public
+encoder and independent receiver checks, both byte limits, and
+the schedule and integer claims unchanged. Recheck a compressed
+frame which fits in transit but exceeds the restored limit by
+one byte when the last retry is included.
+
+Compare three H100 conditions using the same eight tiles and one
+request. A and B run the existing issuer with one and eight
+cohorts. C uses eight with the repeated validation removed.
+Run ABCCBA. Predict the same 83.09% fewer logical weight bytes
+and at least 40% less time inside byte backend calls for B versus
+A. Predict at least 10% less time outside those calls for C
+versus B. Each condition must reproduce all 256 selected frames,
+all 31,688,448 words and the 95 retries. Require fresh original
+and sliced openings, the full rejection suite and all eight
+altered proofs per tile.
+
+This experiment times public issuance only. It cannot establish
+a session gain, a change to the protocol or coverage of private
+data. The selected issuer would still return 2.80 GB of i32
+results here. Compare their cost with host work before choosing
+the next phase to remove.
+DerivedRoofline, measured_hardware_claims_permitted=false.
