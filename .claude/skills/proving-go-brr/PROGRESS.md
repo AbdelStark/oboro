@@ -2924,3 +2924,32 @@ A/B/B/A run, including re-encoding and CUDA setup. Check RSS,
 all frames and BF16 words, fresh openings, verifier-only
 replay and tamper rejection. This is a standalone RFC 0021
 experiment. No session or confidential performance credit.
+
+### 2026-12-13 · Compare the two issuers from the same inputs
+
+The streamed comparison at 784d3d1 still opens previously
+recorded diagonals. It times issuing fresh slices. That
+asymmetry leaves the most important question open. Can the
+bytes saved by the alternative pay for its extra computation?
+
+On eight complete request-00 traces, the earlier paired proofs
+occupied about 494 MB and 328 MB. At an illustrative 1 GB/s,
+eliminating all written bytes would save 0.494 s if every
+write were on the critical path. The smaller archive would
+save about 0.166 s, or at most 2.49 CPU-seconds of new work
+at ideal 15-way scaling. These are DerivedRoofline scenarios
+with measured_hardware_claims_permitted=false. They neither
+establish an I/O rate nor predict a session timing.
+
+Measure both claim paths on the same fresh registration.
+Use the session's contraction and device packing code for
+diagonals. Include raw retry and hashing. Supply the same
+public inputs and expected output words to both paths, keep
+the panel sizes equal, compare the emitted bytes with the
+original fixtures and open both with fresh salts. Reverse
+the call order. Predict the slice issuer will take at least
+twice the diagonal issuer's time and save at least 30% on
+frames plus openings. Account for the opening clocks separately
+and report both sums. Check malformed panel boundaries,
+all 256 pairs of frames, all 31,688,448 outputs and the
+independent receivers. No change to session acceptance.
