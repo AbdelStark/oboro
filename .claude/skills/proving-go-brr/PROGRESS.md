@@ -2665,3 +2665,29 @@ in 11.43 s for slices and 6.16 s for diagonals. Sliced proving
 also checks the frame contents while the original opening can
 start from digests. Leave session issuance unchanged. Measure
 and reduce the repeated factor checks before any rollout.
+
+### 2026-12-13 · Fold authenticated public cohorts with four CPU workers
+
+On the eight tiles of job 2104, sliced verification took 11.425 s
+against 6.196 s for complete diagonals. A diagnostic on the M4
+replayed the earlier 2095 trial 2 three times. The per-trial
+means were 567 ms absorbing inputs and proofs, 360 ms rechecking
+frames, 1,064 ms computing factors, 284 ms unpacking, 314 ms checking
+outputs, 221 ms folding rows and 1,335 ms accumulating the factors.
+The last six costs were about 76% of 4,678 ms. At most 4.25× if
+free, about 2.34× with four ideal workers. No direct CO-9 credit.
+
+Try the existing parallel-reply option on those six operations.
+The caller owns one transcript and derives one ordered sequence
+of coefficients after absorbing every frame. Workers receive only
+the preassigned coefficients. Bound the scratch to at most four
+sets of signed accumulators and combine in the original order.
+Keep the serial path for a single cohort and for default builds.
+
+Predict at least 30% less time to verify the eight existing proof
+pairs' sliced halves on the same host. Compare with the serial build
+under matched compiler flags and interleaved repetitions. Require
+the same output words and the same proof bytes for fixed salts.
+Construct a cancellation that would pass if a worker restarted its
+position coefficients. Do not infer a full-session improvement.
+DerivedRoofline, measured_hardware_claims_permitted=false.
