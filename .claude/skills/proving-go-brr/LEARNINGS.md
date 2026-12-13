@@ -476,3 +476,12 @@ Rice accounts for 93.08% of the payload by bytes. Three quarters
 of those Rice blocks have no escapes. Grouping fixed-width writes
 and these stop bits is lossless. The same-executable repeat is
 useful when the unchanged decoder moves in split-binary trials.
+
+### 2026-12-13 · Treat the packing counters as a group
+
+The median time spent preparing digits and encoding claims fell
+from 81.61 to 59.83 CPU-s per reply in H100 job 2062. Moving
+parts of that work into the device path can change which timer
+covers it. Include device sums and the copy in the comparison.
+The four counters together fell from 113.19 to 92.45 CPU-s per
+reply. Concurrent workers keep that sum distinct from wall time.

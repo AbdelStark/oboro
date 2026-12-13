@@ -6,7 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
-| OBPC v3, ten lanes | **22.78** at 99,633,070,080 bytes for five replies | 6.46 time, 1.59 size | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, ten lanes | **22.37** median with grouped host packing, 99.63 GB for five replies | 6.58 time, 1.59 size | [2062, arms 1 and 6](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -1458,3 +1458,24 @@ and issuance alone varied by 3.61 s, from 11.12 s to 7.51 s.
 Keep the second pair in reverse order before making any claim
 about elapsed time. The device packing experiments occupy the
 middle four sessions of the allocation.
+
+### 2026-12-13 · Check the second host packing pair in reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+
+Each row is the median of two [full sessions](../../../docs/measurements/llama31-8b-h100-public-session.md#packing-costs-across-paired-runs).
+With grouped packing the digit preparation counter fell 60.21%
+and encoding fell 14.07%. All timed issuer CPU counters fell
+11.37%, close to the 12.15% estimate. Every position, reply
+token and claim digest matched, 336 openings were fresh per
+arm, and each receiver rejected seven mutations.
+
+The whole prove clock fell by 2.04 s and 3.06 s in the two
+comparisons. The median fell by 2.23%, below the 3% forecast.
+Preparation alone ranged from 7.51 to 12.79 s. The data support
+lower CPU work on both runs. Two observations per revision do
+not resolve the effect on elapsed time. Keep preparation and
+durability on the clock for the next comparisons.
