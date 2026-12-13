@@ -383,3 +383,35 @@ fn compact_recursive_body_omits_l0_padding_packs_31bit_and_enforces_guards() {
         }))
     ));
 }
+
+#[test]
+fn compact_preflight_excludes_the_restored_bitmap() {
+    let levels = [
+        LigeritoLevelSpec {
+            level: 0,
+            log_rows: 1,
+            log_cols: 2,
+            blowup_bits: 22,
+            q_queries: 700,
+            cap_depth: 0,
+        },
+        LigeritoLevelSpec {
+            level: 1,
+            log_rows: 1,
+            log_cols: 1,
+            blowup_bits: 1,
+            q_queries: 1800,
+            cap_depth: 2,
+        },
+    ];
+    // Even 700 disjoint paths plus the tail fit. The absent bitmap alone
+    // would cost 2 MiB. Replay checks its expansion against the caller cap.
+    let wire = WireLimits {
+        max_obp_bytes: 700 * (24 * 64 + 64 + 8) + 2048,
+        ..WireLimits::default()
+    };
+    let ids = [21, 22];
+    let kind = SourceKind::M31;
+    validate_recursive_geometry_compact::<Ext16M31>(&levels, &ids, kind, None, &wire).unwrap();
+    assert!(validate_recursive_geometry::<Ext16M31>(&levels, &ids, kind, &wire).is_err());
+}

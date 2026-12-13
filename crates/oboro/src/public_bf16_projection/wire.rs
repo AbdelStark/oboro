@@ -40,6 +40,21 @@ pub(super) fn check_size(size: usize, cap: usize) -> Result<(), WireError> {
     Ok(())
 }
 
+/// For a checked frame, only transmitted bytes count toward the minimum
+/// body extent. Each restored Q44 segment must fit after the frame overhead.
+pub(super) fn compact_budgets(
+    limits: &WireLimits,
+    cap: usize,
+    frame: &[u8],
+    body: &[u8],
+) -> (WireLimits, WireLimits) {
+    let mut wire = *limits;
+    wire.max_obp_bytes = body.len();
+    let mut restored = *limits;
+    restored.max_obp_bytes = cap - (frame.len() - body.len());
+    (wire, restored)
+}
+
 pub(super) fn begin_frame(
     magic: [u8; 4],
     version: u8,

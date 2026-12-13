@@ -3655,12 +3655,11 @@ pub fn verify_stage_b_swiglu_product_v2(
         tail_levels: &dec.tail_levels,
         tail_source_ids: &dec.tail_source_ids,
     };
-    let nested = WireLimits {
-        max_obp_bytes: dec.batched_pcs_body.len(),
-        ..*limits
-    };
-    validate_batched_recursive_geometry_compact::<F>(&batched_claim, &nested)?;
-    batched_claim.verify_encoded_compact(&mut tr, dec.batched_pcs_body, &nested)?;
+    let body = dec.batched_pcs_body;
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let (wire, restored) = super::wire::compact_budgets(limits, cap, &receipt.obrp, body);
+    validate_batched_recursive_geometry_compact::<F>(&batched_claim, &wire)?;
+    batched_claim.verify_encoded_compact(&mut tr, body, &restored)?;
 
     Ok(StageBVerifiedCommitment {
         wit_root: dec.wit_root_z,

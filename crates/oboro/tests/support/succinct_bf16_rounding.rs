@@ -2053,6 +2053,18 @@ mod end_to_end_nc {
         let (r, p) = split_windowed_opening(&archive, &limits).unwrap();
         assert_eq!((r, p), (obrs.as_slice(), obpo.as_slice()));
         let budget = verify(&anchor, &pinned, r, p).unwrap();
+        let exact = WireLimits {
+            max_obp_bytes: archive.len(),
+            ..limits
+        };
+        let at_limit = anchor
+            .verify_windowed_session_tile(&pinned, 2, r, p, &exact)
+            .unwrap();
+        assert_eq!(at_limit.windows(), budget.windows());
+        assert_eq!(
+            at_limit.interactive_bits().to_bits(),
+            budget.interactive_bits().to_bits()
+        );
         // NC-28: the original tail is still bound, even though its
         // replacement derives solely from the validated first level.
         let mut changed = anchor.clone();
