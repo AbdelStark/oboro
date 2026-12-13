@@ -5,8 +5,10 @@
 | | GPU-s/reply | x vs H100 baseline | Source |
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
-| Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| OBPC v3, ten lanes | **21.91** median with device packing, 99.63 GB for five replies | 6.72 time, 1.59 size | [2062, arms 2 and 5](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
+| Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -68,24 +70,21 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-### 2026-12-12 · Windowed public BF16 checkpoint
+### 2026-12-12 · Windowed BF16 session on h100-sxm-1
 
-- Job 2042 arm 0 on h100-sxm-1 verified the 10× size milestone.
-  All 161 archives total **15,008,491,520 bytes**. The limit was
-  15,845,739,520 bytes for five replies. Registration took
-  88.91 s outside the prove clock. This is the
-  public BF16 statement. It does not attest confidential inference.
-- The 10× time milestone remains open. Commit 41e1b79 used one
-  windowed lane and took **592.92 GPU-s per reply**. The 10× and
-  100× thresholds are 14.725 and 1.4725. Keep the published-diagonal
-  control and the opt-in OBRY v2, OBRS v6 and OBPO v3 arm separate.
-- Compare six and eleven windowed lanes after integrating the issuer
-  and generator changes. Rebuild the pinned release with
-  `scripts/brr/job.sh` and
-  `ARMS='--windowed --lanes 6;--windowed --lanes 11'`. Check
-  every claim against the [slot 1 digest](../../../docs/measurements/obry-v2-slot-one-reference.json).
-  Require fresh openings, all five token and full-vocabulary checks,
-  independent replay and every rejection before scoring.
+Job 2060 at 410c536 completed all gates for six and eleven lanes.
+Both five-reply receipts fit below 15,845,739,520 B, one tenth of
+the original release. See [measurements and commands](../../../docs/measurements/llama31-8b-h100-public-session.md).
+The 10× and 100× time targets remain 14.725 and 1.4725 GPU-s per
+reply. These are public proofs. The confidential entry points stay
+closed.
+
+The repaired OBPC reader passed its fresh five-reply check on
+h100-sxm-1. Compare packing changes to arm 0 of job 2062 at ten
+lanes. Re-run the control in reverse order. Keep the 53,760-frame
+pin, all positions, receiver acceptance and all rejection gates on
+each run. Keep both proof formats separate in the results.
+
 - For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
   with the pinned shards, frozen slot and fresh external scratch.
@@ -95,8 +94,8 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 **Offline CPU-surrogate swarm Rounds 1 and 2 complete (2026-12-11, `main` `8700be5`, 46 merged PRs: #243–#276 and #278–#289). Resume on GPU node here.**
 
 - **State.**
-  - Best gated GPU rung remains **27.65 GPU-s per reply, 5.33x** (job 10277, commit `970dc15`, iteration 14, rung 5x).
-  - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. No GPU node is currently available for end-to-end hardware rungs.
+  - At that handoff, the fastest verified run was **27.65 GPU-s per reply, 5.33x** (job 10277, arm 0 at `dff955c`, iteration 14, rung 5x).
+  - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. The later December 12 runs use `h100-sxm-1`.
   - All offline CPU-surrogate measurements are archived in `docs/measurements/swarm-final-cpu-surrogate.json` (Round 1, `8504887`), `docs/measurements/swarm-round2-cpu-surrogate.json` and `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md` (Round 2, `8700be5`). All are `evidence_class: "cpu_host_surrogate"`, `measured_hardware_claims_permitted: false`, `git_dirty: false`.
   - Live counts on `8700be5`: `negative_controls.rs` **155** default / **101** `verifier-only` (`nc1..nc25_3`, all pass); `crates/oboro-cuda-sys` `ptxas::ENTRIES` **38/38**; `formal/finite_checks` **10** tests and `formal/` registry **6**; `scripts/tests` **122** tests across 28 files (OK, 3 skipped).
 - **Landed in Round 2 (PR #278–#289 on `main` `8700be5`):**
@@ -1244,6 +1243,24 @@ under 15,845,739,520 B in each release. Keep the default scheduling
 policy unchanged.
 DerivedRoofline, measured_hardware_claims_permitted=false.
 
+### 2026-12-12 · Full five-reply windowed run at `410c536`
+
+| Job 2060 | Generation, s | Issue, s | Prove, GPU-s/reply | Receipt, bytes | Verify, s | Gates |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 6 lanes | 22.33 | 605.69 | 125.98 | 15,008,839,680 | 503.53 | pass |
+| 11 lanes | 22.40 | 517.15 | 108.28 | 15,008,573,440 | 502.60 | pass |
+
+Both runs beat the predeclared generation, prove and byte thresholds.
+The eleven-lane run peaked at 48,354 MiB sampled every three seconds.
+[Job record](../../../docs/measurements/llama31-8b-h100-windowed-lanes-2060.json).
+All 5,115 positions, 53,760 output frames, 336 fresh openings and nine
+rejections agreed with the independent checks on each run.
+
+The extra lanes shortened prove time by 14.1% in this pair. Issuance
+still took 95.5% of the eleven-lane clock. Rounding used 166.3 of
+381.5 summed worker CPU-seconds per reply. Profile it separately
+before changing the protocol. Job 2062 covers the direct OBPC path.
+
 ### 2026-12-12 · Honest OBPC comparison rejected
 
 | Revision | Job | Result | Score |
@@ -1259,6 +1276,39 @@ caller's complete artifact limit, all vector bounds, cursor checks,
 SHA-512 pins and transcript order. Require a regression that fails
 on the old source, success on the same archives and rejection with a
 too-small limit. No performance prediction for this correctness fix.
+
+### 2026-12-12 · Compact Q44 extents on the original release
+
+| Revision | Job | Result | Score |
+| --- | --- | --- | --- |
+| 41e1b79 + diagnostic | 2057, CPU | 6,955,354 B restored segment inside a 6,842,648 B compact body. Original limit 33,554,432 B. | unverified |
+| 0a9e0e2 | [2058, CPU](../../../docs/measurements/llama31-8b-obpc-compact-budget-2058.json) | Accepted all 161 original parts in 417.60 s wall, matched 53,760 frames and 5,115 positions, rejected 7/7 mutations. | receiver only |
+
+The compressed length caused the honest rejection as predicted.
+Keep the failed arm unscored. The replay used the first repair.
+Through 2556424 both issuers and receivers check compact and expanded
+extents, including the bytes preceding each proof. The 2,048-row
+control and the deep cap-zero frontier case guard both directions of
+the mismatch. All 11 Linux checks passed in 735 s. Require a fresh
+ten-lane release at 2556424 against the claims pin from this replay.
+
+### 2026-12-13 · Fresh OBPC proof after the compact Q44 repair
+
+| Revision | Job | Register, s | Generation, s | Issue, s | Prove, s | GPU-s/reply | CPU verify, s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) | 86.73 | 39.81 | 54.75 | 113.91 | 22.78 | 409.49 |
+
+The ten-lane run confirmed the budget repair against all 161 fresh
+archives. Every position, claim frame and block record matched. The
+receiver rejected all seven mutations. The proof took 99,633,070,080
+bytes including the 97,336,999,638 bytes of claims.
+The largest of 41 GPU memory samples was 63,759 MiB.
+
+This is the first accepted measurement of this build. It establishes
+a local baseline. The failed run supplies no comparable prove time.
+Encoding and digit preparation used 81.8 of 175.3 summed
+worker CPU-seconds per reply. Check how much of this cost lies on
+the critical path by timing the complete session again.
 
 ### 2026-12-12 · Pack the exact activation planes once per slice
 
@@ -1389,6 +1439,47 @@ in median GPU-seconds per reply on this host. Compare verification
 cost as well. A failed gate invalidates that arm.
 DerivedRoofline, measured_hardware_claims_permitted=false.
 
+### 2026-12-13 · First two verified sessions of job 2062
+
+| Source | Digit packing CPU-s | Encoding CPU-s | All issuer counters CPU-s | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | 22.4 | 59.4 | 175.29 | 113.91 | 22.78 | 409.49 |
+| 24ed795 | 8.9 | 51.1 | 155.95 | 111.87 | 22.37 | 409.56 |
+
+[Individual measurements](../../../docs/measurements/llama31-8b-h100-obpc-2062.json)
+report CPU counters per reply and both elapsed clocks per session.
+All 53,760 frames and 163,680 block records matched. Every one of
+the 336 opening hashes changed. Both receivers rejected all seven
+mutations. Both builds passed 170 negative controls.
+
+Summed issuer counters fell 11.0% in this pair. Only 2.04 s
+separated the complete prove clocks. The interval between generation
+and issuance alone varied by 3.61 s, from 11.12 s to 7.51 s.
+Keep the second pair in reverse order before making any claim
+about elapsed time. The device packing experiments occupy the
+middle four sessions of the allocation.
+
+### 2026-12-13 · Check the second host packing pair in reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+
+Each row is the median of two [full sessions](../../../docs/measurements/llama31-8b-h100-public-session.md#packing-costs-across-paired-runs).
+With grouped packing the digit preparation counter fell 60.21%
+and encoding fell 14.07%. All timed issuer CPU counters fell
+11.37%, close to the 12.15% estimate. Every position, reply
+token and claim digest matched, 336 openings were fresh per
+arm, and each receiver rejected seven mutations.
+
+The whole prove clock fell by 2.04 s and 3.06 s in the two
+comparisons. The median fell by 2.23%, below the 3% forecast.
+Preparation alone ranged from 7.51 to 12.79 s. The data support
+lower CPU work on both runs. Two observations per revision do
+not resolve the effect on elapsed time. Keep preparation and
+durability on the clock for the next comparisons.
+
 ### 2026-12-12 · Encode OBPC v3 while the sums are resident
 
 The original five-reply OBPC workers in 2042 arm 1 spent 293.13 of
@@ -1442,6 +1533,68 @@ five exact vocabulary and token references, fresh openings,
 independent verification, seven rejected mutations and the complete
 device and negative-control suites. Report verification cost
 separately. This public path has no private inference claim.
+
+### 2026-12-12 · Check the fixed-size packing budget under contention
+
+| Revision | Job step | Result |
+| --- | --- | --- |
+| 2d2e431 | 2060.12 | Reproduced an eight-byte admission failure with exactly 5,172 B of HBM budget left |
+| a9fcea3 | 2060.13 | Four grouped device tests and both OBPC probes passed on H100 |
+
+The plan adds one u64 per position even before the separate transfer
+buffer is introduced. If a static or live budget admits only the
+ordinary plan, decline packing before publication. Test that the
+destination is unchanged and the ordinary path succeeds. The test
+suite serializes probes that reserve the same device arena.
+
+Pin **C to a9fcea3** for the predeclared comparison. This supersedes
+2b613d6 for the full release. The layer measurements retain their
+original commits. The scheduling, predictions and rejection
+requirements are unchanged.
+
+### 2026-12-13 · First device-packed session on h100-sxm-1
+
+| Job 2062 | Packing CPU-s per reply | Issuer counters CPU-s per reply | Prove (s) | GPU-s per reply | Verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B, arm 1, 24ed795 | 92.945 | 155.947 | 111.87 | 22.37 | 409.56 |
+| C, arm 2, a9fcea3 | 51.123 | 115.518 | 110.16 | 22.03 | 408.77 |
+
+Charge digit packing, device sums, copies and host encoding together.
+The encoder moves into the device counter. These counters dropped
+45.0% while elapsed proving fell 1.53%. That misses the 10% forecast
+in this direction. Wait for arms 5 and 6 before drawing a conclusion.
+
+C spent 88.20 s registering. The prove clock includes 39.16 s of
+generation, 5.82 s preparing requests and embeddings, 64.19 s after
+the pins and 0.99 s finalizing storage. The sampled maximum was
+67,185 MiB over 40 samples. The 99,632,650,240-byte session passed
+independent verification. All 336 openings were fresh. All 53,760
+claims, 5,115 position results and 163,680 block records matched.
+All seven mutations failed. The 24 generator cases, 171 negative
+controls, seven resident checks and 12 other device tests passed.
+Public BF16 only. The 386.16 bits refer to the interactive bound.
+
+### 2026-12-13 · Repeat device packing in the reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+
+These are medians of two observations per revision in H100 job
+2062. The receiver clock covers all five replies. B and C both
+passed the original claims pin, the position and token checks, all
+seven corruptions and all release tests on both runs. Every one
+of the 336 opening hashes changed from run to run.
+
+The packing counters fell 44.56%, and all timed issuer CPU counters
+fell 25.39%. Those are consistent savings across both orders. The
+prove clock fell 1.71 s in the forward comparison and 2.95 s in
+reverse. The median fell only 2.08%, missing the 10% prediction.
+The preparation interval alone shrank by 4.07 s while the final
+storage wait grew by 6.90 s. These two pairs cannot isolate a
+wall-time gain from device encoding. Retain the CPU result and
+keep the durability barrier in the headline clock.
 
 ### 2026-12-12 · Bound the return trip for packed claims
 

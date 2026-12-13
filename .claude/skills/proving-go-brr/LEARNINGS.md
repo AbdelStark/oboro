@@ -432,6 +432,32 @@ require the claims pin and replay all mutations on the new bytes.
   same kernel lost to 512. The 256-thread prefill kernel still shares
   four heads. The host simulator uses one OS thread per CUDA lane.
 
+- Job 2060 on `h100-sxm-1` used 15 logical CPUs and one H100. Six to
+  eleven issuer lanes increased summed worker CPU time from 346.7
+  to 381.5 s per reply while prove time fell from 125.98 to 108.28
+  GPU-s per reply. Keep the two clocks separate. Rounding accounted
+  for 43.6% of the worker counters at eleven lanes. The CPU receiver
+  took 502.60 s for five replies, close to the 541.38 s prove time.
+  The paired results and reproduction commands are in the
+  [windowed run notes](../../../docs/measurements/llama31-8b-h100-public-session.md).
+
+- A compact Q44 segment can expand beyond its entire enclosing wire
+  body. Preflight compressed data against the actual remaining bytes.
+  Check restored columns and frontier against the caller's full cap
+  minus the envelope, including earlier payloads. Apply both limits
+  before allocation and during issuance. A minimum for a complete
+  frontier also overcharges a compact proof with omitted siblings.
+  Job 2058 verifies the old 99,632,721,920 bytes with the first fix.
+  It cannot supply a missing proving-stage clock for job 2042 arm 1.
+
+- Job 2062 arm 0 used 97,336,999,638 OBPC v3 bytes in
+  99,633,070,080 released bytes (97.7%). The receiver
+  reported 194,673,999,276 claims bytes because it reads the
+  same frames twice. The released bytes count them once. The proof
+  is larger than the windowed release and the producer can overlap
+  prompt claims with generation. Compare like formats and keep the
+  exact 53,760-frame pin for same-format experiments.
+
 ### 2026-12-12 · Normal BF16 input planes
 
 A normal BF16 significand shifted by at most six fits in fourteen
@@ -451,6 +477,15 @@ of those Rice blocks have no escapes. Grouping fixed-width writes
 and these stop bits is lossless. The same-executable repeat is
 useful when the unchanged decoder moves in split-binary trials.
 
+### 2026-12-13 · Treat the packing counters as a group
+
+The median time spent preparing digits and encoding claims fell
+from 81.61 to 59.83 CPU-s per reply in H100 job 2062. Moving
+parts of that work into the device path can change which timer
+covers it. Include device sums and the copy in the comparison.
+The four counters together fell from 113.19 to 92.45 CPU-s per
+reply. Concurrent workers keep that sum distinct from wall time.
+
 ### Charge packing where it runs
 
 Layer zero on the H100 matched all 1,600 OBPC frames when a warp
@@ -460,6 +495,30 @@ device_sums, sums_copy and claims_encode counters. A drop in the
 last one alone would mostly reflect moving work between timers.
 Keep the registration digest separate from capture digests. A
 diagnostic variable collision in 2060.1 correctly failed closed.
+
+- A fixed-size OBPC return still needs one extra eight-byte
+  descriptor per position. At the exact raw admission limit, decline
+  packing and let the ordinary plan try. In tests, a live-budget
+  reservation affects every handle to that GPU in the same process.
+
+### 2026-12-13 · Charge the whole publication interval
+
+A final sync of 0.99 s can conceal an earlier wait. On job 2062 arm 2,
+the one-second samples show less than two CPU-seconds of progress
+during the last 23 seconds. Node-wide dirty memory fell by about
+23 GB over that interval. Background fsync joins the timed issuer.
+The data are consistent with a storage bottleneck. They cannot
+attribute Ceph traffic to a process. Compare complete prove clocks
+and retain the worker counters for separate attribution.
+
+### 2026-12-13 · Charge synchronized writes through the end
+
+On the second device-packed session, issuance after the request
+pins took 41.28 s and final synchronization took 25.80 s. On the
+first, the same intervals took 64.19 s and 0.99 s. Ending the
+clock at issuance would exaggerate both the absolute gain and its
+variation. Compare the entire prove clock and show CPU counters
+separately.
 
 ### Separate the block, transfer and live HBM limits
 

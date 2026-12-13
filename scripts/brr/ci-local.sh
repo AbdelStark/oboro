@@ -124,7 +124,7 @@ step_unused_deps() {
 }
 
 step_verifier_only() {
-    cargo check --locked --offline -p oboro --no-default-features --features verifier-only
+    cargo check --locked --offline -p oboro --no-default-features --features verifier-only --tests
 }
 
 step_clippy() {

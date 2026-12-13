@@ -21,6 +21,10 @@ insecure-test-policy = ["oboro-verifier/insecure-test-policy", "oboro-prover?/in
 name = "prove_and_verify"
 required-features = ["proving"]
 
+[[test]]
+name = "carry_collapse_gpu_parity"
+required-features = ["proving"]
+
 [dependencies]
 oboro-core = { workspace = true }
 oboro-sha512-simd = { workspace = true, optional = true }
