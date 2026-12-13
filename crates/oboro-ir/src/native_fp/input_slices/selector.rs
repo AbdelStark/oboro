@@ -29,7 +29,7 @@ fn target(norms: &[PlaneNorm], x: &[i128], rows: usize) -> u128 {
 
 // The absolute residue of a power-of-two shift scales exactly.
 // Each unshifted magnitude here is at most 2^24, so with K <= 2^14
-// the squared norm fits in 62 bits. Keep the three reductions together.
+// the squared norm is at most 2^62. Keep the three reductions together.
 fn small_norm(terms: impl Iterator<Item = u32>) -> Norm {
     let (mut max, mut one, mut squared) = (0u32, 0u64, 0u64);
     for v in terms {

@@ -2757,4 +2757,24 @@ fn nc30_18_low_width_cache_cannot_hide_a_live_high_coefficient() {
         Err(NativeFpError::InvalidEncoding)
     ));
     assert_eq!(plan.unverified_outputs(1, &[0]), Err(NativeFpError::Shape));
+    // Repeating the same weight row leaves its norms unchanged.
+    // In the second group the entire low cache is zero. Its exact
+    // quotient is still [65536, 0]. The third group must survive.
+    let x = [0x3f80, (127 - 32) << 7];
+    let rows = 8192;
+    let s = SliceSchedule::suggest(grid, &norms, &x, rows)
+        .unwrap()
+        .unwrap();
+    assert_eq!((s.cut, s.widths.as_slice()), (0, &[16, 16, 16][..]));
+    let plan = InputSlices::new(grid, &norms, &x, s.cut, &s.widths).unwrap();
+    assert_eq!(plan.groups().nth(1).unwrap(), [0, 0]);
+    assert_eq!(
+        plan.unverified_outputs(rows, &[0, 0, 1].repeat(rows))
+            .unwrap(),
+        vec![0x3f80; rows]
+    );
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &x, 0, &s.widths[..2]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
 }
