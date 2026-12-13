@@ -3258,3 +3258,28 @@ both timings started with archived products.
    focus on the row fold. Neither path can reach the full
    target without also changing generation and the cost of
    transmitting the arithmetic transcript.
+
+#### Device comparison with all returned integers checked
+
+| [Job 2139](../../../docs/measurements/obpc-grouped-diagonals-h100-2139.json), eight tiles | Issue | Open | Combined | Verify | Wire, MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete | 1.411 s | 2.015 s | 3.436 s | 3.304 s | 494.410 |
+| Grouped | 4.812 s | 3.983 s | 8.795 s | 4.894 s | 366.247 |
+
+Four trials in opposite orders gave a median 25.92% wire saving.
+Grouping took 2.56× the combined time. Both predictions held.
+The product and retained counts were exactly 1,139,546,112
+and 636,460,032 logical bytes per trial. All 128 complete
+panels used device packing. Every integer and every frame
+matched its reference. The x86 and ARM receivers verified
+32 pairs each, all 64 opening hashes were distinct and
+each receiver rejected 320 mutations. ARM also rejected
+16 openings from another registration.
+
+The [timing breakdown](../../../docs/measurements/obpc-grouped-diagonals.md#issuing-both-formats-from-the-weights-on-an-h100)
+rules out packing alone as a fix. Even a free grouped issuer
+would leave the 3.983 s opening above 3.436 s. Moving the
+3.650 s of host work to the GPU would still leave the raw
+contraction and opening. The grouped verifier is 48.15% slower.
+Keep complete diagonals for the session. A new approach needs
+to cut the fold cost as well as the bytes. No CO-9 change.

@@ -137,3 +137,82 @@ and checked 31,688,448 BF16 words against complete diagonals.
 All 64 fresh openings across four trials had distinct hashes.
 The receiver rejected all 320 mutations. These runs exclude
 device contraction, data transfer and session publication.
+
+## Issuing both formats from the weights on an H100
+
+[Job 2139](obpc-grouped-diagonals-h100-2139.json) repeated the
+comparison starting with the same resident weights and public
+activations. Grouping saved **25.92%** of the transmitted bytes.
+Issuing and opening took **2.56 times as long**. The public
+session still uses complete diagonals.
+
+| Eight tiles, medians of four trials | Complete | Grouped |
+| --- | ---: | ---: |
+| Issue claims | 1.411 s | 4.812 s |
+| Open registered matrices | 2.015 s | 3.983 s |
+| Issue and open | 3.436 s | 8.795 s |
+| Decode and verify | 3.304 s | 4.894 s |
+| Claims and openings, decimal MB | 494.410 | 366.247 |
+
+Each trial sums eight independent tile measurements. Take
+the median of those sums separately for each row. The sum of
+the two median phase times can differ from the median of the
+combined time. Fresh salts can change opening lengths.
+
+All 128 complete panels used the session's device packer.
+The grouped issuer returned 1,139,546,112 bytes of raw signed
+products per trial. This counts the integers, excluding the
+CUDA status words. It retained 636,460,032 bytes of coefficients
+across the eight processes. The [memory limits](#retaining-the-missing-diagonal-values)
+apply to each tile.
+
+Of the grouped issue time, 1.161 s went to preparing digit
+lanes, computing and returning the products and joining row
+chunks. Group selection, endpoint checks, retention, encoding
+and hashing took 3.650 s. These clocks overlap neither the
+opening nor the subsequent audit. For each trial, even the
+grouped opening alone took longer than the complete issue
+and opening calls combined.
+
+The job used one H100 SXM and 15 of 16 allocated logical CPUs.
+The clocks exclude source reconstruction, fresh salt draws,
+the frame and product comparisons, disk writes and the mutation
+tests. The issuer ran the two methods in opposite orders within
+each pair. The verifier always checked complete diagonals first.
+These measurements cover the eight public projections. They
+exclude generation and publication of a session.
+
+### Checks and reproduction
+
+Use the [same public fixtures](obpc-input-slices.md#run-the-current-comparison).
+Build the [issuer at 72495ae](https://github.com/AbdelStark/oboro/tree/72495aed618ef1ddf4b1cea62e8af482f3a97c9c)
+with `--no-default-features --features cuda,simd-sha512` and
+the receiver with `--no-default-features --features verifier-only,simd-sha512,parallel-reply`.
+Use Rust 1.95, CUDA 12.8, `OBORO_CUDA_ARCH=sm_90a`,
+`RUSTFLAGS="-C target-cpu=x86-64-v4 -C overflow-checks=no"`
+and `OBORO_SLICE_COHORTS=8`. Register fresh roots and enroll the
+public norms using [519ac8e](https://github.com/AbdelStark/oboro/tree/519ac8ef40be7f49f2f6ed3daf82713aba7669ec).
+Run slots 0, 1, 3, 4, 6, 140, 146 and 224 in that order. Use the
+issuer command above with `--diagonals-first` (A) or
+`--grouped-first` (B) immediately after `--grouped`. Use a new
+output directory for every tile in every trial. Run A, B, B, A.
+Keep the receiver command unchanged. The first pair used the
+519ac8e receiver and the second used 72495ae.
+
+For each panel, `diagonals.txt` records the first cohort, cohort
+count, position count, device packing flag, frame bytes and
+issue time in microseconds. The columns in `grouped.txt` are
+the first cohort, position count, raw bytes, retained bytes,
+frame bytes, contraction time and total issue time. Both times
+use microseconds. The total already includes contraction.
+
+Each trial matched 256 complete frames and every raw product,
+including omitted digits. The 256 grouped frames matched the
+CPU reference byte for byte. The verifier checked 31,688,448
+BF16 words against complete diagonals and all eight output
+digests matched the frozen pins. The x86 and ARM receivers each
+accepted 32 pairs with 64 distinct opening hashes and rejected
+320 mutations. The ARM receiver also rejected 16 valid grouped
+openings from a different registration with identical claims.
+The GPU job rejected 20 registry or pin changes and four
+altered registration salt files.

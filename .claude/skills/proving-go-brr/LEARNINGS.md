@@ -940,3 +940,12 @@ avoid rederiving its signed inputs during the opening.
   At 585bf06 the eight-trace CPU pack and open median fell 40.51%.
   Peak process memory rose 95.4 MiB. Count per-tile retention in
   the scheduler before overlapping multiple openers.
+
+- Job 2139 used the same eight public traces and H100 for
+  both forms of diagonal claims. The grouped opening alone cost
+  more than issuing and opening complete diagonals in every
+  trial. Saving 25.92% of the wire did not pay for retention,
+  the auxiliary row fold or host packing. Decode the archived
+  integers for comparison outside the timed interval. A
+  changed omitted integer can leave both the grouped frame
+  and the BF16 output unchanged.
