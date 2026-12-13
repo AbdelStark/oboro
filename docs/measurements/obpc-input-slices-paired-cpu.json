@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_reissue_raw_fallback_correctness",
+  "date_utc": "2026-12-13",
+  "commit": "b3562f2f286240b14a68b8162dcb4400f42d64c9",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "rust": "1.95.0",
+  "rustflags": "-C target-cpu=native -C overflow-checks=yes",
+  "issuer_features": "proving",
+  "receiver_features": "verifier-only,parallel-reply,simd-sha512",
+  "issuer_sha256": "ac95f0b9795408f63c1e5f63e7e3ca4163dbab14ce083b9c6be7811b4e843dc6",
+  "receiver_sha256": "2082c110a595601175b2704748a567962ee18d9f6861eb30c22adedf855c1903",
+  "registration": "obpc-input-slices-enrollment-cpu.json",
+  "method": [
+    "Run the same open_input_slices comparison on both panel orders with eight cohorts per call. The reference CPU backend returns no packed result. Require raw output on all 32 panels in each order and match each of the 256 frames per format with its fixture.",
+    "Use a fresh directory for each of the eight tiles, drawing new recursive salts. Check the original registered root, frame sizes, retry count and digest of every BF16 word against the enrollment record. Use a separate sandboxed verifier without the weights or salts.",
+    "Correctness check on a shared host. No timing comparison, session or GPU claim."
+  ],
+  "distinct_openings": 32,
+  "runs": [
+    {
+      "order": "diagonals_first",
+      "words": 31688448,
+      "retries": 95,
+      "accepted_pairs": 8,
+      "mutations_rejected": 80,
+      "packed_panels": 0,
+      "raw_panels": 32
+    },
+    {
+      "order": "slices_first",
+      "words": 31688448,
+      "retries": 95,
+      "accepted_pairs": 8,
+      "mutations_rejected": 80,
+      "packed_panels": 0,
+      "raw_panels": 32
+    }
+  ]
+}
