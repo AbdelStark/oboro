@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_diagonal_scope",
+  "date_utc": "2026-12-13",
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "job_id": null,
+  "gpu": null,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Offline sizing experiment only. No change to proof semantics, format, registry or verification. A new algebraic reduction and authentication of weight norms would be needed. No CO-9 claim.",
+  "base_commit": "04fa5be87667f2c65cc41444377797aaf7a0fc0f",
+  "probe_sha256": "445102dd6fd87a1007c21b3c4e8b9cb7bc870f5705c2683d8ee2352a61fdc1f7",
+  "position_report_sha256": "cd258266d699688fe7216605dbc67bcef8dc5bbfa1eac6dcbee923282f39c724",
+  "fixture": {
+    "slot": 1,
+    "request": 0,
+    "positions": [
+      0,
+      31
+    ],
+    "layer": 0,
+    "job": 2042,
+    "step": 55,
+    "member_index": [
+      "000-000000.obpr 4096 0",
+      "001-000000.obpr 1024 1",
+      "002-000000.obpr 1024 2",
+      "003-000000.obpr 4096 3",
+      "004-000000.obpr 8192 4",
+      "004-008192.obpr 6144 4",
+      "005-000000.obpr 8192 5",
+      "005-008192.obpr 6144 5",
+      "006-000000.obpr 2048 6",
+      "006-002048.obpr 2048 6"
+    ],
+    "member_archive_sha512": "15d0e340998a0dff1e2c955010a2aa8208b1702438bc79027e411225ad55641b8d5105ab61c0fffc81dbdd5740196744a47d89a3a83cdcdad8e1e686c2387e20",
+    "widths_sha256": "3eb4ffa6c78ae8c6558cb53d39d22f3b16479a1bf757200e1dfa9318e50a5bc9",
+    "activation_sha256": {
+      "0": "8086bc59728912737abf754f885377cc0b591df30c457e51a7f0c579873f5263",
+      "3": "53a2288271f7c014b68556b0104443d75244e70f69cea24610e4209b5ac97fa3",
+      "4": "792d6ef8aa131e599c0f0133c81dd3d4b7ddda28b9de5ecbed8f23c129dedc17",
+      "6": "da3cc051a723f401e44a2fcabec6f9a46328d2cd7c8c26fca68b2d687264a34e"
+    },
+    "weight_layout": [
+      "0 1444963632 4096 4096 0 a8ea75bfb1165b01c0749cd29e663808871af36e5042ea97e27855cec5e28030fc367dbaba621f37eeb4e6bd4dceff4ea40de934324cae410c14d0d50f994783",
+      "1 1403020592 1024 4096 0 55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+      "2 1478518064 1024 4096 0 71d3f1933b7e666a00c0e023f156246e2d0ddb0f04f061526d66221091c0370a3e26c9b806e5c52d4841251312a4429d1fb3e2c8b6009a7f8569cafbe4d22a08",
+      "3 1411409200 4096 4096 3 d8c038be1185a41d5c120c1c190f5a993fc0679dac9d72435ecf8f7b9707f28c0ff1ee54a2161ad68b7dcc1f0700168d001aed652081cdf748d42cc3e3e89b2c",
+      "4 1168131376 14336 4096 4 21c8a6724b7d11bac0ae7a3838df88e6eddba785ca1837c91d51e89daf4ba79dc0b5f69c049b3dd8ef07e5713c09a9493ffffbf8a773318670f27013e9580b61",
+      "5 1285571888 14336 4096 4 8dec6e36c666126acca89b3a5424687dc5eccc8576a660ebf4ce933e7e10846d37f7e7e6bb2c346bd8d5572720a291ea82c6ab24f952a742fa7b36e711ea8580",
+      "6 1050690864 4096 14336 6 243980631dc838e835fe648c79a3171a7d354e1b148ddf79528f083eaf2d9d1f5ff53aa83d6d5a4b2e1f5e80f8673b0672ff78cf0320588ee2c2ee6e2121937c"
+    ],
+    "prior_registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18"
+  },
+  "method": [
+    "Use rustc 1.95.0 --edition 2021 -O -C target-cpu=native -C overflow-checks=yes -C panic=abort with release oboro-core and oboro-ir rlibs. Run scripts/brr/diagonal-scope.rs in a fixture directory with the following subdirectories.",
+    "model/ contains the original checkpoint shard. Each row of diagonal-scope/layout gives the slot, absolute byte offset, tensor height and reduction width, input slot and raw tensor SHA-512. Check each tensor against the pre-enrollment model registry. lanes/{slot}.u16 contains 1,023 captured input rows as little-endian BF16 words. Query, Key and Value share the same input. Gate and Up share another.",
+    "obpc-fixture/ contains the ten named layer-zero OBPC v3 members, index with their names, heights and slots, and widths.u8 with the first 32 rows of the 225-slot activation width table. Decode, re-encode and byte-compare each frame. Exclude the ten constant 16-byte headers. Evaluate each integer dot from BF16 words, compare to the radix-128 reconstruction and check the production BF16 result.",
+    "For each weight digit take maximum row L1, Linfinity and squared L2 norms. For each digit product bound the dot by the minimum of the two L1-Linfinity bounds and the integer square root of the squared-norm product. Sum along each diagonal and cap at 2 K times 127 squared.",
+    "safe_bytes minimizes the measured OBPC block payload across contiguous partitions of the digit indices. Bound a group by its radix-128 weighted sum of diagonal bounds. Require check_integer_span twice that value before admitting a group. Require exact integer reconstruction of every output. observed_bytes replaces each bound with the actual largest absolute coefficient for sensitivity analysis only. It cannot certify soundness.",
+    "interval_bytes retains a common high suffix per tile and position, fills each omitted coefficient with both extremes and compares exact nearest-even endpoint words. Keep all omitted coefficients of rows that straddle a boundary. Select the least expensive cut on these data and count its ambiguous rows. All retained payloads round-trip through the current codec. This models no metadata or opening cost. signed_integer_bits sums a sign bit and the bit length of each exact magnitude, omitting lengths and proof overhead."
+  ],
+  "results": {
+    "outputs": 1376256,
+    "macs": 6979321856,
+    "body_bytes": 19118643,
+    "safe_bytes": 15776262,
+    "observed_bytes": 12802892,
+    "ambiguous": 72022,
+    "interval_bytes": 12870097,
+    "signed_integer_bits": 85436433,
+    "reduction_pct": {
+      "safe_bytes": 17.482,
+      "observed_bytes": 33.035,
+      "interval_bytes": 32.683
+    },
+    "ambiguous_percent": 5.233,
+    "cuts": {
+      "4": 183,
+      "5": 123,
+      "6": 14
+    },
+    "by_slot": {
+      "0": {
+        "outputs": 131072,
+        "macs": 536870912,
+        "body_bytes": 2413878,
+        "safe_bytes": 2011558,
+        "observed_bytes": 1627927,
+        "ambiguous": 8602,
+        "interval_bytes": 1414316,
+        "signed_integer_bits": 9459673,
+        "reduction_pct": {
+          "safe_bytes": 16.667,
+          "observed_bytes": 32.56,
+          "interval_bytes": 41.409
+        },
+        "ambiguous_percent": 6.563,
+        "cuts": {
+          "5": 19,
+          "6": 13
+        }
+      },
+      "1": {
+        "outputs": 32768,
+        "macs": 134217728,
+        "body_bytes": 585724,
+        "safe_bytes": 495218,
+        "observed_bytes": 396742,
+        "ambiguous": 1580,
+        "interval_bytes": 322838,
+        "signed_integer_bits": 2248247,
+        "reduction_pct": {
+          "safe_bytes": 15.452,
+          "observed_bytes": 32.265,
+          "interval_bytes": 44.882
+        },
+        "ambiguous_percent": 4.822,
+        "cuts": {
+          "5": 31,
+          "6": 1
+        }
+      },
+      "2": {
+        "outputs": 32768,
+        "macs": 134217728,
+        "body_bytes": 508347,
+        "safe_bytes": 436823,
+        "observed_bytes": 327870,
+        "ambiguous": 3181,
+        "interval_bytes": 330428,
+        "signed_integer_bits": 2114714,
+        "reduction_pct": {
+          "safe_bytes": 14.07,
+          "observed_bytes": 35.503,
+          "interval_bytes": 35.0
+        },
+        "ambiguous_percent": 9.708,
+        "cuts": {
+          "4": 13,
+          "5": 19
+        }
+      },
+      "3": {
+        "outputs": 131072,
+        "macs": 536870912,
+        "body_bytes": 1680504,
+        "safe_bytes": 1383586,
+        "observed_bytes": 1140277,
+        "ambiguous": 6124,
+        "interval_bytes": 1150959,
+        "signed_integer_bits": 7762372,
+        "reduction_pct": {
+          "safe_bytes": 17.668,
+          "observed_bytes": 32.147,
+          "interval_bytes": 31.511
+        },
+        "ambiguous_percent": 4.672,
+        "cuts": {
+          "4": 30,
+          "5": 2
+        }
+      },
+      "4": {
+        "outputs": 458752,
+        "macs": 1879048192,
+        "body_bytes": 5944875,
+        "safe_bytes": 4851712,
+        "observed_bytes": 4026209,
+        "ambiguous": 24429,
+        "interval_bytes": 4060803,
+        "signed_integer_bits": 27531110,
+        "reduction_pct": {
+          "safe_bytes": 18.388,
+          "observed_bytes": 32.274,
+          "interval_bytes": 31.692
+        },
+        "ambiguous_percent": 5.325,
+        "cuts": {
+          "4": 56,
+          "5": 8
+        }
+      },
+      "5": {
+        "outputs": 458752,
+        "macs": 1879048192,
+        "body_bytes": 6029397,
+        "safe_bytes": 4852039,
+        "observed_bytes": 4000070,
+        "ambiguous": 15579,
+        "interval_bytes": 4245052,
+        "signed_integer_bits": 27809088,
+        "reduction_pct": {
+          "safe_bytes": 19.527,
+          "observed_bytes": 33.657,
+          "interval_bytes": 29.594
+        },
+        "ambiguous_percent": 3.396,
+        "cuts": {
+          "4": 56,
+          "5": 8
+        }
+      },
+      "6": {
+        "outputs": 131072,
+        "macs": 1879048192,
+        "body_bytes": 1955918,
+        "safe_bytes": 1745326,
+        "observed_bytes": 1283797,
+        "ambiguous": 12527,
+        "interval_bytes": 1345701,
+        "signed_integer_bits": 8511229,
+        "reduction_pct": {
+          "safe_bytes": 10.767,
+          "observed_bytes": 34.363,
+          "interval_bytes": 31.198
+        },
+        "ambiguous_percent": 9.557,
+        "cuts": {
+          "4": 28,
+          "5": 36
+        }
+      }
+    }
+  }
+}

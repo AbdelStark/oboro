@@ -1339,3 +1339,29 @@ A 30% reduction on this layer would warrant designing a new opening
 and checking it across roles. The probe changes no production code
 and gives no verification or performance result.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Layer-zero diagonal limits
+
+| Ten frames at 04fa5be | Body bytes | Reduction | Evidence |
+| --- | ---: | ---: | --- |
+| Canonical OBPC v3 | 19,118,643 | 0% | Exact re-encoding |
+| Contiguous groups, integer norm bounds | 15,776,262 | 17.48% | Offline sizing |
+| Contiguous groups, observed magnitudes | 12,802,892 | 33.04% | Unsafe as a proof bound |
+| Omit low digits only for unique rounding intervals | 12,870,097 | 32.68% | Offline sizing |
+
+The [probe](../../../scripts/brr/diagonal-scope.rs) recomputed
+6,979,321,856 integer products from BF16 and matched all 1,376,256
+radix reconstructions and rounded words. The grouping prediction
+held. The interval probe crossed 30%, but 72,022 ambiguous outputs
+still needed their full low digits. A verifier cannot authenticate
+a row-dependent selection with the unmodified rank-one opening.
+[Inputs and counts](../../../docs/measurements/obpc-diagonal-scope-cpu.json)
+exclude all incremental metadata and proof costs. No format changed.
+
+Next, allow a cut **only when every row of the tile** rounds uniquely
+from its retained suffix and the bound on its missing low part. Merge
+adjacent retained diagonals only if the residual fits HALF_M31. This
+keeps one coefficient schedule per position instead of one per row.
+Expect 20–30% fewer payload bytes. Compare smaller row groups as
+an indication of how much a more expensive reduction could recover.
+DerivedRoofline, measured_hardware_claims_permitted=false.
