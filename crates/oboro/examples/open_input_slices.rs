@@ -5,6 +5,13 @@
 //! the issuer writes the 32 .obdc frames and grouped.obdo.
 //! The grouped line reports packing microseconds starting from decoded
 //! diagonal products and the number of retained i32 coefficient bytes.
+//! For fresh grouped products, pass --grouped followed by --diagonals-first
+//! or --grouped-first on the issuer. The receiver still uses --grouped.
+//! grouped.txt gives first cohort, positions, raw i32 bytes, retained
+//! bytes, OBDC bytes, contraction microseconds and total issue microseconds.
+//! The grouped total includes returning the raw sums and hashing the frames.
+//! Audit all raw sums against the complete inputs after the timed call.
+//! The grouped comparison has no slice setup line in diagonals.txt.
 //! On the issuer, --diagonals-first or --slices-first in place of --reply
 //! reissues both formats in that order for every panel and both openings.
 //! diagonals.txt records slice_setup_us on the first line. Each subsequent
@@ -38,7 +45,7 @@ use std::time::Instant;
 #[path = "support/slice_comparison.rs"]
 mod comparison;
 #[cfg(feature = "proving")]
-use comparison::{diagonal_panel, Order};
+use comparison::{diagonal_panel, grouped_panel, Order};
 #[path = "support/public_files.rs"]
 mod public_files;
 #[path = "support/sha512_pin.rs"]
@@ -313,7 +320,7 @@ fn issue(
     // The shorter oracle corpus may use a different schedule.
     let mut digests = Vec::new();
     let mut retained = Vec::new();
-    if x.grouped {
+    if x.grouped && order == Order::ReplayDiagonals {
         let mut pack_us = 0;
         for (i, g) in x.groups.iter_mut().enumerate() {
             let full = a.read_cohort_claims(&g.activations, &g.original, &limits)?;
@@ -334,15 +341,20 @@ fn issue(
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
-        let start = Instant::now();
-        #[cfg(feature = "cuda")]
-        let issuer = tile.streamed_issuer(&src)?;
-        #[cfg(not(feature = "cuda"))]
-        let issuer = tile.issuer(&src)?;
-        let slice_setup_us = start.elapsed().as_micros();
         let mut counters = String::new();
-        let mut direct = format!("slice_setup_us {slice_setup_us}\n");
-        for (i, panel) in x.groups.chunks(width).enumerate() {
+        let mut direct = String::new();
+        let issuer = if x.grouped {
+            None
+        } else {
+            let start = Instant::now();
+            #[cfg(feature = "cuda")]
+            let issuer = tile.streamed_issuer(&src)?;
+            #[cfg(not(feature = "cuda"))]
+            let issuer = tile.issuer(&src)?;
+            writeln!(direct, "slice_setup_us {}", start.elapsed().as_micros())?;
+            Some(issuer)
+        };
+        for (i, panel) in x.groups.chunks_mut(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
                 .iter()
                 .map(|g| {
@@ -381,7 +393,7 @@ fn issue(
                 let us = start.elapsed().as_micros();
                 assert_eq!(result.frames.len(), panel.len());
                 let mut bytes = 0;
-                for ((frame, digest), g) in result.frames.into_iter().zip(panel) {
+                for ((frame, digest), g) in result.frames.into_iter().zip(panel.iter()) {
                     if frame != g.original {
                         return Err("reissued diagonal differs from the original frame".into());
                     }
@@ -398,7 +410,26 @@ fn issue(
                 )?;
                 Ok(())
             };
-            let measure_slice = || {
+            let measure_alternative = || {
+                let Some(issuer) = &issuer else {
+                    let start = Instant::now();
+                    let result = grouped_panel(&backend, a, tile, &src.packed, &inputs, &limits)?;
+                    let us = start.elapsed().as_micros();
+                    let (positions, raw_bytes) = result.audit(a, panel, &limits)?;
+                    writeln!(
+                        counters,
+                        "{} {positions} {raw_bytes} {} {} {} {us}",
+                        i * width,
+                        result
+                            .frames
+                            .iter()
+                            .map(|(_, r)| r.coefficient_bytes())
+                            .sum::<usize>(),
+                        result.frames.iter().map(|(f, _)| f.len()).sum::<usize>(),
+                        result.contraction_us,
+                    )?;
+                    return Ok(Some(result.frames));
+                };
                 let m = meter::Meter(&backend, Default::default());
                 let start = Instant::now();
                 let issued = issuer.issue_cohorts(&m, &inputs, &limits)?;
@@ -415,7 +446,7 @@ fn issue(
                 );
                 assert_eq!(measured.result_bytes, 4 * a.rows * issued.byte_lanes);
                 assert_eq!(issued.frames.len(), panel.len());
-                for (j, (f, g)) in issued.frames.iter().zip(panel).enumerate() {
+                for (j, (f, g)) in issued.frames.iter().zip(panel.iter()).enumerate() {
                     assert!(f == &g.alternative, "noncanonical group {}", i * width + j);
                 }
                 writeln!(
@@ -434,14 +465,26 @@ fn issue(
                     measured.max_call_bytes,
                     measured.backend_ns
                 )?;
-                Ok(())
+                Ok(None)
             };
-            order.run(measure_diagonal, measure_slice)?;
+            let (_, grouped) = order.run(measure_diagonal, measure_alternative)?;
+            if let Some(frames) = grouped {
+                for (j, (g, (frame, cells))) in panel.iter_mut().zip(frames).enumerate() {
+                    fs::write(x.dir.join(format!("{:02}.obdc", i * width + j)), &frame)?;
+                    g.alternative = frame;
+                    retained.push(cells);
+                }
+            }
         }
         if order != Order::ReplayDiagonals {
             fs::write(x.dir.join("diagonals.txt"), direct)?;
         }
-        fs::write(x.dir.join("products.txt"), counters)?;
+        let file = if x.grouped {
+            "grouped.txt"
+        } else {
+            "products.txt"
+        };
+        fs::write(x.dir.join(file), counters)?;
     }
     let groups = x.cohorts(tile);
     let mut contexts = Vec::new();
@@ -626,22 +669,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "proving")]
     let mut order = Order::ReplayDiagonals;
     let grouped = argv.first().is_some_and(|flag| flag == "--grouped");
+    let argv = &argv[usize::from(grouped)..];
+    #[cfg(feature = "proving")]
+    let first = if grouped {
+        "--grouped-first"
+    } else {
+        "--slices-first"
+    };
     let (claims, args) = match argv.split_first() {
-        Some((_, rest)) if grouped => (None, rest),
         #[cfg(feature = "proving")]
-        Some((flag, rest)) if flag == "--diagonals-first" || flag == "--slices-first" => {
+        Some((flag, rest)) if flag == "--diagonals-first" || flag == first => {
             order = if flag == "--diagonals-first" {
                 Order::DiagonalsFirst
             } else {
-                Order::SlicesFirst
+                Order::AlternativeFirst
             };
             (None, rest)
         }
+        _ if grouped => (None, argv),
         Some((flag, rest)) if flag == "--selected" => {
             (Some(Path::new("diagonal-scope/selected")), rest)
         }
         Some((flag, rest)) if flag == "--reply" => (None, rest),
-        _ => (Some(Path::new("diagonal-scope/replay")), argv.as_slice()),
+        _ => (Some(Path::new("diagonal-scope/replay")), argv),
     };
     if args.len() != if cfg!(feature = "proving") { 8 } else { 7 } {
         return Err("expected REGISTRY REGISTRY_PIN CATALOG CATALOG_PIN SLOT OFFSET OUT and (issuer only) SALTS".into());
