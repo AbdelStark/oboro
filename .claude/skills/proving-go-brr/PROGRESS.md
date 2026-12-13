@@ -3425,3 +3425,23 @@ Predict at least 12% less single-thread time to issue and retain
 the original 256 frames, with exactly the same masks, sums, retained
 coefficients and words. Recheck both orders and fresh openings.
 Treat the standalone costs separately from the live session.
+
+#### Compare the original and checked-cut issuers on one H100
+
+In an initial CPU comparison, the same native M4 Max build
+recipe gave 2.374 s then 1.989 s to issue and retain 256 frames.
+All eight output word digests and frame lists matched. Repeat
+in reverse order before interpreting that difference. This
+covers neither contraction nor opening.
+
+Use eccafe3 and 46fbd99 on the same one-H100 node. Run the
+two orderings of the complete and grouped methods on each
+build in an A, B, B, A sequence. Keep the four-worker opening,
+device contraction, salt source, public input traces, CPU
+affinity and compiler flags fixed. Check all frame pins and
+every fresh registered opening. Expect at least 10% less time
+in the grouped host portion after contraction and at least 4%
+less grouped issue plus open time. Compare both pairings. Job
+2140 priced this host work at 46% of the latter clock. Even a
+17% saving there could cut the combined time by just 7.8%.
+Do not change the default public session or infer a CO-9 gain.
