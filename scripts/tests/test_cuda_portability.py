@@ -12,6 +12,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import cuda_host
+else:
+    import cuda_host
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -72,7 +77,7 @@ CUresult cuLaunchKernel(CUfunction, unsigned, unsigned, unsigned, unsigned, unsi
 """,
                 encoding="utf-8",
             )
-            driver_c = REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c"
+            driver_c = cuda_host.driver_source(td)
             for major, minor in ((9, 0), (10, 0), (12, 0)):
                 obj = td / f"driver_sm{major}{minor}.o"
                 res = subprocess.run(
@@ -89,7 +94,7 @@ CUresult cuLaunchKernel(CUfunction, unsigned, unsigned, unsigned, unsigned, unsi
                         "-I",
                         str(td),
                         "-I",
-                        str(driver_c.parent),
+                        str(cuda_host.DRIVER_C.parent),
                         "-c",
                         str(driver_c),
                         "-o",

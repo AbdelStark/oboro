@@ -933,3 +933,9 @@ avoid rederiving its signed inputs during the opening.
   shows why both the schedule mixture and the digit point must
   follow every auxiliary element. Both early-draw controls
   succeed with authentic openings of a registered matrix.
+
+- Darwin lacks pthread barriers and the Linux `io_uring`
+  headers. Use `scripts/tests/cuda_host.py` for repeated block
+  barriers and driver staging in host tests. Keep the unmodified
+  Linux driver in the Linux compile test. Removing an unused
+  host-only intrinsic stub keeps Apple Clang's warnings enabled.
