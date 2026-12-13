@@ -976,3 +976,11 @@ the whole-tile grouped sums there adds only the repeated masks.
 Smaller blocks also change the widths chosen by the codec. Hold
 the sums fixed and split at identical boundaries before attributing
 any byte delta to the grouping rule (260e918).
+
+At a positive cut every row passed the interval check while
+selecting the prefix. Regrouping does not move either endpoint.
+At a zero cut the search has never tested the exact value. Even
+one bounded digit can overflow BF16. Check the last row on both
+signs and distinguish an overflowing interval endpoint from an
+overflowing dot product. The receiver checks the sums independently.
+See [job 2145](../../../docs/measurements/obpc-grouped-diagonals.md#checking-endpoints-once-on-the-issuer).

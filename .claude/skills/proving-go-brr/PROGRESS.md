@@ -3464,3 +3464,106 @@ local choices. Even the 32-row case saves only
 15.23% on the eight full traces before paying for a new opening.
 Keep the working factorization and look for ways to avoid
 transmitting the individual sums.
+
+### 2026-12-13 · Account for the CPU cost of shorter claims
+
+Job 2142 took 105.76 s for five replies. Reaching ten times
+the historical baseline would require at most 73.625 s. The
+release has 97,336,999,638 B of claims in 99,632,885,760 B.
+Even without generation, keeping all those bytes requires
+1.353 GB/s at tenfold and 13.532 GB/s at hundredfold. These
+are calculated minimum rates. The sampler does not observe
+Ceph bandwidth.
+
+Keep the one-schedule opening for now. Moving to a smaller
+row block would break that opening, and eliminating all the
+work after lane reports would buy just 1.29×. On the eight
+real traces in job 2140, host grouping, packing and retaining
+the missing terms used 3.675 s of 7.955 s. Even a free host
+encoder would buy only 1.86× on those calls and fall short of
+the complete path. The full-session trade depends on CPU
+work, opening costs and actual bytes on disk. Spending four
+times the threads to shorten one host call does not answer it.
+
+Before changing arithmetic, time norm setup, greedy grouping,
+the separate endpoint check, packing, retention and SHA-512
+on one CPU thread across the same 8,184 positions. Predict
+that grouping plus checking the endpoints costs at least half
+of this CPU subtotal. Require every rebuilt frame, signed
+coefficient and BF16 word to match. Use the profile to decide
+which passes can be removed or combined. Leave session
+acceptance, the opening and all limits unchanged.
+
+#### Reuse the finite endpoint check on the issuer
+
+Four one-thread profiles on an M4 Max put a median 56.16% of
+the measured CPU subtotal in grouping and checking the endpoints,
+above the 50% prediction. In all 8,184 positions the issuer
+successfully omitted a nonempty prefix. The greedy search had
+already rounded both endpoints to identical finite BF16 bits.
+The encoder independently rounded them a second time and discarded
+the words. That pass alone cost 0.402 s, against 2.374 s in the
+production encoder. Removing it could save at most about 17%
+on this CPU sample if all other work stayed fixed.
+
+Make the successful endpoint check an explicit postcondition of
+the issuer's grouping routine. Preserve the existing finite check
+on a zero cut. Retain every diagonal bound, grouped difference
+span, restored-size and packed-size check. Check the original
+forced-overflow and midpoint cases as well as a nonzero cut whose
+retained upper term only just fits. The receiving verifier must
+reconstruct and validate every endpoint, including nonempty cuts.
+
+Predict at least 12% less single-thread time to issue and retain
+the original 256 frames, with exactly the same masks, sums, retained
+coefficients and words. Recheck both orders and fresh openings.
+Treat the standalone costs separately from the live session.
+
+#### Compare the original and checked-cut issuers on one H100
+
+In an initial CPU comparison, the same native M4 Max build
+recipe gave 2.374 s then 1.989 s to issue and retain 256 frames.
+All eight output word digests and frame lists matched. Repeat
+in reverse order before interpreting that difference. This
+covers neither contraction nor opening.
+
+Use eccafe3 and 46fbd99 on the same one-H100 node. Run the
+two orderings of the complete and grouped methods on each
+build in an A, B, B, A sequence. Keep the four-worker opening,
+device contraction, salt source, public input traces, CPU
+affinity and compiler flags fixed. Check all frame pins and
+every fresh registered opening. Expect at least 10% less time
+in the grouped host portion after contraction and at least 4%
+less grouped issue plus open time. Compare both pairings. Job
+2140 priced this host work at 46% of the latter clock. Even a
+17% saving there could cut the combined time by just 7.8%.
+Do not change the default public session or infer a CO-9 gain.
+
+#### Finite cut on the issuer
+
+The [M4 Max comparison](../../../docs/measurements/obpc-grouped-rounding-cpu.json)
+used four single-thread processes in A B B A order. Each timed
+four passes over 256 frames. The median time per pass
+across eight passes per build fell from 2.442 s to
+2.034 s (16.72%). Both orders exceeded 12% (15.83%, 17.29%).
+All 8,184 positions had a positive cut. NC31.8 checks the
+other branch on the last row with finite and overflowing inputs
+of both signs. The public grouping helper now rejects an infinite
+exact result directly. Previously the encoder caught that case
+when it checked every group again. No accepted proof changed.
+
+#### H100 check of the same four issuer orders
+
+[Job 2145](../../../docs/measurements/obpc-grouped-rounding-h100-2145.json)
+ran A B B A. The grouped host timer fell from 3.677 to
+2.984 s (18.85%). Grouped issue plus open fell from
+7.945 to 7.237 s (8.90%). Both beat the predictions of 10%
+and 4%. The two issue orders saved 8.99% and 8.82% overall.
+ARM and x86 both accepted all 32 pairs, with 64 distinct
+opening hashes and 320 mutation rejections per architecture.
+
+This removes work from one issuer. It does not change the
+session score. Even a free host encoder still leaves 4.253 s
+for the raw products and grouped opening against 3.482 s
+to issue and open complete diagonals. Revisit the auxiliary
+fold and transfer before further work on that encoder.

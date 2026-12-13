@@ -346,3 +346,58 @@ rustc --edition 2021 -O -C overflow-checks=yes -D warnings "$@" \
 cd "$FIXTURES"
 "$CARGO_TARGET_DIR/price" "$MODEL_PIN" "$NORM_PIN"
 ```
+
+## Checking endpoints once on the issuer
+
+[Job 2145](obpc-grouped-rounding-h100-2145.json) measured an
+**8.90% reduction in grouped issuance plus opening**. The
+issuer saved 8.99% with complete diagonals first and 8.82%
+in reverse order. Both revisions used the same four-worker
+opening. The encoder ran on one thread.
+
+| Eight tiles, median seconds on the H100 node | Original | Check once |
+| --- | ---: | ---: |
+| Prepare and return the raw products | 1.171 | 1.154 |
+| Group, check, retain, pack and hash on the host | 3.677 | 2.984 |
+| Grouped opening | 3.096 | 3.100 |
+| Grouped issuance plus opening | 7.945 | 7.237 |
+| Grouped verification | 2.351 | 2.352 |
+| Complete issuance plus opening | 3.466 | 3.482 |
+
+The change is in the host code. To choose the omitted prefix,
+the issuer rounds both endpoints for every row. Merging adjacent
+terms leaves the endpoints unchanged. The issuer can therefore
+reuse the successful check. If it omits nothing, it must check
+the exact sum on every row. The [grouping routine](../../crates/oboro-ir/src/native_fp/input_slices/grouped.rs)
+now returns `Overflow` directly for a nonfinite exact result.
+The previous encoder caught it in a second pass. The independent
+verifier still checks both endpoints and the integer spans.
+
+The [CPU profile](obpc-grouped-rounding-cpu.json) first timed
+six stages on an Apple M4 Max. Group selection and the second
+endpoint check took 56.16% of the six-stage total. Every one
+of the 8,184 positions omitted at least one diagonal. In a
+separate A, B, B, A comparison the median of eight complete
+encoder passes per build fell from 2.442 to 2.034 s (16.72%).
+Each process timed four passes. Each pass summed the production
+`retain_grouped_claims` calls on 256 cohorts with the complete
+products and inputs already in memory.
+
+The [arithmetic tests](../../crates/oboro-ir/src/native_fp/input_slices/grouped.rs)
+distinguish an interval that reaches the BF16 overflow midpoint
+from an exact sum that stays finite. They also force the final
+row to cross the integer span by one. [NC31.8](../../crates/oboro/tests/negative_controls.rs)
+exercises both signs of overflow at zero cut through both issuers.
+
+On the H100 node we used the [same comparison](#checks-and-reproduction)
+at eccafe3 and 46fbd99. Every one of the 1,024 grouped frames
+matched the CPU replay. All 1,024 complete frames matched their
+archived digests. Both x86 and ARM receivers verified 32 pairs
+and rejected 320 mutations each. The ARM repeat used the opposite
+revision for each pair and rejected 16 openings from other
+registrations with identical grouped claims.
+
+The new grouped path saved 25.91% of transmitted bytes and still
+took 2.08 times as long as complete diagonals to issue and open.
+These calls exclude generation and archive publication. The
+five-request session continues to use complete diagonals.
