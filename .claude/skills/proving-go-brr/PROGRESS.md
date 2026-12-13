@@ -1331,3 +1331,20 @@ opening against a forged claim, a digest substitution, a truncated
 schedule and a changed sumcheck message. Do not enable a production
 decoder or count a speedup until the full release gates are met.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the arithmetic before exposing an opening
+
+Review of [OBORO-RFC-0021](../../../docs/rfcs/RFC-0021-public-input-slices.md)
+caught a field mismatch. The public BF16 statement now binds its own
+tag and keeps the existing Ext16 PCS header. No transcript check
+changed. The review also supplied a finite input with no admissible
+schedule. Test it explicitly. An issuer must preflight the complete
+session and can choose the existing format before issuance.
+
+All nine arithmetic tests passed on Rust 1.80 and 1.95. The SDK
+negative control nc30_1 rejects a modular alias, a missing quotient
+and a midpoint that changes at the very last bit. It passed in both
+the default and the verifier-only builds. A deterministic sweep of
+336 tile schedules checked every accepted endpoint against direct
+BF16 dots. The results are still provisional without an opening.
+No wire reader, serving mode or benchmark changed.

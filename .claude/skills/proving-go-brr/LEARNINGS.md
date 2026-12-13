@@ -457,3 +457,12 @@ require the claims pin and replay all mutations on the new bytes.
   is larger than the windowed release and the producer can overlap
   prompt claims with generation. Compare like formats and keep the
   exact 53,760-frame pin for same-format experiments.
+
+### 2026-12-13 · Scope of exact public slice schedules
+
+A zero row forces L = 0 for a common symmetric enclosure. Underflow
+does not help because −0 and +0 are observably different. Separately,
+an honest coefficient may fit HALF_M31 while the bound on its
+difference from the asserted integer does not. Reject an unsupported
+schedule explicitly. Bind the single global position index across
+all cohorts and replies before reducing any accepted claims.

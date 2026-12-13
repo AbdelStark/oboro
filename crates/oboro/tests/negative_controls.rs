@@ -2435,3 +2435,34 @@ fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
     ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
     assert!(ReplyRequest::decode(&swapped, expected).is_err());
 }
+
+#[test]
+fn nc30_1_public_input_slices_reject_aliases_and_a_false_even_midpoint() {
+    use oboro::ir::native_fp::input_slices::{InputSlices, PlaneNorm};
+    use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid, NativeFpError};
+
+    let weights = [0x3f80; 3];
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, 3).unwrap();
+    let good = [0x3f80, 0, 0x3a80];
+    let checked = InputSlices::new(grid, &norms, &good, 2, &[10]).unwrap();
+    assert_eq!(checked.unverified_outputs(1, &[256]).unwrap(), [0x3f80]);
+    // The true integer 256 and the purported 256 - p are equal in M31.
+    for forged in [256 - i32::MAX, i32::MIN, i32::MAX, -i32::MAX] {
+        assert_eq!(
+            checked.unverified_outputs(1, &[forged]),
+            Err(NativeFpError::Bound)
+        );
+    }
+    assert!(InputSlices::new(grid, &norms, &good, 2, &[8]).is_err());
+
+    // In units of 2^-10 the retained center is 1028, a tie that rounds
+    // to 1.0. The omitted +1 actually rounds the full dot to 0x3f81.
+    let x = [0x3f80, 0x3b80, 0x3a80];
+    assert_eq!(bf16_dot(&weights, &x).unwrap().bits, 0x3f81);
+    let ambiguous = InputSlices::new(grid, &norms, &x, 2, &[10]).unwrap();
+    assert_eq!(
+        ambiguous.unverified_outputs(1, &[257]),
+        Err(NativeFpError::EnclosureMismatch)
+    );
+}
