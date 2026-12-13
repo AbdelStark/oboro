@@ -11,6 +11,9 @@ use crate::public_bf16_model::{projection_role, ModelRegistry, PROJECTION_COUNT}
 use oboro_core::{sha512, WireCursor};
 use oboro_ir::native_fp::input_slices::{InputSlices, PlaneNorm};
 
+mod opening;
+pub use opening::{Cohort, TileOutputs};
+
 const VERSION: u8 = 1;
 const CATALOG: [u8; 4] = *b"OBNX";
 const CLAIMS: [u8; 4] = *b"OBPX";
@@ -40,7 +43,15 @@ fn catalog_reader<'a>(
     trusted_pin: &[u8; 64],
     limits: &WireLimits,
 ) -> Result<WireCursor<'a>, OboroError> {
-    let mut r = open_frame(frame, CATALOG, VERSION, cap(limits))?;
+    if limits.max_sources == 0 {
+        return Err(invalid("norm catalog has no source allowance"));
+    }
+    let mut r = open_frame(
+        frame,
+        CATALOG,
+        VERSION,
+        cap(limits).min(limits.max_obm_bytes),
+    )?;
     if r.read_exact(64)? != registry || sha512(frame) != *trusted_pin {
         return Err(invalid("wrong registry or independent norm pin"));
     }
@@ -102,6 +113,9 @@ impl<'a> RegisteredTile<'a> {
         for slot in 0..PROJECTION_COUNT {
             let mut offset = 0;
             for anchor in registry.tiles(projection_role(slot)?)? {
+                if out.len() >= limits.max_sources as usize {
+                    return Err(invalid("norm catalog exceeds source allowance"));
+                }
                 out.push(Self::read(
                     &mut r,
                     anchor,

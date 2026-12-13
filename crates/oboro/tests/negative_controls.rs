@@ -2530,6 +2530,25 @@ fn nc30_7_public_slice_catalog_and_claims_reject_substitution_and_expansion() {
     let tile = RegisteredTile::single(&anchor, &pin, &catalog, &limits).unwrap();
     assert_eq!(tile.location(), (id, 0, 0));
     assert_eq!(tile.catalog_pin(), pin);
+    for capped in [
+        WireLimits {
+            max_sources: 0,
+            ..limits
+        },
+        WireLimits {
+            max_obm_bytes: catalog.len() - 1,
+            ..limits
+        },
+        WireLimits {
+            max_obp_bytes: catalog.len() - 1,
+            ..limits
+        },
+    ] {
+        assert!(RegisteredTile::single(&anchor, &pin, &catalog, &capped).is_err());
+    }
+    assert!(PlaneNorm::default().validate(0).is_err());
+    assert!(PlaneNorm::default().validate(16_385).is_err());
+    assert!(PlaneNorm::default().validate(usize::MAX).is_err());
     // All-zero triples satisfy the local inequalities. Only the
     // independent pin catches this attempted removal of a nonzero row.
     let mut changed = catalog.clone();

@@ -497,3 +497,11 @@ An all-zero weight-plane triple obeys the local norm inequalities
 even when the registered row has nonzero digits. The registrar
 must recompute the norms. Check the trusted catalog digest even
 after checking the prior registry digest and the triple bounds.
+
+### Bound a complete fold of the public factors
+
+There are at most 5 × 32 × 32 × 15 = 76,800 positions times groups
+in one tile. Even a signed −32,768 times a full field limb has
+magnitude below 2^46. Summing these products limb by limb in i64
+before reduction is exact. A regression checks both signed extremes
+against field arithmetic over the maximum count.

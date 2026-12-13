@@ -1455,3 +1455,27 @@ writer now take the smaller of 32 and the caller limit. Seven nc30
 controls passed in the full build and both applicable cases passed
 with verifier-only. Next bind the frames to the plane sumcheck and
 an actual recursive opening.
+
+### 2026-12-13 · Authenticate the experimental wire reduction
+
+One real Policy 3 recursive opening checked the emitted OBXO frame
+with d = 1, 3, 7 and 8, for one and two replies. A separate cohort
+mixed three balanced positions and one complete position. These
+fixtures test the opening in isolation. The model receiver still
+does not dispatch this protocol.
+
+All nine nc30 controls passed. They include opposite unit shifts
+with unchanged BF16 outputs, moving the boundary between two
+replies, changing an input sign without changing its grid and
+altering G outside its summed nodes. Check the plane round and
+the recursive blocks against one count budget. Charge all message
+bytes before allocating the recursive proof. The full Linux suite
+passed at f13435e before this library change.
+
+Next, re-register representative checkpoint tiles with fresh salts
+and compare both openings against their frozen 32-position frames.
+Measure both complete public artifacts on the CPU, separately from
+registration and the selection oracle. Predict at least 20% fewer
+combined bytes on a gate projection after adding openings to the
+claims. Small key tiles could save less because of fixed proof
+costs. A paired public CPU check cannot establish a CO-9 gain.

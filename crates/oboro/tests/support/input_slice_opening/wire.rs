@@ -1,0 +1,316 @@
+//! Public slice frame tests, exercising the library rather than the
+//! independent typed implementation in the parent module.
+use super::*;
+use oboro::public_bf16_projection::{
+    slices::{Cohort, PositionClaims, RegisteredTile},
+    PublicProjectionContext,
+};
+
+fn tile(f: &Fixture) -> RegisteredTile<'_> {
+    let limits = WireLimits::default();
+    let a = &f.registry.anchor;
+    let registry = sha512(&a.encode(&limits).unwrap());
+    let mut cat = b"OBNX\x01\0\0\0".to_vec();
+    cat.extend(((64 + 9 * f.registry.norms.len()) as u64).to_le_bytes());
+    cat.extend(registry);
+    for n in &f.registry.norms {
+        cat.push(n.max);
+        cat.extend(n.one.to_le_bytes());
+        cat.extend(n.squared.to_le_bytes());
+    }
+    RegisteredTile::single(a, &sha512(&cat), &cat, &limits).unwrap()
+}
+
+fn inputs(f: &Fixture) -> Vec<Vec<Vec<u16>>> {
+    f.statements
+        .iter()
+        .map(|s| vec![s.input.to_vec()])
+        .collect()
+}
+fn frames(tile: &RegisteredTile<'_>, inputs: &[Vec<Vec<u16>>], reports: &[Report]) -> Vec<Vec<u8>> {
+    inputs
+        .iter()
+        .zip(reports)
+        .map(|(input, r)| {
+            tile.encode_claims(
+                input,
+                &[PositionClaims {
+                    cut: r.cut,
+                    widths: &r.widths,
+                    sums: &r.claims,
+                }],
+                &WireLimits::default(),
+            )
+            .unwrap()
+        })
+        .collect()
+}
+fn cohorts<'a>(
+    f: &Fixture,
+    tile: &RegisteredTile<'_>,
+    inputs: &'a [Vec<Vec<u16>>],
+    frames: &'a [Vec<u8>],
+) -> Vec<Cohort<'a>> {
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    inputs
+        .iter()
+        .zip(frames)
+        .zip(&f.statements)
+        .map(|((activations, frame), st)| Cohort {
+            context: PublicProjectionContext {
+                registry_sha512,
+                source_slot,
+                output_row_offset,
+                request_sha512: st.context,
+            },
+            activations,
+            frame,
+        })
+        .collect()
+}
+fn salts() -> Vec<Vec<[u8; 64]>> {
+    // Fixed only for these independent deterministic test vectors.
+    vec![(0..8u8).map(|i| sha512(&[44, i])).collect()]
+}
+
+#[test]
+fn round_trip_public_frames_with_mixed_schedules() {
+    for d in [1, 3, 7, 8] {
+        let f = fixture(d);
+        let tile = tile(&f);
+        let inputs = inputs(&f);
+        let frames = frames(&tile, &inputs, &f.reports);
+        let c = cohorts(&f, &tile, &inputs, &frames);
+        let limits = WireLimits::default();
+        for replies in [vec![&c[..]], vec![&c[..COHORTS], &c[COHORTS..]]] {
+            let proof = tile
+                .prove_opening(
+                    &replies,
+                    &CpuReferenceGpuBackend,
+                    &f.source,
+                    salts(),
+                    &limits,
+                )
+                .unwrap();
+            assert_eq!(&proof[..8], b"OBXO\x01\0\0\0");
+            let outputs = tile.verify_opening(&replies, &proof, &limits).unwrap();
+            assert_eq!(outputs.len(), replies.len());
+            assert_eq!(
+                outputs.into_iter().flatten().flatten().collect::<Vec<_>>(),
+                f.expected
+            );
+        }
+    }
+}
+
+#[test]
+fn nc30_8_pinned_opening_rejects_bad_envelopes_polynomials_and_budgets() {
+    let f = fixture(3);
+    let tile = tile(&f);
+    let inputs = inputs(&f);
+    let frames = frames(&tile, &inputs, &f.reports);
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let statements = [&c[..COHORTS], &c[COHORTS..]];
+    let limits = WireLimits {
+        max_sumcheck_blocks: 2,
+        ..WireLimits::default()
+    };
+    let proof = tile
+        .prove_opening(
+            &statements,
+            &CpuReferenceGpuBackend,
+            &f.source,
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    tile.verify_opening(&statements, &proof, &limits).unwrap();
+    let reject = |p: &[u8]| assert!(tile.verify_opening(&statements, p, &limits).is_err());
+    for at in [0, 3, 4, 5, 6, 7, 8, 15, 16, 16 + 64 * 5, proof.len() - 1] {
+        let mut bad = proof.clone();
+        bad[at] ^= 1;
+        reject(&bad);
+    }
+    for at in [16, 16 + 4 * 64 + 60] {
+        let mut bad = proof.clone();
+        bad[at..at + 4].copy_from_slice(&0x7fffffffu32.to_le_bytes());
+        reject(&bad);
+    }
+    // Preserve all three summed evaluations. The last two nodes
+    // determine the interpolation polynomial just as much as the first.
+    let mut bad = proof.clone();
+    let at = 16 + 4 * 64;
+    let v = F::from_le_bytes(bad[at..at + 64].try_into().unwrap()).unwrap();
+    bad[at..at + 64].copy_from_slice(&(v + F::ONE).to_le_bytes());
+    reject(&bad);
+    // Keep a valid outer header on trailing or truncated proof bytes.
+    for n in [
+        16,
+        16 + 64 * 5 - 1,
+        16 + 64 * 5,
+        proof.len() - 1,
+        proof.len() + 1,
+    ] {
+        let mut changed = proof.clone();
+        changed.resize(n, 0);
+        changed[8..16].copy_from_slice(&((n - 16) as u64).to_le_bytes());
+        reject(&changed);
+    }
+    for low in [
+        WireLimits {
+            max_obp_bytes: proof.len() - 1,
+            ..limits
+        },
+        WireLimits {
+            max_batch_size: 1,
+            ..limits
+        },
+        WireLimits {
+            max_sumcheck_blocks: 1,
+            ..limits
+        },
+        WireLimits {
+            max_sumcheck_rounds: 0,
+            ..limits
+        },
+        WireLimits {
+            max_q44_unique_leaves: 1,
+            ..limits
+        },
+    ] {
+        assert!(tile.verify_opening(&statements, &proof, &low).is_err());
+        assert!(tile
+            .prove_opening(
+                &statements,
+                &CpuReferenceGpuBackend,
+                &f.source,
+                salts(),
+                &low
+            )
+            .is_err());
+    }
+}
+
+#[test]
+fn nc30_9_opening_binds_reply_boundaries_groups_and_rerounded_claims() {
+    let f = fixture(5);
+    let tile = tile(&f);
+    let inputs = inputs(&f);
+    let good = frames(&tile, &inputs, &f.reports);
+    let mut c = cohorts(&f, &tile, &inputs, &good);
+    let limits = WireLimits::default();
+    let proof = tile
+        .prove_opening(
+            &[&c[..2], &c[2..]],
+            &CpuReferenceGpuBackend,
+            &f.source,
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    for replies in [
+        vec![&c[..]],
+        vec![&c[..1], &c[1..]],
+        vec![&c[2..], &c[..2]],
+        vec![&c[0..0], &c[..]],
+    ] {
+        assert!(tile.verify_opening(&replies, &proof, &limits).is_err());
+    }
+    let reject = |changed: &[Cohort<'_>]| {
+        assert!(tile
+            .verify_opening(&[&changed[..2], &changed[2..]], &proof, &limits)
+            .is_err());
+    };
+    c.swap(0, 1);
+    reject(&c);
+    c.swap(0, 1);
+    let ctx = c[1].context;
+    c[1].context.request_sha512[0] ^= 1;
+    reject(&c);
+    c[1].context = ctx;
+    for field in 0..3 {
+        match field {
+            0 => c[1].context.registry_sha512[0] ^= 1,
+            1 => c[1].context.output_row_offset += 1,
+            _ => c[1].context.source_slot += 1,
+        }
+        reject(&c);
+        c[1].context = ctx;
+    }
+    let mut shifted = f.reports.clone();
+    shifted[0].claims[0] += 1;
+    shifted[2].claims[0] -= 1;
+    let forged = frames(&tile, &inputs, &shifted);
+    let changed = cohorts(&f, &tile, &inputs, &forged);
+    for (x, y) in changed.iter().zip(&f.expected) {
+        assert_eq!(
+            &tile
+                .unverified_outputs(x.activations, x.frame, &limits)
+                .unwrap()[0],
+            y
+        );
+    }
+    reject(&changed);
+    // A prover which tries to reseal these reports after the shifts
+    // must also fail the polynomial sum, even with freshly derived challenges.
+    assert!(tile
+        .prove_opening(
+            &[&changed[..2], &changed[2..]],
+            &CpuReferenceGpuBackend,
+            &f.source,
+            salts(),
+            &limits
+        )
+        .is_err());
+    let mut alternative = f.reports.clone();
+    alternative[0].widths.clear();
+    let other = frames(&tile, &inputs, &alternative);
+    reject(&cohorts(&f, &tile, &inputs, &other));
+}
+
+#[test]
+fn one_cohort_can_mix_balanced_and_complete_positions() {
+    let f = fixture(3);
+    let tile = tile(&f);
+    let inputs: Vec<_> = f.statements.iter().map(|s| s.input.to_vec()).collect();
+    let reports: Vec<_> = f
+        .reports
+        .iter()
+        .map(|r| PositionClaims {
+            cut: r.cut,
+            widths: &r.widths,
+            sums: &r.claims,
+        })
+        .collect();
+    let limits = WireLimits::default();
+    let frame = tile.encode_claims(&inputs, &reports, &limits).unwrap();
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    let context = PublicProjectionContext {
+        registry_sha512,
+        source_slot,
+        output_row_offset,
+        request_sha512: sha512(b"one ordered cohort"),
+    };
+    let c = [Cohort {
+        context,
+        activations: &inputs,
+        frame: &frame,
+    }];
+    let proof = tile
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    assert_eq!(
+        tile.verify_opening(&[&c], &proof, &limits).unwrap()[0][0],
+        f.expected
+    );
+    let mut altered = inputs.clone();
+    // Different signs at the same grid width. Keep claims and context unchanged.
+    altered[0][0] ^= 0x8000;
+    tile.unverified_outputs(&altered, &frame, &limits).unwrap();
+    let c = [Cohort {
+        context,
+        activations: &altered,
+        frame: &frame,
+    }];
+    assert!(tile.verify_opening(&[&c], &proof, &limits).is_err());
+}
