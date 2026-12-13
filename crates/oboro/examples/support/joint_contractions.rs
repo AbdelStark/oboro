@@ -93,6 +93,27 @@ pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
     packed: &[i8],
     cohorts: &[Cohort<'_, O>],
 ) -> Result<PositionSums> {
+    prepare(backend, anchor, packed, cohorts)?.sums()
+}
+
+pub(super) struct Contraction<'a> {
+    backend: &'a dyn GpuKernelBackend,
+    packed: &'a [i8],
+    dw: usize,
+    plane: usize,
+    rows: usize,
+    chunk_rows: usize,
+    padded_k: usize,
+    lanes: Vec<u8>,
+    digits: Vec<usize>,
+}
+
+pub(super) fn prepare<'a, O: AsRef<[u16]>>(
+    backend: &'a dyn GpuKernelBackend,
+    anchor: &Bf16ProjectionAnchor,
+    packed: &'a [i8],
+    cohorts: &[Cohort<'_, O>],
+) -> Result<Contraction<'a>> {
     for (activations, expected) in cohorts {
         // The portable statement checks the entire prefix budget, T, K, and each
         // input's exact extent before allocating the potentially large result.
@@ -116,14 +137,14 @@ pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
     )
 }
 
-fn check_chunks(
-    backend: &dyn GpuKernelBackend,
+fn check_chunks<'a>(
+    backend: &'a dyn GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
-    packed: &[i8],
+    packed: &'a [i8],
     activations: &[&Vec<u16>],
     expected: &[&[u16]],
     chunk_bytes: usize,
-) -> Result<PositionSums> {
+) -> Result<Contraction<'a>> {
     if expected.iter().any(|out| out.len() != anchor.rows) {
         return Err("incorrect joint projection output extent".into());
     }
@@ -134,10 +155,6 @@ fn check_chunks(
         .ok_or("weight plane overflow")?;
     if plane.checked_mul(dw.next_power_of_two()) != Some(packed.len()) {
         return Err("incorrect registered weight plane extent".into());
-    }
-    // Every cohort may already have a durable claims frame.
-    if activations.is_empty() {
-        return Ok(PositionSums::Joined(Vec::new()));
     }
     let grids = activations
         .iter()
@@ -151,56 +168,116 @@ fn check_chunks(
     // Scale by one plane and one raw product per lane. Actual per-row data
     // takes dw*padded_k weight bytes and 4*sum(dw+g-1) output bytes.
     let chunk_rows = (chunk_bytes / (padded_k + size_of::<i32>() * width)).clamp(1, rows);
-    let run = |first: usize, count: usize| -> Result<Vec<i32>> {
-        // Plane d of the registered digits holds K-contiguous rows at d * plane.
-        let start = first * padded_k;
-        let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
-        let started = profile::start();
-        let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
-        profile::add(profile::DEVICE_SUMS, started);
-        Ok(sums)
-    };
-    if chunk_rows == rows {
-        let cells = run(0, rows)?;
-        let mut offsets = Vec::with_capacity(digits.len() + 1);
-        let mut end = 0usize;
-        offsets.push(end);
-        for &g in &digits {
-            end = end
-                .checked_add(rows * (dw + g - 1))
-                .ok_or("joint diagonal extent overflow")?;
-            offsets.push(end);
-        }
-        if end != cells.len() {
-            return Err("incorrect joint diagonal extent".into());
-        }
-        return Ok(PositionSums::Tile { cells, offsets });
+    Ok(Contraction {
+        backend,
+        packed,
+        dw,
+        plane,
+        rows,
+        chunk_rows,
+        padded_k,
+        lanes,
+        digits,
+    })
+}
+
+impl Contraction<'_> {
+    fn weights(&self, first: usize, count: usize) -> &[i8] {
+        let start = first * self.padded_k;
+        &self.packed[start..(self.dw - 1) * self.plane + start + count * self.padded_k]
     }
 
-    // Row chunks arrive in order, so every position's sums are appended once.
-    let mut result: Vec<_> = digits
-        .iter()
-        .map(|&g| Vec::with_capacity(rows * (dw + g - 1)))
-        .collect();
-    for first in (0..rows).step_by(chunk_rows) {
-        let count = chunk_rows.min(rows - first);
-        let sums = run(first, count)?;
-        let started = profile::start();
-        let mut sums = sums.as_slice();
-        for (diagonals, &g) in result.iter_mut().zip(&digits) {
-            let pitch = dw + g - 1;
-            let (chunk, rest) = sums
-                .split_at_checked(count * pitch)
-                .ok_or("incorrect joint diagonal extent")?;
-            diagonals.extend_from_slice(chunk);
-            sums = rest;
+    /// The OBPC kernel handles complete 256-row groups. On a raw retry,
+    /// discard any earlier chunks and keep the already prepared digit lanes.
+    pub(super) fn try_pack(&self) -> Result<Option<Vec<Vec<u8>>>> {
+        let chunk = self.chunk_rows / 256 * 256;
+        if chunk == 0 || self.rows % 256 != 0 || self.digits.is_empty() {
+            return Ok(None);
         }
-        if !sums.is_empty() {
-            return Err("incorrect joint diagonal extent".into());
+        let mut positions = vec![Vec::new(); self.digits.len()];
+        for first in (0..self.rows).step_by(chunk) {
+            let rows = chunk.min(self.rows - first);
+            let start = profile::start();
+            let encoded = self.backend.try_pack_obpc(
+                self.weights(first, rows),
+                self.plane,
+                self.dw,
+                rows,
+                &self.lanes,
+                self.padded_k,
+                &self.digits,
+                &mut positions,
+            )?;
+            profile::add(profile::DEVICE_SUMS, start);
+            if !encoded {
+                return Ok(None);
+            }
         }
-        profile::add(profile::SUMS_COPY, started);
+        Ok(Some(positions))
     }
-    Ok(PositionSums::Joined(result))
+
+    pub(super) fn sums(&self) -> Result<PositionSums> {
+        let (rows, dw, chunk_rows) = (self.rows, self.dw, self.chunk_rows);
+        let digits = &self.digits;
+        if digits.is_empty() {
+            return Ok(PositionSums::Joined(Vec::new()));
+        }
+        let run = |first: usize, count: usize| -> Result<Vec<i32>> {
+            let started = profile::start();
+            let sums = self.backend.int8_diagonals(
+                self.weights(first, count),
+                self.plane,
+                dw,
+                count,
+                &self.lanes,
+                self.padded_k,
+                digits,
+            )?;
+            profile::add(profile::DEVICE_SUMS, started);
+            Ok(sums)
+        };
+        if chunk_rows == rows {
+            let cells = run(0, rows)?;
+            let mut offsets = Vec::with_capacity(digits.len() + 1);
+            let mut end = 0usize;
+            offsets.push(end);
+            for &g in digits {
+                end = end
+                    .checked_add(rows * (dw + g - 1))
+                    .ok_or("joint diagonal extent overflow")?;
+                offsets.push(end);
+            }
+            if end != cells.len() {
+                return Err("incorrect joint diagonal extent".into());
+            }
+            return Ok(PositionSums::Tile { cells, offsets });
+        }
+
+        // Row chunks arrive in order, so every position's sums are appended once.
+        let mut result: Vec<_> = digits
+            .iter()
+            .map(|&g| Vec::with_capacity(rows * (dw + g - 1)))
+            .collect();
+        for first in (0..rows).step_by(chunk_rows) {
+            let count = chunk_rows.min(rows - first);
+            let sums = run(first, count)?;
+            let started = profile::start();
+            let mut sums = sums.as_slice();
+            for (diagonals, &g) in result.iter_mut().zip(digits) {
+                let pitch = dw + g - 1;
+                let (chunk, rest) = sums
+                    .split_at_checked(count * pitch)
+                    .ok_or("incorrect joint diagonal extent")?;
+                diagonals.extend_from_slice(chunk);
+                sums = rest;
+            }
+            if !sums.is_empty() {
+                return Err("incorrect joint diagonal extent".into());
+            }
+            profile::add(profile::SUMS_COPY, started);
+        }
+        Ok(PositionSums::Joined(result))
+    }
 }
 
 // One unsigned byte lane per (position, digit) plane, each `stride` bytes with
@@ -220,13 +297,34 @@ fn pack_lanes(
     for (x, &grid) in activations.iter().zip(grids) {
         let (block, tail) = rest.split_at_mut(grid.len() * stride);
         rest = tail;
-        // Every digit starts as zero. A word then sets its one or two digits.
+        // A normal significand occupies at most two planes. Precompute only
+        // exponents for which both destinations exist, excluding 0 and 255.
+        let mut offsets = [(u8::MAX, 0u8); 256];
+        let first = (grid.exponent() + 134) as usize;
+        for (shift, entry) in offsets[..255]
+            .iter_mut()
+            .skip(first)
+            .take(7 * (grid.len() - 1))
+            .enumerate()
+        {
+            *entry = ((shift / 7) as u8, (shift % 7) as u8);
+        }
         for (i, &word) in x[..k].iter().enumerate() {
-            let (plane, low, high) = grid.digit_pair(word)?;
-            block[plane * stride + i] = (low as u8).wrapping_add(128);
-            if high != 0 {
-                block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
+            let (plane, shift) = offsets[usize::from((word >> 7) & 255)];
+            if plane == u8::MAX {
+                let (plane, low, high) = grid.digit_pair(word)?;
+                block[plane * stride + i] = (low as u8).wrapping_add(128);
+                if high != 0 {
+                    block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
+                }
+                continue;
             }
+            let start = usize::from(plane) * stride;
+            let bits = ((word & 127) | 128) << shift;
+            let sign = if word & 0x8000 == 0 { 1 } else { -1 };
+            let bias = |v: u16| (128 + sign * v as i16) as u8;
+            block[start + i] = bias(bits & 127);
+            block[start + stride + i] = bias(bits >> 7);
         }
     }
     Ok(out)
@@ -238,6 +336,40 @@ mod tests {
     use oboro::core::WireLimits;
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::pcs::LigeritoLevelSpec;
+
+    #[test]
+    fn digit_planes_match_checked_pairs_for_every_bf16_word() {
+        for exponent in -133..=-127 {
+            let count = (1 + (127 - exponent) / 7) as usize;
+            let grid = Bf16DigitGrid::from_descriptor(exponent, count).unwrap();
+            let words: Vec<_> = (0..=u16::MAX)
+                .filter(|&word| grid.digit_pair(word).is_ok())
+                .collect();
+            let stride = words.len() + 3;
+            let mut expected = vec![128u8; (count + 1) * stride];
+            expected[count * stride..].fill(1);
+            for (i, &word) in words.iter().enumerate() {
+                let (plane, low, high) = grid.digit_pair(word).unwrap();
+                expected[plane * stride + i] = (128 + i16::from(low)) as u8;
+                if high != 0 {
+                    expected[(plane + 1) * stride + i] = (128 + i16::from(high)) as u8;
+                }
+            }
+            let actual = pack_lanes(&[&words], &[grid], words.len(), stride).unwrap();
+            assert!(actual == expected, "grid exponent {exponent}");
+            for word in (0x7f80..=0x7fff).chain(0xff80..=0xffff) {
+                assert!(pack_lanes(&[&vec![word]], &[grid], 1, 1).is_err());
+            }
+        }
+        let top = Bf16DigitGrid::from_descriptor(127, 1).unwrap();
+        assert_eq!(
+            pack_lanes(&[&vec![0x7f00, 0xff00]], &[top], 2, 2).unwrap(),
+            [129, 127, 1, 1]
+        );
+        for word in [0x0001, 0x3f80, 0x7f01] {
+            assert!(pack_lanes(&[&vec![word]], &[top], 1, 1).is_err());
+        }
+    }
 
     #[test]
     fn ragged_digit_planes_match_independent_per_position_dots() {
@@ -296,7 +428,9 @@ mod tests {
         let bytes = 2 * (8 + size_of::<i32>() * (cells + 1));
         let (x_refs, y_refs): (Vec<_>, Vec<&[u16]>) =
             (xs.iter().collect(), ys.iter().map(Vec::as_slice).collect());
-        let chunks = check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap();
+        let chunk_plan = check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap();
+        assert!(chunk_plan.try_pack().unwrap().is_none());
+        let chunks = chunk_plan.sums().unwrap();
         assert!(matches!(chunks, PositionSums::Joined(_)));
         assert_eq!(chunks.slices(), ds);
         assert_eq!(chunks.into_owned(), ds);

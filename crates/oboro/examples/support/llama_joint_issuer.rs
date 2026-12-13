@@ -221,30 +221,42 @@ impl RegisteredSlot<'_> {
             .map(|(&i, expected)| (&cohorts[i].activations[..], &expected[..]))
             .collect();
         let start = Instant::now();
-        let sums = joint_contractions::contract_cohorts(gpu, anchor, planes, &pairs)?;
-        let positions = sums.slices();
-        let mut remaining = positions.as_slice();
+        let plan = joint_contractions::prepare(gpu, anchor, planes, &pairs)?;
+        let packed = plan.try_pack()?;
+        let sums;
+        let diagonals = if packed.is_none() {
+            sums = plan.sums()?;
+            sums.slices()
+        } else {
+            Vec::new()
+        };
+        drop(plan);
+        let mut first = 0;
         counts.tile_timings.contractions += start.elapsed();
         let mut frame = Vec::new();
         for &i in &pending {
             let start = Instant::now();
-            let (diagonals, rest) = remaining
-                .split_at_checked(cohorts[i].activations.len())
-                .ok_or("missing joint projection position")?;
-            remaining = rest;
-            let digest = anchor.claims_frame_slices_into(
-                &cohorts[i].activations,
-                diagonals,
-                &limits,
-                &mut frame,
-            )?;
+            let inputs = &cohorts[i].activations;
+            let end = first + inputs.len();
+            let digest = if let Some(encoded) = &packed {
+                let blocks = encoded
+                    .get(first..end)
+                    .ok_or("missing joint projection block")?;
+                anchor.packed_claims_frame_into(inputs, blocks, &limits, &mut frame)?
+            } else {
+                let rows = diagonals
+                    .get(first..end)
+                    .ok_or("missing joint projection position")?;
+                anchor.claims_frame_slices_into(inputs, rows, &limits, &mut frame)?
+            };
+            first = end;
             counts.tile_timings.openings += start.elapsed();
             let start = Instant::now();
             append_member(&parts[i], name, &frame)?;
             counts.publish += start.elapsed();
             claims[i] = Some(digest);
         }
-        if !remaining.is_empty() {
+        if first != packed.as_ref().map_or(diagonals.len(), Vec::len) {
             return Err("unexpected joint projection position".into());
         }
         Ok(claims.into_iter().flatten().collect())

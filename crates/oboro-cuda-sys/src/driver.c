@@ -22,6 +22,7 @@ struct session {
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
+    CUfunction pack_obpc, obpc_offsets, obpc_gather;
     CUfunction carry_collapse;
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
@@ -219,6 +220,9 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gemm_diagonals, "oboro_gemm_diagonals_sm90")
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
         && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
+        && checked_function(s, &s->pack_obpc, "oboro_pack_obpc_sm90")
+        && checked_function(s, &s->obpc_offsets, "oboro_obpc_offsets_sm90")
+        && checked_function(s, &s->obpc_gather, "oboro_obpc_gather_sm90")
         && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
         && checked_function(s, &s->cc_expand_eq, "oboro_cc_expand_eq_sm90")
         && checked_function(s, &s->cc_eval_m31_cols, "oboro_cc_eval_m31_cols_sm90")
@@ -286,6 +290,7 @@ enum kernel {
     WITNESS_STRIP_LEAVES,
     WITNESS_STRIP_COLUMNS,
     CC_EVAL_M31_POINTS,
+    PACKED_DIAGONALS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -524,25 +529,48 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
+    case PACKED_DIAGONALS:
     case DIAGONALS: {
         // x = K, y = weight rows per plane, z = lanes including the final ones lane.
         // first_index holds the K stride (bits 0-31), the plane count (32-39) and
         // log2 of the host rows between planes (40-47). Device planes are
         // packed. b[3] holds z - 1 cell bases, then z - 1 pitches.
-        // b[2] = i32 cells and one trailing count of cells outside i32.
-        // Zero workspace means Rust proved the i32 bound for direct accumulation.
+        // Plain diagonals use b[2] with a trailing overflow word. Packed
+        // diagonals use the proved direct i32 path into b[4], then gather
+        // group payloads and their inclusive ends into the smaller b[2].
         uint64_t stride = first_index & 0xffffffffu;
         const uint64_t planes = (first_index >> 32) & 0xff;
-        CUresult rc = s->clear(b[2], 0, sizes[2]);
-        if (sizes[4] == 0) {
+        const int packed = op == PACKED_DIAGONALS;
+        const int dst = packed ? 4 : 2;
+        if (packed && (sizes[2] < 4 || sizes[2] > UINT32_MAX || sizes[4] < 1024 ||
+                       sizes[4] > UINT32_MAX || sizes[4] % 1024)) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[dst], 0, sizes[dst]);
+        if (packed || sizes[4] == 0) {
             if (z < 2 || z - 1 > 65535u * 63) return CUDA_ERROR_INVALID_VALUE;
             uint32_t width = z - 1;
             for (uint32_t d = 0; rc == CUDA_SUCCESS && d < planes; ++d) {
                 CUdeviceptr weights = b[1] + d * stride * y;
-                void *args[] = { &b[0], &weights, &b[2], &x, &y, &width, &stride, &b[3], &d };
+                void *args[] = { &b[0], &weights, &b[dst], &x, &y, &width, &stride, &b[3], &d };
                 rc = s->launch(s->gemm_diagonals, 1 + (y - 1) / 64, 1 + (width - 1) / 63, 1,
                                128, 1, 1, 0, NULL, args, NULL);
             }
+            if (rc != CUDA_SUCCESS || op == DIAGONALS) return rc;
+            // The descriptors follow both lane tables, one per position.
+            const uint64_t skip = 2ull * width * sizeof(uint64_t);
+            if (!y || y % 256 || sizes[3] <= skip || sizes[3] % 8 ||
+                (sizes[3] - skip) / 8 > width) return CUDA_ERROR_INVALID_VALUE;
+            const uint64_t count = (sizes[3] - skip) / 8 * (y / 256);
+            if (count > sizes[4] / 1024 || 4 * (count + 1) >= sizes[2])
+                return CUDA_ERROR_INVALID_VALUE;
+            CUdeviceptr positions = b[3] + skip;
+            uint32_t groups = y / 256, blocks = (uint32_t)count;
+            uint32_t capacity = (uint32_t)sizes[2] - 4 * (blocks + 1);
+            void *args[] = { &b[4], &positions, &groups, &b[2] };
+            void *scan[] = { &b[2], &blocks, &capacity };
+            rc = s->clear(b[2], 0, 4);
+            if (rc == CUDA_SUCCESS) rc = launch(s, s->pack_obpc, blocks, 512, args);
+            if (rc == CUDA_SUCCESS) rc = launch(s, s->obpc_offsets, 1, 256, scan);
+            if (rc == CUDA_SUCCESS) rc = launch(s, s->obpc_gather, blocks, 256, args);
             return rc;
         }
         // Wide fallback: b[4] = raw products [z][y], then i64 cells.
@@ -987,7 +1015,7 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     // A row chunk of a multi-plane projection is strided in the host
     // registration. Do not copy all intervening rows for every chunk.
     size_t b_chunk = b_bytes, b_pitch = b_bytes, b_copies = 1;
-    if (op == DIAGONALS) {
+    if (op == DIAGONALS || op == PACKED_DIAGONALS) {
         const size_t stride = first_index & 0xffffffffu;
         const unsigned shift = (first_index >> 40) & 0xff;
         b_copies = (first_index >> 32) & 0xff;
@@ -1065,9 +1093,15 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         rc = witness_strips(s, op, buffers, sizes, x, y, z, first_index, a, a_bytes);
     else
         rc = dispatch(s, op, buffers, sizes, x, y, z, first_index);
-    if (rc != CUDA_SUCCESS
-        || s->sync() != CUDA_SUCCESS
-        || (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS)) goto cleanup;
+    if (rc != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) goto cleanup;
+    if (op == PACKED_DIAGONALS) {
+        uint32_t used;
+        if (s->d2h(&used, buffers[2], sizeof(used)) != CUDA_SUCCESS ||
+            used > out_bytes || (used && used < sizeof(used))) goto cleanup;
+        // A zero extent requests a retry. The full allocation is still wiped below.
+        out_bytes = used ? used : sizeof(used);
+    }
+    if (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;
 cleanup:
     // Unconditionally zeroize all live/touched device buffers (including secret

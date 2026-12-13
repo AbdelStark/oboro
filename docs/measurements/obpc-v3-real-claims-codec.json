@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "kind": "obpc_v3_real_claims_codec",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Host-only codec on real claims. No CO-9 inference. No device measurement of the new writer in this record.",
+  "preflight": {
+    "node": "h100-sxm-1",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "driver": "580.196.07",
+    "cpus": 16,
+    "affinity": "68-75,180-186",
+    "job_id": 2042,
+    "step": 55,
+    "matched_frames": 1600,
+    "obpc_sha512": "3e6805687efaed4ed364df676d6fdc8fc21a376107ef36c64ec3ec700cd48d9ab46a7b02cc559d916b7122e101fc322d95101f134c5094fcd0ae9f2612fc93a1",
+    "trials": [
+      {
+        "commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+        "clock_s": 13.7679,
+        "phase_cpu_us": {
+          "rounding_check": 0,
+          "claims_hash": 1298355,
+          "activation_fold": 1235954,
+          "row_fold": 0,
+          "weight_gemv": 354172,
+          "ligerito": 1379319,
+          "claims_encode": 6299279,
+          "digit_lanes": 2758026,
+          "device_sums": 2320557,
+          "sums_copy": 1683033,
+          "planes": 471891,
+          "source_tree": 1041861,
+          "append": 823900,
+          "witness_commit": 0,
+          "rounding_proof": 0,
+          "witness_open": 0,
+          "weight_open": 0
+        },
+        "phase_wall_us": {
+          "rounding_check": 0,
+          "claims_hash": 1285227,
+          "activation_fold": 1237446,
+          "row_fold": 0,
+          "weight_gemv": 405554,
+          "ligerito": 1642051,
+          "claims_encode": 6289568,
+          "digit_lanes": 2756415,
+          "device_sums": 2849295,
+          "sums_copy": 1683496,
+          "planes": 636879,
+          "source_tree": 1280391,
+          "append": 805457,
+          "witness_commit": 0,
+          "rounding_proof": 0,
+          "witness_open": 0,
+          "weight_open": 0
+        },
+        "encoder_fraction_of_observed_cpu": 0.320308
+      },
+      {
+        "commit": "506485e6a27f8d28c05c6c2c2ff82a7c265efbc8",
+        "clock_s": 13.562,
+        "phase_cpu_us": {
+          "rounding_check": 0,
+          "claims_hash": 1299762,
+          "activation_fold": 1171789,
+          "row_fold": 0,
+          "weight_gemv": 338438,
+          "ligerito": 1234165,
+          "claims_encode": 6292009,
+          "digit_lanes": 2608831,
+          "device_sums": 2264189,
+          "sums_copy": 1824483,
+          "planes": 451910,
+          "source_tree": 869544,
+          "append": 807136,
+          "witness_commit": 0,
+          "rounding_proof": 0,
+          "witness_open": 0,
+          "weight_open": 0
+        },
+        "phase_wall_us": {
+          "rounding_check": 0,
+          "claims_hash": 1278384,
+          "activation_fold": 1174757,
+          "row_fold": 0,
+          "weight_gemv": 347443,
+          "ligerito": 1730105,
+          "claims_encode": 6304402,
+          "digit_lanes": 2609055,
+          "device_sums": 2694162,
+          "sums_copy": 1824805,
+          "planes": 652784,
+          "source_tree": 1027784,
+          "append": 788226,
+          "witness_commit": 0,
+          "rounding_proof": 0,
+          "witness_open": 0,
+          "weight_open": 0
+        },
+        "encoder_fraction_of_observed_cpu": 0.328354
+      }
+    ],
+    "method": "Unverified diagnostic with two tile workers on the published-diagonal path for layer zero. No concurrent GPU proof. Execute the ten tiles at each revision on five checked captures from 2042.30, with MPS, nice 10, no early groups and tmpfs staging. Excludes generation, registration, durability and verification. Use scripts/brr/e2e.py name and SHA-512 framing across the 160 groups restricted to these ten tiles. Neither binary contains the subsequent packing changes."
+  },
+  "base_commit": "15ad91499e4c073546d82cef639e70793dc3da62",
+  "candidate_commit": "4561124d5dd8cfb0125d0dda35032c1a5f0423e7",
+  "fixture": {
+    "source": "2042.55 first arm, reply 00 group 00. Ten OBPC v3 frames before embeddings. Original tar member order can vary.",
+    "archive_sha512": "15d0e340998a0dff1e2c955010a2aa8208b1702438bc79027e411225ad55641b8d5105ab61c0fffc81dbdd5740196744a47d89a3a83cdcdad8e1e686c2387e20",
+    "positions": 32,
+    "output_words": 1376256,
+    "bytes": 19118803,
+    "blocks": 49432,
+    "blocks_zero": 5729,
+    "blocks_rice": 32943,
+    "blocks_rice_without_escapes": 24658,
+    "rice_bytes": 17795540
+  },
+  "method": [
+    "Compile the exact packed.rs files from the recorded revisions with the workspace WireCursor, rustc -C opt-level=3 -C target-cpu=native. Read the ten frames in ascending member order. Validate v3 headers. Obtain each activation width from the matched 225-slot grid. Count full 256-row blocks, infer the constant weight width and require an exact canonical re-encoding for every original byte.",
+    "Time all 320 position matrices with an unbounded payload budget. Reuse a vector, compare every generated payload to the original and require strict decoding to the same signed values with no leftover data. Report raw elapsed microseconds in chronological order within each revision. Header parsing and fixture preparation are outside the clock.",
+    "Separate executables use four ABBA cycles. Each process performs a warmup then four timed passes. Repeat both codecs in one executable to reduce layout and drift effects, one warmup cycle then 24 ABBA cycles with a common decode buffer. Each listed change is the candidate median divided by the control median minus one.",
+    "Check signed and extreme inputs across widths 1, 2, 7, 9, 16, 31, 75. Heights 1 through 259 plus 511, 512, 513, 619, 1023, 1024, 1137, 1536, 2560, 4096, 6144 and 8192. Compare candidate and control for the same prefix and budget, then require an unbounded round trip. Xorshift64 shifts 13, 7 and 17, initial state 0x9aca6d37f622fa01."
+  ],
+  "source_sha256": {
+    "base": "44bcffa07f6955fb0c7367fdfd1d3f5cb523fd605b179560f45f8d9dd7746894",
+    "candidate": "024508e0b69dca2574b4f6cdfb62c4150c5dbe60c2bcf5078d1e135f3dcce255"
+  },
+  "differential_per_host": {
+    "matrices": 22764,
+    "signed_values": 104120604,
+    "encoded_bytes": 149246974,
+    "early_stops": 18176,
+    "byte_mismatches": 0
+  },
+  "results": [
+    {
+      "platform": "AMD EPYC-Milan, CPU 10, rustc 1.100.1",
+      "separate_executables": {
+        "base": {
+          "encode_us": [36117, 36134, 35938, 36033, 35750, 35260, 35799, 35452, 35907, 36142, 35853, 36876, 35741, 35767, 35607, 35858, 35652, 37416, 37522, 35633, 35385, 37281, 37629, 37324, 37700, 37668, 37499, 37033, 38191, 38469, 38593, 51725],
+          "decode_us": [40176, 39909, 40011, 39677, 39026, 38991, 39610, 39458, 39619, 39752, 40134, 39601, 39382, 40034, 39377, 39889, 40401, 41711, 39709, 39609, 39868, 41675, 41661, 40996, 41570, 41339, 41280, 40303, 42483, 41800, 42063, 41793],
+          "median_encode_us": 36125.5,
+          "median_decode_us": 40022.5
+        },
+        "candidate": {
+          "encode_us": [30367, 30666, 30503, 30589, 30508, 30610, 31575, 31630, 31502, 31161, 30240, 29915, 30083, 30114, 30888, 31759, 33312, 31230, 31334, 32578, 32181, 32405, 31673, 31818, 32427, 32415, 32079, 31711, 31470, 31522, 31611, 32333],
+          "decode_us": [40273, 40761, 40148, 40139, 40635, 41378, 41307, 42222, 41754, 40382, 39639, 39664, 39908, 39995, 41593, 41875, 41840, 41290, 42235, 43118, 42473, 42207, 41944, 42076, 42480, 41601, 42384, 42258, 42170, 41749, 42069, 42637],
+          "median_encode_us": 31512.0,
+          "median_decode_us": 41751.5
+        },
+        "encode_change_pct": -12.771,
+        "decode_change_pct": 4.32
+      },
+      "shared_executable": {
+        "base": {
+          "encode_us": [35621, 35738, 35680, 35477, 35573, 36805, 36739, 35389, 35089, 35693, 35696, 35887, 35569, 36064, 35738, 35846, 35903, 35946, 36078, 36838, 36484, 36571, 37295, 35316, 35266, 36469, 37068, 35550, 35019, 35143, 35641, 36499, 36820, 35094, 35063, 35656, 35881, 36023, 35977, 36381, 35966, 35885, 35898, 36021, 36509, 36580, 36559, 36996],
+          "decode_us": [40364, 40471, 40682, 40173, 40196, 41913, 42156, 39674, 39859, 40578, 40405, 40530, 40442, 40589, 40504, 40829, 40769, 40920, 40822, 41780, 41815, 40483, 40950, 40361, 40195, 41546, 41878, 39779, 39568, 39845, 40224, 41601, 41682, 39665, 40028, 41122, 41160, 41167, 40439, 41454, 41490, 41043, 41265, 41703, 40867, 41575, 41057, 41832],
+          "median_encode_us": 35892.5,
+          "median_decode_us": 40795.5
+        },
+        "candidate": {
+          "encode_us": [30136, 30096, 30306, 30064, 30201, 30143, 31190, 30481, 29609, 29672, 30039, 30261, 30099, 30178, 30434, 30298, 30287, 30449, 30265, 30407, 31102, 30701, 29725, 29785, 30298, 29872, 31168, 30427, 29602, 29553, 30233, 30084, 30870, 29650, 29840, 29829, 30922, 30528, 30261, 31018, 30935, 31016, 31003, 31236, 30630, 30506, 30839, 31253],
+          "decode_us": [39867, 39798, 39925, 39957, 39782, 41155, 41186, 39529, 39215, 39391, 40146, 40108, 40135, 40032, 40149, 40454, 40025, 39961, 40089, 40091, 40745, 41165, 39479, 39536, 39657, 39969, 41035, 39675, 39029, 39073, 39777, 40194, 39743, 39004, 39715, 39557, 40416, 40018, 40160, 40108, 40205, 40611, 40197, 40567, 40865, 42286, 40832, 41612],
+          "median_encode_us": 30292.5,
+          "median_decode_us": 40060.5
+        },
+        "encode_change_pct": -15.602,
+        "decode_change_pct": -1.802
+      }
+    },
+    {
+      "platform": "Apple M4 Max, rustc 1.95.0",
+      "separate_executables": {
+        "base": {
+          "encode_us": [22896, 23235, 22924, 22877, 23107, 22821, 22732, 23123, 22696, 23059, 22486, 22784, 23050, 22717, 22933, 22483, 22875, 22467, 22518, 22938, 23313, 22591, 23141, 23114, 23266, 22881, 23336, 22669, 22619, 23286, 22451, 22856],
+          "decode_us": [28045, 29089, 27764, 28244, 28215, 27452, 28033, 27809, 27864, 28514, 27737, 28310, 28247, 27938, 28377, 27694, 27873, 27779, 27685, 28275, 27883, 27788, 28346, 27460, 27688, 28021, 27861, 27890, 27715, 28241, 27484, 27623],
+          "median_encode_us": 22879.0,
+          "median_decode_us": 27878.0
+        },
+        "candidate": {
+          "encode_us": [18485, 18833, 18435, 18623, 18185, 18421, 18763, 18355, 18547, 18577, 18544, 18903, 18426, 18705, 18375, 18652, 18818, 18266, 18710, 18196, 18851, 18426, 18535, 18334, 18636, 18081, 18565, 18382, 18050, 18498, 18838, 18679],
+          "decode_us": [28297, 28650, 27501, 27975, 27627, 28297, 27619, 27973, 28513, 27299, 27850, 28144, 27797, 28199, 27456, 27983, 28266, 27575, 27693, 27568, 27651, 28007, 27618, 28012, 28369, 27692, 27353, 27689, 27698, 28227, 28186, 28438],
+          "median_encode_us": 18539.5,
+          "median_decode_us": 27911.5
+        },
+        "encode_change_pct": -18.967,
+        "decode_change_pct": 0.12
+      },
+      "shared_executable": {
+        "base": {
+          "encode_us": [22584, 23080, 22569, 22619, 23072, 22492, 23009, 22782, 22467, 22458, 23160, 22452, 22819, 23236, 22598, 23143, 22441, 22470, 23114, 22579, 23347, 22788, 23296, 22932, 22653, 22598, 22935, 23307, 22560, 23318, 22578, 22804, 23063, 22470, 22776, 22885, 23336, 23312, 22543, 22639, 23123, 23275, 22459, 22863, 22590, 23263, 22762, 22805],
+          "decode_us": [28121, 28136, 27381, 27644, 28116, 27578, 27990, 27224, 28020, 27540, 27532, 27578, 28348, 27505, 27778, 28180, 27456, 27695, 27442, 28015, 28704, 28176, 28362, 28243, 27645, 27676, 28054, 28313, 27757, 27399, 27612, 28208, 27329, 27648, 28201, 28204, 28396, 28139, 27533, 27975, 27590, 28248, 27652, 27323, 27995, 28289, 27774, 27739],
+          "median_encode_us": 22796.0,
+          "median_decode_us": 27776.0
+        },
+        "candidate": {
+          "encode_us": [18887, 18355, 18444, 18650, 18670, 18723, 18113, 18551, 18795, 18682, 18192, 18576, 18532, 18569, 18756, 18641, 18351, 18526, 18389, 18775, 18865, 18156, 18761, 18144, 18370, 18539, 18104, 18551, 18535, 18790, 18725, 17976, 18367, 18787, 18727, 18371, 18822, 18530, 18418, 18372, 18231, 18610, 18468, 18850, 18709, 18643, 18617, 18885],
+          "decode_us": [27542, 27743, 27975, 27463, 28288, 27777, 27695, 28347, 28038, 27240, 27338, 28008, 27403, 28169, 28095, 28426, 28264, 27455, 27986, 28258, 28537, 27774, 28060, 27928, 28266, 27445, 27896, 28512, 28404, 28704, 28390, 27750, 28074, 28440, 28476, 27669, 27549, 28088, 28366, 27629, 27945, 28466, 28512, 28336, 27705, 28162, 28488, 27481],
+          "median_encode_us": 18560.0,
+          "median_decode_us": 28049.0
+        },
+        "encode_change_pct": -18.582,
+        "decode_change_pct": 0.983
+      }
+    }
+  ],
+  "caveats": "Single public input cohort. The production decoder source is unchanged. Check decode time separately because binary layout, CPU frequency and pressure can change it. These figures cannot predict device or storage throughput."
+}
