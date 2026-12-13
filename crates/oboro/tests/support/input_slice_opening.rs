@@ -64,11 +64,16 @@ fn fixture(d: usize) -> Fixture {
     fixture_with_negative_row(d, 1)
 }
 
-fn fixture_with_negative_row(d: usize, negative_row: usize) -> Fixture {
+fn fixture_weights(d: usize, negative_row: usize) -> Vec<u16> {
     // Independent padding on all three axes for d=3.
     let mut w = vec![0x3f80; ROWS * K];
     w[0] = ((127 - 7 * (d - 1)) as u16) << 7;
     w[negative_row * K + 2] = 0xbf80;
+    w
+}
+
+fn fixture_with_negative_row(d: usize, negative_row: usize) -> Fixture {
+    let w = fixture_weights(d, negative_row);
     let grid = Bf16DigitGrid::from_words(&w).unwrap();
     assert_eq!(grid.len(), d);
     let level = |level, log_rows, log_cols| LigeritoLevelSpec {
@@ -606,6 +611,7 @@ fn nc30_6_adaptive_plane_polynomial_cannot_keep_a_presampled_challenge() {
 
 #[path = "input_slice_opening/wire.rs"]
 mod wire;
+pub(crate) use wire::grouped;
 pub(crate) use wire::{
     forged_final_retry, forged_norm_pin, omitted_signed_correction, stale_streamed_source,
     swapped_batched_frames, unsigned_midpoint,

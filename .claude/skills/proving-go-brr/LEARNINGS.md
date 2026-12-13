@@ -921,3 +921,15 @@ traces. Both orders favored the diagonals. The issuer already
 has a cheaper way to compute exact products and pack them on
 the device. An alternative needs to retain that advantage and
 avoid rederiving its signed inputs during the opening.
+
+- [RFC 0022 CPU replay](../../../docs/measurements/obpc-grouped-diagonals.md).
+  The longest contiguous legal groups cost only 53,265 more
+  claim bytes than minimum-length partitions across the eight
+  full traces. Keeping 118 distinct schedules takes 41,536
+  auxiliary bytes. The arithmetic bound must include both
+  sides of the equality. With W = [−1, 32] and X = [1, 2^26],
+  merging all four diagonals gives exactly p, so reporting zero
+  would pass a magnitude check and a field equality. NC31 also
+  shows why both the schedule mixture and the digit point must
+  follow every auxiliary element. Both early-draw controls
+  succeed with authentic openings of a registered matrix.

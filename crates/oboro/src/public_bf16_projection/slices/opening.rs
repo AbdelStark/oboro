@@ -1,6 +1,9 @@
-//! One plane sumcheck and one authenticated compact opening per source.
+//! One authenticated compact opening per source. Slices use a plane
+//! sumcheck. Grouped diagonals send the free coordinates instead.
 //! A batch is an ordered slice of replies, each an ordered slice of cohorts.
 use super::*;
+
+mod grouped;
 
 const OPENING: [u8; 4] = *b"OBXO";
 const EXT_BYTES: usize = 64;
@@ -16,6 +19,11 @@ pub struct Cohort<'a> {
 
 /// BF16 outputs in reply, cohort, position, row order.
 pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
+
+enum Protocol {
+    Slices,
+    Grouped,
+}
 
 struct BoundCohort<'a> {
     cohort: &'a Cohort<'a>,
@@ -66,9 +74,44 @@ fn accumulate(inputs: &mut [[i64; 16]], factors: &[i16], weight: F) {
     }
 }
 
+fn row_challenges(
+    a: &Bf16ProjectionAnchor,
+    transcript: &mut Transcript512,
+) -> Result<(Vec<F>, Vec<F>), OboroError> {
+    // Every public frame and input is bound before the first squeeze.
+    let lo = equality(transcript, a.low_output_bits, b"low-output-coordinate")?;
+    let hi = equality(
+        transcript,
+        a.row_bits()? - a.low_output_bits,
+        b"high-output-coordinate",
+    )?;
+    Ok((lo, hi))
+}
+
+fn draw_positions(
+    transcript: &mut Transcript512,
+    bound: &mut [BoundCohort<'_>],
+) -> Result<(), OboroError> {
+    // Only global position zero has coefficient one. Keep the
+    // linear transcript on this thread, including across replies.
+    let mut first = true;
+    for item in bound {
+        for _ in item.cohort.activations {
+            item.positions.push(if first {
+                first = false;
+                F::ONE
+            } else {
+                transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
+            });
+        }
+    }
+    Ok(())
+}
+
 impl RegisteredTile<'_> {
     fn absorb<'a>(
         &self,
+        protocol: Protocol,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
     ) -> Result<(Transcript512, Vec<BoundCohort<'a>>), OboroError> {
@@ -80,7 +123,13 @@ impl RegisteredTile<'_> {
         {
             return Err(invalid("invalid sliced reply or cohort count"));
         }
-        let mut tr = Transcript512::new(b"OBORO-public-bf16-slices-v1");
+        let (mut tr, magic) = match protocol {
+            Protocol::Slices => (Transcript512::new(b"OBORO-public-bf16-slices-v1"), CLAIMS),
+            Protocol::Grouped => (
+                Transcript512::new(b"OBORO-public-bf16-grouped-diagonals-v1"),
+                grouped::CLAIMS,
+            ),
+        };
         let batch = if replies.len() > 1 {
             RegimeFlags::B_SYNC
         } else {
@@ -108,7 +157,7 @@ impl RegisteredTile<'_> {
                     return Err(invalid("wrong slice projection context"));
                 }
                 check_cohort(c.activations, self.anchor.k, limits)?;
-                open_frame(c.frame, CLAIMS, VERSION, cap(limits))?;
+                open_frame(c.frame, magic, VERSION, cap(limits))?;
                 let grids = c
                     .activations
                     .iter()
@@ -177,34 +226,16 @@ impl RegisteredTile<'_> {
         replies: &[&[Cohort<'_>]],
         limits: &WireLimits,
     ) -> Result<(Fold, TileOutputs), OboroError> {
-        let (mut transcript, mut bound) = self.absorb(replies, limits)?;
+        let (mut transcript, mut bound) = self.absorb(Protocol::Slices, replies, limits)?;
         let a = self.anchor;
-        // Every public frame and input is bound before the first squeeze.
-        let lo = equality(&mut transcript, a.low_output_bits, b"low-output-coordinate")?;
-        let hi = equality(
-            &mut transcript,
-            a.row_bits()? - a.low_output_bits,
-            b"high-output-coordinate",
-        )?;
+        let (lo, hi) = row_challenges(a, &mut transcript)?;
         let z: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"group")?;
         let alpha: Vec<_> = F::outer_product(&hi, &lo)
             .into_iter()
             .take(a.rows)
             .map(|w| w.to_m31_limbs().map(M31::value))
             .collect();
-        // Only global position zero has coefficient one. Keep the
-        // linear transcript on this thread, including across replies.
-        let mut first = true;
-        for item in &mut bound {
-            for _ in item.cohort.activations {
-                item.positions.push(if first {
-                    first = false;
-                    F::ONE
-                } else {
-                    transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
-                });
-            }
-        }
+        draw_positions(&mut transcript, &mut bound)?;
 
         // Each worker needs at most 8 * 16384 * 128 B of accumulators.
         let workers = if cfg!(feature = "parallel-reply") && bound.len() > 1 {
@@ -297,6 +328,38 @@ fn interpolate(planes: &[Vec<F>], coefficients: &[F]) -> Vec<F> {
     out
 }
 
+#[cfg(feature = "proving")]
+fn project_planes(
+    lo: &[F],
+    hi: &[F],
+    d: usize,
+    k: usize,
+    packed: &[i8],
+    backend: &dyn GpuKernelBackend,
+) -> Result<Vec<Vec<F>>, OboroError> {
+    let stride = k.next_power_of_two();
+    let cols = lo.len() * stride;
+    let size = hi.len() * cols;
+    if packed.len() != d.next_power_of_two() * size {
+        return Err(invalid("incorrect packed slice source length"));
+    }
+    // Physical order within a plane is (high, low, k). Combining
+    // both row coordinates before the GEMV returns only one padded
+    // k-vector. The recursive opening still uses (plane, high)
+    // rows and (low, k) columns after binding the auxiliary message.
+    const _: () = assert!(MAX_ROWS.is_power_of_two() && MAX_ROWS <= oboro_cuda::MAX_SAFE_INT32_K);
+    oboro_core::check_integer_span(MAX_ROWS as i128 * 128 * 255)
+        .map_err(|_| invalid("slice weight limb exceeds the integer span"))?;
+    let alpha = F::outer_product(hi, lo);
+    let mut weights = Vec::with_capacity(d);
+    for plane in packed.chunks_exact(size).take(d) {
+        let mut row = checked_weight_gemv(backend, &alpha, plane, stride)?;
+        row.truncate(k);
+        weights.push(row);
+    }
+    Ok(weights)
+}
+
 impl Fold {
     fn reduce(mut self, message: &[F]) -> Result<Prepared, OboroError> {
         let d = self.inputs.len();
@@ -329,27 +392,7 @@ impl Fold {
     fn message(&self, packed: &[i8], backend: &dyn GpuKernelBackend) -> Result<Vec<F>, OboroError> {
         let d = self.inputs.len();
         let k = self.inputs[0].len();
-        let stride = k.next_power_of_two();
-        let cols = self.lo.len() * stride;
-        let size = self.hi.len() * cols;
-        if packed.len() != d.next_power_of_two() * size {
-            return Err(invalid("incorrect packed slice source length"));
-        }
-        // Physical order within a plane is (high, low, k). Combining
-        // both row coordinates before the GEMV returns only one padded
-        // k-vector. The recursive opening still uses (plane, high)
-        // rows and (low, k) columns after absorbing this message.
-        const _: () =
-            assert!(MAX_ROWS.is_power_of_two() && MAX_ROWS <= oboro_cuda::MAX_SAFE_INT32_K);
-        oboro_core::check_integer_span(MAX_ROWS as i128 * 128 * 255)
-            .map_err(|_| invalid("slice weight limb exceeds the integer span"))?;
-        let alpha = F::outer_product(&self.hi, &self.lo);
-        let mut weights = Vec::with_capacity(d);
-        for plane in packed.chunks_exact(size).take(d) {
-            let mut row = checked_weight_gemv(backend, &alpha, plane, stride)?;
-            row.truncate(k);
-            weights.push(row);
-        }
+        let weights = project_planes(&self.lo, &self.hi, d, k, packed, backend)?;
         let mut message: Vec<_> = weights
             .iter()
             .zip(&self.inputs)
@@ -407,8 +450,12 @@ impl RegisteredTile<'_> {
 }
 
 #[cfg(feature = "proving")]
-enum SliceSource<'a> {
+/// Source for a registered projection. Both modes use the same anchored
+/// matrix, padding, Merkle root and compact opening.
+pub enum TileSource<'a> {
+    /// Read selected columns from the original codeword.
     Materialized(&'a oboro_prover::native_projection::Bf16DigitSource),
+    /// Re-encode to recover the queried columns after the root barrier.
     Streamed(&'a Bf16ResidentSource),
 }
 
@@ -428,7 +475,7 @@ impl RegisteredTile<'_> {
         self.open_source(
             replies,
             backend,
-            SliceSource::Materialized(source),
+            TileSource::Materialized(source),
             successor_salts,
             limits,
         )
@@ -446,7 +493,7 @@ impl RegisteredTile<'_> {
         self.open_source(
             replies,
             backend,
-            SliceSource::Streamed(source),
+            TileSource::Streamed(source),
             successor_salts,
             limits,
         )
@@ -456,35 +503,61 @@ impl RegisteredTile<'_> {
         &self,
         replies: &[&[Cohort<'_>]],
         backend: &dyn GpuKernelBackend,
-        source: SliceSource<'_>,
+        source: TileSource<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
         limits: &WireLimits,
     ) -> Result<Vec<u8>, OboroError> {
-        let cap = cap(limits);
-        let a = self.anchor;
-        let count = 2 * a.weight_grid.len() - 1;
-        let mut out = wire::begin_frame(OPENING, VERSION, count * EXT_BYTES, cap)?;
         let limits = opening_limits(limits)?;
+        let count = 2 * self.anchor.weight_grid.len() - 1;
+        source.open(
+            self.anchor,
+            backend,
+            successor_salts,
+            &limits,
+            (OPENING, count),
+            |packed| {
+                let (state, _) = self.fold(replies, &limits)?;
+                let message = state.message(packed, backend)?;
+                Ok((state.reduce(&message)?, message))
+            },
+        )
+    }
+}
+
+#[cfg(feature = "proving")]
+impl TileSource<'_> {
+    fn open(
+        self,
+        a: &Bf16ProjectionAnchor,
+        backend: &dyn GpuKernelBackend,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+        (magic, count): ([u8; 4], usize),
+        prepare: impl FnOnce(&[i8]) -> Result<(Prepared, Vec<F>), OboroError>,
+    ) -> Result<Vec<u8>, OboroError> {
+        let cap = cap(limits);
+        let mut out = wire::begin_frame(magic, VERSION, count * EXT_BYTES, cap)?;
         let nested = WireLimits {
             max_obp_bytes: cap - HEADER_BYTES - count * EXT_BYTES,
-            ..limits
+            ..*limits
         };
         let layout = a.validate_portable_compact(&nested)?;
-        let (packed, tree) = match source {
-            SliceSource::Materialized(s) => (&s.packed, &s.tree),
-            SliceSource::Streamed(s) => (&s.packed, &s.tree),
+        let (packed, tree) = match self {
+            TileSource::Materialized(s) => (&s.packed, &s.tree),
+            TileSource::Streamed(s) => (&s.packed, &s.tree),
         };
         if tree.root() != a.root {
             return Err(invalid("wrong registered slice source"));
         }
-        let (state, _) = self.fold(replies, &limits)?;
-        let message = state.message(packed, backend)?;
-        let prepared = state.reduce(&message)?;
-        let proof = match source {
-            SliceSource::Materialized(s) => {
+        let (prepared, message) = prepare(packed)?;
+        if message.len() != count {
+            return Err(invalid("incorrect auxiliary message extent"));
+        }
+        let proof = match self {
+            TileSource::Materialized(s) => {
                 prepared.open(a, backend, packed, tree, &s.columns, successor_salts)
             }
-            SliceSource::Streamed(s) => {
+            TileSource::Streamed(s) => {
                 prepared.open_selected(a, backend, packed, tree, &(s, backend), successor_salts)
             }
         }?;
