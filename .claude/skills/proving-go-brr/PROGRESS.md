@@ -2557,3 +2557,34 @@ data. The selected issuer would still return 2.80 GB of i32
 results here. Compare their cost with host work before choosing
 the next phase to remove.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check partial public issuance on one H100
+
+| Job 2095, eight tiles | Device API | Other issuer work | Combined |
+| --- | ---: | ---: | ---: |
+| A · 88c5cfe, one cohort | 6.299 s | 8.629 s | 14.928 s |
+| B · 88c5cfe, eight | 2.167 s | 10.067 s | 12.234 s |
+| C · 572a878, eight with accepted plans | 2.182 s | 7.469 s | 9.651 s |
+
+[All six trials](../../../docs/measurements/obpc-input-slices-h100-2095.json)
+reproduced the 256 scalar frames, 31,688,448 outputs and
+95 retries per trial. A verifier-only build checked all 48
+fresh proof pairs and rejected 384 alterations. Each build
+passed the device parity test and all negative controls.
+The first launch, 2094, stopped before timing. The standalone
+linker needed the Cargo release dependencies directory.
+
+Grouping cut the time in the byte backend by 65.60%, beating
+40%. The logical weight saving was 83.09% as predicted.
+Reusing the accepted plan cut the remaining time by 25.81%,
+beating 10%. Together they removed 35.35% of the time inside
+the issuer calls. CUDA handled only the byte products. These
+are timings on one public request and eight tiles, outside
+the CO-9 session clock.
+
+The selected frames and their authenticating openings took
+about 328 MB against 494 MB. At C the CPU verified both forms
+in 11.43 s for slices and 6.16 s for diagonals. Sliced proving
+also checks the frame contents while the original opening can
+start from digests. Leave session issuance unchanged. Measure
+and reduce the repeated factor checks before any rollout.

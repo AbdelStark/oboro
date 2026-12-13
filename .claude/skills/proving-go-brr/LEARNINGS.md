@@ -770,3 +770,19 @@ In the release comparison the 8,184 selected plans now take
 Factor construction has become a substantial fraction of this
 particular probe. Its cost still excludes products, checking
 the output endpoints, writing frames and opening the source.
+
+### 2026-12-13 · Separate API time from the cost of the proof
+
+In H100 job 2095 the grouped calls spent 2.17 s in the byte
+backend. Removing duplicate plan checks saved 2.60 s outside
+that backend. A faster kernel alone cannot recover that much.
+The two policies agreed byte for byte even on the final retry.
+For a five-row example the packed frame fits under 140 bytes,
+but its schedule and restored claims require 141 bytes. The
+new control fails if either caller omits a charge. An altered
+last digit passes rounding and fails the authenticated opening.
+
+The M4 CPU runs used a single issuer process at a time. Its
+reference GEMM may spawn up to 16 workers. Worker counts were
+not recorded. Report those runs separately from the serial
+schedule probe and from the H100 with 15 CPUs in its affinity.
