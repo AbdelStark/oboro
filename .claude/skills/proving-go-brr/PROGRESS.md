@@ -2897,3 +2897,30 @@ The measured saving across whole issuer processes was 3.91%.
 Opening now takes longer than issuing the slices. Revisit
 how the issuer builds the opening before adding concurrency.
 The public experiment carries no CO-9 or confidential credit.
+
+### 2026-12-13 · Reuse the session's streamed source for public slices
+
+Job 2113 B spent 10.550 s reconstructing eight registered
+sources, 8.116 s issuing, 2.205 s opening the original claims
+and 13.228 s opening slices. Only the products used CUDA.
+The whole issuer processes took 47.670 s. With all else held
+fixed the ceilings from eliminating the source, both openings
+or all three costs are respectively 1.28×, 1.48× and 2.20×.
+These are derived limits on this comparison harness.
+
+A local CPU profile after #305 checked the same 31,688,448
+outputs and rejected 80 mutations. Of 31.412 s in the sliced
+opening it spent 10.216 s folding, 6.998 s reducing and
+14.154 s opening the reduced claim. The reduction and fold
+still need CPU work. Product calls took 269.239 of 278.389 s
+in issuance on this unpinned host. Do not extrapolate to GPU.
+
+Try the existing two-pass device source for construction and
+both openings. Keep packed coefficients and the salted tree,
+then re-encode for the actual queries. Keep the CPU reference
+for replay. Predict at least 50% less source time and 15%
+less wall time across the eight issuer processes in an H100
+A/B/B/A run, including re-encoding and CUDA setup. Check RSS,
+all frames and BF16 words, fresh openings, verifier-only
+replay and tamper rejection. This is a standalone RFC 0021
+experiment. No session or confidential performance credit.
