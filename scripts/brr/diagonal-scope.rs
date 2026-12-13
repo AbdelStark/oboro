@@ -13,6 +13,8 @@ mod wire {
 }
 #[path = "../../crates/oboro/src/public_bf16_projection/packed.rs"]
 mod packed;
+#[path = "diagonal-slices.rs"]
+mod slices;
 
 fn words(mut file: File, offset: u64, n: usize) -> Vec<u16> {
     file.seek(SeekFrom::Start(offset)).unwrap();
@@ -290,10 +292,11 @@ fn main() {
     assert_eq!(rounded(3, -134), 2);
     assert_eq!(rounded(257, -8), 0x3f80);
     assert_eq!(rounded(259, -8), 0x3f82);
-    let full = match std::env::args().nth(1).as_deref() {
-        Some("--all") => true,
-        None => false,
-        _ => panic!("expected --all or no arguments"),
+    let (full, reslice) = match std::env::args().nth(1).as_deref() {
+        Some("--all") => (true, false),
+        Some("--slices") => (false, true),
+        None => (false, false),
+        _ => panic!("expected --all, --slices or no arguments"),
     };
     let (claims, lanes, plan) = if full {
         (
@@ -311,7 +314,12 @@ fn main() {
     assert_eq!(layout.lines().count(), if full { 225 } else { 7 });
     assert_eq!(index.lines().count(), if full { 336 } else { 10 });
     let (mut output_count, mut bytes) = (0, 0);
-    println!("slot offset pos rows k dw dx base_exp payload safe_groups safe_bytes observed_groups observed_bytes cut ambiguous interval_bytes signed_integer_bits common_cut common_plain common_symmetric common_asymmetric block_plain block_symmetric block_asymmetric");
+    let extra = if reslice {
+        " bit_cut groups_sliced bytes_sliced products_sliced"
+    } else {
+        ""
+    };
+    println!("slot offset pos rows k dw dx base_exp payload safe_groups safe_bytes observed_groups observed_bytes cut ambiguous interval_bytes signed_integer_bits common_cut common_plain common_symmetric common_asymmetric block_plain block_symmetric block_asymmetric{extra}");
     for (n, line) in layout.lines().enumerate() {
         let [slot, off, height, k, act]: [usize; 5] = line
             .split_whitespace()
@@ -352,6 +360,7 @@ fn main() {
             next += rows;
             let weights = &tensor[start * k..(start + rows) * k];
             let weight_norms = norms(wg, weights, k);
+            let planes = reslice.then(|| slices::planes(wg, weights));
             let wide: Vec<_> = weights.iter().map(|&x| raw(x, wg)).collect();
             let frame = fs::read(format!("{claims}/{name}")).unwrap();
             assert_eq!(&frame[..8], b"OBPC\x03\x00\x00\x00");
@@ -409,7 +418,13 @@ fn main() {
                 }
                 let [b0, b1, b2] = blocks;
                 assert!(b0 <= plain && b1 <= symmetric && b2 <= asymmetric);
-                println!("{slot} {start} {p} {rows} {k} {} {} {e} {payload} {groups} {safe} {observed_groups} {optimistic} {cut} {exceptions} {interval} {signed_bits} {common} {plain} {symmetric} {asymmetric} {b0} {b1} {b2}",wg.len(),xg.len());
+                let sample = if let Some(ws) = &planes {
+                    let (c, g, b, n) = slices::measure(ws, &weight_norms, &x, &diag, w, &output, e);
+                    format!(" {c} {g} {b} {n}")
+                } else {
+                    String::new()
+                };
+                println!("{slot} {start} {p} {rows} {k} {} {} {e} {payload} {groups} {safe} {observed_groups} {optimistic} {cut} {exceptions} {interval} {signed_bits} {common} {plain} {symmetric} {asymmetric} {b0} {b1} {b2}{sample}",wg.len(),xg.len());
                 output_count += rows;
             }
             assert_eq!(cur.remaining(), 0);

@@ -479,3 +479,15 @@ would require a more expensive reduction over output coordinates.
 The public model registry identifies tensor hashes across different
 salted enrollments. Check inputs against separate captures and match
 the entire causal block trace before using a reconstructed fixture.
+
+### 2026-12-13 · Round public factors at the selected bit
+
+For an input integer X and weight plane i, divide 128^i X by the
+common power of two, rounding to nearest even. The product of each
+remainder with that plane has a computable norm bound. Sum the
+bounds to get L. A sufficient rule for the issuer is to check the
+exact sum ±2L. The actual center lies within L of that sum, so
+the verifier can test center ±L without seeing the exact product.
+Keep the two signs of rounded zero distinct and require both ends to
+be finite. The cutoff and all new group claims must be bound before
+any batching challenges in a future proof.

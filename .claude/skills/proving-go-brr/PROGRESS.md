@@ -1416,3 +1416,29 @@ columns while still checking HALF_M31. On the ten layer-zero frames
 predict 30–40% less payload than OBPC v3. Stop if the extra products
 do not beat the simpler common cut. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Slice the public inputs before taking a plane product
+
+| Ten frames from layer zero | Bytes | Bits per output |
+| --- | ---: | ---: |
+| OBPC v3 | 19,118,643 | 111.13 |
+| Common cut on diagonals | 13,603,277 | 79.07 |
+| Common binary cut on inputs | 11,115,664 | 64.61 |
+
+The [sizing test](../../../docs/measurements/obpc-input-slices-cpu.json)
+saved 41.86%, just beyond the 30–40% prediction. It beat the
+diagonal cut at each of 320 tile and position pairs. It needed three
+groups 249 times and four groups 71 times. All 1,376,256 outputs
+matched both the production result and both interval endpoints. The
+first 24 report fields reproduced the previous probe byte for byte.
+
+Selection used the exact product on the prover side. The input digit
+width can now reach 16 bits. Neither the number of products nor the
+byte count measures compute time. The verifier would need authenticated
+weight norms and a different proof to check the new groups.
+
+Next, expect 34–43% less payload across all 225 slots in the same
+verified prefill group. Check the maximum number of groups and the
+sum of 8-bit products after splitting wide input digits. Treat the
+result as sizing only. DerivedRoofline,
+measured_hardware_claims_permitted=false.

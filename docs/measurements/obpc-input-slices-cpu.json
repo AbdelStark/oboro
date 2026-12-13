@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_input_slice_sizing",
+  "date_utc": "2026-12-13",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "node": "local",
+  "gpu": null,
+  "job_id": null,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Offline body bytes only. No registered norm metadata, digit schedule, transcript, proof or verifier overhead is included. This probe defines no wire format. No GPU timing or security claim.",
+  "base_commit": "79e2741749368956ea342fafdf22d124ccd398b5",
+  "fixture": "obpc-diagonal-scope-cpu.json",
+  "source_sha256": {
+    "diagonal-scope.rs": "a2091f9d14ee9d6f9f32fc78175d850c62a85fd42a0697ebc853959efcee80e5",
+    "diagonal-slices.rs": "c3695e3df5e114261e3e7f872d84140eb49693e39526cf9d133b78a68a6ce2ac"
+  },
+  "report_sha256": "940ccd75ef0f53e7f4488bddfa9b0c8de088fc1504089c27716843377c97a6d4",
+  "method": [
+    "Use the same inputs and rustc options as obpc-diagonal-scope-cpu.json. Run diagonal-scope --slices. Check the first 24 fields against the common cut run at every position.",
+    "For every weight plane i, write 128^i X = 2^m H_i + R_i using signed nearest-even rounding. Bound the total residual L by summing the three-way minimum of the integer norm bounds on each plane product with R_i. The selector tries m from 40 to zero. It requires the exact dot plus or minus 2L to round to the same BF16 word for every row in the tile. The production protocol cannot inspect the true dot on the verifier side.",
+    "Split H_i into signed balanced digits of widths 2 to 16, least significant first. At each step select the widest width for which the sum of all plane bounds and the maximum absolute reported coefficient fits HALF_M31. All rows and all planes use the same offset for that step.",
+    "Form every group by direct plane products. Encode and decode the group with the OBPC v3 block codec. Check the exact dot against the resulting center plus or minus L, and independently require the two endpoints to round to the original BF16 bits. The production diagonal decoder supplies the reference words.",
+    "The product counts sum rows times K over all nonempty plane by digit pairs. The original comparison counts all weight by activation plane products. The new products may require 16-bit input digits instead of 8-bit and selection used the full exact dots. These counts do not measure throughput."
+  ],
+  "totals": {
+    "outputs": 1376256,
+    "baseline_bytes": 19118643,
+    "common_asymmetric_bytes": 13603277,
+    "sliced_bytes": 11115664,
+    "minimum_of_both_bytes": 11115664,
+    "cut_histogram": {
+      "9": 1,
+      "16": 1,
+      "17": 3,
+      "18": 4,
+      "19": 16,
+      "20": 34,
+      "21": 44,
+      "22": 27,
+      "23": 25,
+      "24": 29,
+      "25": 28,
+      "26": 16,
+      "27": 19,
+      "28": 17,
+      "29": 13,
+      "30": 20,
+      "31": 14,
+      "32": 6,
+      "33": 1,
+      "34": 2
+    },
+    "group_counts": {
+      "3": 249,
+      "4": 71
+    },
+    "bits_per_output": 64.6139,
+    "reduction_pct": 41.86,
+    "vs_common_asymmetric_pct": 18.287,
+    "tile_position_wins": 320,
+    "nonempty_plane_by_group_products": 86016786432,
+    "dense_digit_pair_products": 183114924032
+  },
+  "by_role": {
+    "query": {
+      "outputs": 131072,
+      "baseline_bytes": 2413878,
+      "common_asymmetric_bytes": 1457922,
+      "sliced_bytes": 1110101,
+      "minimum_of_both_bytes": 1110101,
+      "cut_histogram": {
+        "26": 1,
+        "27": 2,
+        "28": 2,
+        "29": 3,
+        "30": 10,
+        "31": 8,
+        "32": 4,
+        "34": 2
+      },
+      "group_counts": {
+        "3": 27,
+        "4": 5
+      },
+      "bits_per_output": 67.7552,
+      "reduction_pct": 54.012,
+      "vs_common_asymmetric_pct": 23.857,
+      "tile_position_wins": 32,
+      "nonempty_plane_by_group_products": 6895435776,
+      "dense_digit_pair_products": 16810770432
+    },
+    "key": {
+      "outputs": 32768,
+      "baseline_bytes": 585724,
+      "common_asymmetric_bytes": 337763,
+      "sliced_bytes": 258853,
+      "minimum_of_both_bytes": 258853,
+      "cut_histogram": {
+        "24": 1,
+        "25": 1,
+        "26": 2,
+        "27": 2,
+        "28": 9,
+        "29": 8,
+        "30": 3,
+        "31": 4,
+        "32": 1,
+        "33": 1
+      },
+      "group_counts": {
+        "3": 32
+      },
+      "bits_per_output": 63.1965,
+      "reduction_pct": 55.806,
+      "vs_common_asymmetric_pct": 23.363,
+      "tile_position_wins": 32,
+      "nonempty_plane_by_group_products": 1329594368,
+      "dense_digit_pair_products": 3502243840
+    },
+    "value": {
+      "outputs": 32768,
+      "baseline_bytes": 508347,
+      "common_asymmetric_bytes": 335167,
+      "sliced_bytes": 256483,
+      "minimum_of_both_bytes": 256483,
+      "cut_histogram": {
+        "21": 1,
+        "23": 1,
+        "24": 6,
+        "25": 9,
+        "26": 5,
+        "27": 4,
+        "28": 2,
+        "30": 3,
+        "31": 1
+      },
+      "group_counts": {
+        "3": 31,
+        "4": 1
+      },
+      "bits_per_output": 62.6179,
+      "reduction_pct": 49.546,
+      "vs_common_asymmetric_pct": 23.476,
+      "tile_position_wins": 32,
+      "nonempty_plane_by_group_products": 1434451968,
+      "dense_digit_pair_products": 3502243840
+    },
+    "attention_output": {
+      "outputs": 131072,
+      "baseline_bytes": 1680504,
+      "common_asymmetric_bytes": 1280018,
+      "sliced_bytes": 1032203,
+      "minimum_of_both_bytes": 1032203,
+      "cut_histogram": {
+        "9": 1,
+        "17": 2,
+        "18": 1,
+        "19": 3,
+        "20": 7,
+        "21": 7,
+        "22": 3,
+        "23": 3,
+        "24": 3,
+        "25": 1,
+        "27": 1
+      },
+      "group_counts": {
+        "3": 31,
+        "4": 1
+      },
+      "bits_per_output": 63.0007,
+      "reduction_pct": 38.578,
+      "vs_common_asymmetric_pct": 19.36,
+      "tile_position_wins": 32,
+      "nonempty_plane_by_group_products": 6274678784,
+      "dense_digit_pair_products": 13086228480
+    },
+    "gate": {
+      "outputs": 458752,
+      "baseline_bytes": 5944875,
+      "common_asymmetric_bytes": 4399236,
+      "sliced_bytes": 3661040,
+      "minimum_of_both_bytes": 3661040,
+      "cut_histogram": {
+        "17": 1,
+        "18": 2,
+        "19": 6,
+        "20": 14,
+        "21": 19,
+        "22": 9,
+        "23": 7,
+        "24": 2,
+        "25": 2,
+        "27": 2
+      },
+      "group_counts": {
+        "3": 64
+      },
+      "bits_per_output": 63.8435,
+      "reduction_pct": 38.417,
+      "vs_common_asymmetric_pct": 16.78,
+      "tile_position_wins": 64,
+      "nonempty_plane_by_group_products": 21114126336,
+      "dense_digit_pair_products": 44392513536
+    },
+    "up": {
+      "outputs": 458752,
+      "baseline_bytes": 6029397,
+      "common_asymmetric_bytes": 4357760,
+      "sliced_bytes": 3700058,
+      "minimum_of_both_bytes": 3700058,
+      "cut_histogram": {
+        "16": 1,
+        "18": 1,
+        "19": 6,
+        "20": 13,
+        "21": 15,
+        "22": 12,
+        "23": 7,
+        "24": 5,
+        "26": 1,
+        "27": 2,
+        "28": 1
+      },
+      "group_counts": {
+        "3": 64
+      },
+      "bits_per_output": 64.5239,
+      "reduction_pct": 38.633,
+      "vs_common_asymmetric_pct": 15.093,
+      "tile_position_wins": 64,
+      "nonempty_plane_by_group_products": 20988297216,
+      "dense_digit_pair_products": 44392513536
+    },
+    "down": {
+      "outputs": 131072,
+      "baseline_bytes": 1955918,
+      "common_asymmetric_bytes": 1435411,
+      "sliced_bytes": 1096926,
+      "minimum_of_both_bytes": 1096926,
+      "cut_histogram": {
+        "19": 1,
+        "21": 2,
+        "22": 3,
+        "23": 7,
+        "24": 12,
+        "25": 15,
+        "26": 7,
+        "27": 6,
+        "28": 3,
+        "29": 2,
+        "30": 4,
+        "31": 1,
+        "32": 1
+      },
+      "group_counts": {
+        "4": 64
+      },
+      "bits_per_output": 66.951,
+      "reduction_pct": 43.918,
+      "vs_common_asymmetric_pct": 23.581,
+      "tile_position_wins": 64,
+      "nonempty_plane_by_group_products": 27980201984,
+      "dense_digit_pair_products": 57428410368
+    }
+  }
+}
