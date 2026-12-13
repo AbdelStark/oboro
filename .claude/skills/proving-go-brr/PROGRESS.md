@@ -7,6 +7,7 @@
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
+| Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -68,24 +69,22 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-### 2026-12-12 · Windowed public BF16 checkpoint
+### 2026-12-12 · Windowed BF16 session on h100-sxm-1
 
-- Job 2042 arm 0 on h100-sxm-1 verified the 10× size milestone.
-  All 161 archives total **15,008,491,520 bytes**. The limit was
-  15,845,739,520 bytes for five replies. Registration took
-  88.91 s outside the prove clock. This is the
-  public BF16 statement. It does not attest confidential inference.
-- The 10× time milestone remains open. Commit 41e1b79 used one
-  windowed lane and took **592.92 GPU-s per reply**. The 10× and
-  100× thresholds are 14.725 and 1.4725. Keep the published-diagonal
-  control and the opt-in OBRY v2, OBRS v6 and OBPO v3 arm separate.
-- Compare six and eleven windowed lanes after integrating the issuer
-  and generator changes. Rebuild the pinned release with
-  `scripts/brr/job.sh` and
-  `ARMS='--windowed --lanes 6;--windowed --lanes 11'`. Check
-  every claim against the [slot 1 digest](../../../docs/measurements/obry-v2-slot-one-reference.json).
-  Require fresh openings, all five token and full-vocabulary checks,
-  independent replay and every rejection before scoring.
+Job 2060 at 410c536 completed all gates for six and eleven lanes.
+Both five-reply receipts fit below 15,845,739,520 B, one tenth of
+the original release. See [measurements and commands](../../../docs/measurements/llama31-8b-h100-public-session.md).
+The 10× and 100× time targets remain 14.725 and 1.4725 GPU-s per
+reply. These are public proofs. The confidential entry points stay
+closed.
+
+Compare against the published-diagonal path with the compact Q44
+budget repair. Use ten lanes and the five frozen requests in order.
+Require the same 53,760 OBPC frames, every position, fresh openings,
+receiver acceptance and all rejection gates on every run. Compare
+like formats and time registration separately. Keep the two formats
+separate in the results.
+
 - For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
   with the pinned shards, frozen slot and fresh external scratch.
@@ -1243,6 +1242,24 @@ the OBRY v2 pin, independent acceptance, all rejection gates and
 under 15,845,739,520 B in each release. Keep the default scheduling
 policy unchanged.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Full five-reply windowed run at `410c536`
+
+| Job 2060 | Generation, s | Issue, s | Prove, GPU-s/reply | Receipt, bytes | Verify, s | Gates |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 6 lanes | 22.33 | 605.69 | 125.98 | 15,008,839,680 | 503.53 | pass |
+| 11 lanes | 22.40 | 517.15 | 108.28 | 15,008,573,440 | 502.60 | pass |
+
+Both runs beat the predeclared generation, prove and byte thresholds.
+The eleven-lane run peaked at 48,354 MiB sampled every three seconds.
+[Job record](../../../docs/measurements/llama31-8b-h100-windowed-lanes-2060.json).
+All 5,115 positions, 53,760 output frames, 336 fresh openings and nine
+rejections agreed with the independent checks on each run.
+
+The extra lanes shortened prove time by 14.1% in this pair. Issuance
+still took 95.5% of the eleven-lane clock. Rounding used 166.3 of
+381.5 summed worker CPU-seconds per reply. Profile it separately
+before changing the protocol. Job 2062 covers the direct OBPC path.
 
 ### 2026-12-12 · Honest OBPC comparison rejected
 
