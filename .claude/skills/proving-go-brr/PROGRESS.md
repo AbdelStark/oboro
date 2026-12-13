@@ -1989,3 +1989,30 @@ the final partial group and a caller cap that fits one frame but
 cannot hold its neighbor. Compare the CPU timings for context.
 An unset device transfer rate precludes a GPU speed forecast.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the cost of choosing the public schedule
+
+One CPU control took 38.17 s outside the byte backend across
+the eight tiles. In a separate diagnostic, suggesting the 8,184
+schedules took 33.24 s while constructing their public factors
+took 5.63 s. The two processes overlapped other CPU work. These
+are coarse profiles. They do not form a phase decomposition of
+the same execution. Even removing planning altogether would
+save only 14.5% of the combined time of the second diagnostic.
+
+Of 29,137 proposed widths, 12,769 were 16 and 11,344 were 12.
+Keep the same greedy maximum by checking 16 first and splitting
+the remaining search at 12. Keep at most 56 significant bits per
+quotient and defer low zero bits until they enter a group. Only
+the bottom 16 bits can affect widths up to 16. Use integer bounds
+for every candidate, including the scaled residual norm. Retain
+the full 128-bit calculation as a test oracle. The verifier
+continues to derive all factors independently of this policy.
+
+Predict 50% less selection time and 35% less combined time in
+paired runs of the selector and public factor check. Compare
+every schedule before the exact endpoint test. Include K = 1
+and K = 16,384, signed half ties, eight planes and nonzero
+residuals. Require byte parity on the existing frame and opening
+fixtures. No GPU or end-to-end projection.
+DerivedRoofline, measured_hardware_claims_permitted=false.
