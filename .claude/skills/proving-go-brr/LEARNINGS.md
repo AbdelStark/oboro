@@ -955,3 +955,11 @@ avoid rederiving its signed inputs during the opening.
   integers for comparison outside the timed interval. A
   changed omitted integer can leave both the grouped frame
   and the BF16 output unchanged.
+
+- Job 2140 split the grouped fold by public cohorts after
+  assigning position coefficients globally. The grouped
+  verification median fell below complete verification on
+  these eight tiles (2.358 vs 3.245 s). Issuance and opening
+  still took 2.30× as long. Parallelism on a single tile does
+  not predict throughput across 33 concurrent ranges. Keep
+  NC31.7 across reply boundaries and compare both call orders.
