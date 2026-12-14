@@ -986,9 +986,11 @@ impl GpuKernelBackend for CudaKernelBackend {
             return Ok(None);
         };
         let dims = alpha.len().ilog2() + positions.len().next_power_of_two().ilog2();
+        let mut products = reserved_vec(positions.len())?;
+        products.extend(positions.iter().map(|p| p.products));
         let session = self
             .device
-            .cc_quad_indexed(dims, &data)
+            .cc_quad_indexed_slices(dims, &data, &products)
             .map_err(quad_error)?;
         Ok(Some(Box::new(session)))
     }

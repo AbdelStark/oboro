@@ -15,7 +15,7 @@ pub(crate) enum QuadOp {
 
 pub(crate) enum QuadInput<'a> {
     Fields(&'a [F]),
-    Indexed(&'a [u32]),
+    Indexed(&'a [u32], &'a [&'a [i32]]),
 }
 
 /// All windows have the same number of variables and share each coordinate.
@@ -131,11 +131,37 @@ impl CudaDevice {
         dims: u32,
         words: &[u32],
     ) -> Result<ResidentQuad<'_>, DeviceError> {
-        if !(12..=26).contains(&dims) || !(4..=(16usize << dims)).contains(&words.len()) {
+        self.cc_quad_indexed_slices(dims, words, &[])
+    }
+
+    /// With a nonempty slice list, the directory still addresses the full
+    /// device image. Only the product words are absent from `words`. All
+    /// host slices are consumed synchronously by the initial upload.
+    pub fn cc_quad_indexed_slices(
+        &self,
+        dims: u32,
+        words: &[u32],
+        products: &[&[i32]],
+    ) -> Result<ResidentQuad<'_>, DeviceError> {
+        if !(12..=26).contains(&dims)
+            || words.len() < 4
+            || words[2] > 8192
+            || (!products.is_empty() && products.len() != words[2] as usize)
+        {
             return Err(DeviceError::Shape);
         }
-        let prefix = indexed_prefix(dims, words[0], words[2], words.len())?;
-        self.begin_quad([dims, 1, 0, prefix], &[], &[], QuadInput::Indexed(words))
+        let total = products
+            .iter()
+            .try_fold(words.len(), |n, p| n.checked_add(p.len()))
+            .filter(|&n| n <= 16usize << dims)
+            .ok_or(DeviceError::Shape)?;
+        let prefix = indexed_prefix(dims, words[0], words[2], total)?;
+        self.begin_quad(
+            [dims, 1, 0, prefix],
+            &[],
+            &[],
+            QuadInput::Indexed(words, products),
+        )
     }
 
     fn begin_quad(
@@ -147,7 +173,11 @@ impl CudaDevice {
     ) -> Result<ResidentQuad<'_>, DeviceError> {
         let op = match controls {
             QuadInput::Fields(fields) if !fields.is_empty() => QuadOp::Build,
-            QuadInput::Indexed(words) if !words.is_empty() => QuadOp::Expand,
+            QuadInput::Indexed(words, products)
+                if !words.is_empty() && products.iter().all(|p| !p.is_empty()) =>
+            {
+                QuadOp::Expand
+            }
             _ => return Err(DeviceError::Shape),
         };
         let mut s = ResidentQuad {

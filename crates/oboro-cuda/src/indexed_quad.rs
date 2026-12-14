@@ -34,7 +34,8 @@ pub(crate) fn pack(
     // [word offset, diagonal width, number of local ranks].
     let directory = 4 + 16 * (stride + powers.len());
     let start = directory + 3 * positions.len();
-    let mut words = start;
+    let mut metadata = start;
+    let mut products = 0;
     for p in positions {
         if p.ranks.len() != rows
             || !(1..=rows).contains(&p.ids.len())
@@ -47,13 +48,15 @@ pub(crate) fn pack(
             return Err(BAD);
         }
         // At most 8192 positions of 8192 rows with 16+1+15 words per row.
-        words += 16 * p.ids.len() + rows + p.products.len();
+        metadata += 16 * p.ids.len() + rows;
+        products += p.products.len();
     }
-    // Before the first binding the alternate table is free for one upload.
+    // The device still needs room for all products in the interleaved layout.
+    let words = metadata + products;
     if stride < 8 || n < 4096 || words > 16 * n {
         return Ok(None);
     }
-    let mut data = crate::gemv_tc::reserved_vec(words)?;
+    let mut data = crate::gemv_tc::reserved_vec(metadata)?;
     data.extend([
         stride as u32,
         rows as u32,
@@ -65,17 +68,21 @@ pub(crate) fn pack(
         data.extend(limbs(v));
     }
     data.resize(start, 0);
+    // Directory offsets address the device image. Each signed row block
+    // follows its ranks there, but stays in the caller's buffer on the host.
+    let mut offset = 0;
     for (p, entry) in positions.iter().zip((directory..start).step_by(3)) {
-        data[entry] = data.len() as u32;
+        data[entry] = (data.len() + offset) as u32;
         data[entry + 1] = (p.products.len() / rows) as u32;
         data[entry + 2] = p.ids.len() as u32;
         for &id in p.ids {
             data.extend(limbs(p.lambda * multipliers[usize::from(id)]));
         }
         data.extend(p.ranks.iter().copied().map(u32::from));
-        data.extend(p.products.iter().map(|&x| x as u32));
+        offset += p.products.len();
     }
-    debug_assert_eq!(data.len(), words);
+    debug_assert_eq!(data.len(), metadata);
+    debug_assert_eq!(offset, products);
     Ok(Some(data))
 }
 
@@ -103,7 +110,17 @@ fn check_local_ranks_before_declining_large_or_tiny_layouts() {
     assert_eq!(&data[dir..dir + 3], &[start as u32, 1, 2]);
     assert_eq!(data[start], oboro_core::M31_PRIME - 2);
     assert_eq!(data[start + 16], 2);
-    assert_eq!(data.last(), Some(&u32::MAX));
+    assert_eq!(data.len(), start + pos.len() * (2 * 16 + 64));
+    assert_eq!(data.last(), Some(&0));
+    // Width changes affect the device offsets, never the metadata stride.
+    pos[0].products = &[i32::MIN; 64 * 3];
+    let varied = encode(&pos).unwrap().unwrap();
+    assert_eq!(data.len(), varied.len());
+    for i in 1..pos.len() {
+        let base = dir + 3 * i;
+        assert_eq!(varied[base], data[base] + 128);
+        assert_eq!(data[base] as usize, start + i * (32 + 64 + 64));
+    }
     // With no row or position padding all fifteen diagonals and ranks
     // fill the entire scratch table before any multipliers fit.
     for p in &mut pos {
