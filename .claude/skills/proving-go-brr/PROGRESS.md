@@ -4597,3 +4597,41 @@ All 1,024 OBIC frames matched the reference. Both sets of
 fresh openings verified for each tile and the receiver
 rejected all 512 mutations. Test both removals together on
 the target machine before drawing a timing conclusion.
+
+### 2026-12-14 · Download the occupied bytes of an indexed claim
+
+Job 2252's first two honest replays checked the same
+5,115 positions. The indexed receipt used 53.44 GB and
+the complete one 99.63 GB. The indexed lanes ran for 334.34 s.
+The job used 6.88 of 15 CPUs on average during issuance. The final sweep and
+sync took under half a second on that run. More storage
+savings alone will not close the gap. Finish the repeats,
+including controls, before comparing medians.
+
+Re-rank the work. On the first indexed session, the ceilings
+for perfect eight-lane scaling, removing the row fold and
+removing encoding are 1.88×, 1.37× and 1.23× respectively.
+These estimates hold other clocks fixed, divide overlapping
+worker sums by four and assume no extra contention. The first
+depends on fitting concurrent tables. Two row-copy experiments
+each saved under 1% on the local fold. Test the concurrent
+limit after measuring prefix storage. Meanwhile shrink the
+device return without changing the product or the claims.
+
+The encoder downloads its worst-case pitch for every position.
+On eight traces this is at least 1,139,546,112 product bytes
+plus 126,753,792 rank bytes. The OBIC bodies occupy 222,897,262 B.
+Put the lengths together, reuse the spent device input to
+gather the payload and read back 32,736 B of lengths and
+only the occupied bytes. If a valid payload outgrows the
+input, copy its live slices directly. Keep the same scratch
+reservation, dictionary retry, invalid-row rejection and wipe.
+
+Predict at least 80% fewer bytes downloaded by the packer
+and at least 10% lower median packing time on the eight
+H100 traces. Include device gathering and all transfers.
+The counts and ceilings above are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Check the fixed digest, arbitrary final groups, overflow,
+retry followed by failure, tight capacity, failed copies and
+the independent receiver before adopting the change.
