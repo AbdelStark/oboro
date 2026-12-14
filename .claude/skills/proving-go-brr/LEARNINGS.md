@@ -1115,7 +1115,7 @@ opening before tuning the encoder in isolation.
 
 ### 2026-12-14 · Separate public enrollment from per-reply bounds
 
-Job 2217 saved 14.271 s reading and hashing 225 projection
+Job 2217 saved 14.27 s reading and hashing 225 projection
 tensors and building the authenticated plane catalog. A
 46.71% reduction in isolated activation norm time on an M4
 Max did not predict an improvement in the eight-tile x86
