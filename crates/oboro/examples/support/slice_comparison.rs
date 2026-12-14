@@ -9,6 +9,7 @@ use oboro::public_bf16_projection::{
 #[cfg_attr(not(test), allow(dead_code))]
 #[path = "joint_contractions.rs"]
 mod joint_contractions;
+pub(super) use joint_contractions::PositionSums;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Order {
@@ -47,14 +48,10 @@ pub(super) struct ClaimPanel {
     pub(super) contraction_us: u128,
     pub(super) device_frames: usize,
     // Keep the raw sums until the caller can audit them outside the timer.
-    products: joint_contractions::PositionSums,
+    pub(super) products: PositionSums,
 }
 
 impl ClaimPanel {
-    pub(super) fn into_indexed(self) -> Vec<Vec<i32>> {
-        self.products.into_owned()
-    }
-
     /// Include the omitted digits in the comparison. Return positions and raw bytes.
     pub(super) fn audit(
         &self,
@@ -91,12 +88,6 @@ pub(super) fn claim_panel(
 ) -> Result<ClaimPanel, Box<dyn std::error::Error>> {
     let start = std::time::Instant::now();
     let products = joint_contractions::contract_cohorts(backend, anchor, weights, &pairs(inputs)?)?;
-    // Charge any copy into the position vectors required by the indexed opening.
-    let products = if format == super::Format::Indexed {
-        joint_contractions::PositionSums::Joined(products.into_owned())
-    } else {
-        products
-    };
     let contraction_us = start.elapsed().as_micros();
     let positions = products.slices();
     let mut raw = positions.as_slice();
@@ -380,7 +371,17 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
             "products differ from complete diagonals"
         );
     }
-    assert_eq!(indexed.into_indexed(), all);
+    let PositionSums::Tile { cells, .. } = &indexed.products else {
+        panic!("one row chunk must retain the backend allocation");
+    };
+    let views = indexed.products.slices();
+    assert_eq!(views, all);
+    let mut rest = cells.as_slice();
+    for row in views {
+        assert_eq!(row.as_ptr(), rest.as_ptr());
+        rest = &rest[row.len()..];
+    }
+    assert!(rest.is_empty());
     inputs[1].expected = &ys[..2];
     for format in [Format::Grouped, Format::Indexed] {
         assert!(issue(&inputs, format).is_err());
