@@ -3679,3 +3679,90 @@ the public tile diagnostic. Removing the quadratic rounds
 alone leaves 23.082 s of opening work in this replay. A practical path
 must also avoid per-output extension products on the host.
 Full-session impact remains unverified.
+
+### 2026-12-14 · Use each mask once per position
+
+On the eight traces at 0856067, counting the ranks decoded from
+each OBIC frame gives 26,153 position and mask pairs for 31,688,448
+outputs. The most frequent mask within each position accounts
+for 27,037,228 outputs. These are sample counts. The verifier
+must also accept a different mask for every row when legal.
+
+Keep the rank local to the position and look up its schedule
+in the tile dictionary. In the terminal calculation, add the
+row weights first and multiply each rank's sum by its mask
+once. For the prover's left table, multiply by the position
+weight once per rank before broadcasting to the original rows.
+The transcript, dense table values and all proof bytes for
+fixed salts must stay identical.
+
+At 0856067, removing every part of the uninstrumented 15.725 s
+would leave 22.072 s of opening work across these eight CPU
+tiles. Free verification would save the issuer nothing.
+The full-session clock cannot move while the path is experimental.
+These are conditional ceilings, tagged
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Predict at least 20% less receiver time and 15% less indexed
+opening time in an interleaved CPU replay. Test local rank
+changes, cancellation, mixed widths and non-dyadic rows against
+the original dense expression. Verify every fresh proof and
+check every frame and output digest. Keep independent proof
+reconstruction in NC32 and plan any GPU comparison from the
+measured residual.
+
+#### Test the same public opening on the H100 host
+
+Run 0856067 and d89bafc in A, B, B, A order under one allocation
+on h100-sxm-1. Register the checkpoint afresh. Use the same
+eight archived sets of integer products with the CUDA-backed
+matrix opener in each build. Keep 15 logical CPUs for the
+process, identical compiler settings and the same complete-first
+order within every pair. Measure issuer opening and independent
+CPU verification, excluding the mutation checks. Verify all
+fixed frame hashes and output digests against the CPU record.
+Cross-check the fresh proofs on a second architecture.
+
+Predict at least 15% lower indexed opening time and 20% lower
+indexed verification time on this host too. Check the complete
+path as a noise control. The indexed table construction and
+rounds still run on the host. This replay does not time the
+forward pass, contractions, or publication. Keep the public
+CO-9 session score unchanged.
+
+| 2026-12-14 · [Eight public tiles on M4 Max](../../../docs/measurements/obpc-indexed-masks-cpu.json) | 0856067 | d89bafc | Median time saved |
+| --- | ---: | ---: | ---: |
+| Indexed opening | 39.184 s | 29.863 s | 23.79% |
+| Indexed verification | 6.238 s | 3.833 s | 38.56% |
+
+Both CPU predictions held in both adjacent comparisons. The
+complete opening moved 2.47% in the opposite direction. All 64
+fresh openings verified. The 1,024 indexed frames matched the
+reference, and all 512 mutations failed. The revised issuer
+also rejected the changed checkpoint.
+
+The uninstrumented part of opening fell from 16.286 to 6.767 s.
+Quadratic rounds now take 15.104 s of 29.863 s. The complete
+opening still takes only 4.761 s on this pairing. Offloading
+the rounds alone cannot close the gap on this host. Compare
+the same phases in the H100 allocation before choosing the
+next step. Full-session impact remains unverified.
+
+| 2026-12-14 · [Eight public tiles on the H100 host](../../../docs/measurements/obpc-indexed-masks-h100-2198.json) | 0856067 | d89bafc | Median time saved |
+| --- | ---: | ---: | ---: |
+| Indexed opening | 35.063 s | 28.006 s | 20.13% |
+| Indexed CPU verification | 6.343 s | 3.855 s | 39.22% |
+| Complete opening | 2.108 s | 2.035 s | 3.48% |
+| Complete CPU verification | 3.308 s | 3.312 s | −0.13% |
+
+Job 2198 met both predictions in both adjacent comparisons.
+The independent Mac verifier accepted all 32 fresh pairs. It
+rejected all 512 mutations and 16 proof swaps across registrations
+with identical indexed frames. Every frame and output digest
+matched the CPU replay.
+
+The uninstrumented part of opening fell from 14.614 to 7.318 s.
+Quadratic rounds now take 12.821 s of 28.006 s. Move those rounds
+to device memory next. The gap to 2.035 s also requires cheaper
+table construction and row folding. Keep the complete session
+path and CO-9 result unchanged.

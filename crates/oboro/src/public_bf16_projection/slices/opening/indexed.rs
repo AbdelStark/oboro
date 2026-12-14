@@ -18,8 +18,24 @@ struct Position<'a> {
     lambda: F,
     input: &'a [u16],
     grid: Bf16DigitGrid,
-    // A tile-wide schedule index at the original output row.
+    // Original row -> local rank -> tile-wide schedule.
+    ranks: Vec<u16>,
     ids: Vec<u16>,
+}
+
+impl Position<'_> {
+    // All rows in one rank share a multiplier, even when their weights cancel.
+    fn mask_dot(&self, weights: &[F], multipliers: &[F]) -> F {
+        let mut sums = vec![F::ZERO; self.ids.len()];
+        for (&rank, &w) in self.ranks.iter().zip(weights) {
+            sums[rank as usize] += w;
+        }
+        let mut value = F::ZERO;
+        for (&id, sum) in self.ids.iter().zip(sums) {
+            value += multipliers[id as usize] * sum;
+        }
+        value
+    }
 }
 
 struct Batch<'a> {
@@ -92,7 +108,8 @@ impl RegisteredTile<'_> {
             let mut words = Vec::with_capacity(b.positions.len());
             for (input, lambda) in b.cohort.activations.iter().zip(b.positions) {
                 let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, input)?;
-                let mut ids = vec![0; a.rows];
+                let mut ranks = vec![0; a.rows];
+                let mut ids = Vec::new();
                 let mut weighted = [F::ZERO; MAX_GROUPS];
                 words.push(codec::read_position(
                     &mut r,
@@ -107,10 +124,13 @@ impl RegisteredTile<'_> {
                         // There are fewer than 2^16 pairs (width, nonzero mask) for widths 1..=15.
                         let id =
                             u16::try_from(id).map_err(|_| invalid("too many indexed schedules"))?;
+                        // One nonempty group per rank and at most MAX_ROWS live rows.
+                        let rank = ids.len() as u16;
+                        ids.push(id);
                         let weights: Vec<_> = members
                             .iter()
                             .map(|&o| {
-                                ids[o] = id;
+                                ranks[o] = rank;
                                 limbs[o]
                             })
                             .collect();
@@ -127,6 +147,7 @@ impl RegisteredTile<'_> {
                     lambda,
                     input,
                     grid: Bf16DigitGrid::from_words(input)?,
+                    ranks,
                     ids,
                 });
             }
@@ -275,11 +296,8 @@ impl Batch<'_> {
         }
         let mut factor = F::ZERO;
         let mut inputs = Vec::with_capacity(self.positions.len());
-        let mut values = Vec::with_capacity(a.rows);
         for (p, coeff) in self.positions.iter().zip(row_equality(position)) {
-            values.clear();
-            values.extend(p.ids.iter().map(|&id| check.multipliers[id as usize]));
-            factor += coeff * p.lambda * F::dot(&weights[..a.rows], &values);
+            factor += coeff * p.lambda * p.mask_dot(&weights, &check.multipliers);
             inputs.push((coeff, p.input, p.grid));
         }
         // A zero factor does not authorize skipping the registered opening.
@@ -303,5 +321,34 @@ impl Batch<'_> {
             columns: F::outer_product(&row_equality(l), &input),
             value: terminal,
         })
+    }
+}
+
+#[test]
+fn ranked_dot_matches_dense_rows_with_padding_and_cancellation() {
+    let element = |i: usize| {
+        F::from_m31_limbs(std::array::from_fn(|j| {
+            M31::from_i64((i * 37 + j * 7 + 1) as i64)
+        }))
+    };
+    let masks: Vec<_> = (0..MAX_ROWS).map(element).collect();
+    for (n, k) in [(1usize, 1usize), (17, 3), (255, 16), (MAX_ROWS, MAX_ROWS)] {
+        let p = Position {
+            input: &[0x3f80],
+            grid: Bf16DigitGrid::from_words(&[0x3f80]).unwrap(),
+            lambda: F::ONE,
+            ranks: (0..n).map(|i| (i % k) as u16).collect(),
+            ids: (0..k).map(|i| (MAX_ROWS - 1 - i) as u16).collect(),
+        };
+        let mut weights: Vec<_> = (0..n.next_power_of_two()).map(|i| element(i + 3)).collect();
+        if n > k {
+            weights[k] = F::ZERO - weights[0];
+        }
+        let dense: Vec<_> = p
+            .ranks
+            .iter()
+            .map(|&r| masks[p.ids[r as usize] as usize])
+            .collect();
+        assert_eq!(p.mask_dot(&weights, &masks), F::dot(&weights[..n], &dense));
     }
 }

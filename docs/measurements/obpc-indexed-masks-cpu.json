@@ -1,0 +1,538 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_indexed_mask_evaluation",
+  "date_utc": "2026-12-14",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "memory_gib": 48,
+  "gpu": null,
+  "job_id": null,
+  "rust": "1.95.0",
+  "commit": "d89bafc7da2b9f22e7377839dff68a5da6ea9ef0",
+  "baseline_commit": "08560677273d861456f9a821c95e355c98c26bbd",
+  "plan_commit": "b5b99e091f3ffe8b99f6792caf73dbc67fcee7be",
+  "rustflags": "-C target-cpu=native -C overflow-checks=yes",
+  "issuer_features": "proving,parallel-reply",
+  "receiver_features": "verifier-only,parallel-reply",
+  "builds": [
+    {
+      "commit": "08560677273d861456f9a821c95e355c98c26bbd",
+      "issuer_sha512": "c6879046e68a7333380b876d90f7687e2a1c0f4cabb7fa1e541be8b01cd90ea21cca899a5915e6793107b0ca304f2c39bc26997475040eafb5f38612e865b79e",
+      "verifier_sha512": "b2069050f6ff30e58696c04b540b2d3715084aaff6f7160b649a7e82810571030157b13b64ade7fd66742096168546e8704db88b15b0bba07c335b85a92cf767"
+    },
+    {
+      "commit": "d89bafc7da2b9f22e7377839dff68a5da6ea9ef0",
+      "issuer_sha512": "5b9641aaa12bc7a3caa16523bad452ca19c2ed7d1a3503c26cabfa9eaf963b11512447525d781ac5b17e1e67e561ba1a775e4a4cad30e362cb7f65cc15b0f9af",
+      "verifier_sha512": "cee15b21d4dcd653d82393fefb59e15a5777d182587492ab6ddd163edfe251259de6d815c5f5209aaaa4f2fd14c5c03784fae38a2181aa153ba5aac988dc2d53"
+    }
+  ],
+  "reference": "obpc-indexed-diagonals-cpu.json",
+  "registry_pin": "149a2bebc12281c84de8978fe6234f5603d7dce53b5283a5ea5ba3093f99e6d7b41346a8ad5eab5169ab3403c683cac7d3c0bff241cb21bab0b90e1672c39260",
+  "catalog_pin": "e8adfa30270c0de15abbb1914a25c9753b0fc53614c720c4eb3d5b4d9ff2adea3245cb0e505f9a9655d8d8e0b2c1aa39b2599320c797b6c28e4abf0d103a0664",
+  "scope": "CPU replay of eight request 00 tiles. Archived complete products, fresh successor salts, no generation, contractions, or publication. Full-session effect unverified. No private inference or end-to-end PQ-QROM result.",
+  "protocol": "RFC 0023, unchanged. Both builds use open_input_slices --indexed. Production sessions do not use this experiment.",
+  "method": [
+    "Run 0856067 (A), d89bafc (B), B and A. Use one process per tile and a separate verifier-only receiver in the same fixture sandbox as the reference. Reconstruct the source on each trial. Use complete first, then indexed within each pair. The unchanged complete opening and packing are noise controls.",
+    "Use the reference definitions for all clocks. Sum eight tile times within a trial, take the median of the two totals for each revision and report 100 times one minus the after to before ratio. Adjacent comparisons use trials 0 and 1, then 3 and 2, always relative to A.",
+    "Match the SHA-512 digests of the ordered frame lists, roots, all words and the original frame bytes to the reference. Recompute the opening hashes, require distinct fresh openings and repeat all 16 rejection checks in every receiver process. Repeat the two pin checks and changed-model control on B.",
+    "Count the distinct ranks by decoding the packed index column at every position. Sum the first bucket sizes to count outputs sharing the most frequent mask. This describes the sample only. Mask width is part of the schedule key.",
+    "The tile array follows tile_columns, sorted by slot. See the reference for offsets. The opening list digest hashes 16 concatenated binary SHA-512 digests, in slot order with OBPO before OBIO. RSS values in bytes are paired process maxima over the eight tiles."
+  ],
+  "index_counts": {
+    "positions": 8184,
+    "outputs": 31688448,
+    "most_frequent_at_position": 27037228,
+    "sum_of_position_rank_counts": 26153
+  },
+  "predicted_minimum_reduction_percent": {
+    "obio_open_us": 15,
+    "obio_verify_us": 20
+  },
+  "accepted_pairs": 32,
+  "fresh_openings": 64,
+  "frames_matched": 1024,
+  "mutations_rejected": 512,
+  "registration_controls": {
+    "sandbox_read_probes": 6,
+    "registry_and_catalog_mutations": 2,
+    "model": {
+      "tensor": "lm_head.weight",
+      "row": 128255,
+      "column": 4095,
+      "byte_xor": 1,
+      "raw": "78817387330133e3cbd3deb377429a796680b6aa9616312f621bb367cdb73e1dacbf2543ad5910befc091f0500fa5f9cde68d2b7354feda26c11615dc3f65cdf",
+      "changed": "b9f4020178e8ed0a0f9b305f6a8b2fffea14a168d2282989404312a81b059cc1e75590c7bd0b7774af01584a39efa02057e8ac81de32acf81f2057d5470cca7b"
+    },
+    "issuer_failed_before_publication": true
+  },
+  "tile_columns": [
+    "slot",
+    "obio_open_us",
+    "obio_verify_us",
+    "obpo_open_us",
+    "obpo_verify_us",
+    "residual_us",
+    "pack_us"
+  ],
+  "comparison": {
+    "obio_open_us": {
+      "before": 39184493.0,
+      "after": 29863037.5,
+      "reduction_percent": 23.7886,
+      "adjacent_reduction_percent": [
+        23.8274,
+        23.7501
+      ]
+    },
+    "obio_verify_us": {
+      "before": 6238382.5,
+      "after": 3832734.5,
+      "reduction_percent": 38.562,
+      "adjacent_reduction_percent": [
+        38.4267,
+        38.6973
+      ]
+    },
+    "obpo_open_us": {
+      "before": 4645975.0,
+      "after": 4760603.0,
+      "reduction_percent": -2.4673,
+      "adjacent_reduction_percent": [
+        -2.075,
+        -2.8448
+      ]
+    },
+    "obpo_verify_us": {
+      "before": 2519353.5,
+      "after": 2508237.0,
+      "reduction_percent": 0.4412,
+      "adjacent_reduction_percent": [
+        0.7976,
+        0.0858
+      ]
+    },
+    "pack_us": {
+      "before": 4250011.0,
+      "after": 4254544.5,
+      "reduction_percent": -0.1067,
+      "adjacent_reduction_percent": [
+        -0.6477,
+        0.4292
+      ]
+    },
+    "residual_us": {
+      "before": 16286383.5,
+      "after": 6766914.0,
+      "reduction_percent": 58.4505,
+      "adjacent_reduction_percent": [
+        58.3485,
+        58.552
+      ]
+    }
+  },
+  "trials": [
+    {
+      "tag": "0A",
+      "obio_open_us": 39047369,
+      "obio_verify_us": 6238009,
+      "obpo_open_us": 4556939,
+      "obpo_verify_us": 2516073,
+      "pack_us": 4229952,
+      "residual_us": 16251672,
+      "source_us": 7135367,
+      "obio_bytes": 51162768,
+      "obpo_bytes": 51104640,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 327782,
+        "ligerito": 1084423,
+        "rounding_proof": 15094897,
+        "row_fold": 3454785,
+        "weight_gemv": 2833810
+      },
+      "opening_list_sha512": "7dd00e6cab88274b2c45fe958a2c011b9edc1fcc7269e21ec18a06b678a539a99c616d83b17bdd03a74738f2a264f5ad470d9d49d07b40dcf91049f933841441",
+      "tiles": [
+        [
+          0,
+          4819805,
+          767901,
+          438320,
+          349897,
+          2153768,
+          563702
+        ],
+        [
+          1,
+          1365631,
+          306046,
+          240586,
+          163808,
+          539411,
+          143513
+        ],
+        [
+          3,
+          4845930,
+          784282,
+          434386,
+          304464,
+          2155698,
+          577479
+        ],
+        [
+          4,
+          9419974,
+          1391009,
+          684877,
+          504666,
+          4310378,
+          1063416
+        ],
+        [
+          6,
+          3080162,
+          637360,
+          776333,
+          277497,
+          1090255,
+          379488
+        ],
+        [
+          140,
+          4768431,
+          774482,
+          440035,
+          291606,
+          2116828,
+          523069
+        ],
+        [
+          146,
+          3124704,
+          628260,
+          849160,
+          275748,
+          1091010,
+          352504
+        ],
+        [
+          224,
+          7622732,
+          948669,
+          693242,
+          348387,
+          2794324,
+          626781
+        ]
+      ],
+      "paired_issuer_max_rss": 5246091264,
+      "paired_receiver_max_rss": 686047232
+    },
+    {
+      "tag": "1B",
+      "obio_open_us": 29743400,
+      "obio_verify_us": 3840945,
+      "obpo_open_us": 4651495,
+      "obpo_verify_us": 2496004,
+      "pack_us": 4257348,
+      "residual_us": 6769065,
+      "source_us": 7042310,
+      "obio_bytes": 51139900,
+      "obpo_bytes": 51140624,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 326737,
+        "ligerito": 1075602,
+        "rounding_proof": 15080032,
+        "row_fold": 3484754,
+        "weight_gemv": 3007210
+      },
+      "opening_list_sha512": "123e157bbd53f71dee08d7a1e78e9f706f698812fa212d2705a02d4b289600b3a680090d0c043160898148f852275dadc0f063546444475da66d70b535be568d",
+      "tiles": [
+        [
+          0,
+          3596661,
+          447397,
+          465822,
+          341741,
+          906074,
+          569483
+        ],
+        [
+          1,
+          1041285,
+          223515,
+          233874,
+          166200,
+          229537,
+          142617
+        ],
+        [
+          3,
+          3580340,
+          465811,
+          439733,
+          299440,
+          895075,
+          576340
+        ],
+        [
+          4,
+          6917960,
+          755882,
+          684299,
+          498221,
+          1780440,
+          1080077
+        ],
+        [
+          6,
+          2462642,
+          478761,
+          859251,
+          273129,
+          465926,
+          378656
+        ],
+        [
+          140,
+          3523433,
+          463309,
+          429634,
+          295937,
+          858715,
+          523893
+        ],
+        [
+          146,
+          2491613,
+          472682,
+          815022,
+          273192,
+          463985,
+          355251
+        ],
+        [
+          224,
+          6129466,
+          533588,
+          723860,
+          348144,
+          1169313,
+          631031
+        ]
+      ],
+      "paired_issuer_max_rss": 5233491968,
+      "paired_receiver_max_rss": 704249856
+    },
+    {
+      "tag": "2B",
+      "obio_open_us": 29982675,
+      "obio_verify_us": 3824524,
+      "obpo_open_us": 4869711,
+      "obpo_verify_us": 2520470,
+      "pack_us": 4251741,
+      "residual_us": 6764763,
+      "source_us": 7032948,
+      "obio_bytes": 51198643,
+      "obpo_bytes": 51091434,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 333475,
+        "ligerito": 1102275,
+        "rounding_proof": 15126996,
+        "row_fold": 3477919,
+        "weight_gemv": 3177247
+      },
+      "opening_list_sha512": "b58367219a2ec96c5e81193603ab37b38175a5bc8b5d0b69a32cad4af8fc0fcf71e2c3ff452505899875305896887112f940e7b37afd866922709ff32fd662e0",
+      "tiles": [
+        [
+          0,
+          3657130,
+          447766,
+          446586,
+          353389,
+          909797,
+          570713
+        ],
+        [
+          1,
+          1048800,
+          222322,
+          246020,
+          160860,
+          233409,
+          144265
+        ],
+        [
+          3,
+          3644178,
+          455732,
+          450064,
+          302882,
+          897001,
+          571830
+        ],
+        [
+          4,
+          6941025,
+          750514,
+          779666,
+          503172,
+          1767371,
+          1068910
+        ],
+        [
+          6,
+          2592012,
+          481930,
+          860062,
+          277762,
+          469345,
+          388733
+        ],
+        [
+          140,
+          3544117,
+          459124,
+          453904,
+          288153,
+          863277,
+          526060
+        ],
+        [
+          146,
+          2468216,
+          472898,
+          837854,
+          276550,
+          461460,
+          354920
+        ],
+        [
+          224,
+          6087197,
+          534238,
+          795555,
+          357702,
+          1163103,
+          626310
+        ]
+      ],
+      "paired_issuer_max_rss": 5236457472,
+      "paired_receiver_max_rss": 705757184
+    },
+    {
+      "tag": "3A",
+      "obio_open_us": 39321617,
+      "obio_verify_us": 6238756,
+      "obpo_open_us": 4735011,
+      "obpo_verify_us": 2522634,
+      "pack_us": 4270070,
+      "residual_us": 16321095,
+      "source_us": 7039136,
+      "obio_bytes": 51134540,
+      "obpo_bytes": 51110788,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 324871,
+        "ligerito": 1066722,
+        "rounding_proof": 15199125,
+        "row_fold": 3498485,
+        "weight_gemv": 2911319
+      },
+      "opening_list_sha512": "e2211ae5d1971c36f7f5006a17a2b20f90ec12fec2e3820ac4b3bd8f0dfd495729070b2c5c90afab26e9556c10b29fb7a19d33e470eeac7637d2ceea424c6d91",
+      "tiles": [
+        [
+          0,
+          4889259,
+          767198,
+          442505,
+          357896,
+          2186200,
+          576766
+        ],
+        [
+          1,
+          1369559,
+          307141,
+          244245,
+          160965,
+          553477,
+          143444
+        ],
+        [
+          3,
+          4869160,
+          775675,
+          448906,
+          300316,
+          2155286,
+          573701
+        ],
+        [
+          4,
+          9463382,
+          1397394,
+          801517,
+          501188,
+          4304276,
+          1088433
+        ],
+        [
+          6,
+          3101602,
+          640123,
+          809671,
+          276983,
+          1082641,
+          381071
+        ],
+        [
+          140,
+          4794804,
+          778475,
+          441612,
+          292576,
+          2119013,
+          523820
+        ],
+        [
+          146,
+          3092003,
+          626749,
+          826873,
+          278327,
+          1077114,
+          352922
+        ],
+        [
+          224,
+          7741848,
+          946001,
+          719682,
+          354383,
+          2843088,
+          629913
+        ]
+      ],
+      "paired_issuer_max_rss": 5238358016,
+      "paired_receiver_max_rss": 699449344
+    }
+  ]
+}

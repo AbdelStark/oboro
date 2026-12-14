@@ -90,15 +90,33 @@ impl Batch<'_> {
         let mut left = table(1 << self.rounds)?;
         let mut right = table(left.len())?;
         let mut digits = [M31::ZERO; MAX_GROUPS];
+        let mut scaled = Vec::new();
+        let mut values = Vec::with_capacity(a.rows);
         for (p, (position, full)) in self.positions.iter().zip(products).enumerate() {
             let d = position.grid.len() + a.weight_grid.len() - 1;
-            for (o, (&id, row)) in position.ids.iter().zip(full.chunks_exact(d)).enumerate() {
-                let index = p * self.alpha.len() + o;
-                left[index] = position.lambda * self.alpha[o] * check.multipliers[id as usize];
+            let start = p * self.alpha.len();
+            scaled.clear();
+            scaled.extend(
+                position
+                    .ids
+                    .iter()
+                    .map(|&id| position.lambda * check.multipliers[id as usize]),
+            );
+            values.clear();
+            values.extend(position.ranks.iter().map(|&rank| scaled[rank as usize]));
+            F::mul_slices_into(
+                &self.alpha[..a.rows],
+                &values,
+                &mut left[start..start + a.rows],
+            );
+            for (out, row) in right[start..start + a.rows]
+                .iter_mut()
+                .zip(full.chunks_exact(d))
+            {
                 for (v, &x) in digits.iter_mut().zip(row) {
                     *v = M31::from_i64(i64::from(x));
                 }
-                right[index] = F::scale_dot_m31(&z[..d], &digits[..d]);
+                *out = F::scale_dot_m31(&z[..d], &digits[..d]);
             }
         }
         let started = profile::start();
