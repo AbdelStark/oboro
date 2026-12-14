@@ -393,7 +393,7 @@ static int g_misaligned_arena_ptrs = 0;
 static int g_ctx_destroy_calls = 0;
 static int g_fail_h2d_on = -1;
 static int g_h2d_count = 0;
-static size_t g_h2d_bytes = 0;
+static size_t g_h2d_bytes = 0, g_d2h_bytes = 0;
 static int g_fail_launch_on = -1;
 static int g_fail_sync_on = -1;
 static int g_fail_clear_on = -1;
@@ -421,7 +421,7 @@ void mock_reset_stats(void) {
     g_ctx_destroy_calls = 0;
     g_fail_h2d_on = -1;
     g_h2d_count = 0;
-    g_h2d_bytes = 0;
+    g_h2d_bytes = g_d2h_bytes = 0;
     g_fail_launch_on = -1;
     g_fail_sync_on = -1;
     g_fail_clear_on = -1;
@@ -448,6 +448,7 @@ int mock_get_free_calls(void) { return g_free_calls; }
 int mock_get_free_dirty_bytes(void) { return g_free_dirty_bytes; }
 int mock_get_launch_calls(void) { return g_launch_calls; }
 size_t mock_get_h2d_bytes(void) { return g_h2d_bytes; }
+size_t mock_get_d2h_bytes(void) { return g_d2h_bytes; }
 int mock_get_splitk_launches(void) { return g_splitk_launches; }
 int mock_get_splitk_packed_launches(void) { return g_splitk_packed_launches; }
 int mock_get_splitk_reduce_launches(void) { return g_splitk_reduce_launches; }
@@ -610,6 +611,7 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     ++g_d2h_count;
+    g_d2h_bytes += bytes;
     memcpy(dst, (const void *)(uintptr_t)src, bytes);
     return CUDA_SUCCESS;
 }
@@ -632,7 +634,21 @@ CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
         return CUDA_ERROR_INVALID_VALUE;
     }
     ++g_launch_calls;
-    if (strcmp(name, "oboro_gemv_splitk_sm90") == 0) {
+    if (strcmp(name, "oboro_pack_obic_sm90") == 0) {
+        if (gx != 2 || bx != 256 || *(uint32_t *)args[4] != 24) return CUDA_ERROR_INVALID_VALUE;
+        const uint32_t *plan = (const uint32_t *)(uintptr_t)*(CUdeviceptr *)args[1];
+        uint32_t *slots = (uint32_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        slots[0] = plan[0]; slots[1] = plan[18];
+        memset(slots + 2, 0x11, 6);
+        memset((uint8_t *)(slots + 2) + 20, 0x22, 10);
+    } else if (strcmp(name, "oboro_gather_obic_sm90") == 0) {
+        if (gx != 2 || bx != 256 || *(uint32_t *)args[1] != 24) return CUDA_ERROR_INVALID_VALUE;
+        uint8_t *packed = (uint8_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        if (*(uint32_t *)args[3] >= 16) {
+            memset(packed, 0x11, 6);
+            memset(packed + 6, 0x22, 10);
+        }
+    } else if (strcmp(name, "oboro_gemv_splitk_sm90") == 0) {
         ++g_splitk_launches;
         g_last_splitk_gy = gy;
         CUdeviceptr partials = *(CUdeviceptr *)args[2];
@@ -707,6 +723,7 @@ extern int mock_get_free_calls(void);
 extern int mock_get_free_dirty_bytes(void);
 extern int mock_get_launch_calls(void);
 extern size_t mock_get_h2d_bytes(void);
+extern size_t mock_get_d2h_bytes(void);
 extern int mock_get_splitk_launches(void);
 extern int mock_get_splitk_packed_launches(void);
 extern int mock_get_splitk_reduce_launches(void);
@@ -870,6 +887,32 @@ int main(void) {
                             sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), 0,
                             &call_ticket, test_account) != 0);
     assert(mock_live_alloc_dirty_bytes() == 0);
+    mock_set_failures(-1, -1, -1, -1, -1, 0);
+
+    // Two indexed positions. First fill the spent allocation exactly,
+    // then exceed it. In both cases only 8 + 16 bytes should return.
+    uint32_t raw[4] = {0}, plan[36] = {0};
+    uint8_t claims[48];
+    for (unsigned trial = 0; trial < 7; ++trial) {
+        size_t start = mock_get_d2h_bytes();
+        plan[0] = trial == 2 || trial == 3 ? 0 : 6;
+        plan[18] = trial == 3 ? UINT32_MAX : 10;
+        size_t input = trial == 1 || trial == 6 ? 12 : 16;
+        int failure = trial >= 4 ? (int)trial - 4 : -1;
+        mock_set_failures(-1, -1, -1, failure, -1, 0);
+        memset(claims, 0xcc, sizeof(claims));
+        int status = oboro_hopper_run(handle, 32 /*INDEXED_CLAIMS*/, raw, input, plan, sizeof(plan),
+                                      claims, sizeof(claims), 1, 2, 24, 0, NULL, 0, 0,
+                                      &call_ticket, test_account);
+        assert((status == 0) == (trial < 3));
+        assert(mock_live_alloc_dirty_bytes() == 0);
+        if (trial < 3) {
+            assert(mock_get_d2h_bytes() - start == (trial == 2 ? 8u : 24u));
+            assert(!memcmp(claims + 40, plan, 4) && !memcmp(claims + 44, plan + 18, 4));
+            for (unsigned i = 0; i < 40; ++i)
+                assert(claims[i] == (trial == 2 || i >= 16 ? 0xcc : i < 6 ? 0x11 : 0x22));
+        }
+    }
     mock_set_failures(-1, -1, -1, -1, -1, 0);
 
     // 5. Fail-closed GEMV scratch validation: undersized scratch or split_k=33 rejected.
