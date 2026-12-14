@@ -3916,3 +3916,31 @@ order on one H100. Match every frame, BF16 output and rejection
 gate. Exercise signed zero, nonfinite cuts, integer spans and
 every grid width against the scalar planner. Leave the receiver
 and full-session statement unchanged.
+
+### 2026-12-14 · Fold independent indexed cohorts in order
+
+In the first cec78b8 trial of job 2204, packing and opening
+on eight public tiles took 11.037 s. The opening spent 5.869 s
+in binding and row folds, 0.820 s in device construction and
+rounds, 0.214 s in activations, 0.301 s in weight folding,
+1.155 s in the PCS and 0.197 s elsewhere. Removing the whole
+first phase could buy at most 2.14× on the combined time.
+Removing packing could buy 1.29× and removing the device
+rounds and construction 1.08×. These conditional ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The five-reply score stays fixed until a session uses this path.
+
+Keep all challenges on the transcript thread. Partition the
+already bound cohorts among at most four workers, as in the
+grouped opening. Carry the starting global position into each
+chunk. Reconcile local ranks against one schedule dictionary in
+wire order, and return no outputs before verification succeeds.
+Keep a serial build and compare complete proof bytes using
+fixed test salts across uneven chunks and reply boundaries.
+
+Compare cec78b8 and the candidate on one H100 in A B B A order.
+Predict at least 45% less wall time in the issuer's binding and
+row phase, 25% less indexed opening time and 15% less indexed
+verification time for the same eight public tiles. The benchmark
+charges the same 15 CPUs and includes thread creation. Multiple
+issuers sharing a CPU allocation may see different results.
