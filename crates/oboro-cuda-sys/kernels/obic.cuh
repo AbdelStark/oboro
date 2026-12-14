@@ -163,8 +163,8 @@ void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *
     const int32_t *plan = plans + 18 * blockIdx.x;
     const int32_t *products = cells + plan[0];
     const unsigned width = plan[1];
-    unsigned *length = out + blockIdx.x * (pitch / 4);
-    uint8_t *dst = reinterpret_cast<uint8_t *>(length + 1);
+    unsigned *length = out + blockIdx.x;
+    uint8_t *dst = reinterpret_cast<uint8_t *>(out + gridDim.x) + blockIdx.x * (pitch - 4);
     __shared__ Wide radii[15];
     __shared__ uint16_t labels[8192], members[8192];
     __shared__ unsigned keys[LIMIT], counts[LIMIT], ranks[LIMIT], order[LIMIT], flags;
@@ -218,4 +218,22 @@ void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *
         at = encode(dst, pitch - 4, at + 2, members, nullptr, products, counts[slot], width, mask);
     }
     if (!t) *length = at;
+}
+
+// The pack launch has consumed every product. Gather into that allocation
+// in position order, keeping the fixed slots intact for oversized payloads.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_gather_obic_sm90(const unsigned *slots, unsigned pitch, uint8_t *packed,
+                            unsigned capacity) {
+    const unsigned i = blockIdx.x;
+    unsigned offset = 0;
+    for (unsigned j = 0; j < i; ++j) {
+        const unsigned n = slots[j];
+        if (!n || n > pitch - 4 || n > capacity - offset) return;
+        offset += n;
+    }
+    const unsigned size = slots[i];
+    if (!size || size > pitch - 4 || size > capacity - offset) return;
+    const uint8_t *src = reinterpret_cast<const uint8_t *>(slots + gridDim.x) + i * (pitch - 4);
+    for (unsigned j = threadIdx.x; j < size; j += 256) packed[offset + j] = src[j];
 }

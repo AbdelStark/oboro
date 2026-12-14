@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
 
 // Resolve stable versioned driver ABI names. ctx_create and sync explicitly
@@ -22,7 +23,7 @@ struct session {
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
-    CUfunction pack_obpc, obpc_offsets, obpc_gather, pack_obic;
+    CUfunction pack_obpc, obpc_offsets, obpc_gather, pack_obic, gather_obic;
     CUfunction carry_collapse;
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
@@ -222,6 +223,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
         && checked_function(s, &s->pack_obpc, "oboro_pack_obpc_sm90")
         && checked_function(s, &s->pack_obic, "oboro_pack_obic_sm90")
+        && checked_function(s, &s->gather_obic, "oboro_gather_obic_sm90")
         && checked_function(s, &s->obpc_offsets, "oboro_obpc_offsets_sm90")
         && checked_function(s, &s->obpc_gather, "oboro_obpc_gather_sm90")
         && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
@@ -535,12 +537,16 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     case INDEXED_CLAIMS: {
         // x rows, y positions, z bytes per output position. Rust validates
         // every cell extent and integer bound before this synchronous call.
-        if (!x || x > 8192 || !y || y > 32 || z < 8 || z % 4 ||
+        if (!x || x > 8192 || !y || y > 32 || z < 8 || z > (1u << 20) || z % 4 ||
+            !sizes[0] || sizes[0] > UINT32_MAX || sizes[2] > UINT32_MAX ||
             sizes[1] != 18ull * y * 4 || sizes[2] != (uint64_t)y * z)
             return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);
         void *args[] = { &b[0], &b[1], &b[2], &x, &z };
-        return rc == CUDA_SUCCESS ? launch(s, s->pack_obic, y, 256, args) : rc;
+        if (rc == CUDA_SUCCESS) rc = launch(s, s->pack_obic, y, 256, args);
+        uint32_t capacity = (uint32_t)sizes[0];
+        void *gather[] = { &b[2], &z, &b[0], &capacity };
+        return rc == CUDA_SUCCESS ? launch(s, s->gather_obic, y, 256, gather) : rc;
     }
     case PACKED_DIAGONALS:
     case DIAGONALS: {
@@ -1021,6 +1027,29 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
     return result;
 }
 
+// Keep the directory after the host payload so Rust can truncate without a copy.
+static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr packed,
+                              size_t capacity, uint32_t count, uint32_t pitch, uint8_t *out) {
+    uint32_t lengths[32];
+    size_t dir = count * sizeof(uint32_t), total = 0;
+    CUresult rc = s->d2h(lengths, slots, dir);
+    if (rc != CUDA_SUCCESS) return rc;
+    // Rust checks the whole directory. A rejected row is not a driver failure.
+    memcpy(out + (size_t)count * (pitch - 4), lengths, dir);
+    for (unsigned i = 0; i < count; ++i) {
+        if (!lengths[i] || lengths[i] > pitch - 4) return CUDA_SUCCESS;
+        total += lengths[i];
+    }
+    if (total <= capacity) return s->d2h(out, packed, total);
+    // A tiny raw matrix can be smaller than its valid masks and rank stream.
+    for (unsigned i = 0; i < count; ++i) {
+        rc = s->d2h(out, slots + dir + (size_t)i * (pitch - 4), lengths[i]);
+        if (rc != CUDA_SUCCESS) return rc;
+        out += lengths[i];
+    }
+    return CUDA_SUCCESS;
+}
+
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,
                      uint32_t x, uint32_t y, uint32_t z, uint64_t first_index,
@@ -1108,7 +1137,11 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     else
         rc = dispatch(s, op, buffers, sizes, x, y, z, first_index);
     if (rc != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) goto cleanup;
-    if (op == PACKED_DIAGONALS) {
+    if (op == INDEXED_CLAIMS) {
+        if (download_obic(s, buffers[2], buffers[0], sizes[0], y, z, out) != CUDA_SUCCESS)
+            goto cleanup;
+        out_bytes = 0;
+    } else if (op == PACKED_DIAGONALS) {
         uint32_t used;
         if (s->d2h(&used, buffers[2], sizeof(used)) != CUDA_SUCCESS ||
             used > out_bytes || (used && used < sizeof(used))) goto cleanup;

@@ -43,6 +43,22 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
         assert_eq!(body, single_rank(n, 1, &v), "rows {n}");
     }
 
+    // Several short positions can exceed the spent input even though
+    // each fits its own slot. Keep their masks and sums in wire order.
+    let values = [[0i32], [1], [-1], [B]];
+    let bounds = [B];
+    let small: Vec<_> = values
+        .iter()
+        .map(|products| IndexedClaimPosition {
+            bounds: &bounds,
+            exponent: -130,
+            products,
+        })
+        .collect();
+    let expected: Vec<_> = values.iter().flat_map(|v| single_rank(1, 1, v)).collect();
+    assert!(expected.len() > 4 * values.len());
+    assert_eq!(gpu.try_pack_indexed(1, &small).unwrap().unwrap(), expected);
+
     // One additional unit forces a split at the last admissible M31 span.
     for sign in [-1, 1] {
         let bounds = [1, 268_435_456, 2_097_152];

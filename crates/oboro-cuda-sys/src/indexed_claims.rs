@@ -61,15 +61,15 @@ impl Panel {
 fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
     let mut at = 0;
     let mut retry = false;
-    for start in (0..out.len()).step_by(pitch) {
-        let size = u32::from_le_bytes(out[start..start + 4].try_into().unwrap()) as usize;
+    let directory = out.len() - 4 * (out.len() / pitch);
+    for bytes in out[directory..].chunks_exact(4) {
+        let size = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
         // Never let one unsupported dictionary hide a different invalid row.
         if size == 0 {
             retry = true;
         } else if size > pitch - 4 {
             return Err(DeviceError::Launch);
         } else {
-            out.copy_within(start + 4..start + 4 + size, at);
             at += size;
         }
     }
@@ -151,12 +151,12 @@ fn validate_every_descriptor_before_launch() {
 #[test]
 fn retry_does_not_hide_an_error_in_another_position() {
     let pair = |x: u32, y: u32| {
-        let mut bytes = vec![1; 16];
-        bytes[..4].copy_from_slice(&x.to_le_bytes());
-        bytes[8..12].copy_from_slice(&y.to_le_bytes());
+        let mut bytes: Vec<_> = (1..=8).collect();
+        bytes.extend(x.to_le_bytes());
+        bytes.extend(y.to_le_bytes());
         compact(bytes, 8)
     };
-    assert_eq!(pair(4, 3).unwrap(), Some(vec![1; 7]));
+    assert_eq!(pair(4, 3).unwrap(), Some((1..=7).collect()));
     assert_eq!(pair(0, 4).unwrap(), None);
     assert_eq!(pair(0, u32::MAX), Err(DeviceError::Launch));
     assert_eq!(pair(5, 0), Err(DeviceError::Launch));
