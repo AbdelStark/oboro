@@ -3747,3 +3747,31 @@ opening still takes only 4.761 s on this pairing. Offloading
 the rounds alone cannot close the gap on this host. Compare
 the same phases in the H100 allocation before choosing the
 next step. Full-session impact remains unverified.
+
+### 2026-12-14 · Run RFC 0023 quadratic rounds in device memory
+
+In job 2198, trials 1B and 2B averaged 28.006 s to open the
+eight tiles. Quadratic rounds took 12.821 s, measured with
+the registered weight proof already on the H100. Removing
+all quadratic work would leave 15.185 s or a 1.84× ceiling
+on that opening. Removing the uninstrumented part instead
+would leave 20.688 s. Both figures are conditional estimates
+under `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The session score cannot change while this is a tile diagnostic.
+
+Test a single upload of the two padded Ext16 tables. Reuse
+the resident quadratic fold, keeping the SHA-512 transcript on
+the host. Download two field elements per round, bind them,
+then upload the coordinate. Require a checked terminal and
+release of the accounted device allocation. A declined shape
+can start on the CPU. Once on device, any failure must abort
+issuance. Keep the existing CPU verifier, dense oracle and
+RFC 0023 wire bytes unchanged.
+
+The sample's padded tiles need 4,429,185,024 input bytes in
+total. Predict at least 75% less time in the round clock,
+including upload and release, and at least 30% less indexed
+opening time. Check dense parity and errors on mock and native
+backends. Compare with d89bafc on the same H100, rerun the
+independent verifier and match all frame and output hashes.
+Leave table construction on the host for this comparison.
