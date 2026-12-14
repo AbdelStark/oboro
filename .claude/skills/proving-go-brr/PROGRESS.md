@@ -4414,3 +4414,24 @@ of it there. Compare against freshly generated complete
 sessions on the same node. Require exact replay, rejection
 controls, all 336 openings and final durability. No ladder
 credit without the remaining PQ and privacy proofs.
+
+### 2026-12-14 · Indexed sessions on the complete five-reply workload
+
+| H100 job | Revision | Format | Prove (s) | GPU-s/reply | CPU verify (s) | Archive GB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Complete, 10 lanes | 106.02 | 21.204 | 343.59 | 99.63 |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Indexed, 4 lanes | 357.69 | 71.539 | 312.20 | 53.44 |
+
+Medians of two runs per format in B A A B order on one
+H100. The indexed runs met the three predictions. They took
+3.37× as long to prove and published 46.37% fewer bytes.
+CPU verification took 0.909× the complete verification time. Setup included
+86.03 s of catalog enrollment. The 17,603-byte catalog stays
+with the registry. The 161 archives span all five replies.
+
+Every arm matched the reference decisions and vocabulary
+digests, verified 336 fresh openings and rejected every
+mutation (42 total). Each indexed run used the GPU encoder
+for 53,757 frames and the CPU for three. Keep complete claims
+as the default. These public, conditional interactive checks
+give no private or concrete PQ milestone.
