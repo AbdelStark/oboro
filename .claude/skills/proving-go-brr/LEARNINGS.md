@@ -1202,3 +1202,12 @@ as well. An archived timing probe and its original checkout
 can have the same relative paths and package versions.
 A binary comparison caught a reused probe before the trials.
 Both measured revisions used fresh targets.
+
+### 2026-12-14 · Use physical rows for alpha and rank order for sums
+
+Within a rank, member zero can be physical row seven. The
+grouped dot reads the first packed sum and alpha at seven.
+The raw dot reads the product and alpha at seven. Select
+both indices from the same member list. Keeping only one
+original alpha table avoids copying 64 bytes per output
+on each side. It still costs two indexed reads on the issuer.

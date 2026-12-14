@@ -4609,3 +4609,18 @@ remain within 5%. Compare with the raw-only change, then
 recheck the joint result using the H100. Reordering cannot
 close the gap with complete claims. Next rank concurrency
 against removing the repeated device transfers.
+
+| Ordered alpha fold, CPU | Rank copy per side | Row fold | Indexed verification | Complete verification |
+| --- | ---: | ---: | ---: | ---: |
+| 4d283c2b6 | 2,028,060,672 B | 752.969 ms | 1.542 s | 2.115 s |
+| 7a42cf133 | 0 B | 746.488 ms | 1.580 s | 2.155 s |
+
+The [second interleaved comparison](../../../docs/measurements/obpc-indexed-alpha-views-cpu.json)
+met the copy and ±5% targets. The row timer fell 0.86% and
+the indexed and complete verification medians rose 2.47% and
+1.91%. Both implementations read the same challenge limbs
+for every dot. The difference is the intermediate buffer.
+All 1,024 OBIC frames matched the reference. Both sets of
+fresh openings verified for each tile and the receiver
+rejected all 512 mutations. Test both removals together on
+the target machine before drawing a timing conclusion.
