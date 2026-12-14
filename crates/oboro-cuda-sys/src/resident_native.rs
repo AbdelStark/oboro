@@ -87,7 +87,7 @@ extern "C" {
         columns: *const *const u32,
         col_count: usize,
         input: *const u32,
-        input_count: usize,
+        input_fields: usize,
         out: *mut u32,
         out_fields: usize,
         ticket: *mut c_void,
