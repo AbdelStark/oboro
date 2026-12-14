@@ -2979,3 +2979,9 @@ fn nc31_8_zero_cut_rejects_last_row_bf16_overflow() {
 fn nc32_1_indexed_openings_bind_rows_positions_and_reply_boundaries() {
     input_slice_opening::indexed::batch_and_padding();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_2_indexed_row_swap_with_unchanged_rounding_needs_both_challenge_barriers() {
+    input_slice_opening::indexed::challenge_order();
+}

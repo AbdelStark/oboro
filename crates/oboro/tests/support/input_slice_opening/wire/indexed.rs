@@ -78,3 +78,220 @@ pub(crate) fn batch_and_padding() {
         }
     }
 }
+
+// The five dots are 1024, 1026, 1024, 1024, 1024. Rank 0 reports
+// the high diagonal 8. Rank 1 reports the exact merged sum 1026.
+fn mixed(selected: u8) -> Vec<u8> {
+    let mut frame = vec![1, 1 << selected, 2, 0, 5];
+    let packed = (0..4).fold(0u32, |v, _| (v << 5) | 16);
+    frame.extend(&packed.to_le_bytes()[..3]);
+    frame.extend([1, 0, 12, 4, 8]);
+    envelope(b"OBIC", &frame)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+    Honest,
+    EarlyPoint,
+    EarlyRound,
+    WrongSum,
+    WrongTerminal,
+}
+
+struct Query {
+    tr: Transcript512,
+    rows: Vec<F>,
+    columns: Vec<F>,
+    value: F,
+    message: Vec<F>,
+}
+
+// Independent scalar arithmetic on one real five-row tile. Changing
+// the selected row to zero preserves every rank count and rounded bit.
+fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
+    use oboro::pcs::{interlevel::row_equality, wire::eval_deg2_from_012};
+    let mut tr = two_plane_transcript(b"OBORO-public-bf16-indexed-diagonals-v1", f, c);
+    let lo = equality(&mut tr, 1, b"low-output-coordinate");
+    let hi = equality(&mut tr, 2, b"high-output-coordinate");
+    let alpha = F::outer_product(&hi, &lo);
+    let draw = |t: &mut Transcript512, label: &[u8]| {
+        t.squeeze_ext::<F>(ChallengePhase::Sumcheck, label).unwrap()
+    };
+    let gamma = draw(&mut tr, b"group-start");
+    for _ in 2..15 {
+        draw(&mut tr, b"group-start");
+    }
+    let selected = usize::from(order == Order::Honest);
+    let mut q = [F::ZERO; 29];
+    let mut low = [F::ZERO; 8];
+    let mut high = [F::ZERO; 8];
+    let mut constant = [F::ZERO; 8];
+    let eight = F::from_i64(8);
+    for o in 0..ROWS {
+        // M(T) = low T^13 + high T^14; C(T) = constant + 8T.
+        if o == selected {
+            low[o] = alpha[o] * F::from_i64(128);
+            high[o] = alpha[o];
+        } else {
+            low[o] = alpha[o] * gamma;
+        }
+        if o == 1 {
+            constant[o] = F::from_i64(2);
+        }
+        q[13] += low[o] * constant[o];
+        q[14] += low[o] * eight + high[o] * constant[o];
+        q[15] += high[o] * eight;
+    }
+    let mut z = (order == Order::EarlyPoint).then(|| draw(&mut tr, b"indexed-point"));
+    if order != Order::Honest {
+        let delta = alpha[0] * F::from_i64(2);
+        assert_ne!(delta, F::ZERO);
+        q[14] += delta;
+        if let Some(known) = z {
+            q[13] -= delta * known;
+        }
+    }
+    let mut message = q.to_vec();
+    let bytes: Vec<_> = q.iter().flat_map(|x| x.to_le_bytes()).collect();
+    tr.absorb_bytes(b"indexed-polynomial", &bytes).unwrap();
+    let z = *z.get_or_insert_with(|| draw(&mut tr, b"indexed-point"));
+    let p13 = (0..13).fold(F::ONE, |v, _| v * z);
+    let mut sum = p13 * (q[13] + z * (q[14] + z * q[15]));
+    let mut a = [F::ZERO; 8];
+    let mut b = [F::ZERO; 8];
+    for i in 0..ROWS {
+        a[i] = p13 * (low[i] + z * high[i]);
+        b[i] = constant[i] + z * eight;
+    }
+    let mut point = Vec::new();
+    for n in [8, 4, 2] {
+        let mut g = [F::ZERO; 3];
+        for i in (0..n).step_by(2) {
+            g[0] += a[i] * b[i];
+            g[1] += a[i + 1] * b[i + 1];
+            g[2] += (a[i + 1] + a[i + 1] - a[i]) * (b[i + 1] + b[i + 1] - b[i]);
+        }
+        let mut r = None;
+        if n == 8 && order == Order::EarlyRound {
+            // Adding delta (t-r)(2t-1) changes g(0)+g(1) by delta but fixes g(r).
+            let known = draw(&mut tr, b"indexed-coordinate");
+            let delta = sum - (g[0] + g[1]);
+            assert_ne!(delta, F::ZERO);
+            g[0] += delta * known;
+            g[2] += delta * (F::from_i64(2) - known) * F::from_i64(3);
+            r = Some(known);
+        }
+        g[1] = sum - g[0];
+        for value in [g[0], g[2]] {
+            message.push(value);
+            tr.absorb_bytes(b"indexed-round", &value.to_le_bytes())
+                .unwrap();
+        }
+        let r = r.unwrap_or_else(|| draw(&mut tr, b"indexed-coordinate"));
+        sum = eval_deg2_from_012(&g, r);
+        point.push(r);
+        for table in [&mut a, &mut b] {
+            for i in 0..n / 2 {
+                table[i] = table[2 * i] + r * (table[2 * i + 1] - table[2 * i]);
+            }
+        }
+    }
+    let value = if order == Order::WrongTerminal {
+        let forged = sum * a[0].inv().unwrap();
+        assert_ne!(forged, b[0]);
+        forged
+    } else {
+        b[0]
+    };
+    assert_eq!(a[0] * value == sum, order != Order::WrongSum);
+    tr.absorb_bytes(b"indexed-terminal", &value.to_le_bytes())
+        .unwrap();
+    message.push(value);
+    let mut input = [F::ZERO; 8];
+    input[..3].copy_from_slice(&[eight * z, F::ONE, -F::ONE]);
+    Query {
+        tr,
+        rows: row_equality(&point[1..]),
+        columns: F::outer_product(&row_equality(&point[..1]), &input),
+        value,
+        message,
+    }
+}
+
+fn reissue(f: &Fixture, c: &Cohort<'_>, order: Order) -> Vec<u8> {
+    let mut q = query(f, c, order);
+    let mut folded = vec![F::ZERO; q.columns.len()];
+    for (row, &w) in f.source.packed.chunks_exact(q.columns.len()).zip(&q.rows) {
+        for (v, &x) in folded.iter_mut().zip(row) {
+            *v += w * F::from_i64(i64::from(x));
+        }
+    }
+    let truth = F::dot(&folded, &q.columns);
+    assert_eq!(q.value == truth, order != Order::WrongTerminal);
+    let statement = claim(&f.registry, &q.rows, &q.columns, truth);
+    let proof = statement
+        .open(
+            &mut q.tr,
+            &folded,
+            &f.source.tree,
+            &f.source.columns,
+            salts(),
+        )
+        .unwrap();
+    let mut check = query(f, c, order);
+    statement.verify(&mut check.tr, &proof).unwrap();
+    let a = &f.registry.anchor;
+    let mut body: Vec<_> = q.message.iter().flat_map(|u| u.to_le_bytes()).collect();
+    body.extend(
+        proof
+            .encode_compact(
+                &a.levels,
+                &a.source_ids,
+                SourceKind::M31,
+                Some(a.compact_l0_layout().unwrap()),
+                &WireLimits::default(),
+            )
+            .unwrap(),
+    );
+    envelope(b"OBIO", &body)
+}
+
+pub(crate) fn challenge_order() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1), mixed(0)];
+    let good = cohorts(&f, &tile, &inputs, &frames[..1]);
+    let bad = cohorts(&f, &tile, &inputs, &frames[1..]);
+    let full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]];
+    let honest = reissue(&f, &good[0], Order::Honest);
+    assert_eq!(
+        tile.verify_indexed_opening(&[&good], &honest, &limits)
+            .unwrap()[0][0][0],
+        vec![0x4480; ROWS]
+    );
+    assert_eq!(
+        tile.prove_indexed_opening(
+            &[&good],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits
+        )
+        .unwrap(),
+        honest
+    );
+    for mode in [
+        Order::EarlyPoint,
+        Order::EarlyRound,
+        Order::WrongSum,
+        Order::WrongTerminal,
+    ] {
+        let forged = reissue(&f, &bad[0], mode);
+        assert!(tile
+            .verify_indexed_opening(&[&bad], &forged, &limits)
+            .is_err());
+    }
+}

@@ -165,7 +165,7 @@ impl RegisteredTile<'_> {
         let cap = cap(limits);
         let limits = opening_limits(limits)?;
         let mut r = open_frame(opening, OPENING, VERSION, cap)?;
-        // Decline a truncated proof before expanding any claim frames.
+        // Reject proofs below the fixed minimum before expanding claims.
         self.anchor.validate_portable_compact(&WireLimits {
             max_obp_bytes: r.remaining().saturating_sub((COEFFICIENTS + 1) * EXT_BYTES),
             ..limits

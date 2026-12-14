@@ -91,7 +91,8 @@ registration and binding. A concrete PQ-QROM bound remains open.
 
 Use 16-byte public headers with version 1, three zero reserved
 bytes and the exact little-endian u64 payload length. Cap each
-transmitted and restored frame at min(32 MiB, max_obp_bytes).
+transmitted frame at min(32 MiB, max_obp_bytes). Apply the
+same cap to all restored bytes of each OBIC frame.
 OBIC carries one canonical OBPC v3 signed rank per output using
 the inverse ZigZag map, then one little-endian u16 mask and
 packed signed sums per rank. At each position use contiguous
@@ -101,8 +102,10 @@ order. Charge four bytes per restored rank and sum and two per
 mask. Reject gaps, invalid masks, noncanonical data and tails.
 
 OBIO carries 29 + 2(R+P) + 1 canonical 64-byte field words
-followed by one compact registered opening. Deduct all framing
-and auxiliary bytes from both caps. Reserve one sumcheck block
+followed by one compact registered opening. Charge the header
+and all auxiliary words against the full transmitted proof cap.
+The same overhead reduces the limit on each individually restored
+Q44 segment during recursive replay. Reserve one sumcheck block
 and check its round cap before processing the nested proof.
 At most five replies of 32 cohorts of 32 positions fit P ≤ 13.
 A dense prover at the largest padded shape needs 8 GiB for its

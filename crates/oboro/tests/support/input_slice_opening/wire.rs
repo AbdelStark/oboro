@@ -1135,3 +1135,50 @@ pub(crate) mod grouped;
 
 #[path = "wire/indexed.rs"]
 pub(crate) mod indexed;
+
+fn envelope(magic: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = magic.to_vec();
+    out.extend([1, 0, 0, 0]);
+    out.extend((data.len() as u64).to_le_bytes());
+    out.extend(data);
+    out
+}
+
+// Independent transcript for the unit-scale, two-plane activation fixtures.
+fn two_plane_transcript(domain: &'static [u8], f: &Fixture, c: &Cohort<'_>) -> Transcript512 {
+    let mut tr = Transcript512::new(domain);
+    let flags = RegimeFlags::from_bits_checked(0).unwrap();
+    tr.absorb_wire_header(&ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode())
+        .unwrap();
+    tr.absorb_bytes(
+        b"public-arithmetic",
+        &[ArithmeticProfile::NativeBf16Ziv as u8],
+    )
+    .unwrap();
+    tr.absorb_phase1_root(b"registered-digit-codeword", &f.registry.anchor.root)
+        .unwrap();
+    tr.absorb_digest(b"norm-catalog", &sha512(&catalog(f)))
+        .unwrap();
+    tr.absorb_u64(b"session-replies", 1).unwrap();
+    tr.absorb_u64(b"reply-cohorts", 1).unwrap();
+    let mut ctx = b"OBORO-OBPR2-context".to_vec();
+    ctx.extend(c.context.registry_sha512);
+    ctx.extend(0u64.to_le_bytes());
+    ctx.extend(c.context.request_sha512);
+    ctx.extend(c.context.source_slot.to_le_bytes());
+    ctx.extend(c.context.output_row_offset.to_le_bytes());
+    let anchor = f.registry.anchor.encode(&WireLimits::default()).unwrap();
+    ctx.extend(sha512(&anchor[16..]));
+    ctx.extend((c.activations.len() as u32).to_le_bytes());
+    for (p, x) in c.activations.iter().enumerate() {
+        ctx.extend((p as u32).to_le_bytes());
+        ctx.extend(0i32.to_le_bytes());
+        ctx.push(2);
+        ctx.extend(sha512(
+            &x.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
+        ));
+    }
+    tr.absorb_digest(b"joint-context", &sha512(&ctx)).unwrap();
+    tr.absorb_digest(b"joint-claims", &sha512(c.frame)).unwrap();
+    tr
+}
