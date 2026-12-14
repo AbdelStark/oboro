@@ -984,3 +984,16 @@ one bounded digit can overflow BF16. Check the last row on both
 signs and distinguish an overflowing interval endpoint from an
 overflowing dot product. The receiver checks the sums independently.
 See [job 2145](../../../docs/measurements/obpc-grouped-diagonals.md#checking-endpoints-once-on-the-issuer).
+
+### 2026-12-13 · Account for row order in grouped claim sizes
+
+Packing 32-row blocks with equal masks together saved 2.00%
+on eight full traces. Packed values saved 3,524,547 bytes and
+removing repeated masks saved 1,942,746 bytes. The indices cost 127,316
+bytes. Compare smaller groups with that control.
+Across all 336 public prefixes, at most
+eight distinct masks appeared within a tile at one position
+on the one-row trial. This is an observation, never a limit
+for the verifier. Carry the original row order into every
+equality weight. A verifier that trusts bucket order instead
+can associate a correct sum with the wrong output.

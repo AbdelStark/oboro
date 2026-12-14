@@ -318,7 +318,43 @@ factorization. The estimates exclude the cost of proving
 these sums. They establish neither a smaller receipt nor a
 faster session.
 
-To reproduce the table, run this POSIX shell in the repository
+### Letting each row choose its cut
+
+A single row near a rounding boundary can force an entire
+block to keep another low diagonal. Choosing the cut for
+each row [saved 47.77% and 49.72%](obpc-grouped-rows-cpu.json)
+of the complete claims, short of the 50% prediction on both
+samples. Compared with 32 contiguous rows the savings were
+18.14% and 16.55%, above the 15% prediction.
+
+| Selection and packing | 336 tiles × 32 positions (B) | 8 tiles × 1,023 positions (B) |
+| --- | ---: | ---: |
+| 32 rows, contiguous | 391,119,080 | 267,103,542 |
+| 32 rows, indexed | 383,003,192 | 261,763,565 |
+| 8 rows, indexed | 354,820,231 | 243,670,171 |
+| 1 row, indexed | 320,156,640 | 222,901,358 |
+
+At each position the diagnostic packs blocks with the same
+mask together, keeping their original order within each run.
+It ranks masks by decreasing block count, breaking ties by
+increasing mask. It packs one rank per block using the OBPC
+integer codec with ZigZag codes 0, 1, 2 and so on. The
+decoded indices determine the length of each run. Each run
+starts with a two-byte mask followed by packed sums. The
+experiment fixes the block size in advance.
+
+On the eight traces, packing the same 32-row sums by mask
+saved 5,339,977 bytes. Letting rows choose independently
+saved another 38,862,207. The final count includes 2,955,864
+index bytes, 52,306 mask bytes and 4,096 header bytes. Even
+free indices would leave 219,945,494 bytes. The next question
+is how to prove those sums. Each row may now involve a
+different subset of the input positions for a given mask.
+The current opening cannot verify this layout.
+
+### Reproduce both size comparisons
+
+Run this POSIX shell in the repository
 with `FIXTURES` set to the trusted public trace directory and
 `MODEL_PIN` and `NORM_PIN` set to the independent registry and
 catalog digests recorded in the JSON. The full trace for slot
@@ -326,6 +362,9 @@ catalog digests recorded in the JSON. The full trace for slot
 tile and sample. Sum the original, whole and bN columns by the
 number of positions. For fixedN subtract whole and the extra
 mask bytes to isolate the change in packed value bytes.
+Sum indexedN for the indexed totals. The idsN and masksN
+columns are already included. Take the maximum of peakN for
+the largest number of masks at any position in one tile.
 
 ```sh
 set -eu
