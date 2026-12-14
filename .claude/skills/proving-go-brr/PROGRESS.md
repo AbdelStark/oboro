@@ -4321,6 +4321,69 @@ late product changes. Use both protocol orders with fresh
 products before crediting GPU savings. The H100 is running
 the separate release regression so start with CPU replay.
 
+### 2026-12-14 · Borrowing the indexed product panels
+
+| H100, eight tiles | Extra position copies | Contraction and return | Indexed issuance and opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 7ba86c3 | 1,139,546,112 B | 1.443 s | 6.649 s | 1.383 s |
+| d4cd081 | 0 B | 1.227 s | 6.441 s | 1.385 s |
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+met the three median targets. All 32 panels per trial fit
+the direct path. Contraction and return fell 14.94% and the
+indexed pair fell 3.13%. The two pair reductions by order
+were 1.53% and 4.64%. Complete issuance and opening also
+fell 3.61% with the same algorithm. Keep the memory saving
+and avoid attributing the full time difference to borrowing.
+
+Both hosts accepted 32 pairs and rejected 512 mutations
+each. All 1,024 indexed frames matched. A second architecture
+also rejected 16 foreign openings. The H100 host rejected
+20 pin and registration changes and four salt changes.
+
+The indexed opening now costs 4.135 s of 6.441 s. Even
+eliminating all contraction and return buys at most 1.24×
+on this sample. That ceiling is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete pair still took only 3.410 s. Measure the full
+indexed release with its smaller archives and final sync
+before optimizing another eight-tile phase.
+
+### 2026-12-14 · Price sharing 32 row choices before changing the opening
+
+A dense 8,192 × 8,192 indexed opening can need 12 GiB
+for its CUDA tables, including the first fold. Job 2218
+spent a median 6.613 s issuing and opening the eight traces.
+Even deleting all of the 0.193 s residual and 0.799 s
+round clocks would buy only 1.18× on that pair. The reason
+to investigate a shorter sumcheck is its memory. Cutting
+five row dimensions from both field tables and the alternate
+buffer would reduce that term to 384 MiB. This ignores
+staging, speed and other live buffers. Both projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+First price a restriction of OBIC v1. Share one grouping
+across each aligned run of 32 physical rows while transmitting
+the original rank for **each** row. Compare a rank per row
+with the prior diagnostic's one rank per block and with
+unrestricted per-row choices. Predict at least 35% fewer
+claims bytes than OBPC on both samples, 336 first cohorts
+and eight complete traces. Require exact decoded BF16 words,
+ordered masks and identical group sums. A partial final block
+counts only live rows. Test a changed rank inside a block
+before relying on that restriction. This is a CPU diagnostic.
+It cannot establish a faster proof or a new soundness claim.
+
+| Date | Diagnostic | 336 first cohorts | Eight full traces | Decision |
+| --- | --- | ---: | ---: | --- |
+| 2026-12-14 | [32 rows per schedule, one rank per row](../../../docs/measurements/obpc-indexed-shared-ranks-cpu.json) | 386,979,779 B | 264,793,964 B | CPU byte target met |
+
+The reductions from complete claims were 36.87% and 40.27%.
+Both clear 35%. Sharing schedules costs 20.87% and 18.79%
+over unrestricted indexing. Repeating the ranks accounts for
+only 3.98 and 3.03 MB of that gap. Any case for sharing
+must come from less work or a smaller live working set.
+
 ### 2026-12-14 · Price indexed claims across the full public session
 
 RFC 0024 proposes composing RFC 0023 on the existing five
@@ -4352,40 +4415,26 @@ sessions on the same node. Require exact replay, rejection
 controls, all 336 openings and final durability. No ladder
 credit without the remaining PQ and privacy proofs.
 
-### 2026-12-14 · Price sharing 32 row choices before changing the opening
+### 2026-12-14 · Indexed sessions on the complete five-reply workload
 
-The indexed session has a 12 GiB CUDA scratch term per
-largest active tile, including the first fold. Job 2218
-spent a median 6.613 s issuing and opening the eight traces.
-Even deleting all of the 0.193 s residual and 0.799 s
-round clocks would buy only 1.18× on that pair. The reason
-to investigate a shorter sumcheck is its memory. Cutting
-five row dimensions from both field tables and the alternate
-buffer would reduce that term to 384 MiB. This ignores
-staging, speed and other live buffers. Both projections use
-`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+| H100 job | Revision | Format | Prove (s) | GPU-s/reply | CPU verify (s) | Archive GB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Complete, 10 lanes | 106.02 | 21.204 | 343.59 | 99.63 |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Indexed, 4 lanes | 357.69 | 71.539 | 312.20 | 53.44 |
 
-First price a restriction of OBIC v1. Share one grouping
-across each aligned run of 32 physical rows while transmitting
-the original rank for **each** row. Compare a rank per row
-with the prior diagnostic's one rank per block and with
-unrestricted per-row choices. Predict at least 35% fewer
-claims bytes than OBPC on both samples, 336 first cohorts
-and eight complete traces. Require exact decoded BF16 words,
-ordered masks and identical group sums. A partial final block
-counts only live rows. Test a changed rank inside a block
-before relying on that restriction. This is a CPU diagnostic.
-It cannot establish a faster proof or a new soundness claim.
+Medians of two runs per format in B A A B order on one
+H100. The indexed runs met the three predictions. They took
+3.37× as long to prove and published 46.37% fewer bytes.
+CPU verification took 0.909× the complete verification time. Setup included
+86.03 s of catalog enrollment. The 17,603-byte catalog stays
+with the registry. The 161 archives span all five replies.
 
-| Date | Diagnostic | 336 first cohorts | Eight full traces | Decision |
-| --- | --- | ---: | ---: | --- |
-| 2026-12-14 | [32 rows per schedule, one rank per row](../../../docs/measurements/obpc-indexed-shared-ranks-cpu.json) | 386,979,779 B | 264,793,964 B | CPU byte target met |
-
-The reductions from complete claims were 36.87% and 40.27%.
-Both clear 35%. Sharing schedules costs 20.87% and 18.79%
-over unrestricted indexing. Repeating the ranks accounts for
-only 3.98 and 3.03 MB of that gap. Any case for sharing
-must come from less work or a smaller live working set.
+Every arm matched the reference decisions and vocabulary
+digests, verified 336 fresh openings and rejected every
+mutation (42 total). Each indexed run used the GPU encoder
+for 53,757 frames and the CPU for three. Keep complete claims
+as the default. These public, conditional interactive checks
+give no private or concrete PQ milestone.
 
 ### 2026-12-14 · Skip zero positions on the device
 
@@ -4439,6 +4488,29 @@ while preparation through launch rose from 787.26 to
 800.94 ms. These intervals include asynchronous work.
 Next, compare full proofs with the same four lanes and
 pinned claims. No inference or session credit from this test.
+
+### 2026-12-14 · Occupied prefix on full indexed sessions
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | Largest sample (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| A · full tables | 6ae36dc | 70.775 | 310.365 | 48,354 |
+| B · occupied prefix | 0257e98 | 70.066 | 311.885 | 48,354 |
+
+The 37.56% smaller reservation from job 2247 held up
+functionally. B verified both five-reply sessions with the
+same 51,139,964,587 claim bytes. Proof time fell in both
+orders, by 1.00% at the median. CPU verification took
+0.49% longer. The largest sampled memory value stayed
+the same. It arrived within 13 s of the first sample.
+
+Job 2279 ran A B C C B A. C also changed the host upload.
+Across the six runs the receiver checked 2,016 fresh
+openings and rejected 84 mutations. Every position and
+full-vocabulary digest matched the two earlier references.
+Keep the prefix for its smaller arena footprint. At four
+lanes the median lane interval still exceeded 320 s.
+Measure issuer concurrency next. This public experiment
+earns no security or speed milestone.
 
 ### 2026-12-14 · Upload indexed products from the borrowed rows
 

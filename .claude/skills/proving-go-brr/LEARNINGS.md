@@ -1150,6 +1150,20 @@ phase. The extra 1.49 CPU-s per reply for digit preparation is
 visible even where elapsed time is flat. The timings cannot
 attribute this difference to one instruction or to Ceph.
 
+### 2026-12-14 · Count one-chunk panels before claiming a copy saving
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+eliminated the extra copies into per-position vectors for
+four panels per tile. The chunk selector uses padded K and
+the input lanes. Larger position counts can cross its
+threshold even when each shorter panel fits. A full session
+must price the joins from its actual shapes. The 16.726 ms
+host timing includes releasing the consumed panel and
+temporary views. It excludes releasing the returned owner
+and final views, GPU work and staging for the next fold.
+It cannot explain the entire 216 ms change in the H100
+contraction and return clock.
+
 ### 2026-12-14 · Price the sums as well as the repeated ranks
 
 On the first 32 inputs of all 336 tiles, sharing a schedule
@@ -1158,6 +1172,19 @@ OBIC. Using a single index per block instead of one per live
 row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
+
+### 2026-12-14 · Fewer release bytes can cost more CPU work
+
+Job [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) reduced the median time after the last lane
+report from 24.13 to 0.47 s. The indexed issuer had already spent
+334.80 s between request handoff and that report, versus
+45.55 s with complete claims. The complete issuer overlapped
+prompt work with generation. The four indexed lanes began
+after generation. Compare the whole prove clock and count
+all worker threads, including the row fold helpers. Sampled
+CPU time per reply rose from 182.8 to 475.6 s. The
+[session record](../../../docs/measurements/obpc-indexed-sessions.md) keeps setup,
+verification and publication separate.
 
 ### 2026-12-14 · Restore the zero suffix before a pair can cross it
 
@@ -1173,6 +1200,15 @@ In this device test, building, packing and submitting the
 tables took most of the time. The first clock ends before
 a completion barrier. Use the complete terminal and release
 clock when comparing variants.
+
+### 2026-12-14 · Measure the arena and the whole process separately
+
+In job 2279 the first maximum of every device memory trace
+fell 9–12.1 s after sampling began. The largest sample was
+48,354 MiB for each pair of runs, with or without the prefix.
+The 37.56% drop in job 2247 concerns the largest individual
+quadratic reservation. It cannot establish the peak across
+processes or the number of issuers that will fit.
 
 ### 2026-12-14 · Count calls as well as bytes during upload
 
