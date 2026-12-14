@@ -57,7 +57,7 @@ pub(super) fn check_cohorts<O: AsRef<[u16]>>(
 
 /// A whole tile can be borrowed directly from the backend result. Only a
 /// split tile requires joining the row chunks of each position.
-pub(super) enum PositionSums {
+pub(crate) enum PositionSums {
     Tile {
         cells: Vec<i32>,
         offsets: Vec<usize>,
@@ -66,7 +66,7 @@ pub(super) enum PositionSums {
 }
 
 impl PositionSums {
-    pub(super) fn slices(&self) -> Vec<&[i32]> {
+    pub(crate) fn slices(&self) -> Vec<&[i32]> {
         match self {
             Self::Tile { cells, offsets } => {
                 offsets.windows(2).map(|w| &cells[w[0]..w[1]]).collect()

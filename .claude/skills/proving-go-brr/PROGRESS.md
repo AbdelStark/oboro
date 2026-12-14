@@ -4293,3 +4293,58 @@ holding the rest fixed. These ceilings are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 Prioritize work during issuance. Measure the returned product
 copies on the indexed path before the full receipt comparison.
+
+### 2026-12-14 · Borrow indexed products from the original panels
+
+Job 2218 spent 1.427 s on contraction and return, 1.269 s
+on binding and row folds, 1.215 s on Ligerito and 1.175 s
+on packing in 6.613 s of indexed issuance and opening.
+Removing those phases individually would yield 1.28×, 1.24×,
+1.23× and 1.22×. These ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each full row chunk already arrives with all its positions
+contiguous. The indexed comparison copies 1,139,546,112
+bytes across eight tiles into 8,184 separate vectors solely
+to match the opening input type. Keep the panel owner alive
+until the proof is complete. Borrow position slices for both
+the row folds and the quadratic table. Preserve joined panels
+when the backend splits the rows and keep the raw product
+audit outside the timers. Include the view construction
+inside the opening time.
+
+Expect zero copied product bytes for these one-chunk panels,
+at least 10% less time in contraction and return and at
+least 2% less time for the indexed pair. Check pointer
+identity, ragged and split panels, the fixed opening and
+late product changes. Use both protocol orders with fresh
+products before crediting GPU savings. The H100 is running
+the separate release regression so start with CPU replay.
+
+### 2026-12-14 · Borrowing the indexed product panels
+
+| H100, eight tiles | Extra position copies | Contraction and return | Indexed issuance and opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 7ba86c3 | 1,139,546,112 B | 1.443 s | 6.649 s | 1.383 s |
+| d4cd081 | 0 B | 1.227 s | 6.441 s | 1.385 s |
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+met the three median targets. All 32 panels per trial fit
+the direct path. Contraction and return fell 14.94% and the
+indexed pair fell 3.13%. The two pair reductions by order
+were 1.53% and 4.64%. Complete issuance and opening also
+fell 3.61% with the same algorithm. Keep the memory saving
+and avoid attributing the full time difference to borrowing.
+
+Both hosts accepted 32 pairs and rejected 512 mutations
+each. All 1,024 indexed frames matched. A second architecture
+also rejected 16 foreign openings. The H100 host rejected
+20 pin and registration changes and four salt changes.
+
+The indexed opening now costs 4.135 s of 6.441 s. Even
+eliminating all contraction and return buys at most 1.24×
+on this sample. That ceiling is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete pair still took only 3.410 s. Measure the full
+indexed release with its smaller archives and final sync
+before optimizing another eight-tile phase.

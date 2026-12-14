@@ -10,10 +10,11 @@ struct RowFold {
 impl RegisteredTile<'_> {
     /// Open all cohorts in order. Supply one complete row-major diagonal
     /// matrix per position, in reply, cohort and then position order.
+    /// Each matrix may borrow its range of a larger product panel.
     pub fn prove_indexed_opening(
         &self,
         replies: &[&[Cohort<'_>]],
-        products: &[Vec<i32>],
+        products: &[impl AsRef<[i32]>],
         backend: &dyn GpuKernelBackend,
         source: TileSource<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
@@ -24,6 +25,11 @@ impl RegisteredTile<'_> {
         // First fold rows with a common mask. The degree-28 convolution
         // then runs once per schedule, independently of the tile height.
         let started = profile::start();
+        if products.len() > MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS {
+            return Err(invalid("extra indexed products"));
+        }
+        // Both folds must read the same slices, even for a custom AsRef.
+        let products: Vec<_> = products.iter().map(AsRef::as_ref).collect();
         let (batch, _, partials) = self.indexed_batch(
             replies,
             &limits,
@@ -81,7 +87,7 @@ impl RegisteredTile<'_> {
             successor_salts,
             &limits,
             (OPENING, batch.word_count()),
-            |_| batch.prove(a, products, q, backend),
+            |_| batch.prove(a, &products, q, backend),
         )
     }
 }
@@ -98,7 +104,7 @@ impl Batch<'_> {
     fn prove(
         mut self,
         a: &Bf16ProjectionAnchor,
-        products: &[Vec<i32>],
+        products: &[&[i32]],
         q: [F; COEFFICIENTS],
         backend: &dyn GpuKernelBackend,
     ) -> Result<(Prepared, Vec<F>), OboroError> {

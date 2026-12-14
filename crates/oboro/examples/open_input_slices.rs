@@ -6,8 +6,8 @@
 //! For fresh products, add --diagonals-first or --indexed-first
 //! on the issuer. indexed.txt adds a final count of device-packed
 //! frames to the grouped.txt columns.
-//! Indexed retains all products. Contraction includes copying them
-//! into the position vectors consumed by the opening.
+//! Indexed retains the product panels. Opening includes borrowing
+//! their positions in cohort order.
 //! Pass --grouped on both sides to replay complete diagonal products
 //! into RFC 0022 claims, then prove and verify both openings. Only
 //! the issuer writes the 32 .obdc frames and grouped.obdo.
@@ -53,7 +53,7 @@ use std::time::Instant;
 #[path = "support/slice_comparison.rs"]
 mod comparison;
 #[cfg(feature = "proving")]
-use comparison::{claim_panel, diagonal_panel, Order};
+use comparison::{claim_panel, diagonal_panel, Order, PositionSums};
 #[path = "support/public_files.rs"]
 mod public_files;
 #[path = "support/sha512_pin.rs"]
@@ -353,7 +353,7 @@ fn issue(
             let start = Instant::now();
             if x.format == Format::Indexed {
                 g.alternative = tile.indexed_claims(&g.activations, &full, &limits)?;
-                indexed.extend(full);
+                indexed.push(PositionSums::Joined(full));
             } else {
                 let (frame, cells) = tile.retain_grouped_claims(&g.activations, &full, &limits)?;
                 g.alternative = frame;
@@ -365,7 +365,8 @@ fn issue(
         if x.format == Format::Indexed {
             let raw: usize = indexed
                 .iter()
-                .map(|v| std::mem::size_of_val(v.as_slice()))
+                .flat_map(PositionSums::slices)
+                .map(std::mem::size_of_val)
                 .sum();
             println!("indexed {pack_us} {raw}");
         } else {
@@ -522,7 +523,7 @@ fn issue(
                     g.alternative = frame;
                 }
                 if x.format == Format::Indexed {
-                    indexed.extend(result.into_indexed());
+                    indexed.push(result.products);
                 } else {
                     retained.extend(result.retained);
                 }
@@ -588,9 +589,10 @@ fn issue(
                 let source = TileSource::Materialized(&src);
                 if x.format == Format::Indexed {
                     let before = profile::snapshot_us();
+                    let products: Vec<_> = indexed.iter().flat_map(PositionSums::slices).collect();
                     let proof = tile.prove_indexed_opening(
                         &[&groups],
-                        &indexed,
+                        &products,
                         &backend,
                         source,
                         slice_salts,
