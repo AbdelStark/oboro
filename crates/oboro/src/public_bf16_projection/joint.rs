@@ -108,27 +108,6 @@ fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
     fold_rows_with_max(weights, sums, width).0
 }
 
-/// Build a 256-entry fast exponent LUT for normal BF16 words in `grid`:
-/// whenever `1 <= biased <= 254`, `offset = biased - 134 - grid.exponent() >= 0`,
-/// and `plane + 1 < grid.len()`, any normal BF16 word with exponent `biased`
-/// decomposes into `(plane, low, high)` with zero divisions by 7.
-#[inline]
-fn build_grid_lut(grid: Bf16DigitGrid) -> [(u8, u8); 256] {
-    let mut lut = [(u8::MAX, 0u8); 256];
-    let base_exp = grid.exponent();
-    let grid_len = grid.len();
-    for (biased, slot) in lut.iter_mut().enumerate().take(255).skip(1) {
-        let offset = biased as i32 - 134 - base_exp;
-        if offset >= 0 {
-            let plane = (offset / 7) as usize;
-            if plane + 1 < grid_len {
-                *slot = (plane as u8, (offset % 7) as u8);
-            }
-        }
-    }
-    lut
-}
-
 /// Each coordinate receives at most two signed radix-128 digits per position:
 /// the word's low digit times its plane's power and its high digit times the
 /// next. `powers` holds one row per plane and a final row of zeros, which a
@@ -153,7 +132,7 @@ fn add_activation(
         grid.len() + 1,
         "one row per plane and a zero row"
     );
-    let lut = build_grid_lut(grid);
+    let lut = grid.normal_digit_offsets();
     let powers64: Vec<[i64; 16]> = powers.iter().map(|row| row.map(i64::from)).collect();
     add_activation_lut64(input, words, grid, &lut, &powers64)
 }
@@ -163,7 +142,7 @@ fn add_activation_lut64(
     input: &mut [[i64; 16]],
     words: &[u16],
     grid: Bf16DigitGrid,
-    lut: &[(u8, u8); 256],
+    lut: &[Option<(u8, u8)>; 256],
     powers: &[[i64; 16]],
 ) -> Result<(), OboroError> {
     const _: () = assert!(
@@ -176,8 +155,8 @@ fn add_activation_lut64(
     );
     debug_assert_eq!(powers.len(), grid.len() + 1);
     for (dst, &word) in input.iter_mut().zip(words) {
-        let (p, rem) = lut[usize::from((word >> 7) & 0xff)];
-        let (plane, low, high) = if p != u8::MAX {
+        let offset = lut[usize::from((word >> 7) & 0xff)];
+        let (plane, low, high) = if let Some((p, rem)) = offset {
             let shifted = (u32::from(word & 0x7f) | 0x80) << rem;
             let neg = -i32::from(word >> 15);
             let low_m = (shifted & 0x7f) as i32;
@@ -201,7 +180,7 @@ fn add_activation_lut64(
 struct ActivationBatchItem<'a> {
     words: &'a [u16],
     grid: Bf16DigitGrid,
-    lut: [(u8, u8); 256],
+    lut: [Option<(u8, u8)>; 256],
     scaled: Vec<[i64; 16]>,
 }
 
@@ -223,7 +202,7 @@ pub(super) fn fold_activations_tiled(
     for group in positions.chunks(POS_BATCH) {
         batch.clear();
         for &(lambda, words, grid) in group {
-            let lut = build_grid_lut(grid);
+            let lut = grid.normal_digit_offsets();
             let scaled: Vec<[i64; 16]> = z_powers[..grid.len()]
                 .iter()
                 .map(|&power| {

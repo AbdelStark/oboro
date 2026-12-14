@@ -20,6 +20,58 @@ fn product(plan: &InputSlices, grid: Bf16DigitGrid, weights: &[u16], k: usize) -
 }
 
 #[test]
+fn plane_norms_match_checked_digits_for_every_bf16_word() {
+    for (i, e) in [-133, -132, -91, -62, -23, -8, 0, 78]
+        .into_iter()
+        .enumerate()
+    {
+        let grid = Bf16DigitGrid::from_descriptor(e, i + 1).unwrap();
+        for word in 0..=u16::MAX {
+            let expected = grid.nonzero_digits(word).map(|digits| {
+                let mut norms = vec![PlaneNorm::default(); grid.len()];
+                for (p, digit) in digits {
+                    let max = digit.unsigned_abs();
+                    let one = u32::from(max);
+                    norms[p] = PlaneNorm {
+                        max,
+                        one,
+                        squared: one * one,
+                    };
+                }
+                norms
+            });
+            assert_eq!(
+                PlaneNorm::from_tile(grid, &[word], 1),
+                expected,
+                "{grid:?} {word:04x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn plane_norms_take_independent_row_maxima_at_full_width() {
+    let grid = Bf16DigitGrid::from_descriptor(-7, 2).unwrap();
+    let k = MAX_NATIVE_DOT_LEN;
+    let mut tile = vec![0xbfff; 2 * k]; // magnitudes [127, 1]
+    tile[k..].fill(0x42ff); // magnitudes [64, 127]
+    let top = PlaneNorm {
+        max: 127,
+        one: 127 * k as u32,
+        squared: 127 * 127 * k as u32,
+    };
+    assert_eq!(PlaneNorm::from_tile(grid, &tile, k).unwrap(), [top; 2]);
+    for (word, error) in [
+        (0x7f80, NativeFpError::NonFinite),
+        (0x4380, NativeFpError::InvalidEncoding),
+        (0x0001, NativeFpError::InvalidEncoding),
+    ] {
+        tile[2 * k - 1] = word;
+        assert_eq!(PlaneNorm::from_tile(grid, &tile, k), Err(error));
+    }
+}
+
+#[test]
 fn norm_square_root_is_exact_at_both_sides_of_squares() {
     for s in [
         1,

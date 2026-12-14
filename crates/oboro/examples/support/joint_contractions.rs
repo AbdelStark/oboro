@@ -297,28 +297,16 @@ fn pack_lanes(
     for (x, &grid) in activations.iter().zip(grids) {
         let (block, tail) = rest.split_at_mut(grid.len() * stride);
         rest = tail;
-        // A normal significand occupies at most two planes. Precompute only
-        // exponents for which both destinations exist, excluding 0 and 255.
-        let mut offsets = [(u8::MAX, 0u8); 256];
-        let first = (grid.exponent() + 134) as usize;
-        for (shift, entry) in offsets[..255]
-            .iter_mut()
-            .skip(first)
-            .take(7 * (grid.len() - 1))
-            .enumerate()
-        {
-            *entry = ((shift / 7) as u8, (shift % 7) as u8);
-        }
+        let offsets = grid.normal_digit_offsets();
         for (i, &word) in x[..k].iter().enumerate() {
-            let (plane, shift) = offsets[usize::from((word >> 7) & 255)];
-            if plane == u8::MAX {
+            let Some((plane, shift)) = offsets[usize::from((word >> 7) & 255)] else {
                 let (plane, low, high) = grid.digit_pair(word)?;
                 block[plane * stride + i] = (low as u8).wrapping_add(128);
                 if high != 0 {
                     block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
                 }
                 continue;
-            }
+            };
             let start = usize::from(plane) * stride;
             let bits = ((word & 127) | 128) << shift;
             let sign = if word & 0x8000 == 0 { 1 } else { -1 };
