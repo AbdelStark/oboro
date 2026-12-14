@@ -4236,3 +4236,34 @@ four altered salt files. NC32.9 binds a fixed-salt proof
 from 6bcdcef, every lane and the final short group.
 Next, account for copies of the 1.14 GB of raw products
 still returned and staged on these tiles.
+
+### 2026-12-14 · Price indexed claims across the full public session
+
+RFC 0024 proposes composing RFC 0023 on the existing five
+replies. Test the receiver first, then the live issuer.
+Keep the experiment separate from hosted acceptance. Reject
+any missing or changed pin, transplanted group, mixed format,
+wrong count, noncanonical frame or change between passes.
+
+The last complete profile (2142) spent 36.76 of 105.76 s in
+startup and generation, 44.347 s on remaining lane work and
+23.56 s after the last lane report. Deleting those intervals
+individually would buy at most 1.53×, 1.72× and 1.29×.
+On one 32-position group across all 336 tiles the indexed
+price was 320,156,640 B vs 612,944,170 B. Scaling that ratio
+to 97.337 GB of claims and leaving 2.296 GB of other bytes
+gives 53.14 GB. At unchanged throughput a purely write-bound
+session would gain 1.87×. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Job 2218 took 1.91× as long to issue and open eight tiles.
+The full product needs at most 8 GiB for two temporary field
+tables per active tile. Start with one tile per worker and
+four lanes after generation. Predict under 60 GB for all
+five replies, a slower issuer, and a CPU receiver within
+25% of the complete receiver or faster. Time the fresh
+catalog separately as part of setup and charge every byte
+of it there. Compare against freshly generated complete
+sessions on the same node. Require exact replay, rejection
+controls, all 336 openings and final durability. No ladder
+credit without the remaining PQ and privacy proofs.
