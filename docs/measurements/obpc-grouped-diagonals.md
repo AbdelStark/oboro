@@ -352,7 +352,29 @@ is how to prove those sums. Each row may now involve a
 different subset of the input positions for a given mask.
 The current opening cannot verify this layout.
 
-### Reproduce both size comparisons
+### Sharing a schedule while keeping one rank per row
+
+The [repeated-rank diagnostic](obpc-indexed-shared-ranks-cpu.json)
+keeps the OBIC v1 rank stream. It chooses the groups once for
+each consecutive block of 32 physical rows, then transmits a
+rank for every live row. It checks the original integer sums
+and BF16 results after decoding. The samples overlap.
+
+| Claims only | 336 tiles × 32 positions | 8 tiles × 1,023 positions |
+| --- | ---: | ---: |
+| Complete | 612,944,170 B | 443,289,010 B |
+| One rank per 32 rows | 383,003,192 B | 261,763,565 B |
+| Same choices, one rank per row | 386,979,779 B | 264,793,964 B |
+| Independent choices per row | 320,156,640 B | 222,901,358 B |
+
+All sampled heights divide evenly into 32-row blocks. The
+first sample needs 3,976,587 extra index bytes to repeat the
+ranks. Even with one rank per block the sum stream remains
+expensive. A single difficult rounding decision can keep
+another low group for every other row in the same block.
+These byte counts exclude openings.
+
+### Reproduce the size comparisons
 
 Run this POSIX shell in the repository
 with `FIXTURES` set to the trusted public trace directory and
@@ -365,6 +387,8 @@ mask bytes to isolate the change in packed value bytes.
 Sum indexedN for the indexed totals. The idsN and masksN
 columns are already included. Take the maximum of peakN for
 the largest number of masks at any position in one tile.
+Sum shared32 for the same choice as indexed32 with one rank
+per row. Its live_ids32 and live_masks32 columns are included.
 
 ```sh
 set -eu

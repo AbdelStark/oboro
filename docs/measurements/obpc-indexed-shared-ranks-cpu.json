@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_indexed_shared_ranks_bytes",
+  "date_utc": "2026-12-14",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "threads": 1,
+  "os": "Darwin 25.6.0",
+  "gpu": null,
+  "job_id": null,
+  "rust": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "plan_commit": "0b37e5415206d86548c4ab5d0f9d14c122fdcb93",
+  "commit": "347729d3caecbacc8165553d3fd9d235bb7e2143",
+  "source": "scripts/brr/price-grouped-blocks.rs",
+  "source_sha256": "dc2904a743dca940cb551a98140cb583dc1f180170770164bed94df3c739111a",
+  "output_sha512": "60f3d2e2674931e9e63a00bc3840fe837ad16c2dc1dfd40d2a1d50c81dd5006815af95c4e50ec33889df5964f63ed10978e2e05d9910d63d0004e1e006514fe7",
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "norm_catalog_sha512": "f14a3317e8cb2a6f45812601251c7bccf1a272c175ff4add2b42889526a6583706e9accff5b246dc6eb8506093ea293c923057fda114e15f81e6830f49f1c55f",
+  "prior_measurement": "obpc-grouped-rows-cpu.json",
+  "prior_output_sha512": "dbbbc34f58716de86ab42881f13508c81749a64e4ad80607f69abd7d1e306d0522a036b6e49abd92210141f90f00ca758039ad51f2896a4360a9d92567c96637",
+  "prediction": {
+    "min_savings_from_obpc_pct": 35
+  },
+  "block_rows": 32,
+  "aggregate": {
+    "prefix": {
+      "words": 48144384,
+      "frames": 336,
+      "obpc_bytes": 612944170,
+      "unrestricted_obic_bytes": 320156640,
+      "one_rank_per_block_bytes": 383003192,
+      "one_rank_per_row_bytes": 386979779,
+      "rank_bytes": 4144917,
+      "mask_bytes": 49014,
+      "header_bytes": 5376,
+      "packed_group_bytes": 382780472,
+      "extra_rank_bytes": 3976587,
+      "max_masks": 7,
+      "saved_pct_obpc": 36.86541,
+      "added_pct_obic": 20.87201,
+      "met_prediction": true
+    },
+    "full_reply": {
+      "words": 31688448,
+      "frames": 256,
+      "obpc_bytes": 443289010,
+      "unrestricted_obic_bytes": 222901358,
+      "one_rank_per_block_bytes": 261763565,
+      "one_rank_per_row_bytes": 264793964,
+      "rank_bytes": 3157715,
+      "mask_bytes": 37782,
+      "header_bytes": 4096,
+      "packed_group_bytes": 261594371,
+      "extra_rank_bytes": 3030399,
+      "max_masks": 6,
+      "saved_pct_obpc": 40.26607,
+      "added_pct_obic": 18.79424,
+      "met_prediction": true
+    }
+  },
+  "method": [
+    "The prefix uses the first 32 positions at each of 336 registered tiles. The second sample has 1,023 positions on eight tiles. Samples overlap.",
+    "Recheck the SHA-512 digests of the registry and norm catalog. Compare the complete ordered output through peak1 with the existing CPU reference. Those columns include all complete frame and output hashes.",
+    "Group consecutive runs of 32 original rows and rank distinct masks by decreasing live membership and increasing mask. Encode each live rank with the OBIC integer codec, then append the masks and packed sums. Charge a 16-byte header per frame.",
+    "Round-trip every rank, mask and integer and require the decoded BF16 words in their original rows. Verify that adjacent ranks in the same block agree, including a synthetic partial block and two changed-rank controls.",
+    "All measured heights are multiples of 32. For every tile, the packed sums and mask byte counts are unchanged from the one-rank-per-block diagnostic. Only the rank index grows.",
+    "Claims bytes only. No opening, registration cost, GPU time, hosted result or security milestone is measured here."
+  ]
+}

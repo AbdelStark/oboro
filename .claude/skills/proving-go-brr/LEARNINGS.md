@@ -1163,3 +1163,12 @@ temporary views. It excludes releasing the returned owner
 and final views, GPU work and staging for the next fold.
 It cannot explain the entire 216 ms change in the H100
 contraction and return clock.
+
+### 2026-12-14 · Price the sums as well as the repeated ranks
+
+On the first 32 inputs of all 336 tiles, sharing a schedule
+over 32 consecutive rows adds 66,823,139 bytes to unrestricted
+OBIC. Using a single index per block instead of one per live
+row would recover only 3,976,587 bytes. The forced changes to
+the group sums dominate. Keep the ordinary rank decoder for
+a block experiment and check sharing before using it.

@@ -53,14 +53,30 @@ struct Indexed {
     peak: usize,
 }
 
+fn shared_ranks(ranks: &[usize], block: usize) -> bool {
+    ranks
+        .chunks(block)
+        .all(|run| run.iter().all(|&rank| rank == run[0]))
+}
+
 impl Indexed {
-    fn position(&mut self, plan: &GroupedDiagonals, cells: &[i32], words: &[u16], block: usize) {
+    fn position(
+        &mut self,
+        plan: &GroupedDiagonals,
+        cells: &[i32],
+        words: &[u16],
+        group_rows: usize,
+        block: usize,
+    ) {
         let d = cells.len() / words.len();
         let mut buckets = std::collections::BTreeMap::new();
-        for (i, rows) in cells.chunks(block * d).enumerate() {
+        assert!(block == 1 || block == group_rows);
+        for (i, rows) in cells.chunks(group_rows * d).enumerate() {
             let (s, claims) = plan.group(rows.len() / d, rows).unwrap();
             let (blocks, sums) = buckets.entry(s).or_insert_with(|| (Vec::new(), Vec::new()));
-            blocks.push(i);
+            // OBIC still transmits one rank per live row when block == 1.
+            let start = i * group_rows / block;
+            blocks.extend(start..start + (rows.len() / d).div_ceil(block));
             sums.extend(claims);
         }
         let mut groups: Vec<_> = buckets.into_iter().collect();
@@ -86,14 +102,19 @@ impl Indexed {
             .iter()
             .map(|&v| ((v << 1) ^ (v >> 31)) as usize)
             .collect();
+        assert!(shared_ranks(&ranks, group_rows / block));
         let count = ranks.iter().max().unwrap() + 1;
         assert_eq!(count, groups.len());
         let mut members = vec![Vec::new(); count];
         for (i, rank) in ranks.into_iter().enumerate() {
             members[rank].push(i);
         }
+        let mut previous = None;
         for (indices, (s, (original, sums))) in members.into_iter().zip(groups) {
             assert_eq!(indices, original);
+            let order = (std::cmp::Reverse(indices.len()), s.mask());
+            assert!(previous.is_none() || previous < Some(order));
+            previous = Some(order);
             let mut expected = Vec::with_capacity(indices.len() * block);
             for i in indices {
                 expected.extend_from_slice(&words[i * block..((i + 1) * block).min(words.len())]);
@@ -123,7 +144,7 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
         .map(|p| u16::from_le_bytes([p[0], p[1]]))
         .collect();
     let mut totals = [0usize; 9];
-    let mut indexed: [Indexed; 3] = Default::default();
+    let mut indexed: [Indexed; 4] = Default::default();
     let mut original = 0;
     let mut outputs = Vec::new();
     let mut digests = Vec::new();
@@ -165,8 +186,10 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
                     append(&mut pair[1], &plan, s, fixed, expected);
                 }
             }
-            for (counter, size) in indexed.iter_mut().zip([32, 8, 1]) {
-                counter.position(&plan, &cells, &words, size);
+            for (counter, (group, block)) in
+                indexed.iter_mut().zip([(32, 32), (8, 8), (1, 1), (32, 1)])
+            {
+                counter.position(&plan, &cells, &words, group, block);
             }
             outputs.extend(words.into_iter().flat_map(u16::to_le_bytes));
         }
@@ -209,6 +232,14 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
 }
 
 fn main() {
+    let mut ranks = [1; 35];
+    ranks[..32].fill(0);
+    assert!(shared_ranks(&ranks, 32));
+    ranks.swap(31, 32);
+    assert!(!shared_ranks(&ranks, 32));
+    ranks.swap(31, 32);
+    ranks[34] = 0;
+    assert!(!shared_ranks(&ranks, 32));
     let args: Vec<_> = std::env::args().skip(1).collect();
     assert_eq!(args.len(), 2);
     let registry = ModelRegistry::decode(
@@ -224,7 +255,7 @@ fn main() {
     let mut tiles = tiles.into_iter();
     // The pinned OBNX body lists one norm triple per weight plane in registry order.
     let mut r = WireCursor::new(&catalog[80..]);
-    println!("slot offset rows positions original whole b256 fixed256 b128 fixed128 b64 fixed64 b32 fixed32 frame_list_sha512 obdc_list_sha512 words_sha512 indexed32 ids32 masks32 peak32 indexed8 ids8 masks8 peak8 indexed1 ids1 masks1 peak1");
+    println!("slot offset rows positions original whole b256 fixed256 b128 fixed128 b64 fixed64 b32 fixed32 frame_list_sha512 obdc_list_sha512 words_sha512 indexed32 ids32 masks32 peak32 indexed8 ids8 masks8 peak8 indexed1 ids1 masks1 peak1 shared32 live_ids32 live_masks32 live_peak32");
     for slot in 0..PROJECTION_COUNT {
         let mut offset = 0;
         for a in registry.tiles(projection_role(slot).unwrap()).unwrap() {
