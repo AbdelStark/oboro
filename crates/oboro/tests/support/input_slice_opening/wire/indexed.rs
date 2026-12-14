@@ -407,3 +407,52 @@ pub(crate) fn framing() {
         assert!(prove(&bad, &limits).is_err());
     }
 }
+
+pub(crate) fn local_mask_order() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]; 2];
+    let full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 2];
+    // Here rank zero reports 1024, 1026, 1024, 1024. The last row
+    // reports the high sum 8. The two masks traded ranks since mixed(1).
+    let exact = |high: u8| {
+        let mut frame = vec![1, 1 << high, 1, 0, 12];
+        frame.extend([0, 0x48, 0x80, 0, 8, 0x80]);
+        frame.extend([2, 0, 5, 16]);
+        envelope(b"OBIC", &frame)
+    };
+    let prove = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[c],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .map_err(Box::new)
+    };
+    let frames = [mixed(1), exact(4)];
+    let c = cohorts(&f, &tile, &x, &frames);
+    let proof = prove(&c).unwrap();
+    let outputs = tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(outputs, vec![vec![vec![vec![0x4480; ROWS]]; 2]]);
+    // Dense RFC 0023 prover at 0856067, with the same deterministic test salts.
+    assert_eq!(
+        sha512(&proof),
+        [
+            80, 12, 240, 151, 20, 102, 109, 76, 232, 199, 9, 102, 149, 161, 209, 6, 242, 117, 103,
+            230, 176, 58, 55, 125, 105, 51, 117, 6, 19, 188, 117, 12, 48, 163, 164, 32, 236, 21,
+            215, 73, 154, 209, 225, 71, 245, 165, 3, 87, 254, 80, 240, 151, 143, 11, 191, 47, 208,
+            43, 65, 203, 245, 250, 52, 205
+        ]
+    );
+    // Preserve all rounded words and counts, but assign 1026 to row 2.
+    let forged = [mixed(1), exact(1)];
+    let bad = cohorts(&f, &tile, &x, &forged);
+    assert!(tile
+        .verify_indexed_opening(&[&bad], &proof, &limits)
+        .is_err());
+    assert!(prove(&bad).is_err());
+}

@@ -2991,3 +2991,9 @@ fn nc32_2_indexed_row_swap_with_unchanged_rounding_needs_both_challenge_barriers
 fn nc32_3_indexed_masks_ranks_and_restored_extents_are_checked() {
     input_slice_opening::indexed::framing();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_4_indexed_masks_can_trade_ranks_between_positions() {
+    input_slice_opening::indexed::local_mask_order();
+}
