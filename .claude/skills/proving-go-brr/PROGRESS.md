@@ -4588,3 +4588,24 @@ All 1,024 OBIC frames matched, all 64 openings verified and all
 over the selected rows. Removing the temporary rows saved
 less elapsed time than their share in the profile suggested.
 These figures are CPU diagnostics.
+
+### 2026-12-14 · Borrow alpha in both ranked folds
+
+Raw products need no rank-order copy at 4d283c2b6.
+The public receiver and the issuer still collect 16 limbs
+of the same row challenge for every output of every
+position. Read them from the tile's fixed alpha table
+with the same row indices used by the raw fold. Leave
+the dense entry point and the exact reduction bound in place.
+
+On the eight traces expect to avoid another 2,028,060,672 B
+of explicit rank gathering on each side. The release probe
+put scheduling, assigning ranks and gathering weights together
+at 2.98% of worker time. Erasing all three could buy at most
+1.031× there with other costs fixed. This is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Expect the local row fold and both verification clocks to
+remain within 5%. Compare with the raw-only change, then
+recheck the joint result using the H100. Reordering cannot
+close the gap with complete claims. Next rank concurrency
+against removing the repeated device transfers.
