@@ -4103,6 +4103,27 @@ frames and BF16 words to match. Verify all fresh pairs on
 both architectures and repeat the rejection controls. This
 does not measure a five-request session.
 
+#### Device packing on fresh products
+
+| [Job 2211](../../../docs/measurements/obpc-indexed-device-packing-h100-2211.json), eight tiles | Host ece88d7 | CUDA c4e6553 | Saved |
+| --- | ---: | ---: | ---: |
+| OBIC packing | 2.426 s | 1.204 s | 50.36% |
+| Indexed issue and open | 8.608 s | 7.334 s | 14.80% |
+| Paired issuer CPU | 33.831 s | 31.869 s | 5.80% |
+| Indexed verify | 2.018 s | 2.019 s | −0.06% |
+
+Both orders improved. The CPU prediction held. Packing and
+combined time missed the predictions of 60% and 15%. All 512
+candidate frames used the device, but each still requires
+host bounds and a separate trip for the products. Both
+receivers accepted all 32 pairs and rejected 512 mutations
+each. Job 2213 checked tied ranks and a partial Rice escape.
+
+Binding and folding now cost the most at 1.928 s. Check the
+plane norms used in both packing and folding next. Complete
+diagonals still win 3.432 s to 7.334 s. Keep the public
+session and its score unchanged.
+
 ### 2026-12-14 · Reuse BF16 exponent offsets for authenticated plane norms
 
 In job 2211, binding and folding took 1.928 s out of
