@@ -4548,3 +4548,29 @@ products to take at least one quarter of cohort worker time
 on the eight local traces. Measure within the workers to
 include their CPU work. Keep the two hashes, exact endpoints,
 all range checks and the middle coefficient check.
+
+### 2026-12-14 · Borrow original signed rows when folding ranked products
+
+The worker probe on the M4 Max met the quarter-share
+prediction. With normal release arithmetic, the raw product
+visit took 31.99% of summed worker time. The signed dot was
+22.30%, gathering 5.53% and a separate bound scan 3.17%.
+The second hash, unverified outputs and packed sums took
+14.59%, 14.16% and 10.87%. The same probe with overflow
+checks spent 34.43% in the raw visit. Neither profile measures
+a GPU. The two profiles include the eight original openings
+and independent receiver checks outside the workers.
+
+Instead of copying each row into rank order and checking it
+before the dot scans it again, take a view of the selected
+rows. Use the same unsigned maximum for the signed chunk cap
+and the public integer bound. This should remove another
+1,139,546,112 bytes of host copies over the eight traces,
+distinct from the earlier position copies. Predict at least
+4% less row-fold wall time on the local traces. The separate
+scan and gather alone account for a ceiling of 1.10× within
+the worker loop if both disappear. This estimate uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Preserve every raw entry, the independent claim dot and both
+transcript passes. Check a late extreme in a noncontiguous
+rank and the original fixed-salt opening.
