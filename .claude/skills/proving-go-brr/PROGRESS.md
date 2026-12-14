@@ -4102,3 +4102,30 @@ paired issuer processes. Require all products, both sets of
 frames and BF16 words to match. Verify all fresh pairs on
 both architectures and repeat the rejection controls. This
 does not measure a five-request session.
+
+### 2026-12-14 · Reuse BF16 exponent offsets for authenticated plane norms
+
+In job 2211, binding and folding took 1.928 s out of
+7.334 s for the indexed path (1.36× maximum). Raw contraction
+and return took 1.398 s (1.24×), Ligerito 1.266 s (1.21×)
+and device packing including host preparation 1.204 s
+(1.20×). These separate removal bounds are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Packing and the fold each reconstruct the same type of plane
+bounds. On the M4 Max the scalar norm calculation alone took
+238 ms for 54,472,704 words against 253 ms for constructing
+the complete plans. This is a CPU diagnostic. The Xeon
+share of either clock is unknown. Use the existing normal
+exponent offsets from activation folding and lane packing
+for both signed magnitudes in the norm pass. Retain the
+checked scalar path at the boundaries and the same exact
+integer square root. Require the registered triples and
+frame bytes to match separate computations.
+
+Predict at least 30% less time computing those norms on
+the M4 Max and 15% less indexed packing time in the eight
+H100 tiles, with 4% lower combined indexed time. Keep both
+GPU contractions, receipts, copies, pin and rejection tests.
+Repeat the A B B A comparison and re-rank the remaining
+costs from fresh measurements.
