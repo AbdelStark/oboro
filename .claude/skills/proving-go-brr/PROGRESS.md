@@ -4294,3 +4294,28 @@ of it there. Compare against freshly generated complete
 sessions on the same node. Require exact replay, rejection
 controls, all 336 openings and final durability. No ladder
 credit without the remaining PQ and privacy proofs.
+
+### 2026-12-14 · Price sharing 32 row choices before changing the opening
+
+The indexed session has a 12 GiB CUDA scratch term per
+largest active tile, including the first fold. Job 2218
+spent a median 6.613 s issuing and opening the eight traces.
+Even deleting all of the 0.193 s residual and 0.799 s
+round clocks would buy only 1.18× on that pair. The reason
+to investigate a shorter sumcheck is its memory. Cutting
+five row dimensions from both field tables and the alternate
+buffer would reduce that term to 384 MiB. This ignores
+staging, speed and other live buffers. Both projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+First price a restriction of OBIC v1. Share one grouping
+across each aligned run of 32 physical rows while transmitting
+the original rank for **each** row. Compare a rank per row
+with the prior diagnostic's one rank per block and with
+unrestricted per-row choices. Predict at least 35% fewer
+claims bytes than OBPC on both samples, 336 first cohorts
+and eight complete traces. Require exact decoded BF16 words,
+ordered masks and identical group sums. A partial final block
+counts only live rows. Test a changed rank inside a block
+before relying on that restriction. This is a CPU diagnostic.
+It cannot establish a faster proof or a new soundness claim.
