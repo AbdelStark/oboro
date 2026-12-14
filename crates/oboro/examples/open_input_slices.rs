@@ -515,7 +515,11 @@ fn issue(
                     result.contraction_us,
                 )?;
                 if x.format == Format::Indexed {
-                    write!(counters, " {}", result.device_frames)?;
+                    write!(
+                        counters,
+                        " {} {}",
+                        result.device_frames, result.device_submissions
+                    )?;
                 }
                 writeln!(counters)?;
                 for (j, (g, frame)) in panel.iter_mut().zip(result.frames.drain(..)).enumerate() {

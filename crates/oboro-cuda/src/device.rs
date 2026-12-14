@@ -218,9 +218,24 @@ impl GpuKernelBackend for CudaKernelBackend {
         rows: usize,
         positions: &[crate::IndexedClaimPosition<'_>],
     ) -> Result<Option<Vec<u8>>, CudaError> {
-        if positions.len() > 32 {
-            return Err(CudaError::InvalidKernelShape {
+        let mut lengths = [0; 32];
+        let sizes = lengths
+            .get_mut(..positions.len())
+            .ok_or(CudaError::InvalidKernelShape {
                 reason: "too many indexed positions",
+            })?;
+        self.try_pack_indexed_panel(rows, positions, sizes)
+    }
+
+    fn try_pack_indexed_panel(
+        &self,
+        rows: usize,
+        positions: &[crate::IndexedClaimPosition<'_>],
+        lengths: &mut [usize],
+    ) -> Result<Option<Vec<u8>>, CudaError> {
+        if positions.len() > 128 || positions.len() != lengths.len() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "invalid indexed panel length",
             });
         }
         let inputs: Vec<_> = positions
@@ -228,7 +243,7 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map(|p| (p.bounds, p.exponent, p.products))
             .collect();
         self.device
-            .indexed_claims(rows, &inputs)
+            .indexed_claims_panel(rows, &inputs, lengths)
             .map_err(device_error)
     }
 

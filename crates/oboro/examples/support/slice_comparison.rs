@@ -47,6 +47,7 @@ pub(super) struct ClaimPanel {
     pub(super) retained: Vec<RetainedDiagonals>,
     pub(super) contraction_us: u128,
     pub(super) device_frames: usize,
+    pub(super) device_submissions: usize,
     // Keep the raw sums until the caller can audit them outside the timer.
     pub(super) products: PositionSums,
 }
@@ -90,31 +91,30 @@ pub(super) fn claim_panel(
     let products = joint_contractions::contract_cohorts(backend, anchor, weights, &pairs(inputs)?)?;
     let contraction_us = start.elapsed().as_micros();
     let positions = products.slices();
+    if format == super::Format::Indexed {
+        let groups: Vec<_> = inputs.iter().map(|g| g.activations).collect();
+        let panel = joint_contractions::indexed_frames(backend, tile, &groups, &positions, limits)?;
+        return Ok(ClaimPanel {
+            frames: panel.frames,
+            retained: Vec::new(),
+            contraction_us,
+            device_frames: panel.device_frames,
+            device_submissions: panel.device_submissions,
+            products,
+        });
+    }
+    if format != super::Format::Grouped {
+        return Err("slices require a separate issuer".into());
+    }
     let mut raw = positions.as_slice();
     let mut frames = Vec::with_capacity(inputs.len());
     let mut retained = Vec::new();
-    let mut device_frames = 0;
     for g in inputs {
         let (sums, tail) = raw
             .split_at_checked(g.activations.len())
             .ok_or("missing product position")?;
-        let frame = match format {
-            super::Format::Indexed => {
-                match tile.try_indexed_claims(backend, g.activations, sums, limits)? {
-                    Some(frame) => {
-                        device_frames += 1;
-                        frame
-                    }
-                    None => tile.indexed_claims(g.activations, sums, limits)?,
-                }
-            }
-            super::Format::Grouped => {
-                let (frame, cells) = tile.retain_grouped_claims(g.activations, sums, limits)?;
-                retained.push(cells);
-                frame
-            }
-            super::Format::Slices => return Err("slices require a separate issuer".into()),
-        };
+        let (frame, cells) = tile.retain_grouped_claims(g.activations, sums, limits)?;
+        retained.push(cells);
         frames.push(frame);
         raw = tail;
     }
@@ -124,7 +124,8 @@ pub(super) fn claim_panel(
     Ok(ClaimPanel {
         frames,
         retained,
-        device_frames,
+        device_frames: 0,
+        device_submissions: 0,
         contraction_us,
         products,
     })
@@ -283,6 +284,75 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
     assert_eq!(grouped.retained.len(), inputs.len());
     assert!(indexed.retained.is_empty());
     assert_eq!(indexed.device_frames, 0);
+    assert_eq!(indexed.device_submissions, 0);
+    {
+        use oboro::core::{Ext12M31, M31};
+        use oboro::cuda::{CudaError, GpuKernelBackend, IndexedClaimPosition};
+        struct Retry<'a>(&'a [u8], Option<CudaError>);
+        impl GpuKernelBackend for Retry<'_> {
+            fn try_pack_indexed_panel(
+                &self,
+                _: usize,
+                p: &[IndexedClaimPosition<'_>],
+                _: &mut [usize],
+            ) -> Result<Option<Vec<u8>>, CudaError> {
+                assert_eq!(p.len(), 3);
+                self.1.clone().map_or(Ok(None), Err)
+            }
+            fn try_pack_indexed(
+                &self,
+                _: usize,
+                p: &[IndexedClaimPosition<'_>],
+            ) -> Result<Option<Vec<u8>>, CudaError> {
+                Ok((p.len() == 2).then(|| self.0.to_vec()))
+            }
+            fn tensor_core_split_gemv_ext12(
+                &self,
+                _: &[Ext12M31],
+                _: &[i8],
+                _: usize,
+            ) -> Result<Vec<Ext12M31>, CudaError> {
+                unreachable!()
+            }
+            fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+                unreachable!()
+            }
+        }
+        let groups = inputs.each_ref().map(|g| g.activations);
+        let raw = indexed.products.slices();
+        let retry = |error| {
+            joint_contractions::indexed_frames(
+                &Retry(&indexed.frames[0][16..], error),
+                &tile,
+                &groups,
+                &raw,
+                &limits,
+            )
+        };
+        for error in [
+            None,
+            Some(CudaError::HbmBudgetExceeded {
+                bytes_per_gpu: 2,
+                cap_bytes: 1,
+            }),
+        ] {
+            let result = retry(error).unwrap();
+            assert_eq!(result.frames, indexed.frames);
+            assert_eq!((result.device_frames, result.device_submissions), (1, 1));
+        }
+        assert!(retry(Some(CudaError::HostDmaTransferFailed)).is_err());
+        assert!(tile
+            .try_indexed_panel(
+                &CpuReferenceGpuBackend,
+                &groups,
+                &raw,
+                &WireLimits {
+                    max_batch_size: 1,
+                    ..limits
+                }
+            )
+            .is_err());
+    }
     let mut all = Vec::new();
     let mut original = Vec::new();
     let mut raw_bytes = 0;

@@ -347,32 +347,24 @@ impl RegisteredSlot<'_> {
                 .ok_or("missing registered indexed tile")?;
             let (_, products) = raw_products(counts)?;
             let positions = products.slices();
-            let mut raw = positions.as_slice();
-            let mut frames = Vec::with_capacity(inputs.len());
-            for ((_, activations), part) in inputs.iter().zip(&session.parts) {
-                let start = Instant::now();
-                let (sums, tail) = raw
-                    .split_at_checked(activations.len())
-                    .ok_or("missing indexed projection position")?;
-                let started = profile::start();
-                let frame = match registered.try_indexed_claims(gpu, activations, sums, &limits)? {
-                    Some(frame) => {
-                        counts.indexed_device_frames += 1;
-                        frame
-                    }
-                    None => registered.indexed_claims(activations, sums, &limits)?,
-                };
-                profile::add(profile::CLAIMS_ENCODE, started);
-                counts.tile_timings.encoding += start.elapsed();
-                let start = Instant::now();
-                append_member(part, &name, &frame)?;
-                counts.publish += start.elapsed();
-                frames.push(frame);
-                raw = tail;
+            if inputs.len() != session.parts.len() {
+                return Err("wrong indexed frame count".into());
             }
-            if !raw.is_empty() || inputs.len() != session.parts.len() {
-                return Err("wrong indexed position or frame count".into());
+            let start = Instant::now();
+            let started = profile::start();
+            let groups: Vec<_> = inputs.iter().map(|(_, x)| *x).collect();
+            let panel =
+                joint_contractions::indexed_frames(gpu, registered, &groups, &positions, &limits)?;
+            profile::add(profile::CLAIMS_ENCODE, started);
+            counts.tile_timings.encoding += start.elapsed();
+            counts.indexed_device_frames += panel.device_frames;
+            counts.indexed_device_submissions += panel.device_submissions;
+            let frames = panel.frames;
+            let start = Instant::now();
+            for (part, frame) in session.parts.iter().zip(&frames) {
+                append_member(part, &name, frame)?;
             }
+            counts.publish += start.elapsed();
             let start = Instant::now();
             let cohorts: Vec<_> = inputs
                 .iter()
@@ -569,6 +561,7 @@ impl IssuanceCounts {
         self.receipts_published += other.receipts_published;
         self.receipts_reused += other.receipts_reused;
         self.indexed_device_frames += other.indexed_device_frames;
+        self.indexed_device_submissions += other.indexed_device_submissions;
     }
 }
 
@@ -929,7 +922,7 @@ fn report(
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_device_submissions":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -940,6 +933,7 @@ fn report(
         counts.receipts_published,
         counts.receipts_reused,
         counts.indexed_device_frames,
+        counts.indexed_device_submissions,
         worker.as_micros(),
         early.as_micros(),
         waited.as_micros(),

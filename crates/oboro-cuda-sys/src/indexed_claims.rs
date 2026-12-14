@@ -4,7 +4,8 @@ use oboro_core::check_integer_span;
 
 const BOUND: i32 = 2 * 16384 * 127 * 127;
 const MASKS: usize = 8;
-const POSITIONS: usize = 32;
+const FRAME: usize = 32;
+const POSITIONS: usize = 4 * FRAME;
 const MAX_WIDTH: usize = 15;
 
 struct Panel {
@@ -58,11 +59,16 @@ impl Panel {
 }
 
 #[cfg(any(oboro_hopper_image, test))]
-fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
+fn compact(
+    mut out: Vec<u8>,
+    pitch: usize,
+    lengths: &mut [usize],
+) -> Result<Option<Vec<u8>>, DeviceError> {
     let mut at = 0;
     let mut retry = false;
     let directory = out.len() - 4 * (out.len() / pitch);
-    for bytes in out[directory..].chunks_exact(4) {
+    assert_eq!(lengths.len(), out.len() / pitch);
+    for (length, bytes) in lengths.iter_mut().zip(out[directory..].chunks_exact(4)) {
         let size = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
         // Never let one unsupported dictionary hide a different invalid row.
         if size == 0 {
@@ -70,6 +76,7 @@ fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceErro
         } else if size > pitch - 4 {
             return Err(DeviceError::Launch);
         } else {
+            *length = size;
             at += size;
         }
     }
@@ -86,6 +93,24 @@ impl CudaDevice {
         rows: usize,
         positions: &[(&[i32], i32, &[i32])],
     ) -> Result<Option<Vec<u8>>, DeviceError> {
+        let mut lengths = [0; FRAME];
+        let sizes = lengths
+            .get_mut(..positions.len())
+            .ok_or(DeviceError::Shape)?;
+        self.indexed_claims_panel(rows, positions, sizes)
+    }
+
+    /// Encode up to 128 positions. Only a successful payload sets all
+    /// position lengths, in the same order as the supplied products.
+    pub fn indexed_claims_panel(
+        &self,
+        rows: usize,
+        positions: &[(&[i32], i32, &[i32])],
+        lengths: &mut [usize],
+    ) -> Result<Option<Vec<u8>>, DeviceError> {
+        if positions.len() != lengths.len() {
+            return Err(DeviceError::Shape);
+        }
         let panel = Panel::new(rows, positions)?;
         let size = panel.output_size(self.arena.cap_bytes())?;
         #[cfg(oboro_hopper_image)]
@@ -108,7 +133,7 @@ impl CudaDevice {
                 rows,
                 panel.pitch,
             )?;
-            compact(out, panel.pitch)
+            compact(out, panel.pitch, lengths)
         }
         #[cfg(not(oboro_hopper_image))]
         {
@@ -134,7 +159,9 @@ fn validate_every_descriptor_before_launch() {
     assert!(Panel::new(0, &input).is_err());
     assert!(Panel::new(8193, &input).is_err());
     assert!(Panel::new(2, &[]).is_err());
-    assert!(Panel::new(2, &[input[0]; 33]).is_err());
+    let panel = Panel::new(2, &[input[0]; 128]).unwrap();
+    assert_eq!(panel.fields[127][0], 254);
+    assert!(Panel::new(2, &[input[0]; 129]).is_err());
     for (bounds, e, values) in [
         (&[BOUND + 1][..], 0, &[1, 2][..]),
         (&[-1], 0, &[1, 2]),
@@ -154,7 +181,13 @@ fn retry_does_not_hide_an_error_in_another_position() {
         let mut bytes: Vec<_> = (1..=8).collect();
         bytes.extend(x.to_le_bytes());
         bytes.extend(y.to_le_bytes());
-        compact(bytes, 8)
+        let mut lengths = [0; 2];
+        let out = compact(bytes, 8, &mut lengths);
+        if let Ok(Some(ref body)) = out {
+            assert_eq!(lengths, [x as usize, y as usize]);
+            assert_eq!(lengths.iter().sum::<usize>(), body.len());
+        }
+        out
     };
     assert_eq!(pair(4, 3).unwrap(), Some((1..=7).collect()));
     assert_eq!(pair(0, 4).unwrap(), None);

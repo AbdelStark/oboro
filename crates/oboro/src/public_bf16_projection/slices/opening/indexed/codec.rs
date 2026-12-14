@@ -15,25 +15,41 @@ impl RegisteredTile<'_> {
         diagonals: &[impl AsRef<[i32]>],
         limits: &WireLimits,
     ) -> Result<Option<Vec<u8>>, OboroError> {
+        let panel = self.try_indexed_panel(backend, &[activations], diagonals, limits)?;
+        Ok(panel.map(|mut frames| frames.pop().expect("one cohort")))
+    }
+
+    /// Share a device submission across at most four independent cohorts.
+    /// Retry individual frames on None. A failed transfer remains fatal.
+    pub fn try_indexed_panel(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        cohorts: &[&[Vec<u16>]],
+        diagonals: &[impl AsRef<[i32]>],
+        limits: &WireLimits,
+    ) -> Result<Option<Vec<Vec<u8>>>, OboroError> {
         let a = self.anchor;
-        check_cohort(activations, a.k, limits)?;
-        if activations.len() != diagonals.len() {
+        if !(1..=4).contains(&cohorts.len()) {
+            return Err(invalid("wrong indexed panel count"));
+        }
+        for inputs in cohorts {
+            check_cohort(inputs, a.k, limits)?;
+        }
+        if cohorts.iter().map(|g| g.len()).sum::<usize>() != diagonals.len() {
             return Err(invalid("wrong indexed position count"));
         }
-        let plans = activations
+        let plans = cohorts
             .iter()
+            .flat_map(|g| g.iter())
             .map(|x| GroupedDiagonals::new(a.weight_grid, &self.norms, x))
             .collect::<Result<Vec<_>, _>>()?;
         let mut positions = Vec::with_capacity(plans.len());
-        let mut expanded = HEADER_BYTES;
         for (plan, full) in plans.iter().zip(diagonals) {
             let (bounds, exponent) = plan.encoding_bounds();
             let products = full.as_ref();
             if products.len() != a.rows * bounds.len() {
                 return Err(invalid("wrong indexed diagonal extent"));
             }
-            // One rank, at most one mask per row and at most d sums.
-            expanded += 6 * a.rows + 4 * products.len();
             positions.push(oboro_cuda::IndexedClaimPosition {
                 bounds,
                 exponent,
@@ -41,15 +57,57 @@ impl RegisteredTile<'_> {
             });
         }
         let cap = cap(limits);
-        if expanded > cap {
-            return Ok(None);
+        let mut start = 0;
+        for g in cohorts {
+            let end = start + g.len();
+            // Charge ranks, masks and restored sums independently per frame.
+            let expanded = positions[start..end]
+                .iter()
+                .map(|p| 6 * a.rows + 4 * p.products.len())
+                .sum::<usize>();
+            if HEADER_BYTES + expanded > cap {
+                return Ok(None);
+            }
+            start = end;
         }
-        let Some(payload) = backend.try_pack_indexed(a.rows, &positions)? else {
-            return Ok(None);
+        let frame = |payload: &[u8]| -> Result<_, OboroError> {
+            let mut out = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
+            out.extend_from_slice(payload);
+            Ok(out)
         };
-        let mut out = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
-        out.extend_from_slice(&payload);
-        Ok(Some(out))
+        if cohorts.len() == 1 {
+            return backend
+                .try_pack_indexed(a.rows, &positions)?
+                .map(|p| Ok(vec![frame(&p)?]))
+                .transpose();
+        }
+        let mut lengths = [0; 4 * MAX_POSITIONS];
+        let lengths = &mut lengths[..positions.len()];
+        let body = match backend.try_pack_indexed_panel(a.rows, &positions, lengths) {
+            Ok(Some(body)) => body,
+            Ok(None) | Err(oboro_cuda::CudaError::HbmBudgetExceeded { .. }) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut payload = body.as_slice();
+        let mut frames = Vec::with_capacity(cohorts.len());
+        let mut start = 0;
+        for g in cohorts {
+            let end = start + g.len();
+            let len = lengths[start..end]
+                .iter()
+                .try_fold(0usize, |n, &v| n.checked_add(v).filter(|_| v != 0))
+                .ok_or_else(|| invalid("invalid indexed position length"))?;
+            let (bytes, tail) = payload
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("short indexed panel"))?;
+            frames.push(frame(bytes)?);
+            start = end;
+            payload = tail;
+        }
+        if !payload.is_empty() {
+            return Err(invalid("trailing indexed panel bytes"));
+        }
+        Ok(Some(frames))
     }
 
     /// Issue a public frame with an independent grouping per output.

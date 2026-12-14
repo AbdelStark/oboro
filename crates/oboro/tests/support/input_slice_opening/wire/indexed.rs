@@ -859,6 +859,87 @@ pub(crate) fn packed_rank_swap() {
         .is_err());
 }
 
+pub(crate) fn panel_boundaries() {
+    use oboro::core::{Ext12M31, M31};
+    use oboro::cuda::{CudaError, GpuKernelBackend, IndexedClaimPosition};
+    struct Panel([usize; 3]);
+    impl GpuKernelBackend for Panel {
+        fn try_pack_indexed_panel(
+            &self,
+            rows: usize,
+            positions: &[IndexedClaimPosition<'_>],
+            lengths: &mut [usize],
+        ) -> Result<Option<Vec<u8>>, CudaError> {
+            assert_eq!((rows, positions.len()), (ROWS, 3));
+            lengths.copy_from_slice(&self.0);
+            Ok(Some(mixed(1)[16..].repeat(3)))
+        }
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let groups = [vec![x.clone(), x.clone()], vec![x]];
+    let inputs = groups.each_ref().map(Vec::as_slice);
+    let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 3];
+    let panel = |lengths| {
+        tile.try_indexed_panel(&Panel(lengths), &inputs, &products, &limits)
+            .map_err(Box::new)
+    };
+    let n = mixed(1).len() - 16;
+    for bad in [
+        [0, 2 * n, n],
+        [usize::MAX, n, n],
+        [n, n, n - 1],
+        [n, n, n + 1],
+    ] {
+        assert!(panel(bad).is_err());
+    }
+    let frames = panel([n; 3]).unwrap().unwrap();
+    let work = cohorts(&f, &tile, &groups, &frames);
+    assert_eq!(work.len(), 2);
+    let proof = tile
+        .prove_indexed_opening(
+            &[&work],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert!(tile
+        .verify_indexed_opening(&[&work], &proof, &limits)
+        .is_ok());
+    // Keep the payload fixed and move its last cohort's first byte into the previous frame.
+    let changed = panel([n, n + 1, n - 1]).unwrap().unwrap();
+    let forged = cohorts(&f, &tile, &groups, &changed);
+    assert!(tile
+        .verify_indexed_opening(&[&forged], &proof, &limits)
+        .is_err());
+    assert!(tile
+        .prove_indexed_opening(
+            &[&forged],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits
+        )
+        .is_err());
+}
+
 // Seventeen unequal frame lengths exercise complete four-message groups
 // and a final remainder. Change only the last position of one frame.
 pub(crate) fn ordered_hashes() {

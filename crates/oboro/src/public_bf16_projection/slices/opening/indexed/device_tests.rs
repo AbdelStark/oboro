@@ -111,6 +111,19 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
         .unwrap()
         .is_some());
     assert!(pack(&[1024; 15], 0, &matrix, 9).unwrap().is_none());
+    let panel = |last: &[i32]| {
+        let positions = [&matrix[..], last].map(|products| IndexedClaimPosition {
+            bounds: &[1024; 15],
+            exponent: 0,
+            products,
+        });
+        gpu.try_pack_indexed_panel(9, &positions, &mut [0; 2])
+    };
+    assert!(panel(&[0; 135]).unwrap().is_none());
+    let mut invalid = matrix;
+    invalid[0] = 1025;
+    assert!(panel(&invalid).is_err());
+    assert!(panel(&[0; 135]).unwrap().is_none());
     matrix[0] = 1025;
     assert!(pack(&[1024; 15], 0, &matrix, 9).is_err());
 }
@@ -180,6 +193,25 @@ fn device_indexed_frames_match_scalar_for_mixed_grids() {
                 .unwrap()
                 .unwrap();
             assert!(device == cpu, "weight digits {w}, exponent {exponent}");
+            if w == 8 {
+                let all: Vec<_> = x.iter().cycle().take(32).cloned().collect();
+                for counts in [[32, 32, 32, 32], [32, 32, 32, 31], [1, 3, 7, 32]] {
+                    let groups = counts.map(|n| &all[..n]);
+                    let full: Vec<_> = counts
+                        .into_iter()
+                        .flat_map(|n| products.iter().cycle().take(n))
+                        .collect();
+                    let frames = tile
+                        .try_indexed_panel(&gpu, &groups, &full, &limits)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(frames.len(), 4);
+                    for (&g, frame) in groups.iter().zip(frames) {
+                        let raw: Vec<_> = products.iter().cycle().take(g.len()).collect();
+                        assert!(frame == tile.indexed_claims(g, &raw, &limits).unwrap());
+                    }
+                }
+            }
         }
     }
 }

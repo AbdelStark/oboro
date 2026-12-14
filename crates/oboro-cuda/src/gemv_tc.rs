@@ -237,6 +237,17 @@ pub trait GpuKernelBackend {
         Ok(None)
     }
 
+    /// Encode up to 128 positions from independent OBIC frames. Only
+    /// Ok(Some(_)) returns lengths, one per position in input order.
+    fn try_pack_indexed_panel(
+        &self,
+        _rows: usize,
+        _positions: &[IndexedClaimPosition<'_>],
+        _lengths: &mut [usize],
+    ) -> Result<Option<Vec<u8>>, CudaError> {
+        Ok(None)
+    }
+
     /// Append the canonical OBPC v3 blocks for these public contractions
     /// into one buffer per position. On false, use the regular diagonal path.
     #[allow(clippy::too_many_arguments)]

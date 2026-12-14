@@ -12,6 +12,57 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// One cohort's activations and the outputs expected for them, by position.
 pub(super) type Cohort<'a, O = Vec<u16>> = (&'a [Vec<u16>], &'a [O]);
 
+#[derive(Default)]
+pub(super) struct IndexedFrames {
+    pub frames: Vec<Vec<u8>>,
+    pub device_frames: usize,
+    pub device_submissions: usize,
+}
+
+/// Count successful submissions. Retry a refused panel one cohort at a
+/// time so one large dictionary does not push its neighbors onto the CPU.
+pub(super) fn indexed_frames(
+    backend: &dyn GpuKernelBackend,
+    tile: &oboro::public_bf16_projection::slices::RegisteredTile<'_>,
+    inputs: &[&[Vec<u16>]],
+    mut raw: &[&[i32]],
+    limits: &oboro::core::WireLimits,
+) -> Result<IndexedFrames> {
+    let mut out = IndexedFrames::default();
+    for panel in inputs.chunks(4) {
+        let n = panel.iter().map(|g| g.len()).sum::<usize>();
+        let (sums, tail) = raw.split_at_checked(n).ok_or("missing indexed position")?;
+        if let Some(frames) = tile.try_indexed_panel(backend, panel, sums, limits)? {
+            out.device_frames += frames.len();
+            out.device_submissions += 1;
+            out.frames.extend(frames);
+        } else {
+            let mut rest = sums;
+            for g in panel {
+                let (cells, next) = rest.split_at(g.len());
+                let retry = if panel.len() > 1 {
+                    tile.try_indexed_claims(backend, g, cells, limits)?
+                } else {
+                    None
+                };
+                if let Some(frame) = retry {
+                    out.device_frames += 1;
+                    out.device_submissions += 1;
+                    out.frames.push(frame);
+                } else {
+                    out.frames.push(tile.indexed_claims(g, cells, limits)?);
+                }
+                rest = next;
+            }
+        }
+        raw = tail;
+    }
+    if !raw.is_empty() || out.frames.len() != inputs.len() {
+        return Err("wrong indexed position or frame count".into());
+    }
+    Ok(out)
+}
+
 /// The caller checks the root before exposing `Bf16DigitSource::packed`.
 /// Each returned vector is ordered by output row and then convolution diagonal.
 pub(super) fn check_cohort(

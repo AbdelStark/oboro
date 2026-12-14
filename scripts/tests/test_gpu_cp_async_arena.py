@@ -635,15 +635,23 @@ CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
     }
     ++g_launch_calls;
     if (strcmp(name, "oboro_pack_obic_sm90") == 0) {
-        if (gx != 2 || bx != 256 || *(uint32_t *)args[4] != 24) return CUDA_ERROR_INVALID_VALUE;
+        if ((gx != 2 && gx != 128) || bx != 256 || *(uint32_t *)args[4] != 24) return CUDA_ERROR_INVALID_VALUE;
         const uint32_t *plan = (const uint32_t *)(uintptr_t)*(CUdeviceptr *)args[1];
         uint32_t *slots = (uint32_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        if (gx == 128) {
+            for (unsigned i = 0; i < gx; ++i) slots[i] = 4;
+            return CUDA_SUCCESS;
+        }
         slots[0] = plan[0]; slots[1] = plan[18];
         memset(slots + 2, 0x11, 6);
         memset((uint8_t *)(slots + 2) + 20, 0x22, 10);
     } else if (strcmp(name, "oboro_gather_obic_sm90") == 0) {
-        if (gx != 2 || bx != 256 || *(uint32_t *)args[1] != 24) return CUDA_ERROR_INVALID_VALUE;
+        if ((gx != 2 && gx != 128) || bx != 256 || *(uint32_t *)args[1] != 24) return CUDA_ERROR_INVALID_VALUE;
         uint8_t *packed = (uint8_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        if (gx == 128) {
+            for (unsigned i = 0; i < gx; ++i) memset(packed + 4*i, i, 4);
+            return CUDA_SUCCESS;
+        }
         if (*(uint32_t *)args[3] >= 16) {
             memset(packed, 0x11, 6);
             memset(packed + 6, 0x22, 10);
@@ -915,6 +923,22 @@ int main(void) {
         }
     }
     mock_set_failures(-1, -1, -1, -1, -1, 0);
+
+    uint32_t products[129] = {0}, descriptors[129 * 18] = {0};
+    uint8_t panel[129 * 24];
+    for (unsigned n = 128; n <= 129; ++n) {
+        int before = mock_get_launch_calls();
+        int status = oboro_hopper_run(handle, 32, products, n * 4, descriptors, n * 72,
+                                      panel, n * 24, 1, n, 24, 0, NULL, 0, 0,
+                                      &call_ticket, test_account);
+        assert((status == 0) == (n == 128));
+        assert(mock_get_launch_calls() - before == (n == 128 ? 2 : 0));
+        if (n == 128) {
+            for (unsigned i = 0; i < n; ++i)
+                assert(panel[4*i] == i && panel[n*20+4*i] == 4);
+        }
+        assert(mock_live_alloc_dirty_bytes() == 0);
+    }
 
     // 5. Fail-closed GEMV scratch validation: undersized scratch or split_k=33 rejected.
     int launches_before = mock_get_launch_calls();
