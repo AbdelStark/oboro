@@ -4635,3 +4635,30 @@ The counts and ceilings above are
 Check the fixed digest, arbitrary final groups, overflow,
 retry followed by failure, tight capacity, failed copies and
 the independent receiver before adopting the change.
+
+### 2026-12-14 · Pack four indexed frames per device submission
+
+On the first indexed session of job 2252, the four issuer
+lanes spent 263.56 worker-seconds encoding 53,760 frames.
+With perfect balance, removing that work would save at most
+65.89 of 357.14 s (1.23×) at fixed clocks elsewhere.
+The same comparison assigns the row fold a 1.37× ceiling,
+but neither attempt to remove its scratch copies saved 1%
+of the local fold. Test the lane count separately after
+measuring the smaller quadratic tables.
+
+Each 32-position submission gives the device at most 32
+blocks to pack. Try four frames together, up to 128 blocks.
+Keep each frame's independent shape, byte budget, order and
+transcript. Fall back to the original submissions on unsupported
+panels. At maximum dimensions this raises temporary device
+payload from 32,528,640 to 130,114,560 bytes per call.
+No change to the statement, cohort sizes, opening or verifier.
+
+Relative to e93a3bb predict 64 instead of 256 submissions
+on the eight archived traces and at least 15% lower median
+packing time. Include transfers, retries, gathering and frame
+assembly. Require all bytes unchanged, full replay, controls
+for misreported boundaries and tests at the launch cap.
+These ceilings and predictions are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
