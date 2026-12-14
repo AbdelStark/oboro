@@ -4439,3 +4439,33 @@ while preparation through launch rose from 787.26 to
 800.94 ms. These intervals include asynchronous work.
 Next, compare full proofs with the same four lanes and
 pinned claims. No inference or session credit from this test.
+
+### 2026-12-14 · Upload indexed products from the borrowed rows
+
+Job 2247 reduced the device reservation by 37.56%. The
+full-size probe still spent a median 800.94 ms through
+launch return and 60.14 ms after it. These clocks overlap
+device work. The host builds a 1,677,651,924 B vector.
+Of this, 1,508,474,880 B are signed product words already
+present in caller-owned slices. Eliminate that copy. Keep
+the directory, ranks and multipliers in one 169,177,044 B
+vector and stream the signed words directly to their old
+device addresses. Preserve the contiguous input for direct
+callers. Charge each additional host-to-device call.
+
+At 6.441 s for the indexed pair in job 2222, deleting all
+quadratic work (0.797 s), binding and row folds (1.331 s)
+or contraction and return (1.227 s) could buy at most 1.14×,
+1.26× or 1.24× respectively, with other costs fixed. These
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The upload change targets peak host memory as well as time.
+It leaves the row-fold logic and claim encoder alone.
+
+Predict at least 85% less host packing space on the width-nine
+probe, counting the pointer and length directories, and at
+least 25% lower median time through terminal release. Require
+the same arena delta, all 26 messages and the terminal field.
+Test lengths, offsets, failed uploads and cleanup before
+using the device. Follow with full receipts, fixed claims,
+fresh salts and the independent CPU verifier. This is a
+storage change. The statement and challenges stay fixed.
