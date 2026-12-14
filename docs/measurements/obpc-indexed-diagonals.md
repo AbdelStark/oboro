@@ -1,0 +1,104 @@
+# Indexed BF16 diagonals from fresh contractions
+
+**Keep complete diagonals for the public session.** In
+[H100 job 2210](obpc-indexed-live-h100-2210.json), the
+[RFC 0023](../rfcs/RFC-0023-indexed-public-diagonals.md)
+issuer took **2.47×** as long to issue and open eight public
+tiles. The indexed receipt used **44.57% fewer bytes** and
+took **39.23% less time to verify** on the CPU.
+
+| Request 00, 1,023 positions per tile | Complete | Indexed |
+| --- | ---: | ---: |
+| Claims | 443,289,010 B | 222,901,358 B |
+| Claims and openings, decimal MB | 494.428 | 274.070 |
+| Issue claims | 1.492 s | 3.821 s |
+| Open registered weights | 1.999 s | 4.796 s |
+| Issue and open | 3.492 s | 8.618 s |
+| Decode and verify | 3.314 s | 2.014 s |
+
+The same executable ran both contractions on the same weights
+and public inputs. All 128 complete panels packed on the device.
+The indexed path returned 1,139,546,112 bytes of raw signed
+products per trial. It spent 1.393 s preparing, contracting and
+returning the products, including any copy for the opening,
+then 2.427 s packing OBIC. Binding and folding the indexed rows
+took another 2.000 s inside the opening. The previous
+[archived comparison](obpc-indexed-folds-h100-2207.json)
+began with decoded products.
+
+Each cell is a median of four trial totals. The combined
+time uses the sum in each trial before taking the median.
+When complete ran first, issuance plus opening took 3.573 s
+against 8.446 s. With indexed first, the corresponding times
+were 3.409 s and 8.792 s. The CPU receiver always verified
+complete first, so verification order is a possible confound.
+
+The clocks exclude source reconstruction, fresh salt draws,
+audit, publication and mutation tests. They measure independent
+public tile proofs on one H100 with 15 CPUs in the process
+affinity set. They do not measure generation, overlapping
+issuer lanes, storage, confidential verification or a full
+session. The [interactive error analysis](../rfcs/RFC-0023-indexed-public-diagonals.md#error-and-limits)
+and verification equations are unchanged.
+
+Each trial matched 256 frames of each kind and 31,688,448
+BF16 words against the [reference](obpc-indexed-diagonals-cpu.json).
+All 64 openings were distinct. The independent x86 and ARM
+receivers each accepted 32 pairs and rejected 512 mutations.
+The ARM receiver also rejected 16 proofs for identical indexed
+frames under a different registration. The GPU job rejected
+20 registry or pin changes and four altered salt files.
+Changing the final BF16 word of the vocabulary matrix stopped
+the CPU issuer before publication.
+
+## Reproduce the comparison
+
+Use the [public inputs and independent enrollment](obpc-input-slices.md#run-the-current-comparison).
+Register fresh salted roots and enroll the plane norms at
+[a891dab](https://github.com/AbdelStark/oboro/tree/a891dab2ad4b08fd503c1292dd1f14dff17e0f00).
+Pin both digests independently of the proof. Only the issuer
+needs the model and registration salts.
+
+Use Rust 1.95 and CUDA 12.8 with `OBORO_CUDA_ARCH=sm_90a` and
+`RUSTFLAGS="-C target-cpu=x86-64-v4 -C overflow-checks=no"`.
+Build the [example at ece88d7](https://github.com/AbdelStark/oboro/blob/ece88d7efeb5f6aa2fa778ce6b30ca0ea15b2019/crates/oboro/examples/open_input_slices.rs)
+in separate target directories with `--no-default-features`.
+Use `cuda,simd-sha512,parallel-reply` for the issuer and
+`verifier-only,simd-sha512,parallel-reply` for the receiver.
+Build the a891dab receiver with the same verifier features.
+
+Use the ece88d7 issuer for **both** orders. Run A, B, B, A.
+A uses `--diagonals-first` and the a891dab receiver. B uses
+`--indexed-first` and the ece88d7 receiver. Within each trial,
+run slots 0, 1, 3, 4, 6, 140, 146 and 224 in that order. The
+offset is zero except for 224, where it is 122880. Use a fresh
+output directory per pair. For example, with absolute paths
+and the public fixtures mounted read-only for verification,
+run the following in Bash for the last tile of trial A.
+
+```bash
+args=("$registry" "$registry_sha512" "$catalog" "$catalog_sha512" 224 122880)
+(cd "$issuer_fixture" && OBORO_SLICE_COHORTS=8 "$issuer" \
+  --indexed --diagonals-first "${args[@]}" "$output_dir" \
+  "$session/reg/registration/224/122880.salts")
+(cd "$receiver_fixture" && "$receiver" --indexed "${args[@]}" "$output_dir")
+```
+
+With `--indexed` alone the issuer reads archived products.
+Use that mode only to reproduce packing and opening from
+known products. For fresh products, each of the four panels
+covers eight cohorts. The last panel has 255 positions, the
+others 256. Each row of `diagonals.txt` reports the first
+cohort, cohort count, positions, device packing flag, frame
+bytes and issuance time in microseconds. The columns in
+`indexed.txt` are first cohort, positions, raw product bytes,
+retained bytes, frame bytes, contraction time and total
+issuance time. Both times are in microseconds. Subtract the
+contraction from the total for the OBIC packing clock.
+
+Both orders compare the complete claims and their digests
+with the archive. They also compare every signed indexed
+product with that archive, including digits absent from the
+receipt. The example test changes a hidden low digit that
+leaves both formats and the BF16 result unchanged. The audit
+still rejects it.

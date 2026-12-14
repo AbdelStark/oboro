@@ -4046,6 +4046,31 @@ remove more work. This comparison excludes generation,
 registration, source reconstruction and publication from the
 paired times. It cannot change the five-reply score.
 
+#### Eight pairs of fresh public projections
+
+| [Job 2210](../../../docs/measurements/obpc-indexed-live-h100-2210.json), ece88d7 | Complete | Indexed |
+| --- | ---: | ---: |
+| Issue claims | 1.492 s | 3.821 s |
+| Open weights | 1.999 s | 4.796 s |
+| Issue and open | 3.492 s | 8.618 s |
+| Verify | 3.314 s | 2.014 s |
+| Total decimal MB | 494.428 | 274.070 |
+
+All three predictions held. Indexed receipts used 44.57%
+fewer bytes and took 39.23% less time to verify, but the
+issuer took 2.47× as long. Both orders favored complete
+diagonals. Both architectures verified 32 pairs and rejected
+512 mutations each. See the [reproduction and limits](../../../docs/measurements/obpc-indexed-diagonals.md).
+
+The 8.279 s forecast above sums rounded inputs. Job 2207
+excluded fresh contractions on both paths and already timed
+indexed packing. The live comparison also charges the copy to
+the position vectors when they are needed.
+
+Keep complete diagonals for the five replies. Revisit device
+packing first, then the duplicate host pass over rows. The
+session metric remains unchanged.
+
 ### 2026-12-14 · Pack the existing indexed frames on the H100
 
 Job 2210 measured 8.618 s for fresh indexed claims and
