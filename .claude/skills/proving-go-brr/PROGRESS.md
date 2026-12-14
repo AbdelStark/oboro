@@ -3766,3 +3766,69 @@ Quadratic rounds now take 12.821 s of 28.006 s. Move those rounds
 to device memory next. The gap to 2.035 s also requires cheaper
 table construction and row folding. Keep the complete session
 path and CO-9 result unchanged.
+
+### 2026-12-14 · Run RFC 0023 quadratic rounds in device memory
+
+In job 2198, trials 1B and 2B averaged 28.006 s to open the
+eight tiles. Quadratic rounds took 12.821 s, measured with
+the registered weight proof already on the H100. Removing
+all quadratic work would leave 15.185 s or a 1.84× ceiling
+on that opening. Removing the uninstrumented part instead
+would leave 20.688 s. Both figures are conditional estimates
+under `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The session score cannot change while this is a tile diagnostic.
+
+Test a single upload of the two padded Ext16 tables. Reuse
+the resident quadratic fold, keeping the SHA-512 transcript on
+the host. Download two field elements per round, bind them,
+then upload the coordinate. Require a checked terminal and
+release of the accounted device allocation. A declined shape
+can start on the CPU. Once on device, any failure must abort
+issuance. Keep the existing CPU verifier, dense oracle and
+RFC 0023 wire bytes unchanged.
+
+The sample's padded tiles need 4,429,185,024 input bytes in
+total. Predict at least 75% less time in the round clock,
+including upload and release, and at least 30% less indexed
+opening time. Check dense parity and errors on mock and native
+backends. Compare with d89bafc on the same H100, rerun the
+independent verifier and match all frame and output hashes.
+Leave table construction on the host for this comparison.
+
+| 2026-12-14 · [H100 job 2200](../../../docs/measurements/obpc-indexed-quad-h100-2200.json), eight public tiles | d89bafc | 22b4adb | Median time saved |
+| --- | ---: | ---: | ---: |
+| Quadratic rounds | 12.799 s | 0.667 s | 94.79% |
+| Indexed opening | 28.046 s | 15.649 s | 44.20% |
+| Indexed CPU verification | 3.886 s | 3.850 s | 0.91% |
+| Complete opening | 2.074 s | 2.061 s | 0.61% |
+
+Both predictions held in both orders. Native tests checked
+every message and the final right evaluation at depths 12
+and 22. Depth 26 has allocation planning coverage only.
+Both architectures accepted all 32 fresh pairs and rejected
+512 mutations each. The Mac verifier rejected 16 additional
+swaps across registrations. The candidate's CPU path matched
+all 256 frames, verified eight more pairs and rejected the
+changed checkpoint before publication.
+
+#### Re-rank from the new profile
+
+Across eight openings the candidate spent 7.347 s outside the
+named clocks, 5.819 s in binding and row folding, 0.667 s on
+quadratic rounds, 0.207 s on activation folding, 0.409 s on
+weight contraction and 1.199 s on the PCS. Constructing the
+indexed frames took another 5.456 s. The receiver did the
+same work as before. Its small timing change does not establish
+a speedup.
+
+At fixed other costs, deleting the first interval would buy
+at most 1.89× on opening alone. Deleting the row fold buys
+1.59× and deleting the remaining rounds buys only 1.04×.
+These are conditional ceilings under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Build the tables from the original integer products on the GPU
+next. Then test whether retaining the validated rank map at
+issuance can avoid a second pass over every claim. A design
+that proves rounding without sending these sums could remove
+both passes. It still has to beat complete packing and opening
+on real traces. Keep the public session and CO-9 unchanged.

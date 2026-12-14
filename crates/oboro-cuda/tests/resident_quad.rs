@@ -149,3 +149,65 @@ fn check_lockstep(backend: &CudaKernelBackend, depth: usize) {
     assert_eq!(arena.usage().live_bytes, initial.live_bytes);
     assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
 }
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
+fn dense_pair_matches_both_messages_and_releases_at_terminal() {
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let arena = backend.hbm_arena();
+    let initial = arena.usage();
+    let open = |t: &[F]| backend.quad_pair_session(t);
+    for len in [0, 1, 8191] {
+        assert!(open(&vec![F::ONE; len]).is_err());
+    }
+    assert!(open(&vec![F::ONE; 4096]).unwrap().is_none());
+
+    // At depth 22 the first binding already exceeds the multi-window cap.
+    for depth in [12, 22] {
+        let n = 1 << depth;
+        let mut tables: Vec<_> = (0..2 * n)
+            .map(|i| match i % 17 {
+                0 => F::ZERO,
+                1 => -F::ONE,
+                _ => scalar(i),
+            })
+            .collect();
+        let held = arena
+            .reserve(initial.cap_bytes - initial.reserved_bytes)
+            .unwrap();
+        assert!(matches!(
+            open(&tables),
+            Err(CudaError::HbmBudgetExceeded { .. })
+        ));
+        drop(held);
+
+        let mut gpu = open(&tables).unwrap().unwrap();
+        assert_eq!(
+            arena.usage().live_bytes - initial.live_bytes,
+            64 * (3 + 3 * n as u64)
+        );
+        assert!(gpu.terminals(F::ONE).is_err());
+        assert!(gpu.combine(&[F::ONE]).is_err());
+        let (left, right) = tables.split_at_mut(n);
+        let mut previous = None;
+        for j in 0..depth {
+            let len = n >> j;
+            let l = &mut left[..len];
+            let r = &mut right[..len];
+            assert_eq!(
+                gpu.round(previous).unwrap(),
+                [F::quad_round_interleaved_sum(l, r)]
+            );
+            let challenge = scalar(37 + j);
+            F::fold_interleaved_pairs_in_place(l, challenge);
+            F::fold_interleaved_pairs_in_place(r, challenge);
+            previous = Some(challenge);
+        }
+        assert_eq!(gpu.terminals(previous.unwrap()).unwrap(), [right[0]]);
+        assert_eq!(arena.usage().live_bytes, initial.live_bytes);
+        assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+        assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
+        assert!(gpu.terminals(F::ONE).is_err());
+        assert!(gpu.combine(&[F::ONE]).is_err());
+    }
+}

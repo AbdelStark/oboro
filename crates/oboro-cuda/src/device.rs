@@ -956,6 +956,16 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn quad_pair_session(
+        &self,
+        tables: &[Ext16M31],
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        let Some(session) = self.device.cc_quad_pair(tables).map_err(quad_error)? else {
+            return Ok(None);
+        };
+        Ok(Some(Box::new(session)))
+    }
+
     fn quad_session(
         &self,
         windows: &[crate::QuadWindow<'_>],

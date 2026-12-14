@@ -467,3 +467,105 @@ pub(crate) fn local_mask_order() {
         .unwrap();
     assert_eq!(outputs, vec![vec![vec![vec![0x4480; ROWS]]; 3]]);
 }
+
+pub(crate) fn resident_failures() {
+    use oboro::core::{Ext12M31, M31};
+    use oboro::cuda::{CudaError, GpuKernelBackend, QuadSession};
+    use oboro::{OboroError, VerifyError};
+
+    #[derive(Clone, Copy)]
+    enum Fault {
+        Stop,
+        ExtraRound,
+        MissingTerminal,
+        Shift,
+    }
+    #[derive(Clone, Copy)]
+    struct Replay<'a> {
+        fault: Fault,
+        words: &'a [F],
+    }
+
+    impl GpuKernelBackend for Replay<'_> {
+        fn quad_pair_session(
+            &self,
+            tables: &[F],
+        ) -> Result<Option<Box<dyn QuadSession + '_>>, CudaError> {
+            assert_eq!(tables.len(), 16);
+            for table in tables.chunks_exact(8) {
+                assert_eq!(&table[ROWS..], &[F::ZERO; 3]);
+            }
+            Ok(Some(Box::new(*self)))
+        }
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+
+    impl QuadSession for Replay<'_> {
+        fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
+            assert_eq!(previous.is_none(), self.words.len() == 7);
+            let pair = [self.words[0], self.words[1]];
+            self.words = &self.words[2..];
+            match (self.fault, previous) {
+                (Fault::Stop, Some(_)) => Err(CudaError::HostDmaTransferFailed),
+                (Fault::ExtraRound, Some(_)) => Ok(vec![pair, pair]),
+                _ => Ok(vec![pair]),
+            }
+        }
+        fn terminals(&mut self, _: F) -> Result<Vec<F>, CudaError> {
+            assert_eq!(self.words.len(), 1);
+            Ok(match self.fault {
+                Fault::MissingTerminal => vec![],
+                Fault::Shift => vec![self.words[0] + F::ONE],
+                _ => unreachable!(),
+            })
+        }
+        fn combine(&mut self, _: &[F]) -> Result<Vec<F>, CudaError> {
+            unreachable!()
+        }
+    }
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    // Replay the independent scalar messages after Q, then interrupt or corrupt the fold.
+    let msg = query(&f, &c[0], Order::Honest).message;
+    let issue = |fault| {
+        tile.prove_indexed_opening(
+            &[&c],
+            &[vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+            &Replay {
+                fault,
+                words: &msg[29..],
+            },
+            TileSource::Materialized(&f.source),
+            salts(),
+            &WireLimits::default(),
+        )
+        .unwrap_err()
+    };
+    assert!(matches!(
+        issue(Fault::Stop),
+        OboroError::Cuda(CudaError::HostDmaTransferFailed)
+    ));
+    for (fault, why) in [
+        (Fault::ExtraRound, "wrong indexed round count"),
+        (Fault::MissingTerminal, "wrong indexed terminal count"),
+        (Fault::Shift, "indexed product sumcheck mismatch"),
+    ] {
+        assert!(
+            matches!(issue(fault), OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why)
+        );
+    }
+}

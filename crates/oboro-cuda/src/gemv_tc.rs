@@ -408,6 +408,16 @@ pub trait GpuKernelBackend {
         Ok(None)
     }
 
+    /// Optional quadratic fold over two concatenated, equal dyadic tables.
+    /// The caller binds every message. The session ends at the right terminal.
+    /// Only Ok(None) permits a host fold.
+    fn quad_pair_session(
+        &self,
+        _tables: &[Ext16M31],
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Optional lockstep multi-point fold. Unsupported geometries keep the
     /// existing host path. After a session starts, device failures are fatal.
     fn quad_session(

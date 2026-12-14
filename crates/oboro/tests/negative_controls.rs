@@ -2997,3 +2997,9 @@ fn nc32_3_indexed_masks_ranks_and_restored_extents_are_checked() {
 fn nc32_4_indexed_masks_can_trade_ranks_between_positions() {
     input_slice_opening::indexed::local_mask_order();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_5_indexed_device_errors_and_forged_terminals_stop_issuance() {
+    input_slice_opening::indexed::resident_failures();
+}
