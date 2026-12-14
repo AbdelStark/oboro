@@ -1158,7 +1158,8 @@ four panels per tile. The chunk selector uses padded K and
 the input lanes. Larger position counts can cross its
 threshold even when each shorter panel fits. A full session
 must price the joins from its actual shapes. The 16.726 ms
-host copying diagnostic excludes allocation teardown, GPU
-work and staging for the next fold. It cannot explain the
-entire 216 ms change in the H100 contraction and return
-clock.
+host timing includes releasing the consumed panel and
+temporary views. It excludes releasing the returned owner
+and final views, GPU work and staging for the next fold.
+It cannot explain the entire 216 ms change in the H100
+contraction and return clock.

@@ -209,11 +209,14 @@ bound is `8192 × (16384 + 4 × (256 × 8 + 1))`, below the
 256 MiB threshold. This calculation selects the one-chunk
 branch. Longer traces can require a join. An independent
 single-threaded M4 Max replay of the archived panel data
-timed only creation of the per-position copies and views
-versus the views alone. The medians were 16.726 ms and
-4.376 µs in A B B A A B B A order. Each pass checked all
-signed integers after stopping its clock. This host test
-excludes destruction and all GPU work.
+timed the copy and view construction in A and the views
+alone in B. The medians were 16.726 ms and 4.376 µs in
+A B B A A B B A order. In A the conversion also freed
+the original flat cells, offsets and temporary slice
+directory inside the timer, as it did during the H100
+contraction and return. Both host arms stopped the clock
+before checking all integers and dropping the returned
+owner and views. This host test excludes GPU work.
 
 To repeat job 2222, build 7ba86c3 and d4cd081 with the
 features below. Use the same registration for both builds

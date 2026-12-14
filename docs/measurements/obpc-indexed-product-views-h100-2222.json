@@ -9,7 +9,7 @@
     "program_sha512": "72d7aff0b525f4575c9e785ddcd0cc31e56777dd3430bfec5074de29b465a4c6dc7e7d15fb1d9a686fd4a7e42ccc74613ebd4813cc01cd27bd55c2e1bfd17627",
     "positions": 8184,
     "panels": 32,
-    "method": "Compile both existing PositionSums paths from the candidate. Decode the eight request 00 tiles before timing. Use the same four panel lengths as on the H100. Start each timer with a fresh flat panel with its offsets. A calls into_owned, wraps the per-position copies as Joined and takes slices. B borrows slices from the original Tile. Include building the slice directory. End that timer before comparing every signed integer and checking the initial pointer. Sum panel times by pass. One process, single thread. Exclude destruction, contraction, encoding, CUDA staging and proof creation.",
+    "method": "Compile both existing PositionSums paths from the candidate. Decode the eight request 00 tiles before timing. Use the same four panel lengths as on the H100. Start each timer with a fresh flat panel with its offsets. A calls into_owned, wraps the per-position copies as Joined and takes slices. B borrows slices from the original Tile. Include building the slice directory. End that timer before comparing every signed integer and checking the initial pointer. Sum panel times by pass. One process, single thread. In A the timer includes releasing the consumed flat cells, offsets and temporary slice directory. In both arms destruction of the returned owner and final views is outside the timer. Exclude contraction, encoding, CUDA staging and proof creation.",
     "runs": [
       {
         "variant": "A",
