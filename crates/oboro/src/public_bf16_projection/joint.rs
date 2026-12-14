@@ -62,8 +62,39 @@ pub(super) fn fold_rows_with_max(
     sums: &[i32],
     width: usize,
 ) -> (Vec<F>, u32) {
-    let mut out = vec![F::ZERO; width];
     let largest = sums.iter().map(|n| n.unsigned_abs()).max().unwrap_or(0);
+    fold_weighted_rows(weights, sums.chunks_exact(width), width, largest)
+}
+
+/// Fold one rank in the same order as its packed claims, borrowing the
+/// selected product rows for both the unsigned bound and the dot product.
+#[cfg(feature = "proving")]
+pub(super) fn fold_selected_rows(
+    weights: &[[u32; 16]],
+    products: &[i32],
+    members: &[usize],
+    width: usize,
+) -> (Vec<F>, u32) {
+    let rows = members
+        .iter()
+        .map(|&i| &products[i * width..(i + 1) * width]);
+    let largest = rows
+        .clone()
+        .flatten()
+        .map(|n| n.unsigned_abs())
+        .max()
+        .unwrap_or(0);
+    fold_weighted_rows(weights, rows, width, largest)
+}
+
+fn fold_weighted_rows<'a>(
+    weights: &[[u32; 16]],
+    mut rows: impl ExactSizeIterator<Item = &'a [i32]>,
+    width: usize,
+    largest: u32,
+) -> (Vec<F>, u32) {
+    assert_eq!(weights.len(), rows.len());
+    let mut out = vec![F::ZERO; width];
     if largest == 0 {
         return (out, 0);
     }
@@ -83,8 +114,8 @@ pub(super) fn fold_rows_with_max(
     } else {
         &mut heap_acc
     };
-    for (rows, weights) in sums.chunks(width * chunk).zip(weights.chunks(chunk)) {
-        for (row, weight) in rows.chunks_exact(width).zip(weights) {
+    for weights in weights.chunks(chunk) {
+        for (weight, row) in weights.iter().zip(&mut rows) {
             let w64 = weight.map(|w| i64::from(w as i32));
             for (acc, &n) in accumulators.iter_mut().zip(row) {
                 let n64 = i64::from(n);
@@ -1755,6 +1786,31 @@ mod tests {
                 acc + w.scale_m31(M31::from_i64(i64::from(sums[r * width + s])))
             });
             assert_eq!(value, expected);
+        }
+    }
+
+    #[cfg(feature = "proving")]
+    #[test]
+    fn selected_row_fold_uses_the_rank_order_and_its_own_maximum() {
+        let top = oboro_core::M31_PRIME - 1;
+        let weights: Vec<_> = (0..7).map(|i| [top - i; 16]).collect();
+        let members = [0, 2, 5, 6, 8, 11, 12];
+        for width in 1..=15 {
+            let mut rows = vec![i32::MIN; 13 * width];
+            for &i in &members {
+                rows[i * width..(i + 1) * width].fill(i as i32 - 6);
+            }
+            for last in [0, -6, i32::MAX, i32::MIN] {
+                rows[13 * width - 1] = last;
+                let gathered: Vec<_> = members
+                    .iter()
+                    .flat_map(|&i| &rows[i * width..(i + 1) * width])
+                    .copied()
+                    .collect();
+                let got = fold_selected_rows(&weights, &rows, &members, width);
+                assert_eq!(got, fold_rows_with_max(&weights, &gathered, width));
+                assert_eq!(got.1, last.unsigned_abs().max(6));
+            }
         }
     }
 

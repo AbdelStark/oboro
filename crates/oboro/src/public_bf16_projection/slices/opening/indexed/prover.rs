@@ -1,11 +1,7 @@
 //! Public prover for the indexed product. No committed witness table.
 use super::*;
 
-#[derive(Default)]
-struct RowFold {
-    totals: BTreeMap<DiagonalGroups, [F; MAX_GROUPS]>,
-    rows: Vec<i32>,
-}
+type RowFold = BTreeMap<DiagonalGroups, [F; MAX_GROUPS]>;
 
 impl RegisteredTile<'_> {
     /// Open all cohorts in order. Supply one complete row-major diagonal
@@ -34,24 +30,16 @@ impl RegisteredTile<'_> {
             replies,
             &limits,
             |fold: &mut RowFold, p, lambda, s, members, weights| {
-                let RowFold { totals, rows } = fold;
                 let d = s.width();
                 let full = products
                     .get(p)
                     .filter(|v| v.len() == a.rows * d)
                     .ok_or_else(|| invalid("wrong indexed product shape"))?;
-                rows.clear();
-                for &o in members {
-                    rows.extend_from_slice(&full[o * d..(o + 1) * d]);
-                }
-                if rows
-                    .iter()
-                    .any(|v| v.unsigned_abs() as usize > 2 * a.k * 127 * 127)
-                {
+                let (folded, largest) = joint::fold_selected_rows(weights, full, members, d);
+                if largest as usize > 2 * a.k * 127 * 127 {
                     return Err(invalid("indexed product exceeds integer bound"));
                 }
-                let (folded, _) = joint::fold_rows_with_max(weights, rows, d);
-                let sum = totals.entry(s).or_insert([F::ZERO; MAX_GROUPS]);
+                let sum = fold.entry(s).or_insert([F::ZERO; MAX_GROUPS]);
                 for (dst, v) in sum.iter_mut().zip(folded) {
                     *dst += lambda * v;
                 }
@@ -62,9 +50,9 @@ impl RegisteredTile<'_> {
             return Err(invalid("extra indexed products"));
         }
         let mut parts = partials.into_iter();
-        let mut totals = parts.next().expect("nonempty session").totals;
+        let mut totals = parts.next().expect("nonempty session");
         for part in parts {
-            for (s, values) in part.totals {
+            for (s, values) in part {
                 let sum = totals.entry(s).or_insert([F::ZERO; MAX_GROUPS]);
                 for (dst, v) in sum.iter_mut().zip(values) {
                     *dst += v;
