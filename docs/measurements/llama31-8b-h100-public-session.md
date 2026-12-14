@@ -8,6 +8,11 @@ took **21.01 GPU-s per reply** in both runs. Each run produced
 **108.28 GPU-s per reply** and produced
 **15.01 GB**. Both byte counts cover all five replies.
 
+A later [indexed session experiment](obpc-indexed-sessions.md)
+compares a third format against fresh runs with complete
+projection sums on the same node. It reports the cost of registering the
+weight norms separately from proving and verification.
+
 ## Windowed rounding
 
 The windowed proof covered all 5,115 positions, including prefill,
