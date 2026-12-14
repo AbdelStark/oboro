@@ -137,8 +137,8 @@ buffer could reduce the call count while limiting host space.
 
 The [isolated upload test](obpc-indexed-upload-h100-2272.json)
 used just two distinct arrays for all 5,115 positions. In
-that test C reduced median peak process RSS from 1,715.1
-to 276.6 MiB and took 39.31% less time through release.
+that test `5abdc6e` reduced median peak process RSS from
+1,715.1 to 276.6 MiB and took 39.31% less time through release.
 Fresh sessions have different product buffers and concurrent
 workers. Choose direct upload for its smaller temporary
 allocation. The four-lane session took longer.
