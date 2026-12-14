@@ -4818,3 +4818,35 @@ openings and mutations again.
 
 The transfer, storage and speed projections use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Bounded product transfer probe
+
+| [H100 job 2316](../../../docs/measurements/obpc-indexed-batched-upload-h100-2316.json) | Initial transfers | Build (ms) | Through release (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| e93a3bb · direct | 10,230 | 460.840 | 526.464 | 276.64 |
+| 1668424 · batches | 853 | 249.317 | 315.660 | 276.63 |
+
+The slowest batched trial completed in 322.278 ms. The fastest
+direct trial took 522.934 ms. Median time through terminal
+download and release fell 40.04%. All eight trials matched
+the CPU oracle on 26 field pairs and the terminal. The
+largest RSS among the four batched runs was 276.65 MiB
+rounded up, below 350 MiB. The arena delta was 8,045,199,552 B
+for both builds.
+
+The header leaves room for four positions, then 851 full
+batches of six and a tail of five. Each position occupies
+327,872 bytes. The initial transfer count and the increase
+in packing space from 169,320,264 to 171,417,416 B follow
+from the layout. They use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 26 challenge uploads stay separate.
+
+Treat the probe as a functional and cost check. Job 2279
+already showed why two reused product arrays are a poor
+predictor of session throughput. Test the same two builds
+on fresh five-reply sessions in A B C D D C B A order.
+Use four lanes for A and B. Use the quicker of eight and
+nine lanes from job 2317 for C and D. A and C transfer
+directly. B and D use the same buffer limit. Keep the
+original targets at both settings.

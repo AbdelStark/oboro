@@ -1237,3 +1237,14 @@ The 32-position build packed these frames in 887 ms and
 the 128-position build took 1,006 ms. No transfer or
 kernel counter isolates the cause.
 See [Job 2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json) for the paired observations.
+
+### 2026-12-14 · Transfer count versus staging space
+
+Job 2316 moved the same 1,677,651,924 bytes for each build
+on a synthetic width-nine input. The 2 MiB batching limit
+kept median process RSS within 0.01 MiB of direct uploads.
+Time through terminal and release fell 40.04%. The build
+clock includes packing and transfer through launch return.
+It does not isolate PCIe throughput. Count transfers from
+validated position boundaries and quote the host buffer
+separately from peak process RSS.
