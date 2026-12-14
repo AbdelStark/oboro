@@ -977,5 +977,39 @@
   "cross_receiver_sha512": {
     "7a42cf133dcb9073261c242ff7189a338081bf9a": "60f8c2def97a64e65d002e686fa265543b07a66f256a49558900ae43cc68314e8742ce95764c0dfeb8dadaee50ad808445714148b7bf65afb9fe72ea7649f9e3",
     "9450d4c58d3982e28696a5f5a81ca4fad1463d2d": "0bf6d4750c3aa1d5a0a30f6f346c57b94487df33d49cafe516f1e161e2a09daf4dfb799861f86b2a43eeaf29e75df8f8fb5b3b833ae151895f7cee12354f3667"
+  },
+  "cross_replay": {
+    "0A": {
+      "receiver_commit": "7a42cf133dcb9073261c242ff7189a338081bf9a",
+      "receiver_sha512": "60f8c2def97a64e65d002e686fa265543b07a66f256a49558900ae43cc68314e8742ce95764c0dfeb8dadaee50ad808445714148b7bf65afb9fe72ea7649f9e3",
+      "log_sha512": "510b922751602fe63077efbafdd8c6b7c9f61ac44011fe1f28849d24076b4f4ba89d2e9648fe0ee17df1d56319866251dfc6e32bbb2412ca547a2617cceae4f3",
+      "pairs": 8,
+      "rejected": 128,
+      "foreign_openings_rejected": 0
+    },
+    "1B": {
+      "receiver_commit": "9450d4c58d3982e28696a5f5a81ca4fad1463d2d",
+      "receiver_sha512": "0bf6d4750c3aa1d5a0a30f6f346c57b94487df33d49cafe516f1e161e2a09daf4dfb799861f86b2a43eeaf29e75df8f8fb5b3b833ae151895f7cee12354f3667",
+      "log_sha512": "5743172a5a1f90560b83ef03a7c87b418b8af3d8e1f56497465a7db67c1b2a4a896b3ee9e409cd749767449494493ddc5412824e0121c7819f5b165fc15d81f9",
+      "pairs": 8,
+      "rejected": 128,
+      "foreign_openings_rejected": 8
+    },
+    "2B": {
+      "receiver_commit": "9450d4c58d3982e28696a5f5a81ca4fad1463d2d",
+      "receiver_sha512": "0bf6d4750c3aa1d5a0a30f6f346c57b94487df33d49cafe516f1e161e2a09daf4dfb799861f86b2a43eeaf29e75df8f8fb5b3b833ae151895f7cee12354f3667",
+      "log_sha512": "b4e1ef6a09062ff06ddeb5e47cd92b114e84337a5f877c2bd1381dbe700a71003012d4ffbdb3fa0997a4aa9573c2c20d12aaed1e2412288cd01195b95d64cfb5",
+      "pairs": 8,
+      "rejected": 128,
+      "foreign_openings_rejected": 8
+    },
+    "3A": {
+      "receiver_commit": "7a42cf133dcb9073261c242ff7189a338081bf9a",
+      "receiver_sha512": "60f8c2def97a64e65d002e686fa265543b07a66f256a49558900ae43cc68314e8742ce95764c0dfeb8dadaee50ad808445714148b7bf65afb9fe72ea7649f9e3",
+      "log_sha512": "44420d03e24acb61129f45daca8ef83e3b72128f4de85de49c88e042cac3392f55e95e5995827eeba6763281df6942b5f2c4d5359d711501d6823ff8583a0b7b",
+      "pairs": 8,
+      "rejected": 128,
+      "foreign_openings_rejected": 0
+    }
   }
 }
