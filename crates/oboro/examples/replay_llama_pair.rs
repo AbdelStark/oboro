@@ -59,8 +59,11 @@ fn main() -> Result<()> {
         if command == "reply-group" {
             return block::reply_group(rest);
         }
-        if command == "reply" || command == "reply-parts" {
-            return block::reply(rest, command == "reply-parts");
+        if matches!(
+            command.as_str(),
+            "reply" | "reply-parts" | "reply-indexed-parts"
+        ) {
+            return block::reply(rest, command);
         }
         if command == "generation" {
             return block::generation(rest, false);

@@ -4383,3 +4383,217 @@ Both clear 35%. Sharing schedules costs 20.87% and 18.79%
 over unrestricted indexing. Repeating the ranks accounts for
 only 3.98 and 3.03 MB of that gap. Any case for sharing
 must come from less work or a smaller live working set.
+
+### 2026-12-14 · Price indexed claims across the full public session
+
+RFC 0024 proposes composing RFC 0023 on the existing five
+replies. Test the receiver first, then the live issuer.
+Keep the experiment separate from hosted acceptance. Reject
+any missing or changed pin, transplanted group, mixed format,
+wrong count, noncanonical frame or change between passes.
+
+The last complete profile (2142) spent 36.76 of 105.76 s in
+startup and generation, 44.347 s on remaining lane work and
+23.56 s after the last lane report. Deleting those intervals
+individually would buy at most 1.53×, 1.72× and 1.29×.
+On one 32-position group across all 336 tiles the indexed
+price was 320,156,640 B vs 612,944,170 B. Scaling that ratio
+to 97.337 GB of claims and leaving 2.296 GB of other bytes
+gives 53.14 GB. At unchanged throughput a purely write-bound
+session would gain 1.87×. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Job 2218 took 1.91× as long to issue and open eight tiles.
+The full product needs at most 8 GiB for two temporary field
+tables per active tile. Start with one tile per worker and
+four lanes after generation. Predict under 60 GB for all
+five replies, a slower issuer, and a CPU receiver within
+25% of the complete receiver or faster. Time the fresh
+catalog separately as part of setup and charge every byte
+of it there. Compare against freshly generated complete
+sessions on the same node. Require exact replay, rejection
+controls, all 336 openings and final durability. No ladder
+credit without the remaining PQ and privacy proofs.
+
+### 2026-12-14 · Skip zero positions on the device
+
+Keep the independent OBIC choices. Sharing them would grow
+claims by 19–21% on the two CPU samples. Instead trim the
+dense zero suffix of both indexed quadratic tables and their
+alternate buffer. No new frame, challenge or claimed value.
+For a first fold with 5,115 positions and 8,192 rows, predict
+a 37.56% smaller reservation, from 12,884,902,080 bytes to
+8,045,199,552. Both totals include three control fields.
+
+The full product uses low row bits first. Keep a prefix
+aligned to 128 entries until the sixth binding. At that
+binding restore the omitted zero pairs before either side
+can straddle the original position boundary. Keep the full
+round count and all terminal checks. Fall back to the full
+reservation if the original packed input needs the space.
+
+Measure the actual reservation and messages against a dense
+oracle at odd and dyadic position counts. Check short and
+oversized regions before device allocation. Then compare
+identical 5,115-position products and include full registered
+openings. The first target is memory. Predict at least 30%
+less arena space at the largest session tile, unchanged
+claims and matching binding messages, without relying on a
+throughput gain. Job 2218 spent 0.799 s in quadratic rounds
+out of 6.613 s issuing and opening eight shorter traces.
+Even eliminating that cost would buy at most 1.14× there.
+This ceiling and the reservation predictions are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Indexed quadratic reservation on the full domain
+
+| H100 probe | Live arena delta | Median through terminal and release |
+| --- | ---: | ---: |
+| 009bbdc | 12,884,902,080 B | 876.597 ms |
+| 923b4f4 | 8,045,199,552 B | 860.979 ms |
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+met the 30% reservation target. Arena use fell 37.56%.
+All eight trials matched the CPU oracle through both values
+in all 26 pairs and the final right evaluation. Every arena
+returned to its starting live, reserved and unconfirmed counts.
+The device tests included 51, 65, 128 and 5,115 positions.
+NC32.10 rejected a forged padding multiplier with a correct
+initial sum and honest right opening.
+
+Only 1.78% of total time disappeared on the synthetic probe.
+The clock after launch return fell from 89.46 to 60.14 ms
+while preparation through launch rose from 787.26 to
+800.94 ms. These intervals include asynchronous work.
+Next, compare full proofs with the same four lanes and
+pinned claims. No inference or session credit from this test.
+
+### 2026-12-14 · Upload indexed products from the borrowed rows
+
+Job 2247 reduced the device reservation by 37.56%. The
+full-size probe still spent a median 800.94 ms through
+launch return and 60.14 ms after it. These clocks overlap
+device work. The host builds a 1,677,651,924 B vector.
+Of this, 1,508,474,880 B are signed product words already
+present in caller-owned slices. Eliminate that copy. Keep
+the directory, ranks and multipliers in one 169,177,044 B
+vector and stream the signed words directly to their old
+device addresses. Preserve the contiguous input for direct
+callers. Charge each additional host-to-device call.
+
+At 6.441 s for the indexed pair in job 2222, deleting all
+quadratic work (0.797 s), binding and row folds (1.331 s)
+or contraction and return (1.227 s) could buy at most 1.14×,
+1.26× or 1.24× respectively, with other costs fixed. These
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The upload change targets peak host memory as well as time.
+It leaves the row-fold logic and claim encoder alone.
+
+Predict at least 85% less host packing space on the width-nine
+probe, counting the pointer and length directories, and at
+least 25% lower median time through terminal release. Require
+the same arena delta, all 26 messages and the terminal field.
+Test lengths, offsets, failed uploads and cleanup before
+using the device. Follow with full receipts, fixed claims,
+fresh salts and the independent CPU verifier. This is a
+storage change. The statement and challenges stay fixed.
+
+### 2026-12-14 · Separate indexed opening work before changing the fold
+
+The first five-reply indexed session of job 2252 finished
+its honest replay. Controls and repeats are pending. Its
+33 worker reports add up to 387.6 s for row folding including
+binding, 263.6 s for encoding, 192.0 s for contraction and
+137.4 s for the quadratic proof. These wall clocks overlap.
+Dividing by four lanes and five replies gives 19.38, 13.18,
+9.60 and 6.87 GPU-s per reply in a load-balanced model.
+Against about 71 s per reply the corresponding ceilings
+are 1.38×, 1.23×, 1.16× and 1.11× if a whole interval
+vanished and the rest stayed fixed. All estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete release still leads on prove time.
+
+Measure the row fold before choosing a replacement. It
+includes both frame hashes, rank decoding, checking the
+rounding interval, gathering rows and two different dot
+products. Expect gathering and folding the original signed
+products to take at least one quarter of cohort worker time
+on the eight local traces. Measure within the workers to
+include their CPU work. Keep the two hashes, exact endpoints,
+all range checks and the middle coefficient check.
+
+### 2026-12-14 · Borrow original signed rows when folding ranked products
+
+The worker probe on the M4 Max met the quarter-share
+prediction. With normal release arithmetic, the raw product
+visit took 31.99% of summed worker time. The signed dot was
+22.30%, gathering 5.53% and a separate bound scan 3.17%.
+The second hash, unverified outputs and packed sums took
+14.59%, 14.16% and 10.87%. The same probe with overflow
+checks spent 34.43% in the raw visit. Neither profile measures
+a GPU. The two profiles include the eight original openings
+and independent receiver checks outside the workers.
+
+Instead of copying each row into rank order and checking it
+before the dot scans it again, take a view of the selected
+rows. Use the same unsigned maximum for the signed chunk cap
+and the public integer bound. This should remove another
+1,139,546,112 bytes of host copies over the eight traces,
+distinct from the earlier position copies. Predict at least
+4% less row-fold wall time on the local traces. The separate
+scan and gather alone account for a ceiling of 1.10× within
+the worker loop if both disappear. This estimate uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Preserve every raw entry, the independent claim dot and both
+transcript passes. Check a late extreme in a noncontiguous
+rank and the original fixed-salt opening.
+
+| Ordered raw fold, CPU | Raw rank staging | Median row fold | Indexed opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 9450d4c58 | 1,139,546,112 B | 755.962 ms | 11.308 s | 1.542 s |
+| 4d283c2b6 | 0 B | 748.920 ms | 11.428 s | 1.553 s |
+
+The [M4 Max comparison](../../../docs/measurements/obpc-indexed-row-fold-cpu.json)
+met the copy target but missed 4%. The fold fell 0.93%.
+Indexed opening rose 1.05% and verification rose 0.75%.
+All 1,024 OBIC frames matched, all 64 openings verified and all
+512 mutations failed. The new maximum still needs a pass
+over the selected rows. Removing the temporary rows saved
+less elapsed time than their share in the profile suggested.
+These figures are CPU diagnostics.
+
+### 2026-12-14 · Borrow alpha in both ranked folds
+
+Raw products need no rank-order copy at 4d283c2b6.
+The public receiver and the issuer still collect 16 limbs
+of the same row challenge for every output of every
+position. Read them from the tile's fixed alpha table
+with the same row indices used by the raw fold. Leave
+the dense entry point and the exact reduction bound in place.
+
+On the eight traces expect to avoid another 2,028,060,672 B
+of explicit rank gathering on each side. The release probe
+put scheduling, assigning ranks and gathering weights together
+at 2.98% of worker time. Erasing all three could buy at most
+1.031× there with other costs fixed. This is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Expect the local row fold and both verification clocks to
+remain within 5%. Compare with the raw-only change, then
+recheck the joint result using the H100. Reordering cannot
+close the gap with complete claims. Next rank concurrency
+against removing the repeated device transfers.
+
+| Ordered alpha fold, CPU | Rank copy per side | Row fold | Indexed verification | Complete verification |
+| --- | ---: | ---: | ---: | ---: |
+| 4d283c2b6 | 2,028,060,672 B | 752.969 ms | 1.542 s | 2.115 s |
+| 7a42cf133 | 0 B | 746.488 ms | 1.580 s | 2.155 s |
+
+The [second interleaved comparison](../../../docs/measurements/obpc-indexed-alpha-views-cpu.json)
+met the copy and ±5% targets. The row timer fell 0.86% and
+the indexed and complete verification medians rose 2.47% and
+1.91%. Both implementations read the same challenge limbs
+for every dot. The difference is the intermediate buffer.
+All 1,024 OBIC frames matched the reference. Both sets of
+fresh openings verified for each tile and the receiver
+rejected all 512 mutations. Test both removals together on
+the target machine before drawing a timing conclusion.

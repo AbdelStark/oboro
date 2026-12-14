@@ -470,7 +470,7 @@ int run_quad_round(const uint32_t* eq_comb, const uint32_t* w_batched,
     for (unsigned bx = 0u; bx < blocks_x; ++bx) {
         blockIdx = {bx, 0, 0};
         pool64().run_cta([&]() {
-            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half, nullptr, nullptr);
+            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half, nullptr, nullptr, 0);
         });
     }
     return g_trapped.load() ? -1 : 0;

@@ -1492,7 +1492,7 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
 extern "C" __global__ __launch_bounds__(64)
 void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched,
                               uint32_t* out_m02, uint32_t half,
-                              const uint32_t* binding, uint32_t* folded) {
+                              const uint32_t* binding, uint32_t* folded, uint32_t indexed_pitch) {
     using namespace oboro_cc_sc_detail;
     // At most 2^24 contributions of eight canonical products per lane.
     // The raw unbound API also permits non-dyadic, multi-stride lengths.
@@ -1500,7 +1500,10 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     const uint32_t max_bound_half = 1u << (gridDim.y == 1u ? 24u : 19u);
     if (!half || uint64_t{half} > (uint64_t{gridDim.x} << 24u) ||
         (binding == nullptr) != (folded == nullptr) ||
-        (binding && (half > max_bound_half || (half & (half - 1u)))) ||
+        (binding && (half > max_bound_half || (!indexed_pitch && (half & (half - 1u))))) ||
+        (indexed_pitch && (!binding || gridDim.y != 1u || indexed_pitch < half ||
+                           indexed_pitch > max_bound_half ||
+                           (indexed_pitch != half && indexed_pitch & (indexed_pitch - 1u)))) ||
         blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
         gridDim.y > 20u || gridDim.z != 1u) {
         asm volatile("trap;");
@@ -1515,7 +1518,8 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     __shared__ ProductPair point[2];
     if (binding) {
         map.load_checked(binding, terms);
-        folded += (size_t{warp} * gridDim.y * half + start) * 32u;
+        const size_t pitch = indexed_pitch ? indexed_pitch : half;
+        folded += (size_t{warp} * gridDim.y * pitch + start) * 32u;
     }
     Acc96 sum{};
     for (size_t j = blockIdx.x; j < half; j += gridDim.x) {

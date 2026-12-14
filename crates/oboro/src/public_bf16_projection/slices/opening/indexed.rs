@@ -77,7 +77,89 @@ struct Product {
     point: Vec<F>,
 }
 
+impl Bf16ProjectionAnchor {
+    fn indexed_parameters(
+        &self,
+        count: usize,
+        limits: &WireLimits,
+    ) -> Result<(u32, u32), OboroError> {
+        if self.rows > MAX_ROWS || self.weight_grid.len() > MAX_PLANES {
+            return Err(invalid("unsupported indexed geometry"));
+        }
+        if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS).contains(&count) {
+            return Err(invalid("invalid indexed position count"));
+        }
+        let bits = self.row_bits()?;
+        let rounds = bits + count.next_power_of_two().ilog2();
+        if rounds > u32::from(limits.max_sumcheck_rounds) {
+            return Err(invalid("indexed sumcheck exceeds round cap"));
+        }
+        let degree = bits + 2 + 2 * MIDDLE as u32 + 2 * rounds;
+        Ok((rounds, degree))
+    }
+
+    pub(crate) fn indexed_interactive_error(
+        &self,
+        count: usize,
+        limits: &WireLimits,
+    ) -> Result<f64, OboroError> {
+        let reduced = opening_limits(limits)?;
+        let (_, degree) = self.indexed_parameters(count, &reduced)?;
+        self.validate_portable_compact(&reduced)?;
+        Ok(oboro_pcs::interlevel::composed_recursive_error::<F>(
+            &self.levels,
+            degree,
+        )?)
+    }
+}
+
+/// Provisional decoder for causal replay. The session authenticates
+/// all of these words together on its second pass.
+pub(crate) struct IndexedReader<'a> {
+    tile: &'a RegisteredTile<'a>,
+    cursor: WireCursor<'a>,
+    remaining: usize,
+}
+
+impl IndexedReader<'_> {
+    pub(crate) fn read(&mut self, input: &[u16]) -> Result<Vec<u16>, OboroError> {
+        let a = self.tile.anchor;
+        if input.len() != a.k {
+            return Err(invalid("wrong indexed replay input width"));
+        }
+        let plan = GroupedDiagonals::new(a.weight_grid, &self.tile.norms, input)?;
+        codec::read_position(
+            &mut self.cursor,
+            &mut self.remaining,
+            &plan,
+            a.rows,
+            |_, _, _| Ok(()),
+        )
+    }
+
+    pub(crate) fn finish(self) -> Result<(), OboroError> {
+        if self.cursor.remaining() != 0 {
+            return Err(invalid("trailing indexed claims"));
+        }
+        Ok(())
+    }
+}
+
 impl RegisteredTile<'_> {
+    pub(crate) fn indexed_reader<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        limits: &WireLimits,
+    ) -> Result<IndexedReader<'a>, OboroError> {
+        let cap = cap(limits);
+        let cursor = open_frame(bytes, CLAIMS, VERSION, cap)?;
+        Ok(IndexedReader {
+            tile: self,
+            cursor,
+            remaining: cap - HEADER_BYTES,
+        })
+    }
+
     fn indexed_batch<'a, D: Default + Send>(
         &self,
         replies: &[&'a [Cohort<'a>]],
@@ -91,12 +173,7 @@ impl RegisteredTile<'_> {
             .iter()
             .map(|b| b.cohort.activations.len())
             .sum::<usize>();
-        let bits = a.row_bits()?;
-        let rounds = bits + count.next_power_of_two().ilog2();
-        if rounds > u32::from(limits.max_sumcheck_rounds) {
-            return Err(invalid("indexed sumcheck exceeds round cap"));
-        }
-        let degree = bits + 2 + 2 * MIDDLE as u32 + 2 * rounds;
+        let (rounds, degree) = a.indexed_parameters(count, limits)?;
         require_composed_recursive_budget::<F>(&a.levels, degree)?;
         let (lo, hi) = row_challenges(a, &mut transcript)?;
         let alpha = F::outer_product(&hi, &lo);
@@ -151,19 +228,16 @@ impl RegisteredTile<'_> {
                             // One nonempty group per rank and at most MAX_ROWS live rows.
                             let rank = ids.len() as u16;
                             ids.push(schedules.intern(s)?);
-                            let weights: Vec<_> = members
-                                .iter()
-                                .map(|&o| {
-                                    ranks[o] = rank;
-                                    limbs[o]
-                                })
-                                .collect();
+                            for &o in members {
+                                ranks[o] = rank;
+                            }
+                            let weights = members.iter().map(|&o| &limbs[o]);
                             let width = s.mask().count_ones() as usize;
-                            let (values, _) = joint::fold_rows_with_max(&weights, sums, width);
+                            let (values, _) = joint::fold_rows_with_max(weights, sums, width);
                             for (range, value) in s.ranges().zip(values) {
                                 weighted[range.start] += value;
                             }
-                            visit(&mut local, base + i, lambda, s, members, &weights)
+                            visit(&mut local, base + i, lambda, s, members, &limbs)
                         },
                     )?);
                     middle += lambda * F::dot(&gamma, &weighted);

@@ -1172,3 +1172,42 @@ OBIC. Using a single index per block instead of one per live
 row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
+
+### 2026-12-14 · Restore the zero suffix before a pair can cross it
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+tested the case of 5,115 positions of 8,192 rows. Separate
+tests used a 64-entry row stride. A short prefix aligned to
+128 elements still has an even number of entries after six
+bindings. Clear the full destination at that point. Waiting
+until two entries of a pair are on opposite sides of the
+boundary would allow stale values to enter the round.
+
+In this device test, building, packing and submitting the
+tables took most of the time. The first clock ends before
+a completion barrier. Use the complete terminal and release
+clock when comparing variants.
+
+### 2026-12-14 · Borrowing rows still requires a bound
+
+The selected-row dot is valid for any i32. Even for
+−2³¹, two terms of magnitude at most (2³¹ − 2) · 2³¹ fit
+in i64. Reuse its unsigned maximum for the raw integer
+bound before adding the result to the polynomial. Borrowing
+removes one copy and one scan. The remaining maximum and
+dot both read the selected rows in rank order.
+
+For separate source snapshots, isolate the Cargo targets
+as well. An archived timing probe and its original checkout
+can have the same relative paths and package versions.
+A binary comparison caught a reused probe before the trials.
+Both measured revisions used fresh targets.
+
+### 2026-12-14 · Use physical rows for alpha and rank order for sums
+
+Within a rank, member zero can be physical row seven. The
+grouped dot reads the first packed sum and alpha at seven.
+The raw dot reads the product and alpha at seven. Select
+both indices from the same member list. Keeping only one
+original alpha table avoids copying 64 bytes per output
+on each side. It still costs two indexed reads on the issuer.

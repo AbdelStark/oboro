@@ -15,15 +15,16 @@ pub(crate) enum QuadOp {
 
 pub(crate) enum QuadInput<'a> {
     Fields(&'a [F]),
-    Indexed(&'a [u32]),
+    Indexed(&'a [u32], &'a [&'a [i32]]),
 }
 
 /// All windows have the same number of variables and share each coordinate.
 pub struct ResidentQuad<'a> {
     device: &'a CudaDevice,
     slot: Option<usize>,
-    // log2(rows), number of windows, largest column count (zero for a dense pair).
-    shape: [u32; 3],
+    // Logical log2(rows), window count, column count (zero for a dense
+    // pair) and stored indexed prefix (zero for a full table).
+    shape: [u32; 4],
     round: u32,
     next: Option<QuadOp>,
 }
@@ -31,6 +32,40 @@ pub struct ResidentQuad<'a> {
 fn field(words: [u32; 16]) -> F {
     // All limbs were checked under the context lock.
     F::from_m31_limbs(words.map(M31::new))
+}
+
+// The first six bindings each need an even number of output rows.
+// Retain full storage when the alternate buffer must stage a larger upload.
+fn indexed_prefix(
+    dims: u32,
+    stride: u32,
+    positions: u32,
+    words: usize,
+) -> Result<u32, DeviceError> {
+    let n = 1u32 << dims;
+    let live = stride.checked_mul(positions).ok_or(DeviceError::Shape)?;
+    if live <= n / 2 || live > n {
+        return Err(DeviceError::Shape);
+    }
+    let stored = live.next_multiple_of(128).max(4096);
+    Ok(if stored < n && words <= 16 * stored as usize {
+        stored
+    } else {
+        0
+    })
+}
+
+#[test]
+fn shorter_indexed_tables_must_still_hold_the_upload() {
+    let live = 8192 * 5115;
+    let words = 16 * live as usize;
+    assert_eq!(indexed_prefix(26, 8192, 5115, words), Ok(live));
+    assert_eq!(indexed_prefix(26, 8192, 5115, words + 1), Ok(0));
+    assert_eq!(indexed_prefix(13, 64, 65, 1), Ok(4224));
+    assert_eq!(indexed_prefix(13, 64, 128, 1), Ok(0));
+    for n in [0, 64, 129, u32::MAX] {
+        assert!(indexed_prefix(13, 64, n, 1).is_err());
+    }
 }
 
 impl CudaDevice {
@@ -68,7 +103,7 @@ impl CudaDevice {
             return Err(DeviceError::Shape);
         }
         self.begin_quad(
-            [dims, layout.len() as u32, max_cols],
+            [dims, layout.len() as u32, max_cols, 0],
             layout,
             columns,
             QuadInput::Fields(controls),
@@ -85,7 +120,7 @@ impl CudaDevice {
         if !(12..=26).contains(&dims) {
             return Ok(None);
         }
-        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Fields(tables))
+        self.begin_quad([dims, 1, 0, 0], &[], &[], QuadInput::Fields(tables))
             .map(Some)
     }
 
@@ -96,22 +131,53 @@ impl CudaDevice {
         dims: u32,
         words: &[u32],
     ) -> Result<ResidentQuad<'_>, DeviceError> {
-        if !(12..=26).contains(&dims) || !(4..=(16usize << dims)).contains(&words.len()) {
+        self.cc_quad_indexed_slices(dims, words, &[])
+    }
+
+    /// With a nonempty slice list, the directory still addresses the full
+    /// device image. Only the product words are absent from `words`. All
+    /// host slices are consumed synchronously by the initial upload.
+    pub fn cc_quad_indexed_slices(
+        &self,
+        dims: u32,
+        words: &[u32],
+        products: &[&[i32]],
+    ) -> Result<ResidentQuad<'_>, DeviceError> {
+        if !(12..=26).contains(&dims)
+            || words.len() < 4
+            || words[2] > 8192
+            || (!products.is_empty() && products.len() != words[2] as usize)
+        {
             return Err(DeviceError::Shape);
         }
-        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Indexed(words))
+        let total = products
+            .iter()
+            .try_fold(words.len(), |n, p| n.checked_add(p.len()))
+            .filter(|&n| n <= 16usize << dims)
+            .ok_or(DeviceError::Shape)?;
+        let prefix = indexed_prefix(dims, words[0], words[2], total)?;
+        self.begin_quad(
+            [dims, 1, 0, prefix],
+            &[],
+            &[],
+            QuadInput::Indexed(words, products),
+        )
     }
 
     fn begin_quad(
         &self,
-        shape: [u32; 3],
+        shape: [u32; 4],
         layout: &[[u32; 2]],
         columns: &[&[M31]],
         controls: QuadInput<'_>,
     ) -> Result<ResidentQuad<'_>, DeviceError> {
         let op = match controls {
             QuadInput::Fields(fields) if !fields.is_empty() => QuadOp::Build,
-            QuadInput::Indexed(words) if !words.is_empty() => QuadOp::Expand,
+            QuadInput::Indexed(words, products)
+                if !words.is_empty() && products.iter().all(|p| !p.is_empty()) =>
+            {
+                QuadOp::Expand
+            }
             _ => return Err(DeviceError::Shape),
         };
         let mut s = ResidentQuad {

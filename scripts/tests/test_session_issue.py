@@ -134,6 +134,88 @@ def members(path):
 
 
 class SessionIssue(unittest.TestCase):
+    def test_setup_times_catalog_enrollment_only_for_indexed_replies(self):
+        pin = "ab" * 64
+
+        def run(args, log):
+            if args[1] == "enroll-slice-norms":
+                self.assertEqual(args[4], pin)
+                payload = b"OBNX" + bytes(12)
+                args[2].write_bytes(payload)
+                driver.record(log, dict(kind="llama31_public_slice_catalog", registry_sha512=pin,
+                                        catalog_bytes=len(payload), catalog_sha512=hashlib.sha512(payload).hexdigest()))
+                return 0.125
+            if args[1] != "register":
+                driver.record(log, {"registry_sha512": pin})
+
+        for indexed in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                with patch.object(driver.time, "monotonic_ns", side_effect=[0, 2_000_000_000]):
+                    driver.setup(base, base, ["shard"], run_command=run, indexed=indexed)
+                timing = driver.read(base / "commit-time.json")
+                self.assertEqual(timing, {"seconds": 2, "catalog_seconds": 0.125} if indexed else {"seconds": 2})
+
+    def test_indexed_lanes_read_the_independent_pin_only_after_release(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(driver, "LANES", [(0, 7)]):
+            base = Path(tmp)
+            (base / "enrolled/public").mkdir(parents=True)
+            reg = base / "enrolled/public/registry.bin"
+            reg.write_bytes(b"registry")
+            driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(reg.read_bytes()).hexdigest()})
+            driver.stage_parts(base, 1)
+            pin = "ab" * 64
+            calls = []
+
+            def run(args, log, *, env):
+                calls.append(args[4])
+                self.assertEqual(args[-3:], [base / "norms.bin", pin, "shard"])
+                self.assertEqual((env["OBORO_EARLY_GROUPS"], env["OBORO_TILE_WORKERS"]), ("0", "1"))
+                self.assertEqual((base / "go-000").read_text(), "request")
+                driver.record(log, {})
+
+            args = (base, base, base, [base / "capture"], ["shard"])
+            with self.assertRaises(ValueError):
+                driver.Lanes(*args, run_command=run, windowed=True, indexed_pin=pin)
+            lanes = driver.Lanes(*args, run_command=run, indexed_pin=pin)
+            self.assertEqual(lanes.running, [None])
+            lanes.finish(["request"], 1)
+            self.assertEqual(calls, ["reply-indexed"])
+
+    def test_explicit_indexed_receiver_requires_matching_catalog_success(self):
+        runner = load("oboro_indexed_receiver", "brr/verify-indexed.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "verifier").mkdir()
+            (root / "verifier/registry.bin").write_bytes(b"registry")
+            (root / "verifier/norms.bin").write_bytes(b"norms")
+            for i in range(5):
+                (root / f"proof/{i:02}").mkdir(parents=True)
+            (root / "proof/openings.tar").touch()
+            row = {"request": [5] * 512, "claimed_output": [7] * 512}
+            driver.record(root / "job.json", {
+                "schema": "oboro-indexed-experiment/1", "commitment_id": "aa" * 64, "proof_dir": "/io/proof",
+                "verifier_files": ["/io/verifier/registry.bin", "/io/verifier/norms.bin"], "session": [row] * 5,
+            })
+            request = adapter.request_bytes(row["request"], row["claimed_output"])
+            result = {"request_sha512": hashlib.sha512(request).hexdigest(), "groups": 32, "position_range": [0, 1023],
+                      "results": [{"winner": 7}] * 1023}
+            report = dict(verified=True, reply_complete=True, kind="verified_public_llama31_session", tiles=336,
+                          registry_sha512="aa" * 64, replies=[result] * 5, catalog_sha512="bb" * 64, claims_format="OBIC-v1")
+            with patch.object(runner.runpy, "run_path", return_value=vars(adapter)), \
+                    patch.object(adapter, "unpack_cohort") as unpack, \
+                    patch.object(adapter, "run_native", return_value=(0, json.dumps(report), 1)) as native:
+                self.assertEqual(runner.replay(root, "bb" * 64, "receiver")["verdict"], "accept")
+                self.assertEqual(unpack.call_count, 161)
+                argv = native.call_args.args[2]
+                self.assertEqual((argv[1], argv[-2], argv[-1]), ("reply-indexed-parts", "../verifier/norms.bin", "bb" * 64))
+                with self.assertRaisesRegex(ValueError, "registration"):
+                    runner.replay(root, "cc" * 64, "receiver")
+                native.return_value = (1, "unexpected crash", 1)
+                self.assertEqual(runner.replay(root, "bb" * 64, "receiver")["verdict"], "no_verdict")
+                native.return_value = (1, 'Error: OboroError("OBR-PCS-005")', 1)
+                self.assertEqual(runner.replay(root, "bb" * 64, "receiver")["verdict"], "reject")
+
     def test_a_slow_archive_does_not_hold_up_other_writeback(self):
         with tempfile.TemporaryDirectory() as tmp:
             stage = driver.stage_parts(Path(tmp), 1)
