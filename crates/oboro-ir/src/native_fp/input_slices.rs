@@ -27,6 +27,13 @@ pub struct PlaneNorm {
 }
 
 impl PlaneNorm {
+    // Each plane receives at most K magnitudes. K * 127² < 2^28.
+    fn add_digit(&mut self, v: u8) {
+        self.max = self.max.max(v);
+        self.one += u32::from(v);
+        self.squared += u32::from(v).pow(2);
+    }
+
     /// Compute the registrar's triples from finite row-major BF16 words.
     /// The grid covers the complete tensor, including the other tiles.
     pub fn from_tile(
@@ -41,17 +48,20 @@ impl PlaneNorm {
         {
             return Err(NativeFpError::Shape);
         }
+        let offsets = grid.normal_digit_offsets();
         let mut norms = vec![Self::default(); grid.len()];
         for row in weights.chunks_exact(k) {
             let mut here = [Self::default(); MAX_PLANES];
             for &word in row {
-                for (i, d) in grid.nonzero_digits(word)? {
-                    let v = d.unsigned_abs();
-                    let n = &mut here[i];
-                    n.max = n.max.max(v);
-                    n.one += u32::from(v);
-                    // Both totals fit u32 since K * 127² < 2^28.
-                    n.squared += u32::from(v).pow(2);
+                if let Some((plane, shift)) = offsets[usize::from((word >> 7) & 255)] {
+                    let bits = ((word & 127) | 128) << shift;
+                    let p = usize::from(plane);
+                    here[p].add_digit((bits & 127) as u8);
+                    here[p + 1].add_digit((bits >> 7) as u8);
+                } else {
+                    for (i, d) in grid.nonzero_digits(word)? {
+                        here[i].add_digit(d.unsigned_abs());
+                    }
                 }
             }
             for (top, t) in norms.iter_mut().zip(here) {

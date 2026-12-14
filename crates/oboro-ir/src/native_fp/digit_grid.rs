@@ -103,6 +103,25 @@ impl Bf16DigitGrid {
         self.count == 0
     }
 
+    /// Map each normal BF16 biased exponent to its first radix-128 plane
+    /// and bit shift when both possible destinations exist. For every
+    /// other word, including subnormals, use [`Self::digit_pair`].
+    #[inline]
+    pub fn normal_digit_offsets(self) -> [Option<(u8, u8)>; 256] {
+        let mut offsets = [None; 256];
+        // The smallest grid exponent is -133, so the first entry is at least 1.
+        let first = (self.exponent + 134) as usize;
+        for (shift, entry) in offsets[..255]
+            .iter_mut()
+            .skip(first)
+            .take(7 * (self.len() - 1))
+            .enumerate()
+        {
+            *entry = Some(((shift / 7) as u8, (shift % 7) as u8));
+        }
+        offsets
+    }
+
     fn pair(self, raw: u16) -> Result<DigitPair, NativeFpError> {
         let (significand, biased) = decode(raw)?;
         let magnitude = significand.unsigned_abs() as u32;

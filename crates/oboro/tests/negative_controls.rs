@@ -3021,3 +3021,9 @@ fn nc32_7_indexed_chunks_keep_global_product_offsets_and_local_ranks() {
 fn nc32_8_device_packed_rank_swap_with_same_rounded_outputs_is_rejected() {
     input_slice_opening::indexed::packed_rank_swap();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_9_indexed_frame_hashes_bind_each_lane_and_the_final_context() {
+    input_slice_opening::indexed::ordered_hashes();
+}
