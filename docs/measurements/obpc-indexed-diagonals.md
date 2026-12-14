@@ -327,7 +327,10 @@ retained bytes, frame bytes, contraction time and total
 issuance time. Both times are in microseconds. Subtract the
 contraction from the total for the OBIC packing clock.
 From c4e6553, an eighth column counts device-packed OBIC
-frames in the panel, from zero to eight.
+frames in the panel, from zero to eight. Only the four-frame
+experiment at `401843d` adds a ninth column for successful
+device submissions. Sum it across all eight tiles to reproduce
+the count of 64 in job 2277.
 
 Both orders compare the complete claims and their digests
 with the archive. They also compare every signed indexed
