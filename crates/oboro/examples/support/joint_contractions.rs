@@ -75,7 +75,7 @@ impl PositionSums {
         }
     }
 
-    fn into_owned(self) -> Vec<Vec<i32>> {
+    pub(super) fn into_owned(self) -> Vec<Vec<i32>> {
         if let Self::Joined(rows) = self {
             return rows;
         }

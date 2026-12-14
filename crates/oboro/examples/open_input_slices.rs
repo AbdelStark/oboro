@@ -3,6 +3,10 @@
 //! Pass --indexed on both sides to replay complete products into
 //! RFC 0023 frames. The issuer reports encoding microseconds, raw
 //! product bytes and the component clocks of the indexed opening.
+//! For fresh products, add --diagonals-first or --indexed-first
+//! on the issuer. indexed.txt uses the same columns as grouped.txt.
+//! Indexed retains all products. Contraction includes copying them
+//! into the position vectors consumed by the opening.
 //! Pass --grouped on both sides to replay complete diagonal products
 //! into RFC 0022 claims, then prove and verify both openings. Only
 //! the issuer writes the 32 .obdc frames and grouped.obdo.
@@ -14,7 +18,7 @@
 //! bytes, OBDC bytes, contraction microseconds and total issue microseconds.
 //! The grouped total includes returning the raw sums and hashing the frames.
 //! Audit all raw sums against the complete inputs after the timed call.
-//! The grouped comparison has no slice setup line in diagonals.txt.
+//! Only the slice comparison has a setup line in diagonals.txt.
 //! On the issuer, --diagonals-first or --slices-first in place of --reply
 //! reissues both formats in that order for every panel and both openings.
 //! diagonals.txt records slice_setup_us on the first line. Each subsequent
@@ -48,7 +52,7 @@ use std::time::Instant;
 #[path = "support/slice_comparison.rs"]
 mod comparison;
 #[cfg(feature = "proving")]
-use comparison::{diagonal_panel, grouped_panel, Order};
+use comparison::{claim_panel, diagonal_panel, Order};
 #[path = "support/public_files.rs"]
 mod public_files;
 #[path = "support/sha512_pin.rs"]
@@ -377,7 +381,9 @@ fn issue(
         assert!((1..=8).contains(&width));
         let mut counters = String::new();
         let mut direct = String::new();
-        let issuer = if x.format == Format::Grouped {
+        let mut pack_us = 0;
+        let mut raw = 0;
+        let issuer = if x.format != Format::Slices {
             None
         } else {
             let start = Instant::now();
@@ -447,22 +453,10 @@ fn issue(
             let measure_alternative = || {
                 let Some(issuer) = &issuer else {
                     let start = Instant::now();
-                    let result = grouped_panel(&backend, a, tile, &src.packed, &inputs, &limits)?;
+                    let result =
+                        claim_panel(&backend, a, tile, &src.packed, &inputs, &limits, x.format)?;
                     let us = start.elapsed().as_micros();
-                    let (positions, raw_bytes) = result.audit(a, panel, &limits)?;
-                    writeln!(
-                        counters,
-                        "{} {positions} {raw_bytes} {} {} {} {us}",
-                        i * width,
-                        result
-                            .frames
-                            .iter()
-                            .map(|(_, r)| r.coefficient_bytes())
-                            .sum::<usize>(),
-                        result.frames.iter().map(|(f, _)| f.len()).sum::<usize>(),
-                        result.contraction_us,
-                    )?;
-                    return Ok(Some(result.frames));
+                    return Ok(Some((result, us)));
                 };
                 let m = meter::Meter(&backend, Default::default());
                 let start = Instant::now();
@@ -501,22 +495,44 @@ fn issue(
                 )?;
                 Ok(None)
             };
-            let (_, grouped) = order.run(measure_diagonal, measure_alternative)?;
-            if let Some(frames) = grouped {
-                for (j, (g, (frame, cells))) in panel.iter_mut().zip(frames).enumerate() {
-                    fs::write(x.dir.join(format!("{:02}.obdc", i * width + j)), &frame)?;
+            let (_, alternative) = order.run(measure_diagonal, measure_alternative)?;
+            if let Some((mut result, us)) = alternative {
+                let (positions, raw_bytes) = result.audit(a, panel, &limits)?;
+                let saved = if x.format == Format::Indexed {
+                    pack_us += us - result.contraction_us;
+                    raw += raw_bytes;
+                    raw_bytes
+                } else {
+                    result.retained.iter().map(|r| r.coefficient_bytes()).sum()
+                };
+                writeln!(
+                    counters,
+                    "{} {positions} {raw_bytes} {saved} {} {} {us}",
+                    i * width,
+                    result.frames.iter().map(Vec::len).sum::<usize>(),
+                    result.contraction_us,
+                )?;
+                for (j, (g, frame)) in panel.iter_mut().zip(result.frames.drain(..)).enumerate() {
+                    fs::write(x.dir.join(x.format.file(i * width + j)), &frame)?;
                     g.alternative = frame;
-                    retained.push(cells);
+                }
+                if x.format == Format::Indexed {
+                    indexed.extend(result.into_indexed());
+                } else {
+                    retained.extend(result.retained);
                 }
             }
         }
         if order != Order::ReplayDiagonals {
             fs::write(x.dir.join("diagonals.txt"), direct)?;
         }
-        let file = if x.format == Format::Grouped {
-            "grouped.txt"
-        } else {
-            "products.txt"
+        let file = match x.format {
+            Format::Grouped => "grouped.txt",
+            Format::Indexed => {
+                println!("indexed {pack_us} {raw}");
+                "indexed.txt"
+            }
+            Format::Slices => "products.txt",
         };
         fs::write(x.dir.join(file), counters)?;
     }
@@ -756,16 +772,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let argv = &argv[usize::from(format != Format::Slices)..];
     #[cfg(feature = "proving")]
-    let first = if format == Format::Grouped {
-        "--grouped-first"
-    } else {
-        "--slices-first"
+    let first = match format {
+        Format::Grouped => "--grouped-first",
+        Format::Indexed => "--indexed-first",
+        Format::Slices => "--slices-first",
     };
     let (claims, args) = match argv.split_first() {
         #[cfg(feature = "proving")]
-        Some((flag, rest))
-            if format != Format::Indexed && (flag == "--diagonals-first" || flag == first) =>
-        {
+        Some((flag, rest)) if flag == "--diagonals-first" || flag == first => {
             order = if flag == "--diagonals-first" {
                 Order::DiagonalsFirst
             } else {
