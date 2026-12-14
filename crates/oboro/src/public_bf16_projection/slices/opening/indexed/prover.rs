@@ -17,6 +17,7 @@ impl RegisteredTile<'_> {
         let a = self.anchor;
         // First fold rows with a common mask. The degree-28 convolution
         // then runs once per schedule, independently of the tile height.
+        let started = profile::start();
         let mut totals = BTreeMap::new();
         let mut rows = Vec::new();
         let (batch, _) =
@@ -55,6 +56,7 @@ impl RegisteredTile<'_> {
                 }
             }
         }
+        profile::add(profile::ROW_FOLD, started);
         source.open(
             a,
             backend,
@@ -99,6 +101,7 @@ impl Batch<'_> {
                 right[index] = F::scale_dot_m31(&z[..d], &digits[..d]);
             }
         }
+        let started = profile::start();
         for _ in 0..self.rounds {
             let pair = F::quad_round_interleaved_sum(&left, &right);
             message.extend(pair);
@@ -108,6 +111,7 @@ impl Batch<'_> {
                 t.truncate(t.len() / 2);
             }
         }
+        profile::add(profile::ROUNDING_PROOF, started);
         let terminal = right[0];
         message.push(terminal);
         drop((left, right));

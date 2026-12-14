@@ -1,5 +1,8 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
+//! Pass --indexed on both sides to replay complete products into
+//! RFC 0023 frames. The issuer reports encoding microseconds, raw
+//! product bytes and the component clocks of the indexed opening.
 //! Pass --grouped on both sides to replay complete diagonal products
 //! into RFC 0022 claims, then prove and verify both openings. Only
 //! the issuer writes the 32 .obdc frames and grouped.obdo.
@@ -66,13 +69,30 @@ fn decode(bytes: &[u8]) -> Vec<u16> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Slices,
+    Grouped,
+    Indexed,
+}
+
+impl Format {
+    fn file(self, i: usize) -> String {
+        match self {
+            Self::Grouped => format!("{i:02}.obdc"),
+            Self::Indexed => format!("{i:02}.obic"),
+            Self::Slices => format!("{i:02}.obpx"),
+        }
+    }
+}
+
 struct Fixture {
     anchor: Bf16ProjectionAnchor,
     slot: usize,
     offset: usize,
     dir: PathBuf,
     groups: Vec<Group>,
-    grouped: bool,
+    format: Format,
 }
 
 struct Group {
@@ -89,7 +109,7 @@ impl Fixture {
         offset: usize,
         dir: PathBuf,
         claims: Option<&Path>,
-        grouped: bool,
+        format: Format,
     ) -> Self {
         let mut at = 0;
         let anchor = registry
@@ -139,14 +159,14 @@ impl Fixture {
                     binding.extend((i as u32).to_le_bytes());
                     (
                         root.join(format!("{i:02}.obpr")),
-                        root.join(format!("{i:02}.obpx")),
+                        root.join(format.file(i)),
                         sha512(&binding),
                     )
                 };
                 Group {
                     activations,
                     original: fs::read(original).unwrap(),
-                    alternative: if grouped {
+                    alternative: if format != Format::Slices {
                         #[cfg(feature = "proving")]
                         {
                             Vec::new()
@@ -154,7 +174,7 @@ impl Fixture {
                         #[cfg(not(feature = "proving"))]
                         {
                             public_files::read_bounded(
-                                &dir.join(format!("{i:02}.obdc")),
+                                &dir.join(format.file(i)),
                                 WireLimits::default().max_obp_bytes,
                             )
                             .unwrap()
@@ -172,15 +192,15 @@ impl Fixture {
             offset,
             dir,
             groups,
-            grouped,
+            format,
         }
     }
 
     fn opening_name(&self) -> &'static str {
-        if self.grouped {
-            "grouped.obdo"
-        } else {
-            "sliced.obxo"
+        match self.format {
+            Format::Indexed => "indexed.obio",
+            Format::Grouped => "grouped.obdo",
+            Format::Slices => "sliced.obxo",
         }
     }
 
@@ -320,19 +340,33 @@ fn issue(
     // The shorter oracle corpus may use a different schedule.
     let mut digests = Vec::new();
     let mut retained = Vec::new();
-    if x.grouped && order == Order::ReplayDiagonals {
+    let mut indexed = Vec::new();
+    if x.format != Format::Slices && order == Order::ReplayDiagonals {
         let mut pack_us = 0;
         for (i, g) in x.groups.iter_mut().enumerate() {
             let full = a.read_cohort_claims(&g.activations, &g.original, &limits)?;
             let start = Instant::now();
-            let (frame, cells) = tile.retain_grouped_claims(&g.activations, &full, &limits)?;
-            g.alternative = frame;
-            retained.push(cells);
+            if x.format == Format::Indexed {
+                g.alternative = tile.indexed_claims(&g.activations, &full, &limits)?;
+                indexed.extend(full);
+            } else {
+                let (frame, cells) = tile.retain_grouped_claims(&g.activations, &full, &limits)?;
+                g.alternative = frame;
+                retained.push(cells);
+            }
             pack_us += start.elapsed().as_micros();
-            fs::write(x.dir.join(format!("{i:02}.obdc")), &g.alternative)?;
+            fs::write(x.dir.join(x.format.file(i)), &g.alternative)?;
         }
-        let saved: usize = retained.iter().map(|g| g.coefficient_bytes()).sum();
-        println!("grouped {pack_us} {saved}");
+        if x.format == Format::Indexed {
+            let raw: usize = indexed
+                .iter()
+                .map(|v| std::mem::size_of_val(v.as_slice()))
+                .sum();
+            println!("indexed {pack_us} {raw}");
+        } else {
+            let saved: usize = retained.iter().map(|g| g.coefficient_bytes()).sum();
+            println!("grouped {pack_us} {saved}");
+        }
     } else if x.groups.len() == 32 {
         use oboro::ir::native_fp::Bf16ProjectionContractions;
         use oboro::public_bf16_projection::slices::CohortInputs;
@@ -343,7 +377,7 @@ fn issue(
         assert!((1..=8).contains(&width));
         let mut counters = String::new();
         let mut direct = String::new();
-        let issuer = if x.grouped {
+        let issuer = if x.format == Format::Grouped {
             None
         } else {
             let start = Instant::now();
@@ -479,7 +513,7 @@ fn issue(
         if order != Order::ReplayDiagonals {
             fs::write(x.dir.join("diagonals.txt"), direct)?;
         }
-        let file = if x.grouped {
+        let file = if x.format == Format::Grouped {
             "grouped.txt"
         } else {
             "products.txt"
@@ -525,12 +559,35 @@ fn issue(
         || {
             let slice_salts = fresh()?;
             let start = Instant::now();
-            if x.grouped {
-                use oboro::public_bf16_projection::slices::TileSource;
+            if x.format != Format::Slices {
+                use oboro::public_bf16_projection::{profile, slices::TileSource};
                 #[cfg(feature = "cuda")]
                 let source = TileSource::Streamed(&src);
                 #[cfg(not(feature = "cuda"))]
                 let source = TileSource::Materialized(&src);
+                if x.format == Format::Indexed {
+                    let before = profile::snapshot_us();
+                    let proof = tile.prove_indexed_opening(
+                        &[&groups],
+                        &indexed,
+                        &backend,
+                        source,
+                        slice_salts,
+                        &limits,
+                    )?;
+                    let elapsed = start.elapsed().as_micros();
+                    let after = profile::snapshot_us();
+                    for i in [
+                        profile::ROW_FOLD,
+                        profile::ROUNDING_PROOF,
+                        profile::ACTIVATION_FOLD,
+                        profile::WEIGHT_GEMV,
+                        profile::LIGERITO,
+                    ] {
+                        println!("component {} {}", after[i].0, after[i].1 - before[i].1);
+                    }
+                    return Ok((proof, elapsed));
+                }
                 let proof = tile.prove_retained_grouped_opening(
                     &[&groups],
                     retained,
@@ -572,10 +629,10 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
     let a = &x.anchor;
     let old = public_files::read_bounded(&x.dir.join("original.obpo"), limits.max_obp_bytes)?;
     let new = public_files::read_bounded(&x.dir.join(x.opening_name()), limits.max_obp_bytes)?;
-    let verify_opening = if x.grouped {
-        RegisteredTile::verify_grouped_opening
-    } else {
-        RegisteredTile::verify_opening
+    let verify_opening = match x.format {
+        Format::Indexed => RegisteredTile::verify_indexed_opening,
+        Format::Grouped => RegisteredTile::verify_grouped_opening,
+        Format::Slices => RegisteredTile::verify_opening,
     };
     let start = Instant::now();
     let alternative = x.cohorts(tile);
@@ -639,6 +696,30 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
     moved[0].context.output_row_offset ^= 1;
     assert!(verify_opening(tile, &[&moved], &new, &limits).is_err());
     let mut rejected = 8;
+    if x.format == Format::Indexed {
+        let positions: usize = alternative.iter().map(|g| g.activations.len()).sum();
+        let rounds = a.rows.next_power_of_two().ilog2() + positions.next_power_of_two().ilog2();
+        let terminal = 29 + 2 * rounds as usize;
+        // OBIO version, middle coefficient, first round, terminal and nested PCS.
+        for at in [
+            4,
+            16 + 64 * 14,
+            16 + 64 * 29,
+            16 + 64 * terminal,
+            16 + 64 * (terminal + 1),
+        ] {
+            let mut bad = new.clone();
+            bad[at] ^= 1;
+            reject(&bad);
+            rejected += 1;
+        }
+        let mut changed = x.cohorts(tile);
+        let mut ranks = changed[0].frame.to_vec();
+        ranks[16] ^= 1;
+        changed[0].frame = &ranks;
+        assert!(verify_opening(tile, &[&changed], &new, &limits).is_err());
+        rejected += 1;
+    }
     if alternative.len() > 1 {
         assert_eq!(alternative.len(), 32);
         assert_eq!(alternative[31].activations.len(), 31);
@@ -668,17 +749,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(feature = "proving")]
     let mut order = Order::ReplayDiagonals;
-    let grouped = argv.first().is_some_and(|flag| flag == "--grouped");
-    let argv = &argv[usize::from(grouped)..];
+    let format = match argv.first().map(String::as_str) {
+        Some("--grouped") => Format::Grouped,
+        Some("--indexed") => Format::Indexed,
+        _ => Format::Slices,
+    };
+    let argv = &argv[usize::from(format != Format::Slices)..];
     #[cfg(feature = "proving")]
-    let first = if grouped {
+    let first = if format == Format::Grouped {
         "--grouped-first"
     } else {
         "--slices-first"
     };
     let (claims, args) = match argv.split_first() {
         #[cfg(feature = "proving")]
-        Some((flag, rest)) if flag == "--diagonals-first" || flag == first => {
+        Some((flag, rest))
+            if format != Format::Indexed && (flag == "--diagonals-first" || flag == first) =>
+        {
             order = if flag == "--diagonals-first" {
                 Order::DiagonalsFirst
             } else {
@@ -686,7 +773,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             (None, rest)
         }
-        _ if grouped => (None, argv),
+        _ if format != Format::Slices => (None, argv),
         Some((flag, rest)) if flag == "--selected" => {
             (Some(Path::new("diagonal-scope/selected")), rest)
         }
@@ -719,7 +806,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         offset as usize,
         PathBuf::from(&args[6]),
         claims,
-        grouped,
+        format,
     );
     #[cfg(feature = "proving")]
     issue(x, tile, Path::new(&args[7]), order)?;
