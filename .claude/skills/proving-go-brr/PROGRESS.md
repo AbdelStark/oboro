@@ -3794,3 +3794,34 @@ opening time. Check dense parity and errors on mock and native
 backends. Compare with d89bafc on the same H100, rerun the
 independent verifier and match all frame and output hashes.
 Leave table construction on the host for this comparison.
+
+### 2026-12-14 · Build the two indexed tables in device memory
+
+A fresh phase profile on H100 job 2200 at 22b4adb puts the
+eight indexed openings at 15.649 s. The two device runs
+averaged 7.347 s outside the named clocks, 5.819 s for the
+row fold and 0.667 s for the quadratic rounds. Removing
+all three would leave 1.815 s. Removing the first and the
+rounds alone would leave 7.634 s. The complete opening takes
+2.061 s. These conditional ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The earlier five-reply profile still applies to the unchanged
+session. No tile improvement alone can raise its CO-9 score.
+
+Replace the host expansion into two dense extension tables
+with one upload of signed diagonals, local ranks, scaled masks
+and public factors. Use the existing alternate buffer to stage
+the upload. Compute the same two tables at their final addresses
+and keep the exact host transcript and checked release. If a
+shape cannot fit, use the existing dense path before starting
+the session. Any device failure must still stop issuance.
+
+Time from the start of construction through the checked terminal,
+alongside the existing clocks. Keep the primary comparison on
+the entire opening. Predict at least 75% less time in the
+combined residual and round clocks, including all preparation,
+and at least 35% less indexed opening time. Compare 22b4adb
+and the candidate in A B B A order on one H100. Check all
+rounds against the CPU on irregular inputs, padding and both
+signs. Verify every new opening and retain the same claim and
+output hashes. Keep packing and contractions out of this change.
