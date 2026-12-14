@@ -866,7 +866,7 @@ pub(crate) fn ordered_hashes() {
         ]
     );
 
-    for i in [0, 3, 4, 15, 16] {
+    for i in [0, 1, 2, 3, 4, 15, 16] {
         let mut bad = frames[i].clone();
         let start = bad.len() - body.len();
         bad[start..].copy_from_slice(&mixed(0)[16..]);
