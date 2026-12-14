@@ -3675,7 +3675,7 @@ and PCS calls took 3.995 s together.
 
 The wire prediction held but a direct replacement would add
 work to both the issuer and the receiver. Keep RFC 0023 on
-the public tile diagnostic. Even a free sumcheck leaves
-23.082 s of opening work in this replay. A practical path
+the public tile diagnostic. Removing the quadratic rounds
+alone leaves 23.082 s of opening work in this replay. A practical path
 must also avoid per-output extension products on the host.
 Full-session impact remains unverified.
