@@ -1219,3 +1219,15 @@ A full session reads distinct products at those positions.
 The 39.31% improvement at this shape belongs to the whole
 clock through release. It cannot be extrapolated to all tile
 sizes or attributed entirely to transfer bandwidth.
+
+### 2026-12-14 · A faster synthetic upload can slow a session
+
+Direct upload won on the two repeated product buffers in
+job 2272 and lost on fresh five-reply sessions in job 2279.
+CUDA expansion uses two transfers per position. Applying it
+to all 336 tiles of 5,115 positions gives 3,437,280 calls before
+challenges. This is a count from the upload loop under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The coordinator spent less CPU time in the quadratic phase
+while the whole prove consumed more CPU time. The coordinator
+counters omit helper threads.

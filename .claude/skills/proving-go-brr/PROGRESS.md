@@ -4568,3 +4568,23 @@ Peak RSS covers the Linux process. The build clock ends
 at launch return and sampling. Only the longer clock includes
 terminal download and confirmed release. The probe alone
 establishes no benefit for a verified inference.
+
+### 2026-12-14 · Borrowed products on the full workload
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | CPU-s per reply |
+| --- | --- | ---: | ---: | ---: |
+| B · packed products | 0257e98 | 70.066 | 311.885 | 468.64 |
+| C · borrowed products | 5abdc6e | 71.724 | 312.190 | 488.33 |
+
+C was 2.37% slower at four lanes. Both orders agree.
+The reduction in temporary storage from job 2272 still
+matters for larger tiles, but direct upload is a time
+tradeoff. The median sum of quadratic proof times across
+workers rose 28.27 s. That increase exceeded the 8.29 s
+change on the shared prove clock because workers overlap.
+
+Keep the memory reduction for the experimental indexed
+issuer. The default complete issuer stays unchanged.
+The next transfer test should cap staging space and send
+multiple positions per call. Check the same claim bytes
+and both verification passes again.

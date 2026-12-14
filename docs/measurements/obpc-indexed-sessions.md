@@ -135,6 +135,14 @@ sums cannot be added to proof time. At 5,115 positions, C requests
 This count follows from the upload loop. A bounded staging
 buffer could reduce the call count while limiting host space.
 
+The [isolated upload test](obpc-indexed-upload-h100-2272.json)
+used just two distinct arrays for all 5,115 positions. In
+that test C reduced median peak process RSS from 1,715.1
+to 276.6 MiB and took 39.31% less time through release.
+Fresh sessions have different product buffers and concurrent
+workers. Choose direct upload for its smaller temporary
+allocation. The four-lane session took longer.
+
 Each run matched all 5,115 position records and 2,560 output
 decisions. The same 51,139,964,587 claim bytes passed both
 reads. The verifier accepted all 2,016 fresh openings
