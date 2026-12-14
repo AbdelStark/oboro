@@ -893,24 +893,25 @@ int main(void) {
     // then exceed it. In both cases only 8 + 16 bytes should return.
     uint32_t raw[4] = {0}, plan[36] = {0};
     uint8_t claims[48];
-    for (unsigned trial = 0; trial < 7; ++trial) {
+    for (unsigned trial = 0; trial < 9; ++trial) {
         size_t start = mock_get_d2h_bytes();
+        int directory_only = trial >= 2 && trial <= 4;
         plan[0] = trial == 2 || trial == 3 ? 0 : 6;
-        plan[18] = trial == 3 ? UINT32_MAX : 10;
-        size_t input = trial == 1 || trial == 6 ? 12 : 16;
-        int failure = trial >= 4 ? (int)trial - 4 : -1;
+        plan[18] = trial == 3 || trial == 4 ? UINT32_MAX : 10;
+        size_t input = trial == 1 || trial == 8 ? 12 : 16;
+        int failure = trial >= 6 ? (int)trial - 6 : -1;
         mock_set_failures(-1, -1, -1, failure, -1, 0);
         memset(claims, 0xcc, sizeof(claims));
         int status = oboro_hopper_run(handle, 32 /*INDEXED_CLAIMS*/, raw, input, plan, sizeof(plan),
                                       claims, sizeof(claims), 1, 2, 24, 0, NULL, 0, 0,
                                       &call_ticket, test_account);
-        assert((status == 0) == (trial < 3));
+        assert((status == 0) == (trial < 6));
         assert(mock_live_alloc_dirty_bytes() == 0);
-        if (trial < 3) {
-            assert(mock_get_d2h_bytes() - start == (trial == 2 ? 8u : 24u));
+        if (trial < 6) {
+            assert(mock_get_d2h_bytes() - start == (directory_only ? 8u : 24u));
             assert(!memcmp(claims + 40, plan, 4) && !memcmp(claims + 44, plan + 18, 4));
             for (unsigned i = 0; i < 40; ++i)
-                assert(claims[i] == (trial == 2 || i >= 16 ? 0xcc : i < 6 ? 0x11 : 0x22));
+                assert(claims[i] == (directory_only || i >= 16 ? 0xcc : i < 6 ? 0x11 : 0x22));
         }
     }
     mock_set_failures(-1, -1, -1, -1, -1, 0);

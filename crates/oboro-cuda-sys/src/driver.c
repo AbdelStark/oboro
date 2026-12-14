@@ -1034,14 +1034,12 @@ static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr 
     size_t dir = count * sizeof(uint32_t), total = 0;
     CUresult rc = s->d2h(lengths, slots, dir);
     if (rc != CUDA_SUCCESS) return rc;
-    int retry = 0;
+    // Rust checks the whole directory. A rejected row is not a driver failure.
+    memcpy(out + (size_t)count * (pitch - 4), lengths, dir);
     for (unsigned i = 0; i < count; ++i) {
-        if (lengths[i] > pitch - 4) return CUDA_ERROR_INVALID_VALUE;
-        retry |= lengths[i] == 0;
+        if (!lengths[i] || lengths[i] > pitch - 4) return CUDA_SUCCESS;
         total += lengths[i];
     }
-    memcpy(out + (size_t)count * (pitch - 4), lengths, dir);
-    if (retry) return CUDA_SUCCESS;
     if (total <= capacity) return s->d2h(out, packed, total);
     // A tiny raw matrix can be smaller than its valid masks and rank stream.
     for (unsigned i = 0; i < count; ++i) {
