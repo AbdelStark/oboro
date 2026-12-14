@@ -4574,3 +4574,17 @@ the worker loop if both disappear. This estimate uses
 Preserve every raw entry, the independent claim dot and both
 transcript passes. Check a late extreme in a noncontiguous
 rank and the original fixed-salt opening.
+
+| Ordered raw fold, CPU | Raw rank staging | Median row fold | Indexed opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 9450d4c58 | 1,139,546,112 B | 755.962 ms | 11.308 s | 1.542 s |
+| 4d283c2b6 | 0 B | 748.920 ms | 11.428 s | 1.553 s |
+
+The [M4 Max comparison](../../../docs/measurements/obpc-indexed-row-fold-cpu.json)
+met the copy target but missed 4%. The fold fell 0.93%.
+Indexed opening rose 1.05% and verification rose 0.75%.
+All 1,024 OBIC frames matched, all 64 openings verified and all
+512 mutations failed. The new maximum still needs a pass
+over the selected rows. Removing the temporary rows saved
+less elapsed time than their share in the profile suggested.
+These figures are CPU diagnostics.

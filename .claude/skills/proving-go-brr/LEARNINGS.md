@@ -1187,3 +1187,18 @@ In this device test, building, packing and submitting the
 tables took most of the time. The first clock ends before
 a completion barrier. Use the complete terminal and release
 clock when comparing variants.
+
+### 2026-12-14 · Borrowing rows still requires a bound
+
+The selected-row dot is valid for any i32. Even for
+−2³¹, two terms of magnitude at most (2³¹ − 2) · 2³¹ fit
+in i64. Reuse its unsigned maximum for the raw integer
+bound before adding the result to the polynomial. Borrowing
+removes one copy and one scan. The remaining maximum and
+dot both read the selected rows in rank order.
+
+For separate source snapshots, isolate the Cargo targets
+as well. An archived timing probe and its original checkout
+can have the same relative paths and package versions.
+A binary comparison caught a reused probe before the trials.
+Both measured revisions used fresh targets.
