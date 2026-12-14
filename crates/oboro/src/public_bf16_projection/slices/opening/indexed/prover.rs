@@ -29,13 +29,13 @@ impl RegisteredTile<'_> {
         let (batch, _, partials) = self.indexed_batch(
             replies,
             &limits,
-            |fold: &mut RowFold, p, lambda, s, members, weights| {
+            |fold: &mut RowFold, p, lambda, s, members, limbs| {
                 let d = s.width();
                 let full = products
                     .get(p)
                     .filter(|v| v.len() == a.rows * d)
                     .ok_or_else(|| invalid("wrong indexed product shape"))?;
-                let (folded, largest) = joint::fold_selected_rows(weights, full, members, d);
+                let (folded, largest) = joint::fold_selected_rows(limbs, full, members, d);
                 if largest as usize > 2 * a.k * 127 * 127 {
                     return Err(invalid("indexed product exceeds integer bound"));
                 }
