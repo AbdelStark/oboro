@@ -127,6 +127,42 @@ catalog bytes against the independent enrollment before
 running the two issuers. The JSON includes separate host
 diagnostics and their sampling rules.
 
+## Hashing frames in parallel
+
+[Job 2218](obpc-indexed-binding-h100-2218.json) reduced
+indexed verification by **31.28%** on the eight tiles.
+Issuance and opening together fell by **8.07%**. Each
+number compares the median of two runs per build.
+
+| Seconds for eight tiles | Serial 6bcdcef | Parallel 7ba86c3 |
+| --- | ---: | ---: |
+| Indexed issue | 2.505 | 2.602 |
+| Indexed binding and row folds, part of opening | 1.924 | 1.269 |
+| Indexed issue plus opening | 7.193 | 6.613 |
+| Indexed verification | 2.013 | 1.383 |
+| Complete issue plus opening | 3.508 | 3.469 |
+
+With complete diagonals first, the indexed issuer and
+opening saved 8.42%. With indexed first they saved 7.73%.
+The complete path moved in opposite directions between
+orders. The indexed prover still took 1.91× as long as
+complete diagonals, including an increase in OBIC packing
+time from 1.082 to 1.175 s.
+
+The parallel build uses up to four CPU workers. Each can
+hash four independent frames at once, with separate padding
+and lengths. Only the caller absorbs the digests. Both
+builds hash the frames again on the second read.
+[NC32.9](../../crates/oboro/tests/support/input_slice_opening/wire/indexed.rs)
+checks the exact proof from the serial version under fixed
+test salts. Every hardware opening used fresh salts.
+
+Use the job 2211 procedure below at 6bcdcef and 7ba86c3.
+Keep `parallel-reply` and `simd-sha512` on in both builds.
+The receiver on the GPU host used its own build and always
+verified complete diagonals first. A verifier-only ARM
+process replayed each pair with the opposite revision.
+
 ## Reproduce the comparison
 
 Use the [public inputs and independent enrollment](obpc-input-slices.md#run-the-current-comparison).

@@ -127,8 +127,9 @@ impl RegisteredTile<'_> {
             let mut positions = Vec::new();
             let mut outputs = Vec::with_capacity(chunk.len());
             let cap = cap(limits);
-            for (base, b) in chunk {
-                if sha512(b.cohort.frame) != b.digest {
+            let digests = frame_digests(chunk, |(_, b)| b.cohort.frame);
+            for ((base, b), digest) in chunk.iter().zip(digests) {
+                if digest != b.digest {
                     return Err(invalid("indexed claims changed after absorption"));
                 }
                 let mut r = open_frame(b.cohort.frame, CLAIMS, VERSION, cap)?;
