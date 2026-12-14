@@ -4663,3 +4663,78 @@ submissions with unchanged frame boundaries.
 All 32 public pairs verified on both CPU hosts. Each host
 rejected 512 mutations. All 1,024 indexed frames matched
 the reference. This comparison earns no milestone credit.
+
+### 2026-12-14 · Pack four indexed frames per device submission
+
+On the first indexed session of job 2252, the four issuer
+lanes spent 263.56 worker-seconds encoding 53,760 frames.
+With perfect balance, removing that work would save at most
+65.89 of 357.14 s (1.23×) at fixed clocks elsewhere.
+The same comparison assigns the row fold a 1.37× ceiling,
+but neither attempt to remove its scratch copies saved 1%
+of the local fold. Test the lane count separately after
+measuring the smaller quadratic tables.
+
+Each 32-position submission gives the device at most 32
+blocks to pack. Try four frames together, up to 128 blocks.
+Keep each frame's independent shape, byte budget, order and
+transcript. Fall back to the original submissions on unsupported
+panels. At maximum dimensions this raises temporary device
+payload from 32,528,640 to 130,114,560 bytes per call.
+No change to the statement, cohort sizes, opening or verifier.
+
+Relative to e93a3bb predict 64 instead of 256 submissions
+on the eight archived traces and at least 15% lower median
+packing time. Include transfers, retries, gathering and frame
+assembly. Require all bytes unchanged, full replay, controls
+for misreported boundaries and tests at the launch cap.
+These ceilings and predictions are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Packing adjacent cohorts on the H100
+
+| Build | Packing (s) | Indexed pair (s) | Indexed verify (s) | Complete pair (s) | Complete verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| e93a3bb | 0.887 | 6.042 | 1.379 | 3.392 | 3.330 |
+| 401843d | 1.006 | 6.131 | 1.372 | 3.377 | 3.327 |
+
+[Job 2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json) ran the two builds in A B B A order on one H100.
+Each clock is a median of two totals over eight request 00
+tiles. Each pair includes a fresh GPU contraction, packing
+and the registered opening. It excludes generation and
+publication. Packing time rose 13.43%. Indexed pair time
+rose 1.47%. The two comparisons with the same protocol order
+gave +1.22% and +1.73% for the indexed pair.
+
+Batching reduced successful submissions from 256 to 64,
+but packing took 13.43% longer. The prediction was 15%
+less time. In the two orders packing rose 10.15% and
+16.61%. Both indexed pair comparisons also regressed.
+Keep e93a3bb and exclude the four-frame code from main.
+
+All 32 public pairs verified on both CPU hosts. Each host
+rejected 512 mutations. All 1,024 indexed frames matched
+the reference. This comparison earns no milestone credit.
+
+#### Re-rank after three issuer changes
+
+Recompute from the four one-frame trials in jobs 2276
+and 2277 that used e93a3bb. Compare only the matching
+build and workload. Use the medians to bound each phase
+before measuring concurrent full sessions.
+
+| Component | Median seconds | Speedup if removed |
+| --- | ---: | ---: |
+| Row fold | 1.262 | 1.26× |
+| Registered weight proof | 1.238 | 1.26× |
+| Raw contraction and return | 1.231 | 1.26× |
+| Packing | 0.887 | 1.17× |
+| Quadratic argument | 0.722 | 1.14× |
+
+Use 6.051 s as the indexed pair denominator. Each ceiling
+holds other work fixed and uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even deleting packing leaves 5.16 s against 3.36 s for the
+complete pair. Test concurrency first. Then price removing
+a full pass over the products before tuning a single codec
+kernel. None of these tile results predicts a session time.

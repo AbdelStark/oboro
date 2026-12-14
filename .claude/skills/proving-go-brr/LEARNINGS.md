@@ -1222,3 +1222,14 @@ small-row fallback. This count excludes device reads and
 writes, raw product transfer and PCIe overhead. Packing
 saved 118 ms while the entire pair saved only 4 ms.
 See [Job 2276](../../../docs/measurements/obpc-indexed-download-h100-2276.json) for the paired observations.
+
+### 2026-12-14 · Packing adjacent cohorts on the H100
+
+Submitting 128 positions at once increased the largest
+temporary device payload from 32,528,640 to 130,114,560
+bytes. One success still issued two kernels. The reduction
+in successful submissions alone did not predict time.
+The 32-position build packed these frames in 887 ms and
+the 128-position build took 1,006 ms. No transfer or
+kernel counter isolates the cause.
+See [Job 2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json) for the paired observations.
