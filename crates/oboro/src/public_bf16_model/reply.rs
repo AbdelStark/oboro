@@ -292,7 +292,7 @@ impl ModelRegistry {
     fn session_bound(
         &self,
         requests: &[&ReplyRequest],
-        tile_error: fn(&Bf16ProjectionAnchor, usize) -> Result<f64, OboroError>,
+        tile_error: impl Fn(&Bf16ProjectionAnchor, usize) -> Result<f64, OboroError>,
     ) -> Result<f64, OboroError> {
         if !(1..=MAX_SESSION_REPLIES).contains(&requests.len()) {
             return Err(invalid("unsupported session reply count"));
@@ -364,7 +364,9 @@ impl ModelRegistry {
             return Err(invalid("incomplete reply embedding set or batch limit"));
         }
         let bits = if indexed.is_some() {
-            self.session_bound(&requests, Bf16ProjectionAnchor::indexed_interactive_error)?
+            self.session_bound(&requests, |tile, count| {
+                tile.indexed_interactive_error(count, limits)
+            })?
         } else {
             self.session_interactive_bits(&requests)?
         };

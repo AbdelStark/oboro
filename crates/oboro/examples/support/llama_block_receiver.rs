@@ -419,12 +419,18 @@ pub(super) fn reply(args: &[String], command: &str) -> Result<()> {
     // Joining the working directory preserves symlinks for the existing file checks.
     let directory = std::path::absolute(directory)?;
     let run = directory.as_path();
-    let pins: Vec<_> = request_pins.split(',').collect();
+    let max = oboro::public_bf16_projection::MAX_SESSION_REPLIES;
+    let pins: Vec<_> = request_pins.split(',').take(max + 1).collect();
+    if pins.len() > max {
+        return Err("unsupported session reply count".into());
+    }
     let (meta, parts, catalog) = match (command, extra) {
         ("reply", []) if pins.len() == 1 => (run.join("00/public"), None, None),
         ("reply-parts", [proof]) => (run.to_owned(), Some(std::path::absolute(proof)?), None),
         ("reply-indexed-parts", [proof, path, pin]) => {
-            let bytes = read_bounded(&std::path::absolute(path)?, 32 << 20)?;
+            let limits = WireLimits::default();
+            let cap = limits.max_obm_bytes.min(limits.max_obp_bytes).min(32 << 20);
+            let bytes = read_bounded(&std::path::absolute(path)?, cap)?;
             (
                 run.to_owned(),
                 Some(std::path::absolute(proof)?),

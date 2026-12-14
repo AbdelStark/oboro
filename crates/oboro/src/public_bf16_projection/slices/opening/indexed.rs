@@ -78,18 +78,31 @@ struct Product {
 }
 
 impl Bf16ProjectionAnchor {
-    fn indexed_parameters(&self, count: usize) -> Result<(u32, u32), OboroError> {
+    fn indexed_parameters(
+        &self,
+        count: usize,
+        limits: &WireLimits,
+    ) -> Result<(u32, u32), OboroError> {
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS).contains(&count) {
             return Err(invalid("invalid indexed position count"));
         }
         let bits = self.row_bits()?;
         let rounds = bits + count.next_power_of_two().ilog2();
+        if rounds > u32::from(limits.max_sumcheck_rounds) {
+            return Err(invalid("indexed sumcheck exceeds round cap"));
+        }
         let degree = bits + 2 + 2 * MIDDLE as u32 + 2 * rounds;
         Ok((rounds, degree))
     }
 
-    pub(crate) fn indexed_interactive_error(&self, count: usize) -> Result<f64, OboroError> {
-        let (_, degree) = self.indexed_parameters(count)?;
+    pub(crate) fn indexed_interactive_error(
+        &self,
+        count: usize,
+        limits: &WireLimits,
+    ) -> Result<f64, OboroError> {
+        let reduced = opening_limits(limits)?;
+        let (_, degree) = self.indexed_parameters(count, &reduced)?;
+        self.validate_portable_compact(&reduced)?;
         Ok(oboro_pcs::interlevel::composed_recursive_error::<F>(
             &self.levels,
             degree,
@@ -157,10 +170,7 @@ impl RegisteredTile<'_> {
             .iter()
             .map(|b| b.cohort.activations.len())
             .sum::<usize>();
-        let (rounds, degree) = a.indexed_parameters(count)?;
-        if rounds > u32::from(limits.max_sumcheck_rounds) {
-            return Err(invalid("indexed sumcheck exceeds round cap"));
-        }
+        let (rounds, degree) = a.indexed_parameters(count, limits)?;
         require_composed_recursive_budget::<F>(&a.levels, degree)?;
         let (lo, hi) = row_challenges(a, &mut transcript)?;
         let alpha = F::outer_product(&hi, &lo);

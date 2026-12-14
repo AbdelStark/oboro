@@ -845,6 +845,22 @@ fn indexed_session_requires_pinned_norms_and_the_same_claims_on_both_passes() {
             panic!("bad claims reached publication")
         }
     }
+    let tight = WireLimits {
+        max_sumcheck_rounds: 11,
+        ..limits
+    };
+    let mut openings = StubOpenings(0);
+    assert!(registry
+        .verify_indexed_session::<MissingTile>(
+            &[(&request, &embeddings)],
+            &pin,
+            &catalog,
+            |_, _| panic!("over-budget tile reached pass one"),
+            &mut openings,
+            &tight
+        )
+        .is_err());
+    assert_eq!(openings.0, 0);
     let check = |catalog: &[u8], masks: [u16; 2]| {
         let mut passes = 0;
         let mut openings = StubOpenings(0);
