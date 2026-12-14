@@ -8,6 +8,18 @@ pub(super) struct IndexedSession<'a> {
 }
 
 impl ModelRegistry {
+    /// Union bound in bits for a public indexed session, conditional on
+    /// valid public registration and the caller's independent catalog pin.
+    pub fn indexed_session_interactive_bits(
+        &self,
+        requests: &[&ReplyRequest],
+        limits: &WireLimits,
+    ) -> Result<f64, OboroError> {
+        self.session_bound(requests, |tile, count| {
+            tile.indexed_interactive_error(count, limits)
+        })
+    }
+
     /// Verify a public RFC 0024 experiment, returning all replies and the
     /// interactive bit bound conditional on registration and binding.
     /// Independently trust both this registry and the norm registrar's SHA-512
@@ -60,18 +72,10 @@ impl IndexedSession<'_> {
                 frame,
             });
         }
-        let mut remaining = cohorts.as_slice();
-        let mut replies = Vec::with_capacity(self.groups.len());
-        for &n in &self.groups {
-            let (reply, rest) = remaining
-                .split_at_checked(n)
-                .ok_or_else(|| invalid("missing indexed reply groups"))?;
-            replies.push(reply);
-            remaining = rest;
-        }
-        if !remaining.is_empty() || activations.len() != frames.len() {
+        if activations.len() != frames.len() {
             return Err(invalid("wrong indexed reply group count"));
         }
+        let replies = Cohort::split_replies(&cohorts, &self.groups)?;
         self.slots[slot][tile].verify_indexed_opening(&replies, opening, limits)?;
         Ok(())
     }

@@ -364,9 +364,7 @@ impl ModelRegistry {
             return Err(invalid("incomplete reply embedding set or batch limit"));
         }
         let bits = if indexed.is_some() {
-            self.session_bound(&requests, |tile, count| {
-                tile.indexed_interactive_error(count, limits)
-            })?
+            self.indexed_session_interactive_bits(&requests, limits)?
         } else {
             self.session_interactive_bits(&requests)?
         };

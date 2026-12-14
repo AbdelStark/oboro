@@ -83,6 +83,9 @@ impl Bf16ProjectionAnchor {
         count: usize,
         limits: &WireLimits,
     ) -> Result<(u32, u32), OboroError> {
+        if self.rows > MAX_ROWS || self.weight_grid.len() > MAX_PLANES {
+            return Err(invalid("unsupported indexed geometry"));
+        }
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS).contains(&count) {
             return Err(invalid("invalid indexed position count"));
         }

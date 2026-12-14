@@ -21,6 +21,34 @@ pub struct Cohort<'a> {
     pub frame: &'a [u8],
 }
 
+impl<'a> Cohort<'a> {
+    /// Preserve the authenticated group counts, including shorter replies.
+    pub fn split_replies(
+        cohorts: &'a [Self],
+        groups: &[usize],
+    ) -> Result<Vec<&'a [Self]>, OboroError> {
+        if !(1..=MAX_SESSION_REPLIES).contains(&groups.len()) {
+            return Err(invalid("wrong indexed reply count"));
+        }
+        let mut remaining = cohorts;
+        let mut replies = Vec::with_capacity(groups.len());
+        for &n in groups {
+            if !(1..=MAX_REPLY_COHORTS).contains(&n) {
+                return Err(invalid("wrong indexed group count"));
+            }
+            let (reply, rest) = remaining
+                .split_at_checked(n)
+                .ok_or_else(|| invalid("missing indexed reply groups"))?;
+            replies.push(reply);
+            remaining = rest;
+        }
+        if !remaining.is_empty() {
+            return Err(invalid("extra indexed reply groups"));
+        }
+        Ok(replies)
+    }
+}
+
 /// BF16 outputs in reply, cohort, position, row order.
 pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
 
