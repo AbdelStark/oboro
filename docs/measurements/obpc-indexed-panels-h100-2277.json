@@ -113,10 +113,6 @@
     "A": 256,
     "B": 64
   },
-  "max_device_payload_bytes_per_call": {
-    "A": 32528640,
-    "B": 130114560
-  },
   "predictions": {
     "minimum_reduction_percent": 15,
     "packing_time_target_met": false
@@ -1016,5 +1012,25 @@
       "rejected": 128,
       "foreign_openings_rejected": 0
     }
+  },
+  "device_payload_cap": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "rows": 8192,
+    "width": 15,
+    "masks": 8,
+    "block_rows": 256,
+    "positions": {
+      "A": 32,
+      "B": 128
+    },
+    "input_bytes_per_position": 491520,
+    "descriptor_bytes_per_position": 72,
+    "output_pitch_bytes": 524928,
+    "max_bytes_per_call": {
+      "A": 32528640,
+      "B": 130114560
+    },
+    "method": "At full dimensions, add raw signed products, 18 descriptor words and the output pitch for each position. The pitch rounds 4 + 4*8192*16 + 2*8 + 617 bytes up to four-byte alignment. There are 32 + (32 + 8 - 1)*15 block tags. These are layout limits. The experiment used narrower grids. No device allocation was sampled for this calculation."
   }
 }
