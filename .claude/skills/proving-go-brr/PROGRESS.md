@@ -4524,3 +4524,27 @@ Test lengths, offsets, failed uploads and cleanup before
 using the device. Follow with full receipts, fixed claims,
 fresh salts and the independent CPU verifier. This is a
 storage change. The statement and challenges stay fixed.
+
+### 2026-12-14 · Separate indexed opening work before changing the fold
+
+The first five-reply indexed session of job 2252 finished
+its honest replay. Controls and repeats are pending. Its
+33 worker reports add up to 387.6 s for row folding including
+binding, 263.6 s for encoding, 192.0 s for contraction and
+137.4 s for the quadratic proof. These wall clocks overlap.
+Dividing by four lanes and five replies gives 19.38, 13.18,
+9.60 and 6.87 GPU-s per reply in a load-balanced model.
+Against about 71 s per reply the corresponding ceilings
+are 1.38×, 1.23×, 1.16× and 1.11× if a whole interval
+vanished and the rest stayed fixed. All estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete release still leads on prove time.
+
+Measure the row fold before choosing a replacement. It
+includes both frame hashes, rank decoding, checking the
+rounding interval, gathering rows and two different dot
+products. Expect gathering and folding the original signed
+products to take at least one quarter of cohort worker time
+on the eight local traces. Measure within the workers to
+include their CPU work. Keep the two hashes, exact endpoints,
+all range checks and the middle coefficient check.
