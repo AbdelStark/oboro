@@ -74,22 +74,38 @@ static size_t quad_index_words(const uint32_t *src, size_t words, const struct q
     return cursor - borrowed == words ? cursor : 0;
 }
 
-// All extents were checked before allocation. Complete each position in
-// order so the expansion kernel sees exactly the original interleaving.
+// Keep whole positions together. Even the directory plus the largest
+// first position needs at most 418,036 words under quad_index_words.
 static int quad_index_upload(struct session *s, CUdeviceptr dst, const uint32_t *src,
                              size_t words, const uint32_t *lengths,
                              const uint32_t *const *products, size_t blocks) {
-    if (!blocks) return s->h2d(dst, src, 4ull * words) == CUDA_SUCCESS;
+    if (!blocks) return s->h2d(dst, src, 4ull * words) == CUDA_SUCCESS ? OK : LAUNCH;
+    const size_t limit = 1u << 19; // 2 MiB
+    const size_t capacity = words < limit ? words : limit;
+    uint32_t *batch = malloc(4u * capacity);
+    if (!batch) return ALLOCATION;
     const uint32_t *entry = src + 4u + 16u * (src[0] + src[3]);
-    size_t at = 0, host = 0;
+    size_t start = 0, at = 0, host = 0;
+    int result = LAUNCH;
     for (size_t i = 0; i < blocks; ++i, entry += 3) {
         size_t end = entry[0] + 16u * entry[2] + src[1];
-        if (s->h2d(dst + 4ull * at, src + host, 4ull * (end - at)) != CUDA_SUCCESS ||
-            s->h2d(dst + 4ull * end, products[i], 4ull * lengths[i]) != CUDA_SUCCESS) return 0;
+        size_t next = end + lengths[i];
+        if (next - at > capacity) goto done;
+        if (next - start > capacity) {
+            if (s->h2d(dst + 4ull * start, batch, 4u * (at - start)) != CUDA_SUCCESS) goto done;
+            start = at;
+        }
+        memcpy(batch + (at - start), src + host, 4u * (end - at));
+        memcpy(batch + (end - start), products[i], 4u * lengths[i]);
         host += end - at;
-        at = end + lengths[i];
+        at = next;
     }
-    return at == words;
+    if (at == words && s->h2d(dst + 4ull * start, batch, 4u * (at - start)) == CUDA_SUCCESS)
+        result = OK;
+done:
+    for (size_t j = 0; j < capacity; ++j) ((volatile uint32_t *)batch)[j] = 0;
+    free(batch);
+    return result;
 }
 
 int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
@@ -161,9 +177,10 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     if (op == QUAD_EXPAND) {
         uint32_t words = (uint32_t)expanded;
         void *args[] = { &b, &a, &p.stored, &words };
-        if (quad_index_upload(s, b, input, expanded, layout, columns, col_count) &&
+        result = quad_index_upload(s, b, input, expanded, layout, columns, col_count);
+        if (result == OK &&
             s->launch(s->cc_quad_indexed, input[0] / 8u, p.stored / input[0], 1,
-                      128, 1, 1, 0, NULL, args, NULL) == CUDA_SUCCESS) result = OK;
+                      128, 1, 1, 0, NULL, args, NULL) != CUDA_SUCCESS) result = LAUNCH;
         goto done;
     }
     CUdeviceptr read_from = controls;
