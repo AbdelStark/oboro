@@ -8,6 +8,8 @@ Use the same trusted registry, independently pinned OBNX plane
 norms, public activation words and exact finite BF16 rounding.
 The indices and sums are public. Exclude confidential proofs, MoE,
 asynchronous batches and session receipts.
+The [fresh issuance comparison](../measurements/obpc-indexed-diagonals.md)
+measures the cost of the new reduction.
 
 ## What the verifier checks
 
