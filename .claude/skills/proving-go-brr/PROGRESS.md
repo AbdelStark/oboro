@@ -4624,3 +4624,28 @@ All 1,024 OBIC frames matched the reference. Both sets of
 fresh openings verified for each tile and the receiver
 rejected all 512 mutations. Test both removals together on
 the target machine before drawing a timing conclusion.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+| Build | Row fold (s) | Indexed pair (s) | Indexed verify (s) | Complete pair (s) | Complete verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 9450d4c | 1.279 | 6.332 | 1.380 | 3.429 | 3.306 |
+| 7a42cf1 | 1.263 | 6.247 | 1.366 | 3.354 | 3.313 |
+
+[Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) ran the two builds in A B B A order on one H100.
+Each clock is a median of two totals over eight request 00
+tiles. Each pair includes a fresh GPU contraction, packing
+and the registered opening. It excludes generation and
+publication. Row fold time fell 1.26%. Indexed pair time
+fell 1.35%. The two comparisons with the same protocol order
+gave −1.65% and −1.07% for the indexed pair.
+
+The complete pair also fell 2.19%. Packing
+fell 6.80% even though the encoder did not change.
+The measurements support removing the temporary arrays.
+They give little evidence for a speedup. Test compact device
+downloads next, with exactly the same input frames.
+
+All 32 public pairs verified on both CPU hosts. Each host
+rejected 512 mutations. All 1,024 indexed frames matched
+the reference. This comparison earns no milestone credit.

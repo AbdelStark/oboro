@@ -1211,3 +1211,14 @@ The raw dot reads the product and alpha at seven. Select
 both indices from the same member list. Keeping only one
 original alpha table avoids copying 64 bytes per output
 on each side. It still costs two indexed reads on the issuer.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+Borrowing product rows and challenge limbs removes
+1,139,546,112 bytes of product copies on the issuer and
+2,028,060,672 bytes of challenge copies on each side per
+eight-tile pass. These are cumulative byte counts. The
+H100 host still spent 1.263 s folding rows and 1.226 s
+contracting and returning products. Avoiding the copies
+alone cannot close a 1.86× gap to complete issuance.
+See [Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) for the paired observations.
