@@ -4319,3 +4319,13 @@ ordered masks and identical group sums. A partial final block
 counts only live rows. Test a changed rank inside a block
 before relying on that restriction. This is a CPU diagnostic.
 It cannot establish a faster proof or a new soundness claim.
+
+| Date | Diagnostic | 336 first cohorts | Eight full traces | Decision |
+| --- | --- | ---: | ---: | --- |
+| 2026-12-14 | [32 rows per schedule, one rank per row](../../../docs/measurements/obpc-indexed-shared-ranks-cpu.json) | 386,979,779 B | 264,793,964 B | CPU byte target met |
+
+The reductions from complete claims were 36.87% and 40.27%.
+Both clear 35%. Sharing schedules costs 20.87% and 18.79%
+over unrestricted indexing. Repeating the ranks accounts for
+only 3.98 and 3.03 MB of that gap. Any case for sharing
+must come from less work or a smaller live working set.

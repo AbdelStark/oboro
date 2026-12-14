@@ -1138,3 +1138,12 @@ BF16 word. A test comparing outputs alone misses it.
 Savings in receiver process CPU include the repeated
 rejection checks. The time of an honest verification is a
 separate clock. Neither figure estimates a full session.
+
+### 2026-12-14 · Price the sums as well as the repeated ranks
+
+On the first 32 inputs of all 336 tiles, sharing a schedule
+over 32 consecutive rows adds 66,823,139 bytes to unrestricted
+OBIC. Using a single index per block instead of one per live
+row would recover only 3,976,587 bytes. The forced changes to
+the group sums dominate. Keep the ordinary rank decoder for
+a block experiment and check sharing before using it.
