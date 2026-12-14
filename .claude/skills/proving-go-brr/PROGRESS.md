@@ -3966,3 +3966,48 @@ row phase, 25% less indexed opening time and 15% less indexed
 verification time for the same eight public tiles. The benchmark
 charges the same 15 CPUs and includes thread creation. Multiple
 issuers sharing a CPU allocation may see different results.
+
+#### Public indexed cohorts on four workers
+
+| [Job 2207](../../../docs/measurements/obpc-indexed-folds-h100-2207.json), eight tiles | Serial, cec78b8 | Ordered chunks, a891dab |
+| --- | ---: | ---: |
+| Bind and fold rows | 5.863 s | 1.956 s |
+| Open OBIO | 8.588 s | 4.623 s |
+| Pack and open | 11.079 s | 7.111 s |
+| Verify OBIO | 3.857 s | 2.041 s |
+| Paired issuer process, CPU seconds | 29.730 | 29.638 |
+| Paired receiver process, CPU seconds | 45.931 | 47.826 |
+
+The three reductions of 66.65%, 46.17% and 47.08% cleared
+the predictions. The receiver spent 4.13% more CPU across
+both formats and all rejection checks. Each architecture
+accepted all 32 fresh pairs and rejected 512 mutations.
+The second receiver rejected another 16 foreign openings.
+Every pass matched all 256 frames and 31,688,448 BF16 words.
+
+#### Profile and priorities after three changes
+
+For the 7.111 s archived path, eliminating packing (2.488 s)
+would buy at most 1.54×. Next come binding and row folds
+(1.956 s, 1.38×), the PCS (1.157 s, 1.19×) and the device
+rounds (0.803 s, 1.13×). These conditional ceilings use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The remaining costs are activation and weight folding and
+work outside those component clocks.
+
+First price both formats from fresh products. Then target
+duplicate CPU work in packing and decoding if it still dominates.
+An issuer that keeps products and row schedules on the device
+could remove both transfers and a second pass over the ranks.
+The complete opening alone took 2.100 s. Packing improvements
+by themselves cannot close that opening gap.
+
+The frozen session still uses complete diagonals. In
+[job 2142](../../../docs/measurements/llama31-8b-h100-obpc-2142.json),
+staging through generation cost 7.352 GPU-s per reply, the rest
+of the lane work after preparation 8.869, shutdown 4.532
+and everything else 0.399. The 21.152 total includes work
+overlapping generation. Removing everything after the lane
+reports still leaves 16.44 GPU-s per reply. A smaller receipt
+has to help both live issuance and storage to reach 14.725.
+No change to the session score.

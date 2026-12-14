@@ -1,0 +1,712 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_indexed_ordered_folds",
+  "date_utc": "2026-12-14",
+  "job_id": 2207,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "affinity": [
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174
+  ],
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "job_seconds": 670,
+  "evidence_class": "MeasuredHardware",
+  "measurement_scope": "Eight public tiles using archived products from request 00. CUDA source reconstruction and registered weight openings. A folds indexed cohorts serially. B folds in ordered chunks on up to four CPU workers, including the calling thread. Both build the tables on device and use the resident quadratic fold. Both keep the transcript and receiver on CPU. No generation, contractions, or session publication. Full-session result unverified.",
+  "slurm_wrapper_sha256": "921741cafb00b204d7384d2c256d8ab8468308ced96725f8745a66151b87a8bd",
+  "rust": "1.95.0",
+  "cuda": "12.8.93",
+  "cuda_arch": "sm_90a",
+  "rustflags": "-C target-cpu=x86-64-v4 -C overflow-checks=no",
+  "commit": "a891dab2ad4b08fd503c1292dd1f14dff17e0f00",
+  "baseline_commit": "cec78b8ff4f80c0473745a1534b92b2ed92bc70e",
+  "plan_commit": "8b1c94aec5f99a39a241243b249288a698929687",
+  "builds": [
+    {
+      "variant": "A",
+      "commit": "cec78b8ff4f80c0473745a1534b92b2ed92bc70e",
+      "issuer_sha512": "05071a7b2b6bb28a4076736bed41b06139fc475c7b090026464f1dc38133ef97bb11239102e562bbedaf3a94d9bf5f8999aea79741750af53f570dd2fb193e73",
+      "verifier_sha512": "0a9d85dd96a64b93f28dc58a22aa18e49a628609e23671281bf93cf99bfd099d981c29a2ca44ebbab6f9e728c9f91ecfecfc76f84c25d233ffed9b2c1af301b7",
+      "proving_negative_controls": 217,
+      "verifier_only_negative_controls": 119
+    },
+    {
+      "variant": "B",
+      "commit": "a891dab2ad4b08fd503c1292dd1f14dff17e0f00",
+      "issuer_sha512": "bdbd414adf655935ba875767e45072d280d2ae08ce9d963a137c31f1cef2b744da5693234e9b368ef1f5687ffc9912ee2f272aecbd9d6b79615a68fd912b0b13",
+      "verifier_sha512": "87a6808d468cba6aa44d8904c1251327362850138839074b2e5aacb6f6fd97418e7dbe9cfb9fd4971dfdeb486a26091c406dc70df3f4005319880801f8292c49",
+      "proving_negative_controls": 218,
+      "verifier_only_negative_controls": 119
+    }
+  ],
+  "issuer_features": "cuda,simd-sha512,parallel-reply",
+  "receiver_features": "verifier-only,simd-sha512,parallel-reply",
+  "reference": "obpc-indexed-diagonals-cpu.json",
+  "cpu_replay": "obpc-indexed-masks-cpu.json",
+  "registration": {
+    "catalog_pin": "9d162b41ca4d7087c63c52c1b485df6835fb647bc486b46bae57622b48e414fc0579d0690fd38441800d303c04a5ccc1851259be3e16cd2b1b4603705aef9f0a",
+    "enrollment_ns": 100571386893,
+    "norm_sha512": "9747e760e7d6e10771834eb7781a4838e4c3932020ab6bf47876f0af3c6ddffd59a32ac7ea626243025aea0f8c8adbfbe8502c2ccae5a79966f9ac59f47b7d9f",
+    "registration_seconds": 82.364134055,
+    "registry_pin": "ea6168996df8958a08868b31e9b9138a489a6d3d702e017e3e6389a29b7cf9c40406067911b2be7e63d9222321052eb7782161b1aded8d8f549dd77132ec158d",
+    "roots": 336,
+    "triples": 1947
+  },
+  "cpu_fallback": {
+    "architecture": "Apple M4 Max",
+    "evidence_class": "cpu_host_surrogate",
+    "commit": "a891dab2ad4b08fd503c1292dd1f14dff17e0f00",
+    "issuer_sha512": "9fd8fc754c2da4540836903dfdd016bbf0b1c458b8f2d0384667741bdda0739ee94a41a17ee0f27661dd2891039e0742a170bde2610fe2eb080bce752c3d663d",
+    "verifier_sha512": "a4da1e30292fce06f932e0da46bef9de5169abae214458bf0e70fa03db041ab23dba11549333db8f5dd7e361358c2e1fecac2042281cb1ee60be4712bc9d3d6f",
+    "matched_frames": 256,
+    "accepted_pairs": 8,
+    "rejections": 128,
+    "opening_list_sha512": "fd2404540871319a00b3b23b8dcb4c36a993d6f5468800b68dca9b8f1580e8c3e0565c3ae9fb6f1d1e5857d34d7635a5c8a1854c2f6248a0fb3f0998b6bcfda6",
+    "controls": {
+      "sandbox_read_probes": 6,
+      "registry_and_catalog_mutations": 2,
+      "model": {
+        "tensor": "lm_head.weight",
+        "row": 128255,
+        "column": 4095,
+        "byte_xor": 1,
+        "raw": "78817387330133e3cbd3deb377429a796680b6aa9616312f621bb367cdb73e1dacbf2543ad5910befc091f0500fa5f9cde68d2b7354feda26c11615dc3f65cdf",
+        "changed": "b9f4020178e8ed0a0f9b305f6a8b2fffea14a168d2282989404312a81b059cc1e75590c7bd0b7774af01584a39efa02057e8ac81de32acf81f2057d5470cca7b"
+      },
+      "issuer_failed_before_publication": true
+    }
+  },
+  "prior_hardware": "obpc-indexed-row-schedule-h100-2204.json",
+  "native_tests": {
+    "resident_quad_passed": 4,
+    "independent_chunk_test": "nc32_7",
+    "reference_rows": 31688448
+  },
+  "method": [
+    "Run A, B, B, A on one H100. Rebuild the salted registry from all four checkpoint shards. Check the registry, 336 roots, grids and all 1,947 plane norm triples. Use one fresh pair of successor salt sets per tile. The registration clock is separate.",
+    "Run open_input_slices --indexed once per tile in each trial. The complete opening is always first. Decode archived OBPC, reissue each original frame exactly and check each ordered OBIC frame list and BF16 tile output digest against the reference. All 64 openings are distinct and differ from the CPU runs.",
+    "Within each trial, verify the pairs with the matching verifier-only binary in a read-only container. Repeat all 16 rejection checks for every tile. Test five further registration and pin mutations and one altered level-zero salt file per trial. Separately, change the last BF16 word of the LM head on CPU with the same registration as the honest CPU replay. The baseline check is in the job 2204 record. The candidate must stop before publishing any output.",
+    "Replay every pair with the opposite revision on an Apple M4 Max using a sandboxed verifier-only process. Pin the separate Mac verifier binaries by digest. For both B trials substitute an opening of the same indexed frames under a different registration. Keep the complete opening and each frame byte-identical to the valid pair in that check.",
+    "The packing timer covers OBIC construction for each cohort. The row fold covers transcript binding, challenge generation, decoding, endpoint checks, the grouped row calculations, thread creation and joins, directory merge and the polynomial coefficients. Use elapsed time on the caller for both revisions. Opening excludes claim construction, source reconstruction and salt draws. Receiver time includes decoding and verification, excluding the mutation tests. Process clocks include loading, I/O and controls run inside each paired process. Peak issuer RSS covers the pair and is in KiB.",
+    "Measure CPU time for all threads across the entire paired processes. Sum user and system time from wait4 for each issuer and from changes in RUSAGE_CHILDREN around each isolated verifier invocation. These costs include both receipt formats and the receiver mutations. The Rust coordinator's thread-only CPU counter excludes new workers and is not used.",
+    "Sum eight tiles per trial. Report medians of both totals in each arm. The two adjacent comparisons use 0A versus 1B and 3A versus 2B, always relative to A. Tile arrays are in slot order with offsets in the reference. The opening list digest hashes 16 binary SHA-512 digests in slot order, OBPO before OBIO."
+  ],
+  "predicted_minimum_reduction_percent": {
+    "row_fold_us": 45,
+    "obio_open_us": 25,
+    "obio_verify_us": 15
+  },
+  "gate_counts": {
+    "accepted_pairs": 32,
+    "fresh_openings": 64,
+    "frames_matched": 1024,
+    "receiver_rejections": 512,
+    "registration_rejections": 20,
+    "issuer_salt_rejections": 4,
+    "second_architecture_pairs": 32,
+    "second_architecture_rejections": 512,
+    "foreign_registration_rejections": 16
+  },
+  "tile_columns": [
+    "slot",
+    "obio_open_us",
+    "obio_verify_us",
+    "obpo_open_us",
+    "obpo_verify_us",
+    "residual_us",
+    "pack_us"
+  ],
+  "comparison": {
+    "obio_open_us": {
+      "before": 8587874.0,
+      "after": 4623181.5,
+      "reduction_percent": 46.1662,
+      "adjacent_reduction_percent": [
+        45.5374,
+        46.7844
+      ]
+    },
+    "obio_verify_us": {
+      "before": 3856783.5,
+      "after": 2040880.0,
+      "reduction_percent": 47.0834,
+      "adjacent_reduction_percent": [
+        47.7859,
+        46.3807
+      ]
+    },
+    "obpo_open_us": {
+      "before": 2047527.0,
+      "after": 2100262.5,
+      "reduction_percent": -2.5756,
+      "adjacent_reduction_percent": [
+        -7.1239,
+        1.8685
+      ]
+    },
+    "obpo_verify_us": {
+      "before": 3315092.5,
+      "after": 3308193.0,
+      "reduction_percent": 0.2081,
+      "adjacent_reduction_percent": [
+        -0.2778,
+        0.6935
+      ]
+    },
+    "pack_us": {
+      "before": 2491216.0,
+      "after": 2487808.5,
+      "reduction_percent": 0.1368,
+      "adjacent_reduction_percent": [
+        0.6343,
+        -0.3653
+      ]
+    },
+    "residual_us": {
+      "before": 190145.0,
+      "after": 208465.5,
+      "reduction_percent": -9.635,
+      "adjacent_reduction_percent": [
+        -17.9562,
+        -1.3493
+      ]
+    },
+    "issuer_cpu_us": {
+      "before": 29729771.5,
+      "after": 29637919.5,
+      "reduction_percent": 0.309,
+      "adjacent_reduction_percent": [
+        0.2492,
+        0.3687
+      ]
+    },
+    "receiver_cpu_us": {
+      "before": 45931089.0,
+      "after": 47826286.5,
+      "reduction_percent": -4.1262,
+      "adjacent_reduction_percent": [
+        -4.0585,
+        -4.1938
+      ]
+    },
+    "issued_process_ns": {
+      "before": 27338981749.5,
+      "after": 23330434905.5,
+      "reduction_percent": 14.6624,
+      "adjacent_reduction_percent": [
+        13.8685,
+        15.4495
+      ]
+    },
+    "verified_process_ns": {
+      "before": 41739939319.5,
+      "after": 22197918291.5,
+      "reduction_percent": 46.8185,
+      "adjacent_reduction_percent": [
+        46.9768,
+        46.66
+      ]
+    },
+    "activation_fold_us": {
+      "before": 215177.5,
+      "after": 222702.5,
+      "reduction_percent": -3.4971,
+      "adjacent_reduction_percent": [
+        -1.243,
+        -5.767
+      ]
+    },
+    "ligerito_us": {
+      "before": 1180827.5,
+      "after": 1156946.0,
+      "reduction_percent": 2.0224,
+      "adjacent_reduction_percent": [
+        -1.3267,
+        5.176
+      ]
+    },
+    "rounding_proof_us": {
+      "before": 835001.5,
+      "after": 802821.5,
+      "reduction_percent": 3.8539,
+      "adjacent_reduction_percent": [
+        1.97,
+        5.6823
+      ]
+    },
+    "row_fold_us": {
+      "before": 5863083.0,
+      "after": 1955601.5,
+      "reduction_percent": 66.6455,
+      "adjacent_reduction_percent": [
+        66.6636,
+        66.6275
+      ]
+    },
+    "weight_gemv_us": {
+      "before": 303639.5,
+      "after": 276644.5,
+      "reduction_percent": 8.8905,
+      "adjacent_reduction_percent": [
+        4.281,
+        13.1051
+      ]
+    },
+    "pack_and_open_us": {
+      "before": 11079090.0,
+      "after": 7110990.0,
+      "reduction_percent": 35.8161,
+      "adjacent_reduction_percent": [
+        35.3376,
+        36.2894
+      ]
+    },
+    "peak_issuer_rss_kib": {
+      "before": 2125086.0,
+      "after": 2131122.0,
+      "reduction_percent": -0.284,
+      "adjacent_reduction_percent": [
+        -0.1468,
+        -0.4213
+      ]
+    }
+  },
+  "trials": [
+    {
+      "tag": "0A",
+      "obio_open_us": 8515218,
+      "obio_verify_us": 3857165,
+      "obpo_open_us": 2023786,
+      "obpo_verify_us": 3313138,
+      "pack_us": 2502751,
+      "residual_us": 189740,
+      "source_us": 3049423,
+      "obio_bytes": 51139509,
+      "obpo_bytes": 51143077,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 215927,
+        "ligerito": 1145312,
+        "rounding_proof": 822505,
+        "row_fold": 5851683,
+        "weight_gemv": 290051
+      },
+      "opening_list_sha512": "02beccda4850d42418286a2c1faac8805ebbd4f2df6a76ca12ecc3c95e6504a756912f2b669139f4eec4bd28cfef25da06ca0c0cf8695008266185d444e2a3b6",
+      "tiles": [
+        [
+          0,
+          1075894,
+          456125,
+          219122,
+          473186,
+          20633,
+          314130
+        ],
+        [
+          1,
+          395190,
+          205777,
+          185680,
+          175993,
+          11883,
+          105094
+        ],
+        [
+          3,
+          1066917,
+          475478,
+          217256,
+          415594,
+          22411,
+          309508
+        ],
+        [
+          4,
+          1946469,
+          795704,
+          262817,
+          744115,
+          38354,
+          567896
+        ],
+        [
+          6,
+          883306,
+          468984,
+          327559,
+          313132,
+          22184,
+          266877
+        ],
+        [
+          140,
+          996597,
+          467868,
+          218986,
+          394158,
+          22538,
+          333950
+        ],
+        [
+          146,
+          865088,
+          448402,
+          329524,
+          309072,
+          23093,
+          253275
+        ],
+        [
+          224,
+          1285757,
+          538827,
+          262842,
+          487888,
+          28644,
+          352021
+        ]
+      ],
+      "issued_process_ns": 27222110816,
+      "verified_process_ns": 41771483415,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 29724734,
+      "receiver_cpu_us": 45929506,
+      "peak_issuer_rss_kib": 2125076
+    },
+    {
+      "tag": "1B",
+      "obio_open_us": 4637606,
+      "obio_verify_us": 2013983,
+      "obpo_open_us": 2167958,
+      "obpo_verify_us": 3322342,
+      "pack_us": 2486877,
+      "residual_us": 223810,
+      "source_us": 3125566,
+      "obio_bytes": 51119940,
+      "obpo_bytes": 51099117,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 218611,
+        "ligerito": 1160507,
+        "rounding_proof": 806302,
+        "row_fold": 1950742,
+        "weight_gemv": 277634
+      },
+      "opening_list_sha512": "f7eebd656231b7678813ece79e7069094f49f09717c9ada8dcd3eb838f0a345c770d9608dedd495fc703415ba99af7f99efbe62ecc7d26b94c05d2fbcdc56106",
+      "tiles": [
+        [
+          0,
+          563005,
+          232958,
+          219102,
+          471856,
+          20868,
+          311867
+        ],
+        [
+          1,
+          249201,
+          128641,
+          186360,
+          178672,
+          11872,
+          105334
+        ],
+        [
+          3,
+          548604,
+          240679,
+          218735,
+          417051,
+          22469,
+          310699
+        ],
+        [
+          4,
+          977327,
+          383276,
+          262849,
+          751639,
+          61654,
+          569722
+        ],
+        [
+          6,
+          533287,
+          260391,
+          419365,
+          310675,
+          22832,
+          266071
+        ],
+        [
+          140,
+          526507,
+          239086,
+          218449,
+          394094,
+          21941,
+          317017
+        ],
+        [
+          146,
+          528986,
+          254117,
+          378359,
+          307121,
+          23529,
+          254569
+        ],
+        [
+          224,
+          710689,
+          274835,
+          264739,
+          491234,
+          38645,
+          351598
+        ]
+      ],
+      "issued_process_ns": 23446808938,
+      "verified_process_ns": 22148558841,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 29650666,
+      "receiver_cpu_us": 47793556,
+      "peak_issuer_rss_kib": 2128196
+    },
+    {
+      "tag": "2B",
+      "obio_open_us": 4608757,
+      "obio_verify_us": 2067777,
+      "obpo_open_us": 2032567,
+      "obpo_verify_us": 3294044,
+      "pack_us": 2488740,
+      "residual_us": 193121,
+      "source_us": 3054607,
+      "obio_bytes": 51157914,
+      "obpo_bytes": 51117150,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 226794,
+        "ligerito": 1153385,
+        "rounding_proof": 799341,
+        "row_fold": 1960461,
+        "weight_gemv": 275655
+      },
+      "opening_list_sha512": "cddaaf5f4234aecf2bf722e6a36b68eb62def68ed8843e50487db1a58c83e61a16b4af5b648efa385c624ec1de97314e6ecf5cd521d66870d3861bc3cf532cec",
+      "tiles": [
+        [
+          0,
+          557013,
+          233799,
+          217822,
+          474203,
+          20721,
+          312416
+        ],
+        [
+          1,
+          249412,
+          128780,
+          186284,
+          176423,
+          11701,
+          105467
+        ],
+        [
+          3,
+          563599,
+          240375,
+          219353,
+          416883,
+          22243,
+          309936
+        ],
+        [
+          4,
+          949981,
+          432582,
+          265740,
+          751830,
+          38356,
+          571805
+        ],
+        [
+          6,
+          531752,
+          261217,
+          330091,
+          312247,
+          21651,
+          265337
+        ],
+        [
+          140,
+          526252,
+          238410,
+          219685,
+          394635,
+          22435,
+          317083
+        ],
+        [
+          146,
+          525972,
+          254273,
+          327848,
+          307522,
+          22881,
+          253549
+        ],
+        [
+          224,
+          704776,
+          278341,
+          265744,
+          460301,
+          33133,
+          353147
+        ]
+      ],
+      "issued_process_ns": 23214060873,
+      "verified_process_ns": 22247277742,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 29625173,
+      "receiver_cpu_us": 47859017,
+      "peak_issuer_rss_kib": 2134048
+    },
+    {
+      "tag": "3A",
+      "obio_open_us": 8660530,
+      "obio_verify_us": 3856402,
+      "obpo_open_us": 2071268,
+      "obpo_verify_us": 3317047,
+      "pack_us": 2479681,
+      "residual_us": 190550,
+      "source_us": 3035013,
+      "obio_bytes": 51129806,
+      "obpo_bytes": 51174253,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 214428,
+        "ligerito": 1216343,
+        "rounding_proof": 847498,
+        "row_fold": 5874483,
+        "weight_gemv": 317228
+      },
+      "opening_list_sha512": "a04e5809d45fc01e9dc2ae32e7f933f3d8704e0767cb05743e33c4145f147a24b2ecdf215da442167006bc3aa00684779e7f2e8f6348ed3a51848e36666bf4d2",
+      "tiles": [
+        [
+          0,
+          1190122,
+          453957,
+          216594,
+          470740,
+          20538,
+          311516
+        ],
+        [
+          1,
+          394430,
+          207556,
+          187701,
+          174272,
+          11775,
+          105026
+        ],
+        [
+          3,
+          1065335,
+          471552,
+          217721,
+          415181,
+          21839,
+          310423
+        ],
+        [
+          4,
+          1963738,
+          795530,
+          264252,
+          745534,
+          38047,
+          566838
+        ],
+        [
+          6,
+          885516,
+          461412,
+          328564,
+          313396,
+          23518,
+          265641
+        ],
+        [
+          140,
+          1016130,
+          467574,
+          266667,
+          396929,
+          23780,
+          315852
+        ],
+        [
+          146,
+          867752,
+          460733,
+          328616,
+          311364,
+          22396,
+          253219
+        ],
+        [
+          224,
+          1277507,
+          538088,
+          261153,
+          489631,
+          28657,
+          351166
+        ]
+      ],
+      "issued_process_ns": 27455852683,
+      "verified_process_ns": 41708395224,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 29734809,
+      "receiver_cpu_us": 45932672,
+      "peak_issuer_rss_kib": 2125096
+    }
+  ]
+}
