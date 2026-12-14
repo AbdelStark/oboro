@@ -3966,3 +3966,36 @@ row phase, 25% less indexed opening time and 15% less indexed
 verification time for the same eight public tiles. The benchmark
 charges the same 15 CPUs and includes thread creation. Multiple
 issuers sharing a CPU allocation may see different results.
+
+### 2026-12-14 · Price indexed claims from fresh GPU products
+
+The first parallel trial of job 2207 at a891dab spent 2.487 s
+packing and 4.638 s opening eight public tiles. The complete
+opening took 2.168 s. The archived replay excludes the cost
+of producing either set of claims. Job 2145 measured 1.154 s
+to contract and return raw products and 1.412 s to contract
+and pack complete claims on the H100. Adding those costs gives
+8.279 s indexed against 3.580 s complete. With other costs
+fixed, deleting indexed packing alone buys at most 1.43× and
+deleting the whole indexed opening buys at most 2.27×.
+These are conditional comparisons across experiments under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Run both issuers from the same registered source and public
+activation words in the same process. Compute the contractions
+twice. Use the actual complete device codec for one arm. Return
+and keep the exact row products in the other, charging any
+copy needed for the indexed opening. Check every signed term
+against the pinned complete frames, including omitted digits.
+Audit the raw data outside both timers. Require identical
+frames and BF16 words, fresh openings and both independent
+receivers. Reverse both panel and opening order in A B B A
+trials at eight cohorts per call on one H100.
+
+Predict at least 40% fewer total bytes and 20% lower indexed
+verification time. Expect indexed issuance plus opening to take
+at least twice the time of the complete pair of operations.
+Use the result to decide whether to promote the format or
+remove more work. This comparison excludes generation,
+registration, source reconstruction and publication from the
+paired times. It cannot change the five-reply score.
