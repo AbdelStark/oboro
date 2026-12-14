@@ -4129,3 +4129,29 @@ H100 tiles, with 4% lower combined indexed time. Keep both
 GPU contractions, receipts, copies, pin and rejection tests.
 Repeat the A B B A comparison and re-rank the remaining
 costs from fresh measurements.
+
+### 2026-12-14 · Hash independent public frames before ordered absorption
+
+A single-thread M4 Max diagnostic at 6bcdcef spent 924 ms
+out of 3,310 ms binding grids and contexts and hashing each
+frame twice. Removing those costs could save at most 1.39×
+on this host subtotal. In H100 job 2211, all binding and row
+folds together cost 1.928 s of 7.334 s, a 1.36× ceiling on
+the indexed pair. These bounds are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The M4 fraction does not determine the x86 fraction.
+
+Use the same cohort workers and four-message SHA-512 routine
+as other public openings. Compute context and frame digests
+before ordered absorption on the caller thread. Keep reply
+boundaries and the second hash on every read. Test unequal
+lengths, short groups, SHA padding, the last frame and
+changed context against a proof pinned before this change.
+No new transcript or digest format.
+
+Predict at least 15% less wall time for the indexed row
+phase, 4% less for indexed issue plus opening and 12%
+less for indexed verification on the same eight H100 tiles.
+Repeat both protocol orders with fresh products, receipts and
+cross-build verification. Record the CPU cost of both
+formats together. Keep the five-request session unchanged.
