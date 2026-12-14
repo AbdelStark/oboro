@@ -4635,3 +4635,31 @@ The counts and ceilings above are
 Check the fixed digest, arbitrary final groups, overflow,
 retry followed by failure, tight capacity, failed copies and
 the independent receiver before adopting the change.
+
+### 2026-12-14 · Compact downloads of the indexed payload
+
+| Build | Packing (s) | Indexed pair (s) | Indexed verify (s) | Complete pair (s) | Complete verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 7a42cf1 | 1.050 | 6.230 | 1.362 | 3.352 | 3.318 |
+| e93a3bb | 0.931 | 6.226 | 1.363 | 3.363 | 3.326 |
+
+[Job 2276](../../../docs/measurements/obpc-indexed-download-h100-2276.json) ran the two builds in A B B A order on one H100.
+Each clock is a median of two totals over eight request 00
+tiles. Each pair includes a fresh GPU contraction, packing
+and the registered opening. It excludes generation and
+publication. Packing time fell 11.25%. Indexed pair time
+fell 0.07%. The two comparisons with the same protocol order
+gave −2.86% and +2.69% for the indexed pair.
+
+The encoder met both targets. Its download requests fell
+from 1,353,164,984 to 222,929,998 bytes (83.53%) by layout.
+That count uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Packing fell 17.62% in one order and 4.88% in the other.
+Contraction and opening time rose by a combined 114 ms.
+The full pair showed no consistent improvement. Try fewer
+submissions with unchanged frame boundaries.
+
+All 32 public pairs verified on both CPU hosts. Each host
+rejected 512 mutations. All 1,024 indexed frames matched
+the reference. This comparison earns no milestone credit.

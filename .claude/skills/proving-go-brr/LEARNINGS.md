@@ -1211,3 +1211,14 @@ The raw dot reads the product and alpha at seven. Select
 both indices from the same member list. Keeping only one
 original alpha table avoids copying 64 bytes per output
 on each side. It still costs two indexed reads on the issuer.
+
+### 2026-12-14 · Compact downloads of the indexed payload
+
+For 8,184 positions in 256 frames, take 222,901,358 OBIC
+bytes, subtract 256 sixteen-byte host headers and add a
+four-byte length per position. This gives 222,929,998 bytes
+of requested downloads. None of these frames required the
+small-row fallback. This count excludes device reads and
+writes, raw product transfer and PCIe overhead. Packing
+saved 118 ms while the entire pair saved only 4 ms.
+See [Job 2276](../../../docs/measurements/obpc-indexed-download-h100-2276.json) for the paired observations.
