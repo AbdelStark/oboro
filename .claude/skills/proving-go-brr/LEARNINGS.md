@@ -1200,3 +1200,12 @@ In this device test, building, packing and submitting the
 tables took most of the time. The first clock ends before
 a completion barrier. Use the complete terminal and release
 clock when comparing variants.
+
+### 2026-12-14 · Measure the arena and the whole process separately
+
+In job 2279 the first maximum of every device memory trace
+fell 9–12.1 s after sampling began. The largest sample was
+48,354 MiB for each pair of runs, with or without the prefix.
+The 37.56% drop in job 2247 concerns the largest individual
+quadratic reservation. It cannot establish the peak across
+processes or the number of issuers that will fit.

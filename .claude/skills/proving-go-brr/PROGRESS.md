@@ -4488,3 +4488,26 @@ while preparation through launch rose from 787.26 to
 800.94 ms. These intervals include asynchronous work.
 Next, compare full proofs with the same four lanes and
 pinned claims. No inference or session credit from this test.
+
+### 2026-12-14 · Occupied prefix on full indexed sessions
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | Largest sample (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| A · full tables | 6ae36dc | 70.775 | 310.365 | 48,354 |
+| B · occupied prefix | 0257e98 | 70.066 | 311.885 | 48,354 |
+
+The 37.56% smaller reservation from job 2247 held up
+functionally. B verified both five-reply sessions with the
+same 51,139,964,587 claim bytes. Proof time fell in both
+orders, by 1.00% at the median. CPU verification took
+0.49% longer. The largest sampled memory value stayed
+the same. It arrived within 13 s of the first sample.
+
+Job 2279 ran A B C C B A. C also changed the host upload.
+Across the six runs the receiver checked 2,016 fresh
+openings and rejected 84 mutations. Every position and
+full-vocabulary digest matched the two earlier references.
+Keep the prefix for its smaller arena footprint. At four
+lanes the median lane interval still exceeded 320 s.
+Measure issuer concurrency next. This public experiment
+earns no security or speed milestone.
