@@ -1030,3 +1030,20 @@ the initial table upload and allocation release in any device
 comparison. Cross-registration swaps test a different boundary
 from frame edits because both registrations have the same
 public products and rounding words.
+
+## Transfer and cleanup belong to the quadratic clock (22b4adb)
+
+One resident slab can hold the two tables and the first fold.
+For n rows the latter needs only n extension fields for both
+halves. At later rounds, the two regions exchange roles.
+A single window first binds four original rows per output pair,
+so a depth-26 input needs a first bound half of 2^24. The
+multi-window bound stays at 2^19.
+
+[Job 2200](../../../docs/measurements/obpc-indexed-quad-h100-2200.json)
+included the upload and confirmed release in its 0.667 s
+median. That is only 4.26% of the indexed opening. The rest
+of the prover still builds and touches both dense arrays
+on the host. Include that work when comparing a different
+input layout. Check the right terminal before the registered
+opening even when the device reports success.
