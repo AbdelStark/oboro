@@ -412,8 +412,10 @@ pub(crate) fn local_mask_order() {
     let f = fixture(1);
     let tile = tile(&f);
     let limits = WireLimits::default();
-    let x = vec![vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]; 2];
-    let full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 2];
+    let mut x = vec![vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]; 2];
+    x.push(vec![vec![0x4480, 0, 0, 0, 0, 0, 0]]);
+    let mut full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 2];
+    full.push(vec![1; ROWS]);
     // Here rank zero reports 1024, 1026, 1024, 1024. The last row
     // reports the high sum 8. The two masks traded ranks since mixed(1).
     let exact = |high: u8| {
@@ -425,7 +427,7 @@ pub(crate) fn local_mask_order() {
     let prove = |c: &[Cohort<'_>]| {
         tile.prove_indexed_opening(
             &[c],
-            &full,
+            &full[..c.len()],
             &CpuReferenceGpuBackend,
             TileSource::Materialized(&f.source),
             salts(),
@@ -433,7 +435,7 @@ pub(crate) fn local_mask_order() {
         )
         .map_err(Box::new)
     };
-    let frames = [mixed(1), exact(4)];
+    let mut frames = vec![mixed(1), exact(4)];
     let c = cohorts(&f, &tile, &x, &frames);
     let proof = prove(&c).unwrap();
     let outputs = tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
@@ -455,4 +457,13 @@ pub(crate) fn local_mask_order() {
         .verify_indexed_opening(&[&bad], &proof, &limits)
         .is_err());
     assert!(prove(&bad).is_err());
+
+    // Mask 1 now spans a single plane instead of the earlier two.
+    frames.push(tile.indexed_claims(&x[2], &full[2..], &limits).unwrap());
+    let three = cohorts(&f, &tile, &x, &frames);
+    let next = prove(&three).unwrap();
+    let outputs = tile
+        .verify_indexed_opening(&[&three], &next, &limits)
+        .unwrap();
+    assert_eq!(outputs, vec![vec![vec![vec![0x4480; ROWS]]; 3]]);
 }
