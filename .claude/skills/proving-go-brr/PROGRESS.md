@@ -4123,3 +4123,63 @@ Binding and folding now cost the most at 1.928 s. Check the
 plane norms used in both packing and folding next. Complete
 diagonals still win 3.432 s to 7.334 s. Keep the public
 session and its score unchanged.
+
+### 2026-12-14 · Reuse BF16 exponent offsets for authenticated plane norms
+
+In job 2211, binding and folding took 1.928 s out of
+7.334 s for the indexed path (1.36× maximum). Raw contraction
+and return took 1.398 s (1.24×), Ligerito 1.266 s (1.21×)
+and device packing including host preparation 1.204 s
+(1.20×). These separate removal bounds are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Packing and the fold each reconstruct the same type of plane
+bounds. On the M4 Max the scalar norm calculation alone took
+238 ms for 54,472,704 words against 253 ms for constructing
+the complete plans. This is a CPU diagnostic. The Xeon
+share of either clock is unknown. Use the existing normal
+exponent offsets from activation folding and lane packing
+for both signed magnitudes in the norm pass. Retain the
+checked scalar path at the boundaries and the same exact
+integer square root. Require the registered triples and
+frame bytes to match separate computations.
+
+Predict at least 30% less time computing those norms on
+the M4 Max and 15% less indexed packing time in the eight
+H100 tiles, with 4% lower combined indexed time. Keep both
+GPU contractions, receipts, copies, pin and rejection tests.
+Repeat the A B B A comparison and re-rank the remaining
+costs from fresh measurements.
+
+#### Public plane enrollment and repeat costs
+
+| [Job 2217](../../../docs/measurements/obpc-indexed-plane-norms-h100-2217.json), A B B A | c4e6553 | 6bcdcef | Saved |
+| --- | ---: | ---: | ---: |
+| CPU enrollment, 225 projections | 99.973 s | 85.702 s | 14.27% |
+| OBIC packing, eight tiles | 1.165 s | 1.155 s | 0.86% |
+| Indexed issue and open | 7.226 s | 7.280 s | −0.75% |
+| Complete issue and open | 3.400 s | 3.461 s | −1.79% |
+| Indexed verify | 2.012 s | 2.020 s | −0.40% |
+
+Keep this for one-time enrollment. All four 17,603-byte
+catalogs matched and both candidate passes finished ahead
+of both controls. Enrollment is outside the reply clock.
+The M4 Max norm prediction held (233.795 to 124.580 ms,
+46.71% less), while packing and combined time missed. The
+two indexed comparisons moved in opposite directions.
+All 1,024 OBIC frames used the H100. Both architectures
+replayed the paired receipts and rejected the mutations.
+
+The fresh indexed profile puts binding and row folds first
+at 1.932 s (1.36× maximum), followed by contraction and
+return at 1.426 s (1.24×), Ligerito at 1.209 s (1.20×),
+packing at 1.155 s (1.19×) and rounding at 0.805 s (1.12×).
+Even free binding, row folds and packing leave 4.193 s,
+above 3.461 s for complete diagonals. These independent
+removal bounds and the combined estimate are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A separate single-thread M4 Max diagnostic spent 950 ms
+on products and 924 ms binding grids, contexts and frames
+in a 3,310 ms indexed row phase. Try the independent hashes
+first because both parties compute them. Preserve digest
+order and every second-read check.
