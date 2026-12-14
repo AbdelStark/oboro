@@ -22,6 +22,7 @@ pub const SOURCE_TREE: usize = 11;
 pub const APPEND: usize = 12;
 /// Windowed proof phases, excluding the weight factors charged to WEIGHT_GEMV.
 pub const WITNESS_COMMIT: usize = 13;
+/// Indexed openings include table construction, upload and checked release.
 pub const ROUNDING_PROOF: usize = 14;
 pub const WITNESS_OPEN: usize = 15;
 pub const WEIGHT_OPEN: usize = 16;

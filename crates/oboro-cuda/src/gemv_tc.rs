@@ -408,6 +408,18 @@ pub trait GpuKernelBackend {
         Ok(None)
     }
 
+    /// Optional RFC 0023 fold starting at the signed diagonals. Only Ok(None)
+    /// permits constructing dense tables on the host instead.
+    fn indexed_quad_session(
+        &self,
+        _alpha: &[Ext16M31],
+        _powers: &[Ext16M31],
+        _multipliers: &[Ext16M31],
+        _positions: &[crate::IndexedQuadPosition<'_>],
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Optional quadratic fold over two concatenated, equal dyadic tables.
     /// The caller binds every message. The session ends at the right terminal.
     /// Only Ok(None) permits a host fold.

@@ -89,41 +89,56 @@ impl Batch<'_> {
         let mut check = self.start(&q)?;
         let z = powers(check.z, MAX_GROUPS);
         let n = 1 << self.rounds;
-        let mut tables = table(2 * n)?;
-        let (left, right) = tables.split_at_mut(n);
-        let mut digits = [M31::ZERO; MAX_GROUPS];
-        let mut scaled = Vec::new();
-        let mut values = Vec::with_capacity(a.rows);
-        for (p, (position, full)) in self.positions.iter().zip(products).enumerate() {
-            let d = position.grid.len() + a.weight_grid.len() - 1;
-            let start = p * self.alpha.len();
-            scaled.clear();
-            scaled.extend(
-                position
-                    .ids
-                    .iter()
-                    .map(|&id| position.lambda * check.multipliers[id as usize]),
-            );
-            values.clear();
-            values.extend(position.ranks.iter().map(|&rank| scaled[rank as usize]));
-            F::mul_slices_into(
-                &self.alpha[..a.rows],
-                &values,
-                &mut left[start..start + a.rows],
-            );
-            for (out, row) in right[start..start + a.rows]
-                .iter_mut()
-                .zip(full.chunks_exact(d))
-            {
-                for (v, &x) in digits.iter_mut().zip(row) {
-                    *v = M31::from_i64(i64::from(x));
-                }
-                *out = F::scale_dot_m31(&z[..d], &digits[..d]);
-            }
-        }
         let started = profile::start();
-        let mut device = backend.quad_pair_session(&tables)?;
-        let (left, right) = tables.split_at_mut(n);
+        let positions: Vec<_> = self
+            .positions
+            .iter()
+            .zip(products)
+            .map(|(p, full)| oboro_cuda::IndexedQuadPosition {
+                ranks: &p.ranks,
+                ids: &p.ids,
+                lambda: p.lambda,
+                products: full,
+            })
+            .collect();
+        let mut device =
+            backend.indexed_quad_session(&self.alpha, &z, &check.multipliers, &positions)?;
+        let mut tables = Vec::new();
+        if device.is_none() {
+            tables = table(2 * n)?;
+            let (left, right) = tables.split_at_mut(n);
+            let mut digits = [M31::ZERO; MAX_GROUPS];
+            let mut scaled = Vec::new();
+            let mut values = Vec::with_capacity(a.rows);
+            for (p, (position, full)) in self.positions.iter().zip(products).enumerate() {
+                let d = position.grid.len() + a.weight_grid.len() - 1;
+                let start = p * self.alpha.len();
+                scaled.clear();
+                scaled.extend(
+                    position
+                        .ids
+                        .iter()
+                        .map(|&id| position.lambda * check.multipliers[id as usize]),
+                );
+                values.clear();
+                values.extend(position.ranks.iter().map(|&rank| scaled[rank as usize]));
+                F::mul_slices_into(
+                    &self.alpha[..a.rows],
+                    &values,
+                    &mut left[start..start + a.rows],
+                );
+                for (out, row) in right[start..start + a.rows]
+                    .iter_mut()
+                    .zip(full.chunks_exact(d))
+                {
+                    for (v, &x) in digits.iter_mut().zip(row) {
+                        *v = M31::from_i64(i64::from(x));
+                    }
+                    *out = F::scale_dot_m31(&z[..d], &digits[..d]);
+                }
+            }
+            device = backend.quad_pair_session(&tables)?;
+        }
         let mut len = n;
         for _ in 0..self.rounds {
             let pair = if let Some(gpu) = &mut device {
@@ -133,13 +148,14 @@ impl Batch<'_> {
                 };
                 *pair
             } else {
-                F::quad_round_interleaved_sum(&left[..len], &right[..len])
+                F::quad_round_interleaved_sum(&tables[..len], &tables[n..n + len])
             };
             message.extend(pair);
             let r = self.advance(&mut check, pair)?;
             if device.is_none() {
-                F::fold_interleaved_pairs_in_place(&mut left[..len], r);
-                F::fold_interleaved_pairs_in_place(&mut right[..len], r);
+                for start in [0, n] {
+                    F::fold_interleaved_pairs_in_place(&mut tables[start..start + len], r);
+                }
                 len /= 2;
             }
         }
@@ -154,7 +170,7 @@ impl Batch<'_> {
             };
             *terminal
         } else {
-            right[0]
+            tables[n]
         };
         profile::add(profile::ROUNDING_PROOF, started);
         message.push(terminal);

@@ -1047,3 +1047,18 @@ of the prover still builds and touches both dense arrays
 on the host. Include that work when comparing a different
 input layout. Check the right terminal before the registered
 opening even when the device reports success.
+
+## Build extension tables at their final addresses (79cfb97)
+
+[Job 2202](../../../docs/measurements/obpc-indexed-tables-h100-2202.json)
+used the inactive first-fold buffer as staging space. Peak host RSS
+fell by 30.03% and total public indexed opening time fell by 46.32%.
+The packed input for these eight tiles occupies 1,270,242,400 B
+against 4,429,185,024 B of dense tables by layout. These lengths
+are calculated. They exclude later challenges.
+
+Moving the construction inside the round timer changes its
+meaning. Add the residual to both round clocks before comparing
+them. The two together take under one second for eight openings
+on this host. Packing and binding the row choices now cost
+more than eleven seconds together.

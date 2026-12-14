@@ -956,6 +956,24 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn indexed_quad_session(
+        &self,
+        alpha: &[Ext16M31],
+        powers: &[Ext16M31],
+        multipliers: &[Ext16M31],
+        positions: &[crate::IndexedQuadPosition<'_>],
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        let Some(data) = crate::indexed_quad::pack(alpha, powers, multipliers, positions)? else {
+            return Ok(None);
+        };
+        let dims = alpha.len().ilog2() + positions.len().next_power_of_two().ilog2();
+        let session = self
+            .device
+            .cc_quad_indexed(dims, &data)
+            .map_err(quad_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
     fn quad_pair_session(
         &self,
         tables: &[Ext16M31],

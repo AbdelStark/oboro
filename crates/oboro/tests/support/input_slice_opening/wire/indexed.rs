@@ -100,6 +100,7 @@ enum Order {
 
 struct Query {
     tr: Transcript512,
+    point: Vec<F>,
     rows: Vec<F>,
     columns: Vec<F>,
     value: F,
@@ -213,6 +214,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
         tr,
         rows: row_equality(&point[1..]),
         columns: F::outer_product(&row_equality(&point[..1]), &input),
+        point,
         value,
         message,
     }
@@ -475,6 +477,7 @@ pub(crate) fn resident_failures() {
 
     #[derive(Clone, Copy)]
     enum Fault {
+        Upload,
         Stop,
         ExtraRound,
         MissingTerminal,
@@ -484,13 +487,31 @@ pub(crate) fn resident_failures() {
     struct Replay<'a> {
         fault: Fault,
         words: &'a [F],
+        point: &'a [F],
     }
 
     impl GpuKernelBackend for Replay<'_> {
+        fn indexed_quad_session(
+            &self,
+            alpha: &[F],
+            powers: &[F],
+            _: &[F],
+            positions: &[oboro::cuda::IndexedQuadPosition<'_>],
+        ) -> Result<Option<Box<dyn QuadSession + '_>>, CudaError> {
+            assert_eq!((alpha.len(), powers.len(), positions.len()), (8, 15, 1));
+            assert_eq!(positions[0].ranks, [0, 1, 0, 0, 0]);
+            assert_eq!(positions[0].products, [0, 8, 2, 8, 0, 8, 0, 8, 0, 8]);
+            match self.fault {
+                Fault::Upload => Err(CudaError::HostDmaTransferFailed),
+                Fault::Shift => Ok(Some(Box::new(*self))),
+                _ => Ok(None),
+            }
+        }
         fn quad_pair_session(
             &self,
             tables: &[F],
         ) -> Result<Option<Box<dyn QuadSession + '_>>, CudaError> {
+            assert!(!matches!(self.fault, Fault::Shift | Fault::Upload));
             assert_eq!(tables.len(), 16);
             for table in tables.chunks_exact(8) {
                 assert_eq!(&table[ROWS..], &[F::ZERO; 3]);
@@ -512,7 +533,8 @@ pub(crate) fn resident_failures() {
 
     impl QuadSession for Replay<'_> {
         fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
-            assert_eq!(previous.is_none(), self.words.len() == 7);
+            let round = (7 - self.words.len()) / 2;
+            assert_eq!(previous, self.point[..round].last().copied());
             let pair = [self.words[0], self.words[1]];
             self.words = &self.words[2..];
             match (self.fault, previous) {
@@ -521,7 +543,8 @@ pub(crate) fn resident_failures() {
                 _ => Ok(vec![pair]),
             }
         }
-        fn terminals(&mut self, _: F) -> Result<Vec<F>, CudaError> {
+        fn terminals(&mut self, last: F) -> Result<Vec<F>, CudaError> {
+            assert_eq!(self.point.last(), Some(&last));
             assert_eq!(self.words.len(), 1);
             Ok(match self.fault {
                 Fault::MissingTerminal => vec![],
@@ -540,14 +563,15 @@ pub(crate) fn resident_failures() {
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
     // Replay the independent scalar messages after Q, then interrupt or corrupt the fold.
-    let msg = query(&f, &c[0], Order::Honest).message;
+    let expected = query(&f, &c[0], Order::Honest);
     let issue = |fault| {
         tile.prove_indexed_opening(
             &[&c],
             &[vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
             &Replay {
                 fault,
-                words: &msg[29..],
+                words: &expected.message[29..],
+                point: &expected.point,
             },
             TileSource::Materialized(&f.source),
             salts(),
@@ -555,10 +579,12 @@ pub(crate) fn resident_failures() {
         )
         .unwrap_err()
     };
-    assert!(matches!(
-        issue(Fault::Stop),
-        OboroError::Cuda(CudaError::HostDmaTransferFailed)
-    ));
+    for fault in [Fault::Upload, Fault::Stop] {
+        assert!(matches!(
+            issue(fault),
+            OboroError::Cuda(CudaError::HostDmaTransferFailed)
+        ));
+    }
     for (fault, why) in [
         (Fault::ExtraRound, "wrong indexed round count"),
         (Fault::MissingTerminal, "wrong indexed terminal count"),
