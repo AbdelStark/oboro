@@ -4070,3 +4070,56 @@ the position vectors when they are needed.
 Keep complete diagonals for the five replies. Revisit device
 packing first, then the duplicate host pass over rows. The
 session metric remains unchanged.
+
+### 2026-12-14 · Pack the existing indexed frames on the H100
+
+Job 2210 measured 8.618 s for fresh indexed claims and
+openings. Removing OBIC packing (2.427 s) could buy at most
+1.39×. Removing binding and row folds (2.000 s) could buy
+1.30×. Preparing, computing and returning the full products
+cost 1.393 s (1.19×) and the PCS cost 1.224 s (1.17×).
+These are separate conditional estimates under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even subtracting both packing and binding leaves about 4.19 s
+using median phase costs, above the 3.492 s complete pair.
+
+First move the per-row cuts, integer merges and canonical
+packing into a bounded CUDA operation on the same signed
+products. Reuse the OBPC warp encoder. Keep the CPU planner
+as an exact oracle and a fallback for unsupported shapes.
+Return no frame on arithmetic or device errors. Keep the
+verifier, registration, proof bytes for fixed salts and
+challenge order unchanged. Compare mixed widths, signed zero,
+subnormals, integer span boundaries and partial rank blocks.
+Measure the actual number of frames handled by the device.
+
+Use the same eight public traces on one H100. Alternate the
+previous and new issuer in A B B A order. Run each with
+both protocol orders, charging uploads, downloads and copies.
+Predict at least 60% less OBIC packing time, 15% less time
+for indexed issuance plus opening and 5% less CPU for the
+paired issuer processes. Require all products, both sets of
+frames and BF16 words to match. Verify all fresh pairs on
+both architectures and repeat the rejection controls. This
+does not measure a five-request session.
+
+#### Device packing on fresh products
+
+| [Job 2211](../../../docs/measurements/obpc-indexed-device-packing-h100-2211.json), eight tiles | Host ece88d7 | CUDA c4e6553 | Saved |
+| --- | ---: | ---: | ---: |
+| OBIC packing | 2.426 s | 1.204 s | 50.36% |
+| Indexed issue and open | 8.608 s | 7.334 s | 14.80% |
+| Paired issuer CPU | 33.831 s | 31.869 s | 5.80% |
+| Indexed verify | 2.018 s | 2.019 s | −0.06% |
+
+Both orders improved. The CPU prediction held. Packing and
+combined time missed the predictions of 60% and 15%. All 512
+candidate frames used the device, but each still requires
+host bounds and a separate trip for the products. Both
+receivers accepted all 32 pairs and rejected 512 mutations
+each. Job 2213 checked tied ranks and a partial Rice escape.
+
+Binding and folding now cost the most at 1.928 s. Check the
+plane norms used in both packing and folding next. Complete
+diagonals still win 3.432 s to 7.334 s. Keep the public
+session and its score unchanged.

@@ -1,0 +1,163 @@
+//! Bounded staging for public OBIC frames.
+use super::{check_bytes, CudaDevice, DeviceError};
+use oboro_core::check_integer_span;
+
+const BOUND: i32 = 2 * 16384 * 127 * 127;
+const MASKS: usize = 8;
+const POSITIONS: usize = 32;
+const MAX_WIDTH: usize = 15;
+
+struct Panel {
+    fields: [[i32; 18]; POSITIONS],
+    count: usize,
+    cells: usize,
+    pitch: usize,
+}
+
+impl Panel {
+    fn new(rows: usize, positions: &[(&[i32], i32, &[i32])]) -> Result<Self, DeviceError> {
+        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&positions.len()) {
+            return Err(DeviceError::Shape);
+        }
+        check_integer_span(2 * i128::from(BOUND)).map_err(|_| DeviceError::Shape)?;
+        let mut fields = [[0; 18]; POSITIONS];
+        let mut cells = 0;
+        let mut widest = 0;
+        for (desc, &(bounds, exponent, values)) in fields.iter_mut().zip(positions) {
+            let d = bounds.len();
+            if !(1..=MAX_WIDTH).contains(&d)
+                || !(-266..=254).contains(&exponent)
+                || bounds.iter().any(|b| !(0..=BOUND).contains(b))
+                || values.len() != d * rows
+            {
+                return Err(DeviceError::Shape);
+            }
+            desc[..3].copy_from_slice(&[cells as i32, d as i32, exponent]);
+            desc[3..3 + d].copy_from_slice(bounds);
+            cells += values.len();
+            widest = widest.max(d);
+        }
+        // Raw32 always fits. Each rank boundary adds at most one block
+        // per column. Include the length word, tags, masks and alignment.
+        let blocks = rows.div_ceil(256);
+        let tags = blocks + (blocks + MASKS - 1) * widest;
+        let pitch = (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4);
+        Ok(Self {
+            fields,
+            count: positions.len(),
+            cells,
+            pitch,
+        })
+    }
+
+    fn output_size(&self, limit: u64) -> Result<usize, DeviceError> {
+        let n = self.pitch * self.count;
+        check_bytes([self.cells, self.count, n], [4, 18 * 4, 1], limit)?;
+        Ok(n)
+    }
+}
+
+#[cfg(any(oboro_hopper_image, test))]
+fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
+    let mut at = 0;
+    let mut retry = false;
+    for start in (0..out.len()).step_by(pitch) {
+        let size = u32::from_le_bytes(out[start..start + 4].try_into().unwrap()) as usize;
+        // Never let one unsupported dictionary hide a different invalid row.
+        if size == 0 {
+            retry = true;
+        } else if size > pitch - 4 {
+            return Err(DeviceError::Launch);
+        } else {
+            out.copy_within(start + 4..start + 4 + size, at);
+            at += size;
+        }
+    }
+    out.truncate(at);
+    Ok((!retry).then_some(out))
+}
+
+impl CudaDevice {
+    /// Encode a public frame body from (diagonal bounds, grid exponent,
+    /// row-major products) per position. None requests CPU packing when
+    /// any position needs more than eight distinct masks.
+    pub fn indexed_claims(
+        &self,
+        rows: usize,
+        positions: &[(&[i32], i32, &[i32])],
+    ) -> Result<Option<Vec<u8>>, DeviceError> {
+        let panel = Panel::new(rows, positions)?;
+        let size = panel.output_size(self.arena.cap_bytes())?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut cells = Vec::new();
+            cells
+                .try_reserve_exact(panel.cells)
+                .map_err(|_| DeviceError::Allocation)?;
+            for &(_, _, sums) in positions {
+                cells.extend_from_slice(sums);
+            }
+            let mut out = Vec::new();
+            out.try_reserve_exact(size)
+                .map_err(|_| DeviceError::Allocation)?;
+            out.resize(size, 0);
+            self.driver.indexed_claims(
+                &cells,
+                &panel.fields[..panel.count],
+                &mut out,
+                rows,
+                panel.pitch,
+            )?;
+            compact(out, panel.pitch)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (size, panel.fields);
+            Err(DeviceError::Unavailable)
+        }
+    }
+}
+
+#[test]
+fn validate_every_descriptor_before_launch() {
+    let one = [1];
+    let tall = [BOUND; MAX_WIDTH];
+    let all = [0; 2 * MAX_WIDTH];
+    let input = [(&one[..], -266, &[1, -1][..]), (&tall[..], 254, &all[..])];
+    let p = Panel::new(2, &input).unwrap();
+    assert_eq!(p.fields[1][..3], [2, 15, 254]);
+    assert_eq!(p.fields[1][3..], tall);
+    assert_eq!(p.cells, 32);
+    let bytes = 4 * p.cells + 72 * p.count + p.pitch * p.count;
+    assert!(p.output_size(bytes as u64 - 1).is_err());
+    assert_eq!(p.output_size(bytes as u64).unwrap(), p.pitch * p.count);
+    assert!(Panel::new(0, &input).is_err());
+    assert!(Panel::new(8193, &input).is_err());
+    assert!(Panel::new(2, &[]).is_err());
+    assert!(Panel::new(2, &[input[0]; 33]).is_err());
+    for (bounds, e, values) in [
+        (&[BOUND + 1][..], 0, &[1, 2][..]),
+        (&[-1], 0, &[1, 2]),
+        (&one, 255, &[1, 2]),
+        (&one, -267, &[1, 2]),
+        (&one, 0, &[0]),
+        (&[0; 16], 0, &[0; 32]),
+        (&[], 0, &[]),
+    ] {
+        assert!(Panel::new(2, &[input[0], (bounds, e, values)]).is_err());
+    }
+}
+
+#[test]
+fn retry_does_not_hide_an_error_in_another_position() {
+    let pair = |x: u32, y: u32| {
+        let mut bytes = vec![1; 16];
+        bytes[..4].copy_from_slice(&x.to_le_bytes());
+        bytes[8..12].copy_from_slice(&y.to_le_bytes());
+        compact(bytes, 8)
+    };
+    assert_eq!(pair(4, 3).unwrap(), Some(vec![1; 7]));
+    assert_eq!(pair(0, 4).unwrap(), None);
+    assert_eq!(pair(0, u32::MAX), Err(DeviceError::Launch));
+    assert_eq!(pair(5, 0), Err(DeviceError::Launch));
+}

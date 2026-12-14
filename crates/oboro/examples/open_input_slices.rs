@@ -4,7 +4,8 @@
 //! RFC 0023 frames. The issuer reports encoding microseconds, raw
 //! product bytes and the component clocks of the indexed opening.
 //! For fresh products, add --diagonals-first or --indexed-first
-//! on the issuer. indexed.txt uses the same columns as grouped.txt.
+//! on the issuer. indexed.txt adds a final count of device-packed
+//! frames to the grouped.txt columns.
 //! Indexed retains all products. Contraction includes copying them
 //! into the position vectors consumed by the opening.
 //! Pass --grouped on both sides to replay complete diagonal products
@@ -505,13 +506,17 @@ fn issue(
                 } else {
                     result.retained.iter().map(|r| r.coefficient_bytes()).sum()
                 };
-                writeln!(
+                write!(
                     counters,
                     "{} {positions} {raw_bytes} {saved} {} {} {us}",
                     i * width,
                     result.frames.iter().map(Vec::len).sum::<usize>(),
                     result.contraction_us,
                 )?;
+                if x.format == Format::Indexed {
+                    write!(counters, " {}", result.device_frames)?;
+                }
+                writeln!(counters)?;
                 for (j, (g, frame)) in panel.iter_mut().zip(result.frames.drain(..)).enumerate() {
                     fs::write(x.dir.join(x.format.file(i * width + j)), &frame)?;
                     g.alternative = frame;

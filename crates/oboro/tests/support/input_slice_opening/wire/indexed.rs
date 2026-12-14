@@ -725,3 +725,87 @@ pub(crate) fn uneven_chunks() {
     assert!(prove(&work, &full).is_err());
     assert!(verify(&work, &proof).is_err());
 }
+
+// A device can return a well-formed directory with the correct rounded
+// words but the wrong row carrying the exact low digit.
+pub(crate) fn packed_rank_swap() {
+    use oboro::core::{Ext12M31, M31};
+    use oboro::cuda::{CudaError, GpuKernelBackend, IndexedClaimPosition};
+    use oboro::OboroError;
+
+    struct Pack(Result<Option<Vec<u8>>, CudaError>);
+    impl GpuKernelBackend for Pack {
+        fn try_pack_indexed(
+            &self,
+            rows: usize,
+            positions: &[IndexedClaimPosition<'_>],
+        ) -> Result<Option<Vec<u8>>, CudaError> {
+            assert_eq!(rows, ROWS);
+            assert_eq!(positions.len(), 1);
+            assert_eq!(positions[0].bounds.len(), 2);
+            assert_eq!(positions[0].products, [0, 8, 2, 8, 0, 8, 0, 8, 0, 8]);
+            self.0.clone()
+        }
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let full = [vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]];
+    let pack = |response, cap: &WireLimits| {
+        tile.try_indexed_claims(&Pack(response), &x[0], &full, cap)
+            .map_err(Box::new)
+    };
+    let fail = Err(CudaError::HostDmaTransferFailed);
+    assert!(matches!(
+        *pack(fail.clone(), &limits).unwrap_err(),
+        OboroError::Cuda(CudaError::HostDmaTransferFailed)
+    ));
+    let tight = WireLimits {
+        max_obp_bytes: 16 + 4 * ROWS + 2 + 4 * ROWS,
+        ..limits
+    };
+    assert!(pack(fail, &tight).unwrap().is_none());
+    assert!(tile.indexed_claims(&x[0], &full, &tight).is_ok());
+    let limited = WireLimits {
+        max_obp_bytes: 16 + 14 * ROWS,
+        ..limits
+    };
+    assert!(pack(Ok(Some(vec![0; 14 * ROWS + 1])), &limited).is_err());
+    let frames = [1, 0].map(|row| {
+        pack(Ok(Some(mixed(row)[16..].to_vec())), &limits)
+            .unwrap()
+            .unwrap()
+    });
+    let honest = cohorts(&f, &tile, &x, &frames[..1]);
+    let changed = cohorts(&f, &tile, &x, &frames[1..]);
+    let proof = reissue(&f, &honest[0], Order::Honest);
+    assert!(tile
+        .verify_indexed_opening(&[&honest], &proof, &limits)
+        .is_ok());
+    assert!(tile
+        .verify_indexed_opening(&[&changed], &proof, &limits)
+        .is_err());
+    assert!(tile
+        .prove_indexed_opening(
+            &[&changed],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .is_err());
+}

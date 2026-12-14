@@ -105,6 +105,16 @@ pub const fn split_m31_to_u8_limbs(x: M31) -> [u8; 4] {
     ]
 }
 
+/// Public RFC 0023 input for one position, before row grouping.
+pub struct IndexedClaimPosition<'a> {
+    /// One absolute bound per signed diagonal.
+    pub bounds: &'a [i32],
+    /// Power of two multiplying the full radix-128 sum.
+    pub exponent: i32,
+    /// Complete signed diagonals in original row order.
+    pub products: &'a [i32],
+}
+
 /// Kernel interface implemented by the deterministic CPU reference and the optional Hopper CUDA backend.
 pub trait GpuKernelBackend {
     /// Prefer two device-side Circle passes (commit, then gather after the
@@ -216,6 +226,15 @@ pub trait GpuKernelBackend {
                 })
             })
             .collect()
+    }
+
+    /// Pack an OBIC body. Only Ok(None) permits retry with the CPU encoder.
+    fn try_pack_indexed(
+        &self,
+        _rows: usize,
+        _positions: &[IndexedClaimPosition<'_>],
+    ) -> Result<Option<Vec<u8>>, CudaError> {
+        Ok(None)
     }
 
     /// Append the canonical OBPC v3 blocks for these public contractions

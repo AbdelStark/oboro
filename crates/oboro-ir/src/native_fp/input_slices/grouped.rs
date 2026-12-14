@@ -80,6 +80,11 @@ impl GroupedDiagonals {
         })
     }
 
+    /// Absolute diagonal bounds and their common grid exponent for a device encoder.
+    pub fn encoding_bounds(&self) -> (&[i32], i32) {
+        (&self.bounds, self.exponent)
+    }
+
     /// Reject empty or overlong groups and bits outside the current grid.
     pub fn schedule(&self, mask: u16) -> Result<DiagonalGroups, NativeFpError> {
         let width = self.bounds.len();

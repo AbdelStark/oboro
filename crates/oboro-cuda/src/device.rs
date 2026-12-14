@@ -213,6 +213,25 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(device_error)
     }
 
+    fn try_pack_indexed(
+        &self,
+        rows: usize,
+        positions: &[crate::IndexedClaimPosition<'_>],
+    ) -> Result<Option<Vec<u8>>, CudaError> {
+        if positions.len() > 32 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "too many indexed positions",
+            });
+        }
+        let inputs: Vec<_> = positions
+            .iter()
+            .map(|p| (p.bounds, p.exponent, p.products))
+            .collect();
+        self.device
+            .indexed_claims(rows, &inputs)
+            .map_err(device_error)
+    }
+
     fn try_pack_obpc(
         &self,
         weights: &[i8],

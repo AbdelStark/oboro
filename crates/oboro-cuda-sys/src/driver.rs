@@ -107,6 +107,7 @@ enum Kernel {
     WitnessStripColumns = 29,
     CcEvalM31Points = 30,
     PackedDiagonals = 31,
+    IndexedClaims = 32,
 }
 
 struct Session {
@@ -373,6 +374,27 @@ impl Driver {
             |_| true,
             table,
             work_bytes,
+        )
+    }
+
+    pub(super) fn indexed_claims(
+        &self,
+        cells: &[i32],
+        plans: &[[i32; 18]],
+        out: &mut [u8],
+        rows: usize,
+        pitch: usize,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            cells,
+            plans,
+            out,
+            (
+                Kernel::IndexedClaims,
+                [rows as u32, plans.len() as u32, pitch as u32],
+                0,
+            ),
+            |_| true,
         )
     }
 

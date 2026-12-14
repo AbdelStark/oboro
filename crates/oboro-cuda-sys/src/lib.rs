@@ -9,6 +9,7 @@
 #[cfg(oboro_hopper_image)]
 mod driver;
 mod hbm;
+mod indexed_claims;
 pub use hbm::{HbmArena, HbmBudgetGuard, HbmUsage};
 #[cfg(target_os = "linux")]
 mod direct;
