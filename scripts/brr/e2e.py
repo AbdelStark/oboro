@@ -2,15 +2,13 @@
 """Time one frozen five-request session end to end and gate it.
 
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
-Stages: commit (one-time, timed apart), prove (device generation of all five
-requests by one process that decodes them together, its captures in /dev/shm,
-while the issuer lanes claim every reply's prompt groups; then the rest of one issuance of the
-session: every tile is opened once for all five replies and the lanes append
-straight into the released parts; CO-9 counts this wall per reply on one GPU),
-then verification of the session by
-the independent receiver, the controls it must reject (a changed output token,
-another registry, one changed byte in each kind of receipt member) and the
-published corpus digests of every capture. Prints one JSON line.
+Time one-time registration separately. CO-9 covers device generation of all
+five requests, one opening per tile and durable publication of the archives.
+Complete diagonals overlap prompt issuance with generation. Windowed and
+indexed experiments wait for all requests. The latter also requires an
+independent norm catalog enrolled before generation. Run the independent
+receiver, its rejection controls and the corpus digest checks for every
+capture. Print one JSON line.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -224,6 +222,16 @@ def paired_offsets(data):
             "weight": (end + 16 + len(data)) // 2}
 
 
+def indexed_offsets(data):
+    """Fixed slot 0, offset 0. 4,096 rows and 5,115 positions give 25 rounds."""
+    end = 16 + 64 * (29 + 2 * 25 + 1)
+    if (data[:8] != b"OBIO\x01\0\0\0" or end >= len(data)
+            or int.from_bytes(data[8:16], "little") + 16 != len(data)):
+        raise ValueError("invalid indexed opening extent")
+    return {"coefficient": 16 + 14 * 64, "round": 16 + 29 * 64, "terminal": end - 64,
+            "recursive": (end + len(data)) // 2}
+
+
 def changed_model(base, session, shards, pin):
     """Recommit the published one-word K mutation outside the timed proof."""
     src = base / "src/scripts"
@@ -246,7 +254,8 @@ def changed_model(base, session, shards, pin):
     return result
 
 
-def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False, changed_k=False):
+def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False, changed_k=False,
+           catalog_pin=None, catalog_flip=False):
     """Run the adapter's session verify path on the released parts, outside a chroot.
     `flip` names a part and one of its members: the proof then holds a copy of that
     part with one payload byte of the member changed."""
@@ -271,11 +280,21 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
                     if size > 32 << 20:
                         raise ValueError("oversized paired opening")
                     part.seek(offset)
-                    at = paired_offsets(part.read(size))[flip[2]]
+                    if flip[2] == "mixed":
+                        at = 0
+                    else:
+                        offsets = indexed_offsets if catalog_pin is not None else paired_offsets
+                        at = offsets(part.read(size))[flip[2]]
                 part.seek(offset + at)
-                byte = part.read(1)
-                part.seek(offset + at)
-                part.write(bytes([byte[0] ^ 1]))
+                if flip[2:] == ("mixed",):
+                    if part.read(8) != b"OBIC\x01\0\0\0":
+                        raise ValueError("expected an indexed claim before substitution")
+                    part.seek(offset)
+                    part.write(b"OBPC\x03\0\0\0")
+                else:
+                    byte = part.read(1)
+                    part.seek(offset + at)
+                    part.write(bytes([byte[0] ^ 1]))
                 mutated = True
         else:
             os.link(source, target)
@@ -285,10 +304,19 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
            "shape": {"prompt_tokens": 512, "output_tokens": 512}, "commitment_id": pin,
            "session": [{"request": prompt, "claimed_output": reply} for prompt, reply in replies],
            "control": False, "verifier_files": ["/io/verifier/registry.bin"], "proof_dir": "/io/proof"}
+    command = [sys.executable, base / "src/scripts/inferenceproofs-verify.py", "verify",
+               "/io/job.json", "/io/out.json"]
+    if catalog_pin is not None:
+        job["schema"] = "oboro-indexed-experiment/1"
+        job["verifier_files"].append("/io/verifier/norms.bin")
+        catalog = bytearray((session / "norms.bin").read_bytes())
+        if catalog_flip:
+            catalog[-1] ^= 1
+        (io / "verifier/norms.bin").write_bytes(catalog)
+        command = [sys.executable, "-I", base / "src/scripts/brr/verify-indexed.py", catalog_pin]
     (io / "job.json").write_text(json.dumps(job))
     start = now()
-    subprocess.run([sys.executable, base / "src/scripts/inferenceproofs-verify.py", "verify",
-                    "/io/job.json", "/io/out.json"], check=True,
+    subprocess.run(command, check=True,
                    env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "replay_llama_pair")))
     out = json.loads((io / "out.json").read_bytes())
     shutil.rmtree(io / "proof")
@@ -301,7 +329,9 @@ def main():
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int)
-    p.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
+    format_group = p.add_mutually_exclusive_group()
+    format_group.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
+    format_group.add_argument("--indexed", action="store_true", help="experimental RFC-0024 public session")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     p.add_argument("--expected-claims-sha512", help="require the same-format baseline digest")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
@@ -319,7 +349,7 @@ def main():
     )
     a = p.parse_args()
     if a.lanes is None:
-        a.lanes = 1 if a.windowed else 10
+        a.lanes = 1 if a.windowed else 4 if a.indexed else 10
     if not 1 <= a.lanes <= 33:
         p.error("--lanes must be in 1..33")
     base = a.base.resolve()
@@ -353,8 +383,8 @@ def run(a, base, scratch):
         "commit": os.environ.get("COMMIT", "unknown"),
         "prefill_chunk": a.prefill_chunk,
         "prefill_schedule": list(chunks),
-        "early_group_steps": [] if a.windowed else [early_first, early_batch],
-        "issuer": "reply-windowed" if a.windowed else "reply",
+        "early_group_steps": [] if a.windowed or a.indexed else [early_first, early_batch],
+        "issuer": "reply-windowed" if a.windowed else "reply-indexed" if a.indexed else "reply",
         "lanes": a.lanes,
         "host": {
             "hostname": socket.gethostname(),
@@ -371,7 +401,12 @@ def run(a, base, scratch):
     sampler = Sampler(base)
 
     t = now()
-    driver["setup"](base, session, shards)
+    driver["setup"](base, session, shards, indexed=a.indexed)
+    catalog_pin = None
+    if a.indexed:
+        norms = json.loads((session / "norms.json").read_bytes())
+        catalog_pin = norms["catalog_sha512"]
+        out["catalog"] = norms
     out["commit_s"] = round(now() - t, 2)
     pin = json.loads((session / "enroll.json").read_bytes())["registry_sha512"]
     prompts = [json.loads(x) for x in a.prompts.read_bytes().splitlines()]
@@ -396,6 +431,7 @@ def run(a, base, scratch):
         early_first_groups=early_first,
         early_batch_groups=early_batch,
         windowed=a.windowed,
+        indexed_pin=catalog_pin,
     )
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
@@ -419,6 +455,10 @@ def run(a, base, scratch):
     cpu = {}  # on-CPU seconds by opening part, summed over the lanes
     walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
+    if a.indexed:
+        out["indexed_device_frames"] = sum(x["indexed_device_frames"] for x in lanes)
+        if not 0 <= out["indexed_device_frames"] <= 336 * 160:
+            raise ValueError("invalid indexed device frame count")
     # Seconds from the lanes' start, with generation, until the last one claimed its prompt groups.
     out["early_claims_done_s"] = round(max(x["early_claims_wall_us"] for x in lanes) / 1e6, 2)
     for tiles in lanes:
@@ -447,7 +487,7 @@ def run(a, base, scratch):
         return
 
     gate(base, replies, numerics, refs, shards, pin, out,
-         windowed=a.windowed, expected_claims_sha512=a.expected_claims_sha512)
+         windowed=a.windowed, catalog_pin=catalog_pin, expected_claims_sha512=a.expected_claims_sha512)
 
 
 def requests(src, gen, prompts):
@@ -471,11 +511,17 @@ def check_captures(src, numerics, replies, refs, out):
     out["fidelity_all_match"] = True
 
 
-def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, expected_claims_sha512=None):
+def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, catalog_pin=None, expected_claims_sha512=None):
     src, session = base / "src", base / "session"
     release = session / "release"
+    # The windowed CPU runner has no GPU issuer metadata.
+    if (catalog_pin is not None) != (out.get("issuer") == "reply-indexed") or (windowed and catalog_pin is not None):
+        raise ValueError("the indexed issuer and receiver require the same registration")
     # Gates. The receiver must accept the session and reject every control.
-    out["verify"] = verify(base, session, "honest", replies, pin)
+    def check(label, rows=replies, registry_pin=pin, **kwargs):
+        return verify(base, session, label, rows, registry_pin, catalog_pin=catalog_pin, **kwargs)
+
+    out["verify"] = check("honest")
     if out["verify"]["verdict"] != "accept":
         raise RuntimeError(f"honest verification failed: {out['verify']}")
     native = json.loads((session / "verify-honest/native.stdout").read_bytes())
@@ -487,26 +533,33 @@ def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, expected_
     ]
     out["claims"] = check_claims(
         release / "parts", Path(os.environ.get("OBORO_BRR_PARITY_DIR", base)),
-        b"OBRY" if windowed else b"OBPC", expected_claims_sha512,
+        b"OBRY" if windowed else b"OBIC" if catalog_pin is not None else b"OBPC", expected_claims_sha512,
     )
     out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]
     changed[0][1][255] = (changed[0][1][255] + 1) % 128256
-    controls = {"changed_output": verify(base, session, "changed-output", changed, pin),
-                "changed_registry": verify(base, session, "changed-registry", replies, pin, registry_flip=True)}
+    controls = {"changed_output": check("changed-output", changed),
+                "changed_registry": check("changed-registry", registry_flip=True)}
     out["changed_model"] = changed_model(base, session, shards, pin)
-    controls["changed_k"] = verify(base, session, "changed-k", replies,
-                                   out["changed_model"]["registry_sha512"], changed_k=True)
+    controls["changed_k"] = check("changed-k", registry_pin=out["changed_model"]["registry_sha512"], changed_k=True)
     member = "000-000000.obpr"
     flips = [("embedding", ("00/group-00.tar", "emb-0.bin")),
              ("claims", ("00/group-00.tar", member)),
              ("claims_last_reply", ("04/group-31.tar", member))]
     if windowed:
         flips.extend((k, ("openings.tar", member, k)) for k in ("rounding", "witness", "weight"))
+    elif catalog_pin is not None:
+        controls["changed_catalog"] = check("changed-catalog", catalog_flip=True)
+        last = [(prompt, list(reply)) for prompt, reply in replies]
+        last[-1][1][-1] = (last[-1][1][-1] + 1) % 128256
+        controls["changed_last_output"] = check("changed-last-output", last)
+        flips.append(("mixed", ("00/group-00.tar", member, "mixed")))
+        flips.extend((k, ("openings.tar", member, k)) for k in ("coefficient", "round", "terminal", "recursive"))
+        flips.append(("opening", ("openings.tar", "224-122880.obpr")))
     else:
         flips.append(("opening", ("openings.tar", member)))
     for label, flip in flips:
-        controls["flipped_" + label] = verify(base, session, "flipped-" + label, replies, pin, flip=flip)
+        controls["flipped_" + label] = check("flipped-" + label, flip=flip)
     out["controls"] = controls
     out["gates_pass"] = (out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
                          and out["session_interactive_soundness_bits"] >= 360

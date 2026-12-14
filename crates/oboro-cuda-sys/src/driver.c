@@ -935,7 +935,8 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         if (rc != CUDA_SUCCESS) return rc;
         unsigned bx = x < 1024u ? x : 1024u;
         CUdeviceptr no_bind = 0;
-        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind };
+        uint32_t pitch = 0;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind, &pitch };
         return launch(s, s->cc_quad_round, bx, 64, args);
     }
     default:

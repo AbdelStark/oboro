@@ -59,7 +59,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
-                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5))
+                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5), u(6))
                 _oboro_trap();
             });
             if (g_trapped.load()) return 1;
@@ -120,7 +120,8 @@ int direct_round(uint32_t *eq, uint32_t *w, uint32_t *out, unsigned half,
                  uint32_t *bind, uint32_t *folded, unsigned gx, unsigned windows) {
     CUdeviceptr x = (uintptr_t)eq, y = (uintptr_t)w, acc = (uintptr_t)out;
     CUdeviceptr r = (uintptr_t)bind, dst = (uintptr_t)folded;
-    void *args[] = {&x, &y, &acc, &half, &r, &dst};
+    uint32_t pitch = 0;
+    void *args[] = {&x, &y, &acc, &half, &r, &dst, &pitch};
     return run_quad("oboro_cc_quad_round_sm90", gx, windows, 64, args);
 }
 int step(uint32_t *shape, uint32_t op, uint32_t round,
@@ -274,15 +275,21 @@ class ResidentQuadTests(unittest.TestCase):
             self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
 
     def test_indexed_pair_expands_exactly_into_both_padded_tables(self):
-        self.shape = words([12, 1, 0])
+        self.check_indexed_pair(12, 33, 0)
+        # 69 positions occupy 4,416 of 8,192 rows. Keep 4,480 through
+        # six bindings, leaving an odd 35 pairs at the last compact round.
+        self.check_indexed_pair(13, 69, 4480)
+
+    def check_indexed_pair(self, dims, count, prefix):
+        self.shape = words([dims, 1, 0, prefix])
         rng = random.Random(231)
-        stride, rows, count, width = 64, 35, 33, 15
+        stride, rows, width = 64, 35, 15
         alpha = [sc.rand_ext(rng) for _ in range(stride)]
         powers = [one] + [sc.rand_ext(rng) for _ in range(width - 1)]
         data = [stride, rows, count, width] + sc.flatten_exts(alpha + powers)
         directory = len(data)
         data.extend([0] * (count * 3))
-        state = [(zero, zero)] * (1 << 12)
+        state = [(zero, zero)] * (1 << dims)
         for pos in range(count):
             d = 1 + pos % width
             weights = [sc.rand_ext(rng) for _ in range(3)]
@@ -300,7 +307,21 @@ class ResidentQuadTests(unittest.TestCase):
                 state[pos * stride + i] = mul(alpha[i], weights[rank]), right
 
         self.lib.mock_reset_stats()
-        for k, v in [(0, 0), (0, 63), (1, 65), (2, 65), (3, 16), (directory, 0xffffffff),
+        if prefix:
+            plan = self.lib.oboro_hopper_quad_bytes
+            self.assertEqual(plan(self.shape), 192 * (prefix + 1))
+            self.assertEqual(plan(words([26, 1, 0, 8192 * 5115])), 8045199552)
+            for bad in ([13, 1, 0, 4096], [13, 1, 0, 4160], [13, 1, 0, 8320], [13, 1, 2, 4224]):
+                self.assertEqual(plan(words(bad)), 0)
+            self.step(0, fields=[zero] * (2 << dims), fail=True)
+            # This smaller prefix still fits the packed upload and is
+            # aligned, but would silently truncate the last position.
+            self.shape[3] = prefix - 128
+            self.assertGreater(plan(self.shape), 0)
+            self.assertLessEqual(len(data), 16 * self.shape[3])
+            self.step(4, fields=data, fail=True)
+            self.shape[3] = prefix
+        for k, v in [(0, 0), (0, 63), (1, 65), (2, (1 << dims) // stride + 1), (3, 16), (directory, 0xffffffff),
                      (directory + 1, 16), (directory + 2, rows + 1)]:
             bad = data.copy()
             bad[k] = v
@@ -309,15 +330,26 @@ class ResidentQuadTests(unittest.TestCase):
         self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
         self.step(4, fields=data)
         previous = []
-        for j in range(12):
+        for j in range(dims):
             self.assertEqual(self.step(1, j, previous, 2), [message(state, t) for t in (0, 2)])
             previous = [sc.rand_ext(rng)]
             state = gkr.fold(state, previous[0])
-        self.assertEqual(self.step(2, 12, previous, 1), [state[0][1]])
+        self.assertEqual(self.step(2, dims, previous, 1), [state[0][1]])
         self.step(6)
-        self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(data) + 64 * 12)
-        self.assertEqual(self.lib.download_bytes(), 64 * 25)
+        self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(data) + 64 * dims)
+        self.assertEqual(self.lib.download_bytes(), 64 * (2 * dims + 1))
         self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+        if prefix:
+            self.step(4, fields=data)
+            self.step(1, count=2)
+            for j in range(1, 6):
+                self.step(1, j, [one], 2)
+            self.lib.mock_fail_next_clear()
+            self.step(1, 6, [one], 2, fail=True)
+            self.assertEqual(self.lib.download_bytes(), 64 * 12)
+            self.step(6)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
         for idx, value in [(4, sc.P), (data[directory], sc.P), (data[directory] + 48, 3)]:
             bad = data.copy()
@@ -328,12 +360,12 @@ class ResidentQuadTests(unittest.TestCase):
 
     def test_dense_pair_upload_rounds_and_release(self):
         plan = self.lib.oboro_hopper_quad_bytes
-        self.shape = words([12, 1, 0])
+        self.shape = words([12, 1, 0, 0])
         n = 1 << 12
         self.assertEqual(plan(self.shape), 64 * (3 + 3 * n))
-        self.assertEqual(plan(words([26, 1, 0])), 64 * (3 + (3 << 26)))
+        self.assertEqual(plan(words([26, 1, 0, 0])), 64 * (3 + (3 << 26)))
         for shape in ([11, 1, 0], [27, 1, 0], [12, 2, 0]):
-            self.assertEqual(plan(words(shape)), 0)
+            self.assertEqual(plan(words([*shape, 0])), 0)
         self.lib.mock_reset_stats()
         rng = random.Random(223)
         left, right = sc.rand_ext(rng), sc.rand_ext(rng)
@@ -362,7 +394,7 @@ class ResidentQuadTests(unittest.TestCase):
         for d, counts, strips in [(1, [197], 1), (3, [2, 1, 6], 4), (8, [5, 7], 2)]:
             self.lib.mock_reset_stats()
             n, windows = 1 << d, len(counts)
-            self.shape = words([d, windows, max(counts)])
+            self.shape = words([d, windows, max(counts), 0])
             rng = random.Random(211 + d)
             low = min(d, max(7, (d + 1) // 2))
             powers = [one]
@@ -462,7 +494,7 @@ class ResidentQuadTests(unittest.TestCase):
         self.assertNotEqual(self.lib.direct_round(eq, w, out, 3, bind, dst, 1, 1), 0)
 
     def test_fused_round_retires_failed_launch_or_challenge(self):
-        self.shape = words([3, 2, 1])
+        self.shape = words([3, 2, 1, 0])
         bad = sc.ext_from_limbs([0] * 15 + [sc.P])
         for failure in ("challenge", "clear", "launch"):
             self.lib.mock_reset_stats()
@@ -480,10 +512,10 @@ class ResidentQuadTests(unittest.TestCase):
 
     def test_shape_bounds_and_checked_columns(self):
         plan = self.lib.oboro_hopper_quad_bytes
-        self.shape = words([1, 1, 1])
-        self.assertEqual(plan(words([21, 20, 16])), 3 * (20 << 21) * 64 + (16 + 60 * 3072) * 64)
+        self.shape = words([1, 1, 1, 0])
+        self.assertEqual(plan(words([21, 20, 16, 0])), 3 * (20 << 21) * 64 + (16 + 60 * 3072) * 64)
         for dims in ([22, 1, 1], [1, 21, 1], [1, 1, 198], [0, 1, 1], [1, 0, 1], [1, 1, 0]):
-            self.assertEqual(plan(words(dims)), 0)
+            self.assertEqual(plan(words([*dims, 0])), 0)
         self.lib.mock_reset_stats()
         for layout, fields in [([1, 0], 1), ([0, 2], 7), ([1, 2], 6)]:
             self.step(0, layout=layout, columns=[[0, 0]], fields=[one] * fields, fail=True)
@@ -493,7 +525,7 @@ class ResidentQuadTests(unittest.TestCase):
         self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_failed_wipe_or_sync_quarantines_allocation(self):
-        self.shape = words([1, 1, 1])
+        self.shape = words([1, 1, 1, 0])
         for sync in (False, True):
             self.lib.mock_reset_stats()
             self.step(0, layout=[1, 2], columns=[[0, 1]], fields=[one] * 7)

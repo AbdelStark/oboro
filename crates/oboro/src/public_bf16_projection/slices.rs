@@ -1,7 +1,8 @@
 //! Experimental public projection frames from OBORO-RFC-0021, 0022 and 0023.
 //!
 //! Registration, including the norm catalog, comes from an independent
-//! checkpoint authority. These tiles are never accepted as session receipts.
+//! checkpoint authority. Only the explicit RFC 0024 experiment accepts
+//! indexed tiles in a session. The default receiver excludes them.
 //! This experiment has only an interactive bound. It discloses the inputs,
 //! schedules and products, and does not apply to a private statement.
 
@@ -22,6 +23,7 @@ mod registration;
 pub use registration::enroll_catalog;
 
 mod opening;
+pub(crate) use opening::IndexedReader;
 pub use opening::{Cohort, TileOutputs};
 #[cfg(feature = "proving")]
 pub use opening::{RetainedDiagonals, TileSource};

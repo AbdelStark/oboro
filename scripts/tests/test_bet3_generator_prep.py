@@ -215,6 +215,18 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
 
 
 class WindowedControlsTests(unittest.TestCase):
+    def test_cpu_windowed_gate_needs_no_gpu_issuer_metadata(self):
+        from unittest.mock import patch
+        cpu = load_module("cpu_session", "scripts/brr/cpu_session.py")
+        with patch.object(cpu.e2e, "verify", return_value={"verdict": "reject"}) as receiver:
+            args = (Path("."), [], [], [], [], "aa" * 64)
+            with self.assertRaisesRegex(RuntimeError, "honest verification failed"):
+                cpu.e2e.gate(*args, {}, windowed=True)
+            for report, pin in [({}, "bb" * 64), ({"issuer": "reply-indexed"}, None)]:
+                with self.assertRaisesRegex(ValueError, "same registration"):
+                    cpu.e2e.gate(*args, report, windowed=False, catalog_pin=pin)
+            receiver.assert_called_once()
+
     def test_cpu_slot_rejects_replaced_prompt_and_shard(self):
         from unittest.mock import patch
         cpu = load_module("cpu_session", "scripts/brr/cpu_session.py")
@@ -323,6 +335,16 @@ class WindowedControlsTests(unittest.TestCase):
 
         def frame(magic, data):
             return magic + (6 if magic == b"OBRS" else 3).to_bytes(4, "little") + len(data).to_bytes(8, "little") + data
+
+        payload = bytes(80 * 64) + b"pcs"
+        obio = b"OBIO\x01\0\0\0" + len(payload).to_bytes(8, "little") + payload
+        self.assertEqual(bench.indexed_offsets(obio), {
+            "coefficient": 16 + 14 * 64, "round": 16 + 29 * 64,
+            "terminal": 16 + 79 * 64, "recursive": len(obio) - 2,
+        })
+        for bad in [obio[:-1], obio + b"x", b"OBPO" + obio[4:]]:
+            with self.assertRaises(ValueError):
+                bench.indexed_offsets(bad)
 
         body = b"\x15\x02\x01\0" + blob(b"aaa") + blob(b"bb") + blob(b"cccc")
         pair = frame(b"OBRS", body) + frame(b"OBPO", b"ddddd")

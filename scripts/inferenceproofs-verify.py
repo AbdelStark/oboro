@@ -193,14 +193,14 @@ def run_native(io, public, argv):
     return proc.returncode, lines[-1] if lines else "", seconds
 
 
-def verify_whole(io, work, proof, registry, replies, pin, binary):
+def verify_whole(io, work, proof, registry, replies, pin, binary, *, catalog_pin=None):
     """One opening per tile for every reply in `replies`: (request bytes, prompt, reply)
     in session order. One reply keeps its parts beside `openings.tar`; several keep theirs
     in one `BB` folder each. The native verifier takes every group of every reply at once
     and accepts nothing before the end."""
     pins = [hashlib.sha512(request).hexdigest() for request, _, _ in replies]
     shapes = [len(prompt) + len(reply) - 1 for _, prompt, reply in replies]
-    if os.environ.get("OBORO_REPLAY_ARCHIVES") == "1" or len(replies) > 1:
+    if catalog_pin is not None or os.environ.get("OBORO_REPLAY_ARCHIVES") == "1" or len(replies) > 1:
         shutil.copyfile(registry, work / "registry.bin")
         for b, ((request, _, _), inputs) in enumerate(zip(replies, shapes)):
             folder = f"{b:02}" if len(replies) > 1 else "."
@@ -212,6 +212,14 @@ def verify_whole(io, work, proof, registry, replies, pin, binary):
                               min(inputs - 32 * g, 32), index=True, derived=True)
         unpack_cohort(proof / "openings.tar", work / "openings.idx", 0, openings=True, index=True)
         argv = [binary, "reply-parts", ".", pin, ",".join(pins), os.path.relpath(proof, work)]
+        # Only the standalone RFC 0024 runner supplies a second registration pin.
+        if catalog_pin is not None:
+            if not re.fullmatch("[0-9a-f]{128}", catalog_pin):
+                raise ValueError("invalid indexed catalog pin")
+            catalog = io / "verifier/norms.bin"
+            public_file(catalog, 2 << 20)
+            argv[1] = "reply-indexed-parts"
+            argv.extend([os.path.relpath(catalog, work), catalog_pin])
     else:
         request, inputs = replies[0][0], shapes[0]
         for g in range(-(-inputs // 32)):
@@ -226,6 +234,8 @@ def verify_whole(io, work, proof, registry, replies, pin, binary):
     if code:
         return code, last, seconds, False
     r = json.loads(last)
+    if catalog_pin is not None and (r.get("catalog_sha512"), r.get("claims_format")) != (catalog_pin, "OBIC-v1"):
+        raise ValueError("unexpected indexed verifier registration")
     kind, rows = "verified_public_llama31_reply", [r]
     if len(replies) > 1:
         kind, rows = "verified_public_llama31_session", r.get("replies")

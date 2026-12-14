@@ -96,6 +96,7 @@ enum Order {
     EarlyRound,
     WrongSum,
     WrongTerminal,
+    NonzeroPadding,
 }
 
 struct Query {
@@ -122,7 +123,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for _ in 2..15 {
         draw(&mut tr, b"group-start");
     }
-    let selected = usize::from(order == Order::Honest);
+    let selected = usize::from(matches!(order, Order::Honest | Order::NonzeroPadding));
     let mut q = [F::ZERO; 29];
     let mut low = [F::ZERO; 8];
     let mut high = [F::ZERO; 8];
@@ -144,7 +145,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
         q[15] += high[o] * eight;
     }
     let mut z = (order == Order::EarlyPoint).then(|| draw(&mut tr, b"indexed-point"));
-    if order != Order::Honest {
+    if selected == 0 {
         let delta = alpha[0] * F::from_i64(2);
         assert_ne!(delta, F::ZERO);
         q[14] += delta;
@@ -163,6 +164,13 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for i in 0..ROWS {
         a[i] = p13 * (low[i] + z * high[i]);
         b[i] = constant[i] + z * eight;
+    }
+    if order == Order::NonzeroPadding {
+        // The extra selector contributes zero to Q but changes the first
+        // cross term. B still opens honestly at the resulting point.
+        assert_eq!(b[ROWS], F::ZERO);
+        a[ROWS] = F::ONE;
+        assert_eq!(F::dot(&a, &b), sum);
     }
     let mut point = Vec::new();
     for n in [8, 4, 2] {
@@ -296,6 +304,25 @@ pub(crate) fn challenge_order() {
             .verify_indexed_opening(&[&bad], &forged, &limits)
             .is_err());
     }
+}
+
+pub(crate) fn nonzero_padding() {
+    use oboro::{OboroError, VerifyError};
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let forged = reissue(&f, &c[0], Order::NonzeroPadding);
+    let error = tile
+        .verify_indexed_opening(&[&c], &forged, &WireLimits::default())
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        OboroError::Verify(VerifyError::MalformedPayload {
+            reason: "indexed product sumcheck mismatch"
+        })
+    ));
 }
 
 pub(crate) fn framing() {
@@ -679,10 +706,21 @@ pub(crate) fn uneven_chunks() {
     let mut work = cohorts(&f, &tile, &x[..4], &frames[..4]);
     work.extend(cohorts(&f, &tile, &x[4..], &frames[4..]));
     work[4].context.request_sha512 = sha512(&[3, 0]);
+    // The row fold and quadratic tables must share one snapshot.
+    struct View<'a>(std::cell::Cell<Option<&'a [i32]>>);
+    impl AsRef<[i32]> for View<'_> {
+        fn as_ref(&self) -> &[i32] {
+            self.0.take().expect("product view read twice")
+        }
+    }
     let prove = |items: &[Cohort<'_>], rows: &[Vec<i32>]| {
+        let views: Vec<_> = rows
+            .iter()
+            .map(|r| View(std::cell::Cell::new(Some(r))))
+            .collect();
         tile.prove_indexed_opening(
             &[&items[..1], &items[1..]],
-            rows,
+            &views,
             &CpuReferenceGpuBackend,
             TileSource::Materialized(&f.source),
             salts(),
@@ -695,6 +733,7 @@ pub(crate) fn uneven_chunks() {
             .map_err(Box::new)
     };
     let proof = prove(&work, &full).unwrap();
+    assert!(prove(&work, &vec![Vec::new(); 5 * 32 * 32 + 1]).is_err());
     let got = verify(&work, &proof).unwrap();
     assert_eq!(got.iter().map(Vec::len).collect::<Vec<_>>(), [1, 4]);
     assert_eq!(
@@ -887,4 +926,62 @@ pub(crate) fn ordered_hashes() {
     assert!(tile
         .verify_indexed_opening(&[&batch], &proof, &limits)
         .is_err());
+}
+
+/// Two requests of 1 and 33 positions. For zero inputs a different
+/// cut on the last group can legally report the very same BF16 words.
+pub(crate) fn session_tail() {
+    let limits = WireLimits::default();
+    let f = fixture(3);
+    let tile = tile(&f);
+    let groups = [vec![vec![0; K]], vec![vec![0; K]; 32], vec![vec![0; K]]];
+    let products = vec![vec![0; ROWS * 3]; 34];
+    let frames: Vec<_> = groups
+        .iter()
+        .map(|x| {
+            tile.indexed_claims(x, &products[..x.len()], &limits)
+                .unwrap()
+        })
+        .collect();
+    let mut c = cohorts(&f, &tile, &groups, &frames);
+    let alternate = |mask: u16| {
+        let mut frame = b"OBIC\x01\0\0\0".to_vec();
+        frame.extend(4u64.to_le_bytes());
+        frame.push(0); // Five ranks, all zero.
+        frame.extend(mask.to_le_bytes());
+        frame.push(0); // One zero group sum per row.
+        frame
+    };
+    let a = alternate(4);
+    let b = alternate(2);
+    let prove = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[&c[..1], &c[1..]],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |c: &[Cohort<'_>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&c[..1], &c[1..]], proof, &limits)
+            .map_err(Box::new)
+    };
+    c[2].frame = &a;
+    let original = prove(&c);
+    let words = verify(&c, &original).unwrap();
+    assert_eq!(words[1][1], [vec![0; ROWS]]);
+    c[2].frame = &b;
+    assert!(verify(&c, &original).is_err());
+    let changed = prove(&c);
+    assert_eq!(verify(&c, &changed).unwrap(), words);
+    c.swap(0, 2);
+    assert!(verify(&c, &changed).is_err());
+    c.swap(0, 2);
+    let mut short = c[2].activations.to_vec();
+    short.push(vec![0; K]);
+    c[2].activations = &short;
+    assert!(verify(&c, &changed).is_err());
 }

@@ -5,21 +5,27 @@
 enum quad_op { QUAD_BUILD, QUAD_ROUND, QUAD_TERMINALS, QUAD_COMBINE, QUAD_EXPAND };
 
 struct quad_layout {
-    uint32_t rows, low, high;
+    uint32_t rows, stored, low, high;
     size_t controls, table;
 };
 
-static size_t quad_plan(const uint32_t shape[3], struct quad_layout *p) {
+static size_t quad_plan(const uint32_t shape[4], struct quad_layout *p) {
     if (!shape) return 0;
     uint32_t d = shape[0], windows = shape[1], cols = shape[2];
+    const uint32_t prefix = shape[3];
     // A dense pair has no source columns. Reserve m(0), m(2) and the binding.
     if (!cols && windows == 1u && d >= 12u && d <= 26u) {
         p->rows = 1u << d;
         p->controls = 3u * 64u;
-        p->table = 64ull * p->rows;
+        // A prefix greater than half covers every live position. Require
+        // full pairs through the sixth binding and leave room for staging.
+        if (prefix && (prefix < 4096u || prefix <= p->rows / 2u || prefix >= p->rows ||
+                       prefix % 128u)) return 0;
+        p->stored = prefix ? prefix : p->rows;
+        p->table = 64ull * p->stored;
         return p->controls + 3u * p->table;
     }
-    if (!d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
+    if (prefix || !d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
     p->rows = 1u << d;
     uint32_t low = (d + 1u) / 2u;
     if (low < 7u) low = d < 7u ? d : 7u;
@@ -32,7 +38,7 @@ static size_t quad_plan(const uint32_t shape[3], struct quad_layout *p) {
     return p->controls + 2u * p->table + (stage > p->table ? stage : p->table);
 }
 
-size_t oboro_hopper_quad_bytes(const uint32_t shape[3]) {
+size_t oboro_hopper_quad_bytes(const uint32_t shape[4]) {
     struct quad_layout p;
     return quad_plan(shape, &p);
 }
@@ -44,7 +50,7 @@ static int quad_index_valid(const uint32_t *src, size_t words, const struct quad
     const uint32_t stride = src[0], rows = src[1], count = src[2], powers = src[3];
     if (stride < 8u || stride > 8192u || (stride & (stride - 1u)) ||
         rows <= stride / 2u || rows > stride || !powers || powers > 15u ||
-        count > 8192u || count <= (p->rows / stride) / 2u || count > p->rows / stride)
+        count > 8192u || count <= (p->rows / stride) / 2u || count > p->stored / stride || p->stored % stride)
         return 0;
     const size_t directory = 4u + 16u * (stride + powers);
     size_t cursor = directory + 3u * count;
@@ -61,7 +67,7 @@ static int quad_index_valid(const uint32_t *src, size_t words, const struct quad
 }
 
 int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
-                      const uint32_t shape[3], uint32_t op, uint32_t round,
+                      const uint32_t shape[4], uint32_t op, uint32_t round,
                       const uint32_t *layout, size_t window_count,
                       const uint32_t *const *columns, size_t col_count,
                       // QUAD_EXPAND counts u32 words, all other ops count Ext16 fields.
@@ -76,6 +82,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     const uint32_t d = shape[0], windows = shape[1], cols = shape[2];
     switch (op) {
     case QUAD_BUILD: {
+        if (shape[3]) return LAUNCH;
         if (!cols) {
             if (round || window_count || col_count || out_fields || input_count != 2u * p.rows)
                 return LAUNCH;
@@ -123,9 +130,9 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     CUdeviceptr original = a + p.table, b = original + p.table;
     if (op == QUAD_EXPAND) {
         uint32_t words = (uint32_t)input_count;
-        void *args[] = { &b, &a, &p.rows, &words };
+        void *args[] = { &b, &a, &p.stored, &words };
         if (s->h2d(b, input, 4ull * words) == CUDA_SUCCESS &&
-            s->launch(s->cc_quad_indexed, input[0] / 8u, p.rows / input[0], 1,
+            s->launch(s->cc_quad_indexed, input[0] / 8u, p.stored / input[0], 1,
                       128, 1, 1, 0, NULL, args, NULL) == CUDA_SUCCESS) result = OK;
         goto done;
     }
@@ -164,7 +171,10 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
         if (launch(s, s->cc_quad_mix, (width + 127u) / 128u, 128, mix) != CUDA_SUCCESS) goto done;
         read_from = a;
     } else {
-        const uint32_t active = p.rows >> round;
+        // Both multilinear tables are identically zero past the stored
+        // extent. Round six restores those zeros in the next dense layout.
+        const int compact = shape[3] && round <= 6u;
+        const uint32_t active = (compact ? p.stored : p.rows) >> round;
         CUdeviceptr dst = (round & 1u) ? b : a, src = (round & 1u) ? a : b;
         if (op == QUAD_TERMINALS) {
             if (resident_dispatch(s, CC_FOLD_EXT16, src, controls, dst, 2u * windows, active, 1)
@@ -175,7 +185,11 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
             CUdeviceptr eq = round ? src : dst;
             CUdeviceptr batched = eq + (round ? 128ull : 64ull) * windows * active;
             CUdeviceptr bind = round ? upload : 0, folded = round ? dst : 0;
-            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded };
+            uint32_t pitch = compact && round ? (round == 6u ? p.rows / 128u : half) : 0;
+            // Each folded table occupies 2 * pitch fields. The alternate
+            // buffer holds at least N/2 fields, versus N/32 at restoration.
+            if (pitch > half && s->clear(dst, 0, 256ull * pitch) != CUDA_SUCCESS) goto done;
+            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded, &pitch };
             if (s->clear(controls, 0, 64u * out_fields) != CUDA_SUCCESS ||
                 s->launch(s->cc_quad_round, blocks, windows, 1, 64, 1, 1, 0, NULL, args, NULL)
                 != CUDA_SUCCESS) goto done;
