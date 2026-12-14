@@ -3615,3 +3615,67 @@ order. A better index cannot remove the remaining 219.95 MB.
 Focus on reducing a row-dependent claim to one matrix opening
 and measure the cost of the new reduction before attempting
 a session.
+
+### 2026-12-13 · Check row-dependent schedules with one weight opening
+
+The indexed price experiment at 12e43c3 reduced claim bytes
+by 49.72% on eight full traces. The row choices depend on both
+position and output. A single weight matrix opening needs a
+row vector times a column vector. Directly replacing the common
+mask in RFC 0022 loses that property.
+
+Try a polynomial whose middle coefficient is the sum of the
+reported groups, followed by a quadratic sumcheck over positions
+and rows. The last evaluation factors across the registered
+matrix. Keep it a standalone public experiment. Bound the
+additional algebraic error separately and enforce the complete
+recursive budget. Require independent replay and constructive
+tests for wrong row assignments, a forged middle coefficient
+with the same rounded output, early challenges and bad caps.
+
+The 2145 complete receipts cost 494.39 MB on the eight full
+traces, with about 51.1 MB of openings. Adding that opening
+cost to the indexed 222.90 MB gives a conditional saving of
+44.6%. Free claims could save at most 89.7% there. Eliminating
+the entire complete issuer and opening from a live session
+would still leave the 36.76 s of generation in job 2142.
+These are derived comparisons only, classified as
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Run CPU correctness tests first. On the existing eight traces,
+predict at least 40% less total proof data than complete
+diagonals, including one fresh opening per tile. The new
+sumcheck processes a pair of field tables. Expect its first
+CPU issuer to be slower. Profile claim generation, the new
+reduction, the nested opening and independent verification
+before considering any device work. Keep the whole-session
+path and the CO-9 scoreboard unchanged.
+
+#### 2026-12-14 · Eight independently checked public tile pairs
+
+| CPU replay at 0856067 | Claims | Openings | Open time | Verify time |
+| --- | ---: | ---: | ---: | ---: |
+| Complete | 443,289,010 B | 51,090,284 B | 4.267 s | 2.446 s |
+| [Indexed](../../../docs/measurements/obpc-indexed-diagonals-cpu.json) | 222,901,358 B | 51,136,954 B | 37.797 s | 6.033 s |
+
+The 44.57% total reduction cleared the predicted 40%. All 256
+OBIC frames matched the separate price replay byte for byte.
+Both paths agreed on 31,688,448 BF16 words. A verifier-only
+process rejected 128 changes and two pin controls. Changing a
+bit in the last weight stopped the issuer before publication.
+
+This single CPU replay used decoded products. It excludes
+contractions, complete re-encoding and fresh salt draws.
+Packing OBIC took another 4.114 s. Of 37.797 s in the indexed
+opening, the quadratic rounds took 14.716 s, binding through
+the coefficient calculation took 3.362 s and the remaining
+untimed components including table construction and terminal
+evaluation took 15.725 s. The three timed activation, weight
+and PCS calls took 3.995 s together.
+
+The wire prediction held but a direct replacement would add
+work to both the issuer and the receiver. Keep RFC 0023 on
+the public tile diagnostic. Removing the quadratic rounds
+alone leaves 23.082 s of opening work in this replay. A practical path
+must also avoid per-output extension products on the host.
+Full-session impact remains unverified.

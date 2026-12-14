@@ -997,3 +997,16 @@ on the one-row trial. This is an observation, never a limit
 for the verifier. Carry the original row order into every
 equality weight. A verifier that trusts bucket order instead
 can associate a correct sum with the wrong output.
+
+## Indexed public openings on archived products (0856067)
+
+On eight complete traces, row-specific grouping saved 220,340,982
+bytes including fresh openings. All eight indexed sumchecks together
+used 37,632 auxiliary bytes. The paired CPU process peaked at
+5,241,651,200 bytes. One replay of the indexed openings took
+37.797 s, including 14.716 s in quadratic rounds. That counter
+excludes allocating and filling both tables and the final public
+factor. Use the complete opening clock when comparing a device
+descent to the [CPU replay](../../../docs/measurements/obpc-indexed-diagonals-cpu.json).
+The receiver does not allocate those tables, but it does evaluate
+the mask polynomial at a separate row and position point.
