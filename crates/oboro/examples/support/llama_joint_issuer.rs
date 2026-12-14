@@ -6,7 +6,10 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor, PublicProjectionContext};
+use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, TileSource};
+use oboro::public_bf16_projection::{
+    profile, Bf16ProjectionAnchor, PublicProjectionContext, MAX_SESSION_REPLIES,
+};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::sync::Mutex;
@@ -319,9 +322,9 @@ impl RegisteredSlot<'_> {
         }
         counts.reconstruct += start.elapsed();
         counts.base_source_builds += 1;
-        let opening = if session.windowed {
+        let raw_products = |counts: &mut IssuanceCounts| -> Result<_> {
             if issued.iter().any(Option::is_some) {
-                return Err("cannot mix preissued OBPC and windowed receipts".into());
+                return Err("cannot mix preissued OBPC and whole-session receipts".into());
             }
             let expected: Vec<_> = cohorts.iter().map(|c| c.tile_outputs(&tile)).collect();
             let pairs: Vec<_> = inputs
@@ -332,6 +335,67 @@ impl RegisteredSlot<'_> {
             let start = Instant::now();
             let sums = joint_contractions::contract_cohorts(gpu, anchor, &source.packed, &pairs)?;
             counts.tile_timings.contractions += start.elapsed();
+            Ok((expected, sums))
+        };
+        let opening = if let SessionFormat::Indexed(tiles) = &session.format {
+            let registered = tiles
+                .iter()
+                .find(|t| {
+                    let (_, s, o) = t.location();
+                    (s, o) == (slot, row_offset)
+                })
+                .ok_or("missing registered indexed tile")?;
+            let (_, products) = raw_products(counts)?;
+            let positions = products.slices();
+            let mut raw = positions.as_slice();
+            let mut frames = Vec::with_capacity(inputs.len());
+            for ((_, activations), part) in inputs.iter().zip(&session.parts) {
+                let start = Instant::now();
+                let (sums, tail) = raw
+                    .split_at_checked(activations.len())
+                    .ok_or("missing indexed projection position")?;
+                let started = profile::start();
+                let frame = match registered.try_indexed_claims(gpu, activations, sums, &limits)? {
+                    Some(frame) => {
+                        counts.indexed_device_frames += 1;
+                        frame
+                    }
+                    None => registered.indexed_claims(activations, sums, &limits)?,
+                };
+                profile::add(profile::CLAIMS_ENCODE, started);
+                counts.tile_timings.encoding += start.elapsed();
+                let start = Instant::now();
+                append_member(part, &name, &frame)?;
+                counts.publish += start.elapsed();
+                frames.push(frame);
+                raw = tail;
+            }
+            if !raw.is_empty() || inputs.len() != session.parts.len() {
+                return Err("wrong indexed position or frame count".into());
+            }
+            let start = Instant::now();
+            let cohorts: Vec<_> = inputs
+                .iter()
+                .zip(&frames)
+                .map(|(&(context, activations), frame)| Cohort {
+                    context,
+                    activations,
+                    frame,
+                })
+                .collect();
+            let replies = Cohort::split_replies(&cohorts, &session.groups)?;
+            let opening = registered.prove_indexed_opening(
+                &replies,
+                &positions,
+                gpu,
+                TileSource::Streamed(&source),
+                singleton_tiles::successor_salts(anchor)?,
+                &limits,
+            )?;
+            counts.tile_timings.openings += start.elapsed();
+            opening
+        } else if matches!(session.format, SessionFormat::Windowed) {
+            let (expected, sums) = raw_products(counts)?;
             let start = Instant::now();
             let positions = sums.slices();
             let mut remaining = positions.as_slice();
@@ -355,7 +419,7 @@ impl RegisteredSlot<'_> {
             }
             let receipt = anchor.prove_windowed_session_tile(
                 &view,
-                session.replies,
+                session.groups.len(),
                 21,
                 gpu,
                 &source.packed,
@@ -387,7 +451,7 @@ impl RegisteredSlot<'_> {
             let opening = anchor.prove_session_opening_from(
                 &inputs,
                 &claims,
-                session.replies,
+                session.groups.len(),
                 gpu,
                 &source.packed,
                 &source.tree,
@@ -409,13 +473,19 @@ impl RegisteredSlot<'_> {
     }
 }
 
-/// The archives a session's workers append to, and how many replies it holds.
-struct Session {
-    windowed: bool,
+enum SessionFormat<'a> {
+    Complete,
+    Windowed,
+    Indexed(Vec<RegisteredTile<'a>>),
+}
+
+/// The archives a session's workers append to, and the number of groups per reply.
+struct Session<'a> {
+    format: SessionFormat<'a>,
     /// One archive per cohort, in cohort order: every group of every reply.
     parts: Vec<File>,
     openings: File,
-    replies: usize,
+    groups: Vec<usize>,
 }
 
 /// Format `value` as zero-padded ASCII octal followed by NUL without heap allocation.
@@ -498,6 +568,7 @@ impl IssuanceCounts {
         self.receipts_generated += other.receipts_generated;
         self.receipts_published += other.receipts_published;
         self.receipts_reused += other.receipts_reused;
+        self.indexed_device_frames += other.indexed_device_frames;
     }
 }
 
@@ -858,7 +929,7 @@ fn report(
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -868,6 +939,7 @@ fn report(
         counts.receipts_generated,
         counts.receipts_published,
         counts.receipts_reused,
+        counts.indexed_device_frames,
         worker.as_micros(),
         early.as_micros(),
         waited.as_micros(),
@@ -926,7 +998,7 @@ fn next_early_target(done: usize, early: usize, first_groups: usize, batch_group
 /// `BB/group-GG.tar` for every group of reply `BB`, and `openings.tar`. The
 /// caller creates them, with the embedding members, and writes their trailers
 /// once every worker has finished.
-pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
+pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
         return Err(
             "expected RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS..."
@@ -938,7 +1010,27 @@ pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
         &read_bounded(&run.join("registry.bin"), MAX_REGISTRY_BYTES)?,
         sha512_pin::parse_digest(registry_pin)?,
     )?;
-    let captures: Vec<_> = captures.split(',').collect();
+    let limits = WireLimits::default();
+    let (format, shards) = match (stage, shards) {
+        ("reply", _) => (SessionFormat::Complete, shards),
+        ("reply-windowed", _) => (SessionFormat::Windowed, shards),
+        ("reply-indexed", [path, pin, rest @ ..]) => {
+            let cap = limits.max_obm_bytes.min(limits.max_obp_bytes).min(32 << 20);
+            let bytes = read_bounded(Path::new(path), cap)?;
+            let tiles = RegisteredTile::from_registry(
+                &registry,
+                &sha512_pin::parse_digest(pin)?,
+                &bytes,
+                &limits,
+            )?;
+            (SessionFormat::Indexed(tiles), rest)
+        }
+        _ => return Err("unsupported session format or missing indexed catalog".into()),
+    };
+    let captures: Vec<_> = captures.split(',').take(MAX_SESSION_REPLIES + 1).collect();
+    if captures.len() > MAX_SESSION_REPLIES {
+        return Err("unsupported session reply count".into());
+    }
     let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
     if slots.is_empty() || slots.end > PROJECTION_COUNT {
         return Err("joint worker slot outside the request's graph".into());
@@ -947,8 +1039,8 @@ pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // A windowed stack binds every request and holds one tile's full witness.
-    let (workers, early) = if windowed {
+    // Whole-session reductions hold a tile's products until every request is bound.
+    let (workers, early) = if !matches!(format, SessionFormat::Complete) {
         (1, 0)
     } else {
         (env("OBORO_TILE_WORKERS", 1)?, env("OBORO_EARLY_GROUPS", 0)?)
@@ -1069,7 +1161,11 @@ pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
         }
         done = upto;
     }
-    let early_wall = started.elapsed();
+    let early_wall = if early == 0 {
+        Duration::ZERO
+    } else {
+        started.elapsed()
+    };
 
     // The rest once the requests exist.
     let t = Instant::now();
@@ -1106,14 +1202,21 @@ pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
         }
         requests.push(r);
     }
-    if !windowed {
-        registry.session_interactive_bits(&requests.iter().collect::<Vec<_>>())?;
+    let refs = requests.iter().collect::<Vec<_>>();
+    match &format {
+        SessionFormat::Complete => {
+            registry.session_interactive_bits(&refs)?;
+        }
+        SessionFormat::Indexed(_) => {
+            registry.indexed_session_interactive_bits(&refs, &limits)?;
+        }
+        SessionFormat::Windowed => {}
     }
     let session = Session {
-        windowed,
+        format,
         parts,
         openings: append(run.join("openings.tar"))?,
-        replies: requests.len(),
+        groups: requests.iter().map(ReplyRequest::groups).collect(),
     };
     if streams.is_empty() {
         streams = open()?;
@@ -1353,10 +1456,10 @@ mod tests {
             options.append(true).open(dir.join(name)).unwrap()
         };
         let session = Session {
-            windowed: false,
+            format: SessionFormat::Complete,
             parts: vec![archive("c.tar"), archive("d.tar")],
             openings: archive("openings.tar"),
-            replies: 2,
+            groups: vec![1, 1],
         };
         let reply = [
             cohort(&dir, ctx, &expected),
@@ -1437,16 +1540,93 @@ mod tests {
         .is_err());
         assert_eq!(members("openings.tar").len(), 1);
 
+        // RFC 0024. Replay the emitted archives with unequal reply lengths
+        // and a short final cohort, against an independently pinned catalog.
+        {
+            use oboro::core::sha512;
+            use oboro::ir::native_fp::input_slices::PlaneNorm;
+            let anchor = &anchors[0];
+            let registry_sha512 = sha512(&anchor.encode(&limits).unwrap());
+            let mut catalog = b"OBNX\x01\0\0\0".to_vec();
+            catalog.extend(((64 + 9 * anchor.weight_grid.len()) as u64).to_le_bytes());
+            catalog.extend(registry_sha512);
+            for n in PlaneNorm::from_tile(anchor.weight_grid, &w, anchor.k).unwrap() {
+                catalog.push(n.max);
+                catalog.extend(n.one.to_le_bytes());
+                catalog.extend(n.squared.to_le_bytes());
+            }
+            let pin = sha512(&catalog);
+            let enrolled = || RegisteredTile::single(anchor, &pin, &catalog, &limits).unwrap();
+            let indexed = Session {
+                format: SessionFormat::Indexed(vec![enrolled()]),
+                parts: vec![archive("i0.tar"), archive("i1.tar"), archive("i2.tar")],
+                openings: archive("indexed.tar"),
+                groups: vec![1, 2],
+            };
+            let mut groups = [0, 1, 2].map(|i| {
+                cohort(
+                    &dir,
+                    PublicProjectionContext {
+                        registry_sha512,
+                        request_sha512: [10 + i; 64],
+                        source_slot: 0,
+                        output_row_offset: 0,
+                    },
+                    &expected,
+                )
+            });
+            groups[2].activations.truncate(1);
+            groups[2].outputs.truncate(1);
+            let lane = [(0, slot, &groups[..])];
+            let early = vec![vec![vec![Some([0; 64])]]];
+            assert!(prove_reply(&lane, &early, &[], &gpu, &indexed, 1, &mut counts).is_err());
+            assert!(members("i0.tar").is_empty() && members("indexed.tar").is_empty());
+            prove_reply(&lane, &[], &[], &gpu, &indexed, 1, &mut counts).unwrap();
+            let frames = ["i0.tar", "i1.tar", "i2.tar"].map(members);
+            let proof = members("indexed.tar");
+            assert_eq!(proof.len(), 1);
+            assert_eq!(&proof[0].1[..4], b"OBIO");
+            let mut views = [0, 1, 2].map(|i| {
+                assert_eq!(frames[i].len(), 1);
+                assert_eq!(&frames[i][0].1[..4], b"OBIC");
+                Cohort {
+                    context: groups[i].context.unwrap(),
+                    activations: &groups[i].activations,
+                    frame: &frames[i][0].1,
+                }
+            });
+            let verify = |views: &[Cohort<'_>], sizes: &[usize]| {
+                let batch = Cohort::split_replies(views, sizes).unwrap();
+                enrolled()
+                    .verify_indexed_opening(&batch, &proof[0].1, &limits)
+                    .map_err(Box::new)
+            };
+            let got = verify(&views, &[1, 2]).unwrap();
+            assert_eq!(
+                got,
+                [
+                    vec![expected.clone()],
+                    vec![expected.clone(), expected[..1].to_vec()]
+                ]
+            );
+            assert!(verify(&views, &[2, 1]).is_err());
+            for wrong in [&[0, 3][..], &[1, 1], &[1, 3], &[3, 0]] {
+                assert!(Cohort::split_replies(&views, wrong).is_err());
+            }
+            views[2].frame = &c[0].1;
+            assert!(verify(&views, &[1, 2]).is_err());
+        }
+
         // RFC-0017 keeps the same inventory, with served values and a paired opening.
         use oboro::public_bf16_projection::{
             obry_v2_frame_digest,
             succinct::{windowed::split_windowed_opening, SuccinctVerifyCohort},
         };
         let session = Session {
-            windowed: true,
+            format: SessionFormat::Windowed,
             parts: vec![archive("r0.tar"), archive("r1.tar")],
             openings: archive("paired.tar"),
-            replies: 2,
+            groups: vec![1, 1],
         };
         let lane = [(2, slot, &reply[..])];
         let old = vec![vec![vec![Some([0; 64]), None]]];
@@ -1478,10 +1658,10 @@ mod tests {
         // The first reply's cohort claimed before either request exists: the same
         // frames, and an opening that covers both replies' claims.
         let session = Session {
-            windowed: false,
+            format: SessionFormat::Complete,
             parts: vec![archive("e.tar"), archive("f.tar")],
             openings: archive("later.tar"),
-            replies: 2,
+            groups: vec![1, 1],
         };
         let unbound = [JointCohort {
             context: None,
@@ -1495,10 +1675,10 @@ mod tests {
         assert!(planes[0][0].lock().unwrap().is_some());
         // No cohort is opened before its request.
         let unbound_session = Session {
-            windowed: false,
+            format: SessionFormat::Complete,
             parts: vec![archive("u.tar")],
             openings: archive("unbound.tar"),
-            replies: 1,
+            groups: vec![1],
         };
         assert!(prove_reply(&lane, &[], &[], &gpu, &unbound_session, 1, &mut counts).is_err());
         assert!(members("u.tar").is_empty() && members("unbound.tar").is_empty());
@@ -1530,10 +1710,10 @@ mod tests {
         let mut wrong = issued.clone();
         wrong[0][0][0] = Some([0; 64]);
         let session = Session {
-            windowed: false,
+            format: SessionFormat::Complete,
             parts: vec![archive("g.tar"), archive("h.tar")],
             openings: archive("wrong.tar"),
-            replies: 2,
+            groups: vec![1, 1],
         };
         prove_reply(
             &[(2, slot, &reply[..])],

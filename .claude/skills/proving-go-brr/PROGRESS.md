@@ -4383,3 +4383,55 @@ Both clear 35%. Sharing schedules costs 20.87% and 18.79%
 over unrestricted indexing. Repeating the ranks accounts for
 only 3.98 and 3.03 MB of that gap. Any case for sharing
 must come from less work or a smaller live working set.
+
+### 2026-12-14 · Price indexed claims across the full public session
+
+RFC 0024 proposes composing RFC 0023 on the existing five
+replies. Test the receiver first, then the live issuer.
+Keep the experiment separate from hosted acceptance. Reject
+any missing or changed pin, transplanted group, mixed format,
+wrong count, noncanonical frame or change between passes.
+
+The last complete profile (2142) spent 36.76 of 105.76 s in
+startup and generation, 44.347 s on remaining lane work and
+23.56 s after the last lane report. Deleting those intervals
+individually would buy at most 1.53×, 1.72× and 1.29×.
+On one 32-position group across all 336 tiles the indexed
+price was 320,156,640 B vs 612,944,170 B. Scaling that ratio
+to 97.337 GB of claims and leaving 2.296 GB of other bytes
+gives 53.14 GB. At unchanged throughput a purely write-bound
+session would gain 1.87×. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Job 2218 took 1.91× as long to issue and open eight tiles.
+The full product needs at most 8 GiB for two temporary field
+tables per active tile. Start with one tile per worker and
+four lanes after generation. Predict under 60 GB for all
+five replies, a slower issuer, and a CPU receiver within
+25% of the complete receiver or faster. Time the fresh
+catalog separately as part of setup and charge every byte
+of it there. Compare against freshly generated complete
+sessions on the same node. Require exact replay, rejection
+controls, all 336 openings and final durability. No ladder
+credit without the remaining PQ and privacy proofs.
+
+### 2026-12-14 · Indexed sessions on the complete five-reply workload
+
+| H100 job | Revision | Format | Prove (s) | GPU-s/reply | CPU verify (s) | Archive GB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Complete, 10 lanes | 106.02 | 21.204 | 343.59 | 99.63 |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Indexed, 4 lanes | 357.69 | 71.539 | 312.20 | 53.44 |
+
+Medians of two runs per format in B A A B order on one
+H100. The indexed runs met the three predictions. They took
+3.37× as long to prove and published 46.37% fewer bytes.
+CPU verification took 0.909× the complete verification time. Setup included
+86.03 s of catalog enrollment. The 17,603-byte catalog stays
+with the registry. The 161 archives span all five replies.
+
+Every arm matched the reference decisions and vocabulary
+digests, verified 336 fresh openings and rejected every
+mutation (42 total). Each indexed run used the GPU encoder
+for 53,757 frames and the CPU for three. Keep complete claims
+as the default. These public, conditional interactive checks
+give no private or concrete PQ milestone.

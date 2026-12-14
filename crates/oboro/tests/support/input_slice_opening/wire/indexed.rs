@@ -900,3 +900,61 @@ pub(crate) fn ordered_hashes() {
         .verify_indexed_opening(&[&batch], &proof, &limits)
         .is_err());
 }
+
+/// Two requests of 1 and 33 positions. For zero inputs a different
+/// cut on the last group can legally report the very same BF16 words.
+pub(crate) fn session_tail() {
+    let limits = WireLimits::default();
+    let f = fixture(3);
+    let tile = tile(&f);
+    let groups = [vec![vec![0; K]], vec![vec![0; K]; 32], vec![vec![0; K]]];
+    let products = vec![vec![0; ROWS * 3]; 34];
+    let frames: Vec<_> = groups
+        .iter()
+        .map(|x| {
+            tile.indexed_claims(x, &products[..x.len()], &limits)
+                .unwrap()
+        })
+        .collect();
+    let mut c = cohorts(&f, &tile, &groups, &frames);
+    let alternate = |mask: u16| {
+        let mut frame = b"OBIC\x01\0\0\0".to_vec();
+        frame.extend(4u64.to_le_bytes());
+        frame.push(0); // Five ranks, all zero.
+        frame.extend(mask.to_le_bytes());
+        frame.push(0); // One zero group sum per row.
+        frame
+    };
+    let a = alternate(4);
+    let b = alternate(2);
+    let prove = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[&c[..1], &c[1..]],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |c: &[Cohort<'_>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&c[..1], &c[1..]], proof, &limits)
+            .map_err(Box::new)
+    };
+    c[2].frame = &a;
+    let original = prove(&c);
+    let words = verify(&c, &original).unwrap();
+    assert_eq!(words[1][1], [vec![0; ROWS]]);
+    c[2].frame = &b;
+    assert!(verify(&c, &original).is_err());
+    let changed = prove(&c);
+    assert_eq!(verify(&c, &changed).unwrap(), words);
+    c.swap(0, 2);
+    assert!(verify(&c, &changed).is_err());
+    c.swap(0, 2);
+    let mut short = c[2].activations.to_vec();
+    short.push(vec![0; K]);
+    c[2].activations = &short;
+    assert!(verify(&c, &changed).is_err());
+}

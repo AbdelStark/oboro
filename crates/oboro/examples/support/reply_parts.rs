@@ -171,6 +171,7 @@ pub(super) fn verify(
     proof: &Path,
     registry: &ModelRegistry,
     requests: &[ReplyRequest],
+    catalog: Option<&([u8; 64], Vec<u8>)>,
 ) -> Result<ReplyResult> {
     let folders: Vec<_> = match requests.len() {
         1 => vec![String::new()],
@@ -233,7 +234,9 @@ pub(super) fn verify(
         .map(|(request, rows)| (request, rows.as_slice()))
         .collect();
     let open = |b: usize, g: usize| Ok(Source::new(&groups[b][g], cap, &read));
-    let (checked, interactive_bits) = if part.windowed(cap)? {
+    let (checked, interactive_bits) = if let Some((pin, bytes)) = catalog {
+        registry.verify_indexed_session(&replies, pin, bytes, open, &mut openings, &limits)?
+    } else if part.windowed(cap)? {
         let (checked, budget) =
             registry.verify_windowed_session(&replies, open, &mut openings, &limits)?;
         (checked, budget.interactive_bits())

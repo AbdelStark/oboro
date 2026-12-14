@@ -1172,3 +1172,16 @@ OBIC. Using a single index per block instead of one per live
 row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
+
+### 2026-12-14 · Fewer release bytes can cost more CPU work
+
+Job [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) reduced the median time after the last lane
+report from 24.13 to 0.47 s. The indexed issuer had already spent
+334.80 s between request handoff and that report, versus
+45.55 s with complete claims. The complete issuer overlapped
+prompt work with generation. The four indexed lanes began
+after generation. Compare the whole prove clock and count
+all worker threads, including the row fold helpers. Sampled
+CPU time per reply rose from 182.8 to 475.6 s. The
+[session record](../../../docs/measurements/obpc-indexed-sessions.md) keeps setup,
+verification and publication separate.
