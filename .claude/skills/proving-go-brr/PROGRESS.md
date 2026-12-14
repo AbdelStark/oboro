@@ -4588,3 +4588,128 @@ issuer. The default complete issuer stays unchanged.
 The next transfer test should cap staging space and send
 multiple positions per call. Check the same claim bytes
 and both verification passes again.
+
+### 2026-12-14 · Separate indexed opening work before changing the fold
+
+The first five-reply indexed session of job 2252 finished
+its honest replay. Controls and repeats are pending. Its
+33 worker reports add up to 387.6 s for row folding including
+binding, 263.6 s for encoding, 192.0 s for contraction and
+137.4 s for the quadratic proof. These wall clocks overlap.
+Dividing by four lanes and five replies gives 19.38, 13.18,
+9.60 and 6.87 GPU-s per reply in a load-balanced model.
+Against about 71 s per reply the corresponding ceilings
+are 1.38×, 1.23×, 1.16× and 1.11× if a whole interval
+vanished and the rest stayed fixed. All estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete release still leads on prove time.
+
+Measure the row fold before choosing a replacement. It
+includes both frame hashes, rank decoding, checking the
+rounding interval, gathering rows and two different dot
+products. Expect gathering and folding the original signed
+products to take at least one quarter of cohort worker time
+on the eight local traces. Measure within the workers to
+include their CPU work. Keep the two hashes, exact endpoints,
+all range checks and the middle coefficient check.
+
+### 2026-12-14 · Borrow original signed rows when folding ranked products
+
+The worker probe on the M4 Max met the quarter-share
+prediction. With normal release arithmetic, the raw product
+visit took 31.99% of summed worker time. The signed dot was
+22.30%, gathering 5.53% and a separate bound scan 3.17%.
+The second hash, unverified outputs and packed sums took
+14.59%, 14.16% and 10.87%. The same probe with overflow
+checks spent 34.43% in the raw visit. Neither profile measures
+a GPU. The two profiles include the eight original openings
+and independent receiver checks outside the workers.
+
+Instead of copying each row into rank order and checking it
+before the dot scans it again, take a view of the selected
+rows. Use the same unsigned maximum for the signed chunk cap
+and the public integer bound. This should remove another
+1,139,546,112 bytes of host copies over the eight traces,
+distinct from the earlier position copies. Predict at least
+4% less row-fold wall time on the local traces. The separate
+scan and gather alone account for a ceiling of 1.10× within
+the worker loop if both disappear. This estimate uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Preserve every raw entry, the independent claim dot and both
+transcript passes. Check a late extreme in a noncontiguous
+rank and the original fixed-salt opening.
+
+| Ordered raw fold, CPU | Raw rank staging | Median row fold | Indexed opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 9450d4c58 | 1,139,546,112 B | 755.962 ms | 11.308 s | 1.542 s |
+| 4d283c2b6 | 0 B | 748.920 ms | 11.428 s | 1.553 s |
+
+The [M4 Max comparison](../../../docs/measurements/obpc-indexed-row-fold-cpu.json)
+met the copy target but missed 4%. The fold fell 0.93%.
+Indexed opening rose 1.05% and verification rose 0.75%.
+All 1,024 OBIC frames matched, all 64 openings verified and all
+512 mutations failed. The new maximum still needs a pass
+over the selected rows. Removing the temporary rows saved
+less elapsed time than their share in the profile suggested.
+These figures are CPU diagnostics.
+
+### 2026-12-14 · Borrow alpha in both ranked folds
+
+Raw products need no rank-order copy at 4d283c2b6.
+The public receiver and the issuer still collect 16 limbs
+of the same row challenge for every output of every
+position. Read them from the tile's fixed alpha table
+with the same row indices used by the raw fold. Leave
+the dense entry point and the exact reduction bound in place.
+
+On the eight traces expect to avoid another 2,028,060,672 B
+of explicit rank gathering on each side. The release probe
+put scheduling, assigning ranks and gathering weights together
+at 2.98% of worker time. Erasing all three could buy at most
+1.031× there with other costs fixed. This is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Expect the local row fold and both verification clocks to
+remain within 5%. Compare with the raw-only change, then
+recheck the joint result using the H100. Reordering cannot
+close the gap with complete claims. Next rank concurrency
+against removing the repeated device transfers.
+
+| Ordered alpha fold, CPU | Rank copy per side | Row fold | Indexed verification | Complete verification |
+| --- | ---: | ---: | ---: | ---: |
+| 4d283c2b6 | 2,028,060,672 B | 752.969 ms | 1.542 s | 2.115 s |
+| 7a42cf133 | 0 B | 746.488 ms | 1.580 s | 2.155 s |
+
+The [second interleaved comparison](../../../docs/measurements/obpc-indexed-alpha-views-cpu.json)
+met the copy and ±5% targets. The row timer fell 0.86% and
+the indexed and complete verification medians rose 2.47% and
+1.91%. Both implementations read the same challenge limbs
+for every dot. The difference is the intermediate buffer.
+All 1,024 OBIC frames matched the reference. Both sets of
+fresh openings verified for each tile and the receiver
+rejected all 512 mutations. Test both removals together on
+the target machine before drawing a timing conclusion.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+| Build | Row fold (s) | Indexed pair (s) | Indexed verify (s) | Complete pair (s) | Complete verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 9450d4c | 1.279 | 6.332 | 1.380 | 3.429 | 3.306 |
+| 7a42cf1 | 1.263 | 6.247 | 1.366 | 3.354 | 3.313 |
+
+[Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) ran the two builds in A B B A order on one H100.
+Each clock is a median of two totals over eight request 00
+tiles. Each pair includes a fresh GPU contraction, packing
+and the registered opening. It excludes generation and
+publication. Row fold time fell 1.26%. Indexed pair time
+fell 1.35%. The two comparisons with the same protocol order
+gave −1.65% and −1.07% for the indexed pair.
+
+The complete pair also fell 2.19%. Packing
+fell 6.80% even though the encoder did not change.
+The measurements support removing the temporary arrays.
+They give little evidence for a speedup. Test compact device
+downloads next, with exactly the same input frames.
+
+All 32 public pairs verified on both CPU hosts. Each host
+rejected 512 mutations. All 1,024 indexed frames matched
+the reference. This comparison earns no milestone credit.

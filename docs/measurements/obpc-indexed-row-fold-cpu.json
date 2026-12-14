@@ -1,0 +1,539 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_obic_borrowed_row_fold",
+  "date_utc": "2026-12-14",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "threads_per_fold": 4,
+  "gpu": null,
+  "job_id": null,
+  "rust": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "plan_commit": "9450d4c58d3982e28696a5f5a81ca4fad1463d2d",
+  "profile_commit": "53ab32718ccd1918cd054bf703a44ae2727be9c2",
+  "plans": {
+    "minimum_raw_worker_share": 0.25,
+    "eliminated_rank_copy_bytes": 1139546112,
+    "minimum_fold_reduction_pct": 4
+  },
+  "profile": {
+    "normal_ns": {
+      "prefold": 160500666,
+      "workers": 2387686834,
+      "rehash": 348354329,
+      "plan": 143232029,
+      "decoder": 1868983540,
+      "weights": 71046568,
+      "grouped_dot": 213963505,
+      "ranks": 196466438,
+      "unpack": 259473815,
+      "round": 338067400,
+      "raw": 763755289,
+      "gather_raw": 132091784,
+      "scan_raw": 75597780,
+      "dot_raw": 532507459,
+      "rank_unpack_endpoints": 820218178,
+      "decoder_residual": 26210525,
+      "positions": 27116936,
+      "raw_combine": 23558266,
+      "raw_gather_scan_dot": 740197023
+    },
+    "checked_ns": {
+      "prefold": 154385582,
+      "workers": 2705130208,
+      "rehash": 332947833,
+      "plan": 148003872,
+      "decoder": 2191107293,
+      "weights": 69727709,
+      "grouped_dot": 249761475,
+      "raw": 931292665,
+      "gather_raw": 146432689,
+      "scan_raw": 75077231,
+      "dot_raw": 662025780,
+      "rank_unpack_endpoints": 940325444,
+      "positions": 33071210,
+      "raw_combine": 47756965,
+      "raw_gather_scan_dot": 883535700
+    },
+    "work": {
+      "words": 31688448,
+      "sums": 87365200,
+      "diagonals": 284886528,
+      "singles": 47440527,
+      "masks": 26153
+    },
+    "normal_stamps_sha256": "19e750949bd0daa5bf874e8e716d9c1afcb6a4fee9b8981d850c7bb31754f70a",
+    "checked_stamps_sha256": "976a2aa5c50e98864d956c4e742a79e4ab579e31f97b2a9fd9dc25e1a51d1e98"
+  },
+  "method": [
+    "Profile two temporary builds with monotonic clock reads around each cohort chunk, rank visit and dot. Record elapsed worker nanoseconds including preemption. The pre-fold counter covers absorption and setup outside the workers. Decoder includes gathering, the grouped dot and the raw visit. The raw visit includes gathering, the bound scan, the signed dot and combining the totals. Counts overlap.",
+    "The normal profile adds timers around decoding membership, unpacking sums and checking endpoints. The checked profile uses Rust overflow checks. Both used the pre-change code. Treat their shares as diagnostic only. The uninstrumented ABBA trials use standard release arithmetic.",
+    "Build open_input_slices with Rust 1.95.0, offline, locked, release, target-cpu=native, no default features. Use proving,parallel-reply on the issuer and verifier-only,parallel-reply on the separate receiver. Pass --indexed with the archived complete products from the eight enrollment traces. No timed GPU operations.",
+    "Each trace has 1,023 positions and 32 claim frames. Sum each clock over the eight traces, then take medians by commit. Include setup through polynomial construction in row_fold_us. Count one 4-byte copy per original signed diagonal for A. Exclude packing and all other movement from rank_reorder_bytes.",
+    "Match every OBIC frame, registered root, output digest and signed matrix length with the earlier CPU traces. Verify both fresh openings under the registered public inputs. Check all 16 rejection controls per trace and distinct openings across the prior references, profiles and ABBA trials."
+  ],
+  "binary_sha512": {
+    "9450d4c58d3982e28696a5f5a81ca4fad1463d2d": {
+      "proving": "7471fd630b69af4d4d92223e93fee6568e7d0f7a0ec9e49acc69cdacdc60c5922f439ce6444d8779a64d94820e7ee9a358fcb9c6c564ec5d0586bfdc40f6525f",
+      "verifier-only": "0bf6d4750c3aa1d5a0a30f6f346c57b94487df33d49cafe516f1e161e2a09daf4dfb799861f86b2a43eeaf29e75df8f8fb5b3b833ae151895f7cee12354f3667"
+    },
+    "4d283c2b6d08305eb1b33c9975720f18cb1d7b1f": {
+      "proving": "0aaf8335b5d6ce393713d365693c33ccea385392e5df49962df1d26dd1cbdfd5d466b572ae57843d948b8fed80726fef76200148071d1681cd3a0365531f6815",
+      "verifier-only": "b230b735cecc5c9b0f027e98b69148cd3467fb154cd6e6b9b6b4b6db3b65be3c8f0eb27b391e5f137c0306831ccb19eb10b496ef9f5db89c03d84427cc4d1039"
+    }
+  },
+  "trials": [
+    {
+      "label": "A",
+      "trial": 0,
+      "commit": "9450d4c58d3982e28696a5f5a81ca4fad1463d2d",
+      "pack_us": 1321118,
+      "obio_open_us": 11319379,
+      "obpo_open_us": 1811761,
+      "obio_verify_us": 1539933,
+      "obpo_verify_us": 2129647,
+      "mutations_rejected": 128,
+      "words": 31688448,
+      "raw_bytes": 1139546112,
+      "obic_bytes": 222901358,
+      "row_fold_us": 754239,
+      "rank_reorder_bytes": 1139546112,
+      "opening_components_us": {
+        "activation_fold": 285814,
+        "ligerito": 853728,
+        "rounding_proof": 8868996,
+        "row_fold": 754239,
+        "weight_gemv": 368727
+      },
+      "trial_log_sha512": "24f3e4b78bd48bca30e38423d554673c7812c583f5a1f464608f4947e57adc8a1712101f72a05c095120228f2b71d908adf0caf348280ccdb8abbb2e74d528d7",
+      "tiles": [
+        {
+          "slot": 1,
+          "offset": 0,
+          "words": 1047552,
+          "words_sha512": "9ee0059bc8038ecc7a4bee2c7b964147768f0d59f3d8b435b694efa1473b274788aab1a96f5321777a7d2ad362279c80b742636d9be6b21c80a02f90275c0779",
+          "obic_list_sha512": "8d98e8989b280cf7cd9158a0e9736f60b16ca00418e295ecb4329cf125d80512ff10dcc64d5cec8ef19a7c881ebb4389eb5021db2d7f140b1f0dbbf88bb785f4",
+          "obpo_sha512": "290956f87ab2ef3cf0337a26bf8357635b806c321d97b2db77683dbd9d381dbfc59946be1bac8347c7549b3a0f6151f49793aa1363af0108a5e6de862aabf48a",
+          "obio_sha512": "603d53714aa28a54946eeb60ec65b8effe14836f309cadbe8f67339e755f704fa3f977785578b2d96547df48d46062596606207d59db327b96795f6228588c66",
+          "row_fold_us": 30721
+        },
+        {
+          "slot": 0,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "65352937818cce0ba4ade7881f48904cac5b91394f1f8484aedc609c146786a3f6aafce2245e16ee48b376f8e9174fa706152f94f771c597af4ea4fd782f5a19",
+          "obic_list_sha512": "33280b8b64efd25b7530f3d3e71a5f9d14a347fa12b7f6b3cf1fb88fb58b4bbcd3f0b74db3f0795d1d82ab7f16ff581acd96a764f4cecc2eefadb24790daf4b8",
+          "obpo_sha512": "677cfaa828a9ac1a31140c722f6468281e75e51470621e8626205445ac4f6effb741b9312c16449e7a309468b38fb977a50ad26fda70bed73f119b3229b30031",
+          "obio_sha512": "e08b6b8dc20e8e11687e3bdbe735ed82f65e3616e9274c2fe93a818997fd2afd88667b372ef6620a34ac493c6a7b15f57a8d22deaa0ea548a725bfa8db275cb4",
+          "row_fold_us": 97308
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "8d882411d5a301394f31d006203ec57ca875090c634964ada7d6d344dea113915f170b04e7ac1834d999f46ccbc01f2a54afb166744c8b624c032bf912b712d2",
+          "obic_list_sha512": "a49351bbbe7155d6900557d7eb991dd9e39ab52cbd0e066a1ea5313b86802c5fb4b97d5911823220e0df246df57c4fb22bfd5a9a18de05cf1789e2034a3e9b10",
+          "obpo_sha512": "1f9ae949365756c93923ecb254f5b1d34f07f0667c09ae4a4dadb3ccec35609ee72c3215c211821c1ba8528342b31a4fc09f04d8028bcd4e1d52a3fc39f1b126",
+          "obio_sha512": "ec93456d2946c2a237c1da1d80943bf5a01833079ffae67ad440ed713d45fa31a7acecc005c6fdf11de2646b01317e4055aa1279b08f09d3699031fffcc8d9a8",
+          "row_fold_us": 98752
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "words": 8380416,
+          "words_sha512": "7a7e4977d5edbdd4bf30222f2fe9735456fc99bb1009cc8a962a3e4fb1ba06348c95b5d766cc7c4be24d7b9f7897010cfc9a4ec72500f89b842eb6e889e33641",
+          "obic_list_sha512": "a5da253e18f949149365078c0991e94db721323459461519180f6d8e9abbee5a6ede43c319c2b2181a3cdea71ca3b00e1d736f2660da242d84ee32c6d104b2c1",
+          "obpo_sha512": "80fb114d34d19e896c261145400d8e06c743c733eb56a78e75419f3859b56da2b5b0ba2bc3329cbe1fe643a58962ac6d3fe3eb9540650c71b543084b1a313acc",
+          "obio_sha512": "be147c917f407261dc1ea956058534441c7d7631c3a9711a16380dd2fa349dc0961c99d8a8e062ee1784ae328367c2a838523aec5f834c2edf05977b63a7c881",
+          "row_fold_us": 171872
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "d3f65cd567cc43ddd89eb9f97dc2ae547130d446f131c3f317b4526ab34b0811e6c4dec5fcfc9717dba22800b7b81a0011cbf011f0ea9f1f17d27b5a58cc4533",
+          "obic_list_sha512": "217d4d431ca3ffb2097a7080b769ff05dc55ff35b99f537d77f7d8c14155c6dc409455c2c494694e0398796814b753e23ee917142fcd515e6620f7acc7019272",
+          "obpo_sha512": "2791caa5be59936af65cf988dd3543ca3832aa9b7a1a30574b120e25a1fe10f491aa9f19f3b1a3f3ad84f354342904fedb9b16e348c0193aa687bea4a180e47a",
+          "obio_sha512": "55e52b423e7ee965ecdd251624b5b9032d7f595a876e2abea03ad92fa53d34b0f8e4246a79e8dc2773a87b130a9b8370addf910466a75d433f2b62c026ecd89b",
+          "row_fold_us": 74828
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "34d2fc7a133bf9998a78d9c8bcf94be1c764258fcb56986968c9424f13e686e05ef91da8a1cab2561a22a904dcba47d42496cf6d75d9932d9052abaa7fdf02ce",
+          "obic_list_sha512": "8a66922a3ef2cefdd6d4496d358d2a7ab5d6562f8c45a61adbb76c2ff5cf804f0810cb8c5cedf88701715070e89b549795a49bd85f62fa0aeab48da9f4f87c5c",
+          "obpo_sha512": "6a964b3598105baeaaa52e6cc0f7557ec7cf065bf341a15b5ad38558204435cdf6fd0f826c10b4e8461209ecc232c7c64c38793698115de9518fa028711fc286",
+          "obio_sha512": "e09538815012146d8adfea3c8af925973b2e356ebdf4049158adc321cc92a4bcd9154b54e5dfa30cb1c958e130caa4631a00e1750ef5cd94ee6c2325a1fe02ab",
+          "row_fold_us": 88541
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "ac8d4f8c3c05ba419a03839a0051bbcf3e63febcf90c041a7c4ff4b142ca479676dec4d23c7745851d6aaa9173c8ae289d3d039ad6f4687713b36b8e8ddf1e2e",
+          "obic_list_sha512": "eef6841a2542b32fb9e2e253b66eb655c5b79a85eb8504c6cd264a9a90967b532c2ce926e640febf24067d9f9e335bd1ba8133ce782f64736fae496a14b86b6b",
+          "obpo_sha512": "dbd796abef6395b616cca498e3be80079eca6ff27d8fa9d3117912d2a6c933980c1d63a3e6170326c3b7357b6e1bfa6953f210837436d4ea1bd4b82261d78991",
+          "obio_sha512": "28ff51833655f4fe88fe5cb1cae9fee668d5a5f4eff3ec0e583626489df4520f9d6af6140d9dfb4cd8b691e5f25f97ff8dcb2856199c63e4e4bef83e9753e5b2",
+          "row_fold_us": 71674
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "words": 5499648,
+          "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd",
+          "obic_list_sha512": "0e17260b0252274a4e263682755ea146b83518bdc7dd0537892b12902ecb135b6ddfc6a1a473c4b54ecf8acd9d307d3cda51f83012176d3d75c0fde07cea43e4",
+          "obpo_sha512": "d689bc15e491895e651fca3dc8727e034eb322f327bee989b9f6aae19e563d8b652ab15174fcae73149180fd58c18faa56d2335650921a41f26788f2dcbec555",
+          "obio_sha512": "c9436390efd112f2645932a35c66ca764b9d8590f7d48127c91e592d9b839e401c207827fa00e6371daca781d8ee11d118a545f4183a7e968a8f395fa44e3a15",
+          "row_fold_us": 120543
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "trial": 1,
+      "commit": "4d283c2b6d08305eb1b33c9975720f18cb1d7b1f",
+      "pack_us": 1323249,
+      "obio_open_us": 11398929,
+      "obpo_open_us": 1864381,
+      "obio_verify_us": 1548963,
+      "obpo_verify_us": 2156968,
+      "mutations_rejected": 128,
+      "words": 31688448,
+      "raw_bytes": 1139546112,
+      "obic_bytes": 222901358,
+      "row_fold_us": 749296,
+      "rank_reorder_bytes": 0,
+      "opening_components_us": {
+        "activation_fold": 288326,
+        "ligerito": 870612,
+        "rounding_proof": 8911068,
+        "row_fold": 749296,
+        "weight_gemv": 393265
+      },
+      "trial_log_sha512": "94443898e9cc292c79da14f5d86329f27f5dff11bc1294f41072417b875c9ae0808b06ccb422c9e62a8202d2e4a728ddd23338357a2f4b8d88673e813aa0b07d",
+      "tiles": [
+        {
+          "slot": 1,
+          "offset": 0,
+          "words": 1047552,
+          "words_sha512": "9ee0059bc8038ecc7a4bee2c7b964147768f0d59f3d8b435b694efa1473b274788aab1a96f5321777a7d2ad362279c80b742636d9be6b21c80a02f90275c0779",
+          "obic_list_sha512": "8d98e8989b280cf7cd9158a0e9736f60b16ca00418e295ecb4329cf125d80512ff10dcc64d5cec8ef19a7c881ebb4389eb5021db2d7f140b1f0dbbf88bb785f4",
+          "obpo_sha512": "8462a1214a54bd34d7dad613ae6818f732feb9070cbe7ff17c81db59e83552aec743aa294ff4864bd5accf8d79b5b096191be27e460dee5631e4c9c2341f7209",
+          "obio_sha512": "c8c0c1c7937f27a656861cfe5c724f5b0546f3269651ce3c4685704cdef364e05c14b71042bacda25abcbbc4702411341590f337e37d3de5c24dcced4ffff291",
+          "row_fold_us": 30794
+        },
+        {
+          "slot": 0,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "65352937818cce0ba4ade7881f48904cac5b91394f1f8484aedc609c146786a3f6aafce2245e16ee48b376f8e9174fa706152f94f771c597af4ea4fd782f5a19",
+          "obic_list_sha512": "33280b8b64efd25b7530f3d3e71a5f9d14a347fa12b7f6b3cf1fb88fb58b4bbcd3f0b74db3f0795d1d82ab7f16ff581acd96a764f4cecc2eefadb24790daf4b8",
+          "obpo_sha512": "785135432d4501a9acb23af459de576aa9182b06b7016cf08e711124f34a608e7ca74afeee2aaef44def3459fb16e2ee0aaadca6edf1b189e9e36eabf9e5c0ef",
+          "obio_sha512": "37e5860e9b5b28096a20642864587e89fdbdb6483ac4dd68c13c7092f5e72238a18b47ba03cae26f306cc011f6b90568ae0318036eebcff33bcd0385b8e168b3",
+          "row_fold_us": 96290
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "8d882411d5a301394f31d006203ec57ca875090c634964ada7d6d344dea113915f170b04e7ac1834d999f46ccbc01f2a54afb166744c8b624c032bf912b712d2",
+          "obic_list_sha512": "a49351bbbe7155d6900557d7eb991dd9e39ab52cbd0e066a1ea5313b86802c5fb4b97d5911823220e0df246df57c4fb22bfd5a9a18de05cf1789e2034a3e9b10",
+          "obpo_sha512": "3def322de6b4009abe95b74cff0fce44c59373c237188a0a8e4765ffb812584e06edb17cf7f758164cf709a13baf2d9c75314b87a5c139900e8c2b87743ddcca",
+          "obio_sha512": "6e0d8ef8801e6b058761d2d65c06fc41662d406cb89c28ac0c3c82695885c71ec5862f11500a201fb21da96be63c10e09ba70bf8063d9f3791fb67d86f4191a2",
+          "row_fold_us": 95753
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "words": 8380416,
+          "words_sha512": "7a7e4977d5edbdd4bf30222f2fe9735456fc99bb1009cc8a962a3e4fb1ba06348c95b5d766cc7c4be24d7b9f7897010cfc9a4ec72500f89b842eb6e889e33641",
+          "obic_list_sha512": "a5da253e18f949149365078c0991e94db721323459461519180f6d8e9abbee5a6ede43c319c2b2181a3cdea71ca3b00e1d736f2660da242d84ee32c6d104b2c1",
+          "obpo_sha512": "cd1fc3215cfbde64519484dc6918259a73ce2d88374ba89b4845d81a7fab22bd67b2e65e40620359c6014942104ed8331083361245f6cb37a3c4100177d53d05",
+          "obio_sha512": "651e295e10fe3ba6d9c0e9d76d165d48da838030acdab5873a5b1ef946a782b071f7b52e66e520a42dc7b365711017caa1f29b4217816e3e63c55da22ddc31bf",
+          "row_fold_us": 172855
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "d3f65cd567cc43ddd89eb9f97dc2ae547130d446f131c3f317b4526ab34b0811e6c4dec5fcfc9717dba22800b7b81a0011cbf011f0ea9f1f17d27b5a58cc4533",
+          "obic_list_sha512": "217d4d431ca3ffb2097a7080b769ff05dc55ff35b99f537d77f7d8c14155c6dc409455c2c494694e0398796814b753e23ee917142fcd515e6620f7acc7019272",
+          "obpo_sha512": "25f9dc2d43345c13894e1a6be9c6eea0bd9cf9a605ab4441b039dcfa3cd29ca1cc367a56773b8a2b5eaf58b1b725501214e2f904d0a7e9ecc09a5b5cf5118655",
+          "obio_sha512": "7f1e084c67a8d9db23e1f23255c37a0479f309a386c432661024bf4afaa41a1397459a5995a4d569059f10f53761c3fc18b403df4616fde89385e00e12733f37",
+          "row_fold_us": 76454
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "34d2fc7a133bf9998a78d9c8bcf94be1c764258fcb56986968c9424f13e686e05ef91da8a1cab2561a22a904dcba47d42496cf6d75d9932d9052abaa7fdf02ce",
+          "obic_list_sha512": "8a66922a3ef2cefdd6d4496d358d2a7ab5d6562f8c45a61adbb76c2ff5cf804f0810cb8c5cedf88701715070e89b549795a49bd85f62fa0aeab48da9f4f87c5c",
+          "obpo_sha512": "01d3a9734877910af58b4694903c319056ccef9965aea2415047feda0d5ca2e818321db79c97f7752a0983fd0083bd62609fa83c74565ab06bf729f445598e31",
+          "obio_sha512": "4f930e8a37f8bb0ca060ed884f68b581428ef981501c951ece2052720f81d3199a1bd6f25a065d4f32d0148530abb1df04ca7f2f76e5fb913f426696387ce0ae",
+          "row_fold_us": 90499
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "ac8d4f8c3c05ba419a03839a0051bbcf3e63febcf90c041a7c4ff4b142ca479676dec4d23c7745851d6aaa9173c8ae289d3d039ad6f4687713b36b8e8ddf1e2e",
+          "obic_list_sha512": "eef6841a2542b32fb9e2e253b66eb655c5b79a85eb8504c6cd264a9a90967b532c2ce926e640febf24067d9f9e335bd1ba8133ce782f64736fae496a14b86b6b",
+          "obpo_sha512": "28431aeb8cfcd27c6ee4cb87171689d79fd46991c7488b0fc4be7adc7c159f54c5f6baa08227d61e3284357d8e6658b3c44dad3f605ed9b273ce2a6f35651115",
+          "obio_sha512": "89e26c38dd953e155d128181205f752e4113d5ddd64d9897d6cdbe968518d5ed33d9599952071e6247d5708fa0d0fb6a3fb81aa4cec25c7811c86018b4550a1b",
+          "row_fold_us": 74042
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "words": 5499648,
+          "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd",
+          "obic_list_sha512": "0e17260b0252274a4e263682755ea146b83518bdc7dd0537892b12902ecb135b6ddfc6a1a473c4b54ecf8acd9d307d3cda51f83012176d3d75c0fde07cea43e4",
+          "obpo_sha512": "858e5777bef327cd711ba36139a7d28565da790dd7ab12eaa1b3a7352c20168323c2dcc8a70d07eadd280a4f575d86d8ed233cf688b0000306dd2ae04c30c7d7",
+          "obio_sha512": "a981ea15f830ab4475c55ac07e9918bbb47107ee25cdd0dc9dc86a15c58e62f5bdfa05e63bd60cd7f4534c0bdab3bb2d3150d6dd41f2c1fb6347569d0bfd3131",
+          "row_fold_us": 112609
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "trial": 2,
+      "commit": "4d283c2b6d08305eb1b33c9975720f18cb1d7b1f",
+      "pack_us": 1325921,
+      "obio_open_us": 11456156,
+      "obpo_open_us": 1855187,
+      "obio_verify_us": 1557781,
+      "obpo_verify_us": 2139059,
+      "mutations_rejected": 128,
+      "words": 31688448,
+      "raw_bytes": 1139546112,
+      "obic_bytes": 222901358,
+      "row_fold_us": 748544,
+      "rank_reorder_bytes": 0,
+      "opening_components_us": {
+        "activation_fold": 290081,
+        "ligerito": 866836,
+        "rounding_proof": 8959398,
+        "row_fold": 748544,
+        "weight_gemv": 401050
+      },
+      "trial_log_sha512": "6a7e3302a2aa5919d7009f0efc7089479912c32616ec88e5ca68e2453071a02e25a96806b982bcd78d99c6d083049908db61866c7058cf977e64a57ded2c9019",
+      "tiles": [
+        {
+          "slot": 1,
+          "offset": 0,
+          "words": 1047552,
+          "words_sha512": "9ee0059bc8038ecc7a4bee2c7b964147768f0d59f3d8b435b694efa1473b274788aab1a96f5321777a7d2ad362279c80b742636d9be6b21c80a02f90275c0779",
+          "obic_list_sha512": "8d98e8989b280cf7cd9158a0e9736f60b16ca00418e295ecb4329cf125d80512ff10dcc64d5cec8ef19a7c881ebb4389eb5021db2d7f140b1f0dbbf88bb785f4",
+          "obpo_sha512": "88c5c6a59efea067c8103150c50bb789d7a4d1fb3b5b1979b08cff3fe0f8dbb62ae120cdb85b6354e698032b6d781cdeb3fe4a317df5805b33c61cb4fe7cb260",
+          "obio_sha512": "446f0da1176c651bc8740c6aa98f70b59e6378c608c1979bcef333fb3e443d6f1aa868e2aa5d6622904c96d395ae2387060d25b83b3d8f4fb3ae19aaa26cda3d",
+          "row_fold_us": 31362
+        },
+        {
+          "slot": 0,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "65352937818cce0ba4ade7881f48904cac5b91394f1f8484aedc609c146786a3f6aafce2245e16ee48b376f8e9174fa706152f94f771c597af4ea4fd782f5a19",
+          "obic_list_sha512": "33280b8b64efd25b7530f3d3e71a5f9d14a347fa12b7f6b3cf1fb88fb58b4bbcd3f0b74db3f0795d1d82ab7f16ff581acd96a764f4cecc2eefadb24790daf4b8",
+          "obpo_sha512": "7ea54db700c397d3c9348e8850d52466bcff508f49eb10806080133880777ae886b0a743649464b9131a88120035e1e7a5d5006af1ea94b817dfb9a3c7801a5b",
+          "obio_sha512": "d9f1d9b128c5d027cccfeb17a96802cddaf5e8966f69a3526d9f2343a9b60f4f73425cd50191e99adaa9614a79219215c4947101077cd12b70f39fa4f4b0489e",
+          "row_fold_us": 96146
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "8d882411d5a301394f31d006203ec57ca875090c634964ada7d6d344dea113915f170b04e7ac1834d999f46ccbc01f2a54afb166744c8b624c032bf912b712d2",
+          "obic_list_sha512": "a49351bbbe7155d6900557d7eb991dd9e39ab52cbd0e066a1ea5313b86802c5fb4b97d5911823220e0df246df57c4fb22bfd5a9a18de05cf1789e2034a3e9b10",
+          "obpo_sha512": "779dc6bef2a5ce7b25b851226e5fbd71fc7876733427686f1fa233a4b75caaac7094bd4476ce3b18a955e0af70a5b361af494b6b164894e6e2f70b2da4b9fae6",
+          "obio_sha512": "d5b00fc696b601a359b66136edc5c73022e959c17b2897bd4d51c1bf745a8df41205c45e9b1e9093c3dbb4d76889d802ca2683f844a0587493abfded1b4c7417",
+          "row_fold_us": 94198
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "words": 8380416,
+          "words_sha512": "7a7e4977d5edbdd4bf30222f2fe9735456fc99bb1009cc8a962a3e4fb1ba06348c95b5d766cc7c4be24d7b9f7897010cfc9a4ec72500f89b842eb6e889e33641",
+          "obic_list_sha512": "a5da253e18f949149365078c0991e94db721323459461519180f6d8e9abbee5a6ede43c319c2b2181a3cdea71ca3b00e1d736f2660da242d84ee32c6d104b2c1",
+          "obpo_sha512": "42492a759d1a5f92bdd4e131d2aaafd0b11b5bc124bf2a5026277e629165d5220204e10c9696e88a116cf7fee5aeacc78dba1fe78381014852a76c416a590952",
+          "obio_sha512": "703871b3fd9a645516a52781938ba30774bc80ed5ba265e469c4ebbbd006289e4a325fe5979184cfa0e9d95df6346efc755687025d14088500a89abfdc0f87fe",
+          "row_fold_us": 172176
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "d3f65cd567cc43ddd89eb9f97dc2ae547130d446f131c3f317b4526ab34b0811e6c4dec5fcfc9717dba22800b7b81a0011cbf011f0ea9f1f17d27b5a58cc4533",
+          "obic_list_sha512": "217d4d431ca3ffb2097a7080b769ff05dc55ff35b99f537d77f7d8c14155c6dc409455c2c494694e0398796814b753e23ee917142fcd515e6620f7acc7019272",
+          "obpo_sha512": "5cf1b56315af297f4e3990884cac63427eb40e8ab070a4885471b46c815547a60ec248a6390d900c308cc0c760f01efae3604a137dfef8f3e3b5fdbccb60c0da",
+          "obio_sha512": "19bce9b840865484e79d3a219d29df6cf2af27ca1fc0ffa7de359225e0423f9f07ba61795fc48334b2274d14930e64aabd2adb29fac976b6b30204f575d97caa",
+          "row_fold_us": 73961
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "34d2fc7a133bf9998a78d9c8bcf94be1c764258fcb56986968c9424f13e686e05ef91da8a1cab2561a22a904dcba47d42496cf6d75d9932d9052abaa7fdf02ce",
+          "obic_list_sha512": "8a66922a3ef2cefdd6d4496d358d2a7ab5d6562f8c45a61adbb76c2ff5cf804f0810cb8c5cedf88701715070e89b549795a49bd85f62fa0aeab48da9f4f87c5c",
+          "obpo_sha512": "afbdde22333f0307ab31a2019e057a03269a93be8e0639fd4c03c86a84f83eb73401f92203a6a89f5c04f35146d5d95efeae377e13f63ada55ff896644d86470",
+          "obio_sha512": "182344ebcb0c0e2686acca8457c92147ec2c32e0598dfc7f15cdaa6606d72073293ad4ba86e828712a9f04ba89e5768f7f3dfc653d91f74e86e2a5d2ef3dacc0",
+          "row_fold_us": 93364
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "ac8d4f8c3c05ba419a03839a0051bbcf3e63febcf90c041a7c4ff4b142ca479676dec4d23c7745851d6aaa9173c8ae289d3d039ad6f4687713b36b8e8ddf1e2e",
+          "obic_list_sha512": "eef6841a2542b32fb9e2e253b66eb655c5b79a85eb8504c6cd264a9a90967b532c2ce926e640febf24067d9f9e335bd1ba8133ce782f64736fae496a14b86b6b",
+          "obpo_sha512": "3d9351f7957148b009d5ed20fe02d995668b442909d72a3d264a2e670fc82a4b72c45c9a802ffbac2c5a3ed1e767e29d835203561972732ead87ad182cac68dc",
+          "obio_sha512": "2ea477298c96fe310eb4ac34ad90cf96e11dd83f6cf662519d9272acb510477ef6b08b9eb017b538e6747297eeb78312c2033e2098bcf666a5f42600a22e4ee0",
+          "row_fold_us": 76532
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "words": 5499648,
+          "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd",
+          "obic_list_sha512": "0e17260b0252274a4e263682755ea146b83518bdc7dd0537892b12902ecb135b6ddfc6a1a473c4b54ecf8acd9d307d3cda51f83012176d3d75c0fde07cea43e4",
+          "obpo_sha512": "471143af0b1fdeb74b9beda9bf61c2af01a2368a62b671dbbd8831588c41d5f2a0a3c10d6dbdf95a3800e6ec75518d2959859c98baad25e28c71a4f208e04677",
+          "obio_sha512": "c6cbf0d647bc3603ca41d2ec5a922b6b65c5a3f460ff28a4a7d4d23b8f9077c67682d7fb1c3d0e94643036e413c2bcef847a51715168c95ea3858fef285ebdc5",
+          "row_fold_us": 110805
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "trial": 3,
+      "commit": "9450d4c58d3982e28696a5f5a81ca4fad1463d2d",
+      "pack_us": 1326441,
+      "obio_open_us": 11297506,
+      "obpo_open_us": 1828635,
+      "obio_verify_us": 1543795,
+      "obpo_verify_us": 2126005,
+      "mutations_rejected": 128,
+      "words": 31688448,
+      "raw_bytes": 1139546112,
+      "obic_bytes": 222901358,
+      "row_fold_us": 757685,
+      "rank_reorder_bytes": 1139546112,
+      "opening_components_us": {
+        "activation_fold": 288027,
+        "ligerito": 851266,
+        "rounding_proof": 8846032,
+        "row_fold": 757685,
+        "weight_gemv": 364664
+      },
+      "trial_log_sha512": "b7f809eb9ebd4caabb4bf1784cc9ddea4f4f35e04bb563cfb87cfcaa94748c9d227a124a93fc984dd951264b946c549d9933d762ec6d768ff6ec961007c10cdb",
+      "tiles": [
+        {
+          "slot": 1,
+          "offset": 0,
+          "words": 1047552,
+          "words_sha512": "9ee0059bc8038ecc7a4bee2c7b964147768f0d59f3d8b435b694efa1473b274788aab1a96f5321777a7d2ad362279c80b742636d9be6b21c80a02f90275c0779",
+          "obic_list_sha512": "8d98e8989b280cf7cd9158a0e9736f60b16ca00418e295ecb4329cf125d80512ff10dcc64d5cec8ef19a7c881ebb4389eb5021db2d7f140b1f0dbbf88bb785f4",
+          "obpo_sha512": "edd2ebbc783826b7c01be06a471de6707ecd1921bb3c8aff80b1e2b5dd51b5d35bfd9376ee840e238cf287508d00aaea4149ba8498e31a56bf9037b81a91f3c0",
+          "obio_sha512": "d2dc3aaf29079eb3579f1074ced76f40437ee2cc49e4a1ca937dd8c478af734f1cb0febb7bd67e9a2dd053f51a9a801408fd79af89975c8a3a0ac2074c4f1eb9",
+          "row_fold_us": 30942
+        },
+        {
+          "slot": 0,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "65352937818cce0ba4ade7881f48904cac5b91394f1f8484aedc609c146786a3f6aafce2245e16ee48b376f8e9174fa706152f94f771c597af4ea4fd782f5a19",
+          "obic_list_sha512": "33280b8b64efd25b7530f3d3e71a5f9d14a347fa12b7f6b3cf1fb88fb58b4bbcd3f0b74db3f0795d1d82ab7f16ff581acd96a764f4cecc2eefadb24790daf4b8",
+          "obpo_sha512": "22f7551529f65bbdac3bfac80689631532b92b822f4c6ba9c2184e88fc3324b53d06d9e26038dfa8373847be5f48a124e1710992c80bcae762ae92c8b8e4ec31",
+          "obio_sha512": "8eac4155de37fa14d921e886ca5adb49212ba1b0ba6b0f7881e61407272fc535b2bc0fbbe5a211686e4e1631455b5dece6726b7bd7b653391d71afa62de2a7de",
+          "row_fold_us": 101529
+        },
+        {
+          "slot": 3,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "8d882411d5a301394f31d006203ec57ca875090c634964ada7d6d344dea113915f170b04e7ac1834d999f46ccbc01f2a54afb166744c8b624c032bf912b712d2",
+          "obic_list_sha512": "a49351bbbe7155d6900557d7eb991dd9e39ab52cbd0e066a1ea5313b86802c5fb4b97d5911823220e0df246df57c4fb22bfd5a9a18de05cf1789e2034a3e9b10",
+          "obpo_sha512": "d5dec9b9b588bc9847273b6d602eecf476f2201fcc7af429ad3e7b2c906d020d7a65ec7e11ea2a0b97a45024bc4b3429fae8be0550b809eb90ca8af7574026cc",
+          "obio_sha512": "7ac02fd87f70e781fbd12c76459c6615940e910b3054a4ac063427ced399f5d3cadbd0608637a9aac44de1dcc6f3fffd2a6d85514bd475faee8c5dfd9f8a57e2",
+          "row_fold_us": 97369
+        },
+        {
+          "slot": 4,
+          "offset": 0,
+          "words": 8380416,
+          "words_sha512": "7a7e4977d5edbdd4bf30222f2fe9735456fc99bb1009cc8a962a3e4fb1ba06348c95b5d766cc7c4be24d7b9f7897010cfc9a4ec72500f89b842eb6e889e33641",
+          "obic_list_sha512": "a5da253e18f949149365078c0991e94db721323459461519180f6d8e9abbee5a6ede43c319c2b2181a3cdea71ca3b00e1d736f2660da242d84ee32c6d104b2c1",
+          "obpo_sha512": "46f04d160582f3bba5487bc66e2dbc4cad27046dfc34f5aa101f0eb5a18e931fde7821e7c295d56f904a545510236febe46583f5cd45835bf0056a7145df18f5",
+          "obio_sha512": "479f432d7be5d6cb88067d447a519794840f033f49365a3d0ea16cd4100bda830752e9c2db266ea1ecf47cc29c555ec8c3b6112abca3e999fa0d1e59bac2baca",
+          "row_fold_us": 177975
+        },
+        {
+          "slot": 6,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "d3f65cd567cc43ddd89eb9f97dc2ae547130d446f131c3f317b4526ab34b0811e6c4dec5fcfc9717dba22800b7b81a0011cbf011f0ea9f1f17d27b5a58cc4533",
+          "obic_list_sha512": "217d4d431ca3ffb2097a7080b769ff05dc55ff35b99f537d77f7d8c14155c6dc409455c2c494694e0398796814b753e23ee917142fcd515e6620f7acc7019272",
+          "obpo_sha512": "33d8bcc0f37fecf6376f1a58137fc6adefd05aa027948b16fabb228335657ca99cb541b85003b661ac7fa55e73de2b9bae5f1dc98bdc5a4f8ecd8c4ce108a04b",
+          "obio_sha512": "7831b0de756e86be54bc5ba516035b16eff2a5e30bbc3fd12e05a3779b06ea992cdd9941c1604cac85b50eeb9916fb4c5fee1f7ff15a845c3ebd24fd177464d8",
+          "row_fold_us": 74481
+        },
+        {
+          "slot": 140,
+          "offset": 0,
+          "words": 4190208,
+          "words_sha512": "34d2fc7a133bf9998a78d9c8bcf94be1c764258fcb56986968c9424f13e686e05ef91da8a1cab2561a22a904dcba47d42496cf6d75d9932d9052abaa7fdf02ce",
+          "obic_list_sha512": "8a66922a3ef2cefdd6d4496d358d2a7ab5d6562f8c45a61adbb76c2ff5cf804f0810cb8c5cedf88701715070e89b549795a49bd85f62fa0aeab48da9f4f87c5c",
+          "obpo_sha512": "341c62c05f955fbd1f4e07dd984727cb7d22731b2ffae3c72b184f6bb15e26b55fa53e422f30f5710d40f877314c22ec428c6656e15ce6b4bb588a95755f56cc",
+          "obio_sha512": "45a5eed9dea93322ea0a374eac4beac549ff9976e05e63ef1bd6376f50f2dbb6ab7ea819d2f58a1d8acb351b1f4fccc3a3c28ca477a84ee534d992d9d6a92df9",
+          "row_fold_us": 91492
+        },
+        {
+          "slot": 146,
+          "offset": 0,
+          "words": 2095104,
+          "words_sha512": "ac8d4f8c3c05ba419a03839a0051bbcf3e63febcf90c041a7c4ff4b142ca479676dec4d23c7745851d6aaa9173c8ae289d3d039ad6f4687713b36b8e8ddf1e2e",
+          "obic_list_sha512": "eef6841a2542b32fb9e2e253b66eb655c5b79a85eb8504c6cd264a9a90967b532c2ce926e640febf24067d9f9e335bd1ba8133ce782f64736fae496a14b86b6b",
+          "obpo_sha512": "6e6d9a9ceec2425b46abff22d8e303c33a47284f0d5b694d51da5d37cddcbdd15f9c6eacd564f35be6c69094e75df5c5927dfde925017b17f9473519c24e7041",
+          "obio_sha512": "d7ae9a4f842283475cf444046b1899cd92369c1acf583c1e6d7d4e91796b371120dae930abe2a1c476a700f9845aafc476c56944432a15feab59c23b7129d344",
+          "row_fold_us": 71837
+        },
+        {
+          "slot": 224,
+          "offset": 122880,
+          "words": 5499648,
+          "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd",
+          "obic_list_sha512": "0e17260b0252274a4e263682755ea146b83518bdc7dd0537892b12902ecb135b6ddfc6a1a473c4b54ecf8acd9d307d3cda51f83012176d3d75c0fde07cea43e4",
+          "obpo_sha512": "86450461f7195b85523cd96b08b915479280d56e4b090f3968047a92cd6b1899b15ad4001c36b701a5bbcbf76df658bed9bc869904cc0807ef016e915ee23ffc",
+          "obio_sha512": "b0de4fab282fe207282ad7719e419d1d211aa2b523076459c338139e561586f60b0a174ccedb0b2354bfeafc3cafe5d429a018b416f20582ceed94646047c151",
+          "row_fold_us": 112060
+        }
+      ]
+    }
+  ],
+  "medians": {
+    "A": {
+      "row_fold_us": 755962.0,
+      "obio_open_us": 11308442.5,
+      "obpo_open_us": 1820198.0,
+      "obio_verify_us": 1541864.0,
+      "obpo_verify_us": 2127826.0,
+      "rank_reorder_bytes": 1139546112.0
+    },
+    "B": {
+      "row_fold_us": 748920.0,
+      "obio_open_us": 11427542.5,
+      "obpo_open_us": 1859784.0,
+      "obio_verify_us": 1553372.0,
+      "obpo_verify_us": 2148013.5,
+      "rank_reorder_bytes": 0.0
+    }
+  },
+  "change_pct_B_relative_to_A": {
+    "row_fold_us": -0.931528,
+    "obio_open_us": 1.053195,
+    "obpo_open_us": 2.174818,
+    "obio_verify_us": 0.746369,
+    "obpo_verify_us": 0.948738,
+    "rank_reorder_bytes": -100.0
+  }
+}

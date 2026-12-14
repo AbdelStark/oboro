@@ -751,6 +751,16 @@ pub(crate) fn uneven_chunks() {
         ]
     );
 
+    // A noncontiguous rank at the last position still has to check every product.
+    let mut extreme = full.clone();
+    *extreme.last_mut().unwrap().last_mut().unwrap() = i32::MIN;
+    assert!(matches!(
+        *prove(&work, &extreme).unwrap_err(),
+        oboro::OboroError::Verify(oboro::VerifyError::MalformedPayload {
+            reason: "indexed product exceeds integer bound"
+        })
+    ));
+
     // Position 3 crosses a chunk boundary with two to four workers.
     // Position 6 is the immediate neighbor. Both have the same grid width.
     for i in [3, 6] {

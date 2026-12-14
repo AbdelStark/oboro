@@ -1231,3 +1231,38 @@ challenges. This is a count from the upload loop under
 The coordinator spent less CPU time in the quadratic phase
 while the whole prove consumed more CPU time. The coordinator
 counters omit helper threads.
+
+### 2026-12-14 · Borrowing rows still requires a bound
+
+The selected-row dot is valid for any i32. Even for
+−2³¹, two terms of magnitude at most (2³¹ − 2) · 2³¹ fit
+in i64. Reuse its unsigned maximum for the raw integer
+bound before adding the result to the polynomial. Borrowing
+removes one copy and one scan. The remaining maximum and
+dot both read the selected rows in rank order.
+
+For separate source snapshots, isolate the Cargo targets
+as well. An archived timing probe and its original checkout
+can have the same relative paths and package versions.
+A binary comparison caught a reused probe before the trials.
+Both measured revisions used fresh targets.
+
+### 2026-12-14 · Use physical rows for alpha and rank order for sums
+
+Within a rank, member zero can be physical row seven. The
+grouped dot reads the first packed sum and alpha at seven.
+The raw dot reads the product and alpha at seven. Select
+both indices from the same member list. Keeping only one
+original alpha table avoids copying 64 bytes per output
+on each side. It still costs two indexed reads on the issuer.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+Borrowing product rows and challenge limbs removes
+1,139,546,112 bytes of product copies on the issuer and
+2,028,060,672 bytes of challenge copies on each side per
+eight-tile pass. These are cumulative byte counts. The
+H100 host still spent 1.263 s folding rows and 1.226 s
+contracting and returning products. Avoiding the copies
+alone cannot close a 1.86× gap to complete issuance.
+See [Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) for the paired observations.

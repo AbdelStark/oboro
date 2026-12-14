@@ -228,19 +228,16 @@ impl RegisteredTile<'_> {
                             // One nonempty group per rank and at most MAX_ROWS live rows.
                             let rank = ids.len() as u16;
                             ids.push(schedules.intern(s)?);
-                            let weights: Vec<_> = members
-                                .iter()
-                                .map(|&o| {
-                                    ranks[o] = rank;
-                                    limbs[o]
-                                })
-                                .collect();
+                            for &o in members {
+                                ranks[o] = rank;
+                            }
+                            let weights = members.iter().map(|&o| &limbs[o]);
                             let width = s.mask().count_ones() as usize;
-                            let (values, _) = joint::fold_rows_with_max(&weights, sums, width);
+                            let (values, _) = joint::fold_rows_with_max(weights, sums, width);
                             for (range, value) in s.ranges().zip(values) {
                                 weighted[range.start] += value;
                             }
-                            visit(&mut local, base + i, lambda, s, members, &weights)
+                            visit(&mut local, base + i, lambda, s, members, &limbs)
                         },
                     )?);
                     middle += lambda * F::dot(&gamma, &weighted);
