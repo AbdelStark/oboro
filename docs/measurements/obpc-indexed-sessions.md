@@ -94,3 +94,81 @@ from the first run. Check each arm's ordered claims and receiver
 result. Fresh salts change the registry and catalog pins and can
 change the archive size. The driver retains metrics and removes
 the bulk receipts after verification.
+
+## Reserving the occupied prefix and uploading borrowed products
+
+A reserves the full power-of-two domain. B omits its known zero
+suffix until the sixth binding. C also uploads product slices
+directly. All three builds use four lanes. Compare A with B for
+space and B with C for upload costs. The two comparisons share
+the same B runs.
+
+[Job 2279](llama31-8b-h100-indexed-2279.json) ran
+A B C C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 6ae36dc | 4 | 70.850, 70.700 | 70.775 | 310.365 | 467.7 | 48,354 |
+| B | 0257e98 | 4 | 70.324, 69.808 | 70.066 | 311.885 | 468.6 | 48,354 |
+| C | 5abdc6e | 4 | 72.034, 71.414 | 71.724 | 312.190 | 488.3 | 48,354 |
+
+Both B runs finished sooner than their paired A runs. The
+median fell 1.00%. This is a much smaller change than the
+37.56% drop in the largest isolated arena allocation in
+[job 2247](obpc-indexed-prefix-h100-2247.json). The highest
+sample in each session occurred 9.0–12.1 s after sampling began.
+The largest sample across each pair of runs was 48,354 MiB for
+all three builds. Looking only at samples from 45 s onward,
+the largest values for A, B and C were 26,756, 18,274 and
+18,500 MiB. This exploratory window does not isolate a phase.
+
+C was slower than B in both orders. The median rose 2.37%.
+The quadratic proof clock summed across workers rose from
+128.71 to 156.98 s while the corresponding coordinator CPU
+time fell from 112.37 to 85.24 s. Workers overlap, so those
+sums cannot be added to proof time. At 5,115 positions, C requests
+10,230 initial transfers per tile where B requests one.
+This count follows from the upload loop. A bounded staging
+buffer could reduce the call count while limiting host space.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,016 fresh openings
+and rejected all 84 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2279
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2`, `src3` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=6ae36dc63caa68e8ca24e9972bc563e9c4430a50
+rev2=0257e98c6e012c9034c3cbb74b775c871ce50a9f
+rev3=5abdc6ed2f52cab670f6583dd383e8a2013bdd1d
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+check_oboro_revision "$src3" "$rev3"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src3 COMMIT=$rev3 --indexed --lanes 4 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```

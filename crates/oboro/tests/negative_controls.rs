@@ -3030,6 +3030,12 @@ fn nc32_9_indexed_frame_hashes_bind_each_lane_and_the_final_context() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_10_indexed_nonzero_padding_fails_with_an_honest_terminal_opening() {
+    input_slice_opening::indexed::nonzero_padding();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

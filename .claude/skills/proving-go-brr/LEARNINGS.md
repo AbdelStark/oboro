@@ -1185,3 +1185,27 @@ all worker threads, including the row fold helpers. Sampled
 CPU time per reply rose from 182.8 to 475.6 s. The
 [session record](../../../docs/measurements/obpc-indexed-sessions.md) keeps setup,
 verification and publication separate.
+
+### 2026-12-14 · Restore the zero suffix before a pair can cross it
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+tested the case of 5,115 positions of 8,192 rows. Separate
+tests used a 64-entry row stride. A short prefix aligned to
+128 elements still has an even number of entries after six
+bindings. Clear the full destination at that point. Waiting
+until two entries of a pair are on opposite sides of the
+boundary would allow stale values to enter the round.
+
+In this device test, building, packing and submitting the
+tables took most of the time. The first clock ends before
+a completion barrier. Use the complete terminal and release
+clock when comparing variants.
+
+### 2026-12-14 · Measure the arena and the whole process separately
+
+In job 2279 the first maximum of every device memory trace
+fell 9–12.1 s after sampling began. The largest sample was
+48,354 MiB for each pair of runs, with or without the prefix.
+The 37.56% drop in job 2247 concerns the largest individual
+quadratic reservation. It cannot establish the peak across
+processes or the number of issuers that will fit.

@@ -22,8 +22,9 @@ pub(crate) enum QuadInput<'a> {
 pub struct ResidentQuad<'a> {
     device: &'a CudaDevice,
     slot: Option<usize>,
-    // log2(rows), number of windows, largest column count (zero for a dense pair).
-    shape: [u32; 3],
+    // Logical log2(rows), window count, column count (zero for a dense
+    // pair) and stored indexed prefix (zero for a full table).
+    shape: [u32; 4],
     round: u32,
     next: Option<QuadOp>,
 }
@@ -31,6 +32,40 @@ pub struct ResidentQuad<'a> {
 fn field(words: [u32; 16]) -> F {
     // All limbs were checked under the context lock.
     F::from_m31_limbs(words.map(M31::new))
+}
+
+// The first six bindings each need an even number of output rows.
+// Retain full storage when the alternate buffer must stage a larger upload.
+fn indexed_prefix(
+    dims: u32,
+    stride: u32,
+    positions: u32,
+    words: usize,
+) -> Result<u32, DeviceError> {
+    let n = 1u32 << dims;
+    let live = stride.checked_mul(positions).ok_or(DeviceError::Shape)?;
+    if live <= n / 2 || live > n {
+        return Err(DeviceError::Shape);
+    }
+    let stored = live.next_multiple_of(128).max(4096);
+    Ok(if stored < n && words <= 16 * stored as usize {
+        stored
+    } else {
+        0
+    })
+}
+
+#[test]
+fn shorter_indexed_tables_must_still_hold_the_upload() {
+    let live = 8192 * 5115;
+    let words = 16 * live as usize;
+    assert_eq!(indexed_prefix(26, 8192, 5115, words), Ok(live));
+    assert_eq!(indexed_prefix(26, 8192, 5115, words + 1), Ok(0));
+    assert_eq!(indexed_prefix(13, 64, 65, 1), Ok(4224));
+    assert_eq!(indexed_prefix(13, 64, 128, 1), Ok(0));
+    for n in [0, 64, 129, u32::MAX] {
+        assert!(indexed_prefix(13, 64, n, 1).is_err());
+    }
 }
 
 impl CudaDevice {
@@ -68,7 +103,7 @@ impl CudaDevice {
             return Err(DeviceError::Shape);
         }
         self.begin_quad(
-            [dims, layout.len() as u32, max_cols],
+            [dims, layout.len() as u32, max_cols, 0],
             layout,
             columns,
             QuadInput::Fields(controls),
@@ -85,7 +120,7 @@ impl CudaDevice {
         if !(12..=26).contains(&dims) {
             return Ok(None);
         }
-        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Fields(tables))
+        self.begin_quad([dims, 1, 0, 0], &[], &[], QuadInput::Fields(tables))
             .map(Some)
     }
 
@@ -99,12 +134,13 @@ impl CudaDevice {
         if !(12..=26).contains(&dims) || !(4..=(16usize << dims)).contains(&words.len()) {
             return Err(DeviceError::Shape);
         }
-        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Indexed(words))
+        let prefix = indexed_prefix(dims, words[0], words[2], words.len())?;
+        self.begin_quad([dims, 1, 0, prefix], &[], &[], QuadInput::Indexed(words))
     }
 
     fn begin_quad(
         &self,
-        shape: [u32; 3],
+        shape: [u32; 4],
         layout: &[[u32; 2]],
         columns: &[&[M31]],
         controls: QuadInput<'_>,

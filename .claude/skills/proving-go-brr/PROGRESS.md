@@ -4435,3 +4435,79 @@ mutation (42 total). Each indexed run used the GPU encoder
 for 53,757 frames and the CPU for three. Keep complete claims
 as the default. These public, conditional interactive checks
 give no private or concrete PQ milestone.
+
+### 2026-12-14 · Skip zero positions on the device
+
+Keep the independent OBIC choices. Sharing them would grow
+claims by 19–21% on the two CPU samples. Instead trim the
+dense zero suffix of both indexed quadratic tables and their
+alternate buffer. No new frame, challenge or claimed value.
+For a first fold with 5,115 positions and 8,192 rows, predict
+a 37.56% smaller reservation, from 12,884,902,080 bytes to
+8,045,199,552. Both totals include three control fields.
+
+The full product uses low row bits first. Keep a prefix
+aligned to 128 entries until the sixth binding. At that
+binding restore the omitted zero pairs before either side
+can straddle the original position boundary. Keep the full
+round count and all terminal checks. Fall back to the full
+reservation if the original packed input needs the space.
+
+Measure the actual reservation and messages against a dense
+oracle at odd and dyadic position counts. Check short and
+oversized regions before device allocation. Then compare
+identical 5,115-position products and include full registered
+openings. The first target is memory. Predict at least 30%
+less arena space at the largest session tile, unchanged
+claims and matching binding messages, without relying on a
+throughput gain. Job 2218 spent 0.799 s in quadratic rounds
+out of 6.613 s issuing and opening eight shorter traces.
+Even eliminating that cost would buy at most 1.14× there.
+This ceiling and the reservation predictions are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Indexed quadratic reservation on the full domain
+
+| H100 probe | Live arena delta | Median through terminal and release |
+| --- | ---: | ---: |
+| 009bbdc | 12,884,902,080 B | 876.597 ms |
+| 923b4f4 | 8,045,199,552 B | 860.979 ms |
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+met the 30% reservation target. Arena use fell 37.56%.
+All eight trials matched the CPU oracle through both values
+in all 26 pairs and the final right evaluation. Every arena
+returned to its starting live, reserved and unconfirmed counts.
+The device tests included 51, 65, 128 and 5,115 positions.
+NC32.10 rejected a forged padding multiplier with a correct
+initial sum and honest right opening.
+
+Only 1.78% of total time disappeared on the synthetic probe.
+The clock after launch return fell from 89.46 to 60.14 ms
+while preparation through launch rose from 787.26 to
+800.94 ms. These intervals include asynchronous work.
+Next, compare full proofs with the same four lanes and
+pinned claims. No inference or session credit from this test.
+
+### 2026-12-14 · Occupied prefix on full indexed sessions
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | Largest sample (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| A · full tables | 6ae36dc | 70.775 | 310.365 | 48,354 |
+| B · occupied prefix | 0257e98 | 70.066 | 311.885 | 48,354 |
+
+The 37.56% smaller reservation from job 2247 held up
+functionally. B verified both five-reply sessions with the
+same 51,139,964,587 claim bytes. Proof time fell in both
+orders, by 1.00% at the median. CPU verification took
+0.49% longer. The largest sampled memory value stayed
+the same. It arrived within 13 s of the first sample.
+
+Job 2279 ran A B C C B A. C also changed the host upload.
+Across the six runs the receiver checked 2,016 fresh
+openings and rejected 84 mutations. Every position and
+full-vocabulary digest matched the two earlier references.
+Keep the prefix for its smaller arena footprint. At four
+lanes the median lane interval still exceeded 320 s.
+Measure issuer concurrency next. This public experiment
+earns no security or speed milestone.
