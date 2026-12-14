@@ -6,6 +6,52 @@ use std::collections::BTreeSet;
 
 #[cfg(feature = "proving")]
 impl RegisteredTile<'_> {
+    /// Try the device encoder. On an unsupported layout or a tight
+    /// restored budget the caller can retry with `indexed_claims`.
+    pub fn try_indexed_claims(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        activations: &[Vec<u16>],
+        diagonals: &[impl AsRef<[i32]>],
+        limits: &WireLimits,
+    ) -> Result<Option<Vec<u8>>, OboroError> {
+        let a = self.anchor;
+        check_cohort(activations, a.k, limits)?;
+        if activations.len() != diagonals.len() {
+            return Err(invalid("wrong indexed position count"));
+        }
+        let plans = activations
+            .iter()
+            .map(|x| GroupedDiagonals::new(a.weight_grid, &self.norms, x))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut positions = Vec::with_capacity(plans.len());
+        let mut expanded = HEADER_BYTES;
+        for (plan, full) in plans.iter().zip(diagonals) {
+            let (bounds, exponent) = plan.encoding_bounds();
+            let products = full.as_ref();
+            if products.len() != a.rows * bounds.len() {
+                return Err(invalid("wrong indexed diagonal extent"));
+            }
+            // One rank, at most one mask per row and at most d sums.
+            expanded += 6 * a.rows + 4 * products.len();
+            positions.push(oboro_cuda::IndexedClaimPosition {
+                bounds,
+                exponent,
+                products,
+            });
+        }
+        let cap = cap(limits);
+        if expanded > cap {
+            return Ok(None);
+        }
+        let Some(payload) = backend.try_pack_indexed(a.rows, &positions)? else {
+            return Ok(None);
+        };
+        let mut out = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
+        out.extend_from_slice(&payload);
+        Ok(Some(out))
+    }
+
     /// Issue a public frame with an independent grouping per output.
     /// Keep the complete products for the later indexed opening.
     pub fn indexed_claims(

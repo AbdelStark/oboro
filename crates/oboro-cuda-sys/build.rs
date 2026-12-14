@@ -45,6 +45,7 @@ fn main() {
         "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/obpc.cuh",
+        "kernels/obic.cuh",
         "kernels/carry_collapse.cuh",
         "kernels/carry_collapse_sumcheck.cuh",
         "kernels/dot.cuh",

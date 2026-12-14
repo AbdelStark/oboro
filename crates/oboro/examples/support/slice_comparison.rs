@@ -45,6 +45,7 @@ pub(super) struct ClaimPanel {
     pub(super) frames: Vec<Vec<u8>>,
     pub(super) retained: Vec<RetainedDiagonals>,
     pub(super) contraction_us: u128,
+    pub(super) device_frames: usize,
     // Keep the raw sums until the caller can audit them outside the timer.
     products: joint_contractions::PositionSums,
 }
@@ -101,12 +102,21 @@ pub(super) fn claim_panel(
     let mut raw = positions.as_slice();
     let mut frames = Vec::with_capacity(inputs.len());
     let mut retained = Vec::new();
+    let mut device_frames = 0;
     for g in inputs {
         let (sums, tail) = raw
             .split_at_checked(g.activations.len())
             .ok_or("missing product position")?;
         let frame = match format {
-            super::Format::Indexed => tile.indexed_claims(g.activations, sums, limits)?,
+            super::Format::Indexed => {
+                match tile.try_indexed_claims(backend, g.activations, sums, limits)? {
+                    Some(frame) => {
+                        device_frames += 1;
+                        frame
+                    }
+                    None => tile.indexed_claims(g.activations, sums, limits)?,
+                }
+            }
             super::Format::Grouped => {
                 let (frame, cells) = tile.retain_grouped_claims(g.activations, sums, limits)?;
                 retained.push(cells);
@@ -123,6 +133,7 @@ pub(super) fn claim_panel(
     Ok(ClaimPanel {
         frames,
         retained,
+        device_frames,
         contraction_us,
         products,
     })
@@ -280,6 +291,7 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
     let indexed = issue(&inputs, Format::Indexed).unwrap();
     assert_eq!(grouped.retained.len(), inputs.len());
     assert!(indexed.retained.is_empty());
+    assert_eq!(indexed.device_frames, 0);
     let mut all = Vec::new();
     let mut original = Vec::new();
     let mut raw_bytes = 0;

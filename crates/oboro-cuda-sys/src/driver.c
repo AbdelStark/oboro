@@ -22,7 +22,7 @@ struct session {
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
-    CUfunction pack_obpc, obpc_offsets, obpc_gather;
+    CUfunction pack_obpc, obpc_offsets, obpc_gather, pack_obic;
     CUfunction carry_collapse;
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
@@ -221,6 +221,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
         && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
         && checked_function(s, &s->pack_obpc, "oboro_pack_obpc_sm90")
+        && checked_function(s, &s->pack_obic, "oboro_pack_obic_sm90")
         && checked_function(s, &s->obpc_offsets, "oboro_obpc_offsets_sm90")
         && checked_function(s, &s->obpc_gather, "oboro_obpc_gather_sm90")
         && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
@@ -292,6 +293,7 @@ enum kernel {
     WITNESS_STRIP_COLUMNS,
     CC_EVAL_M31_POINTS,
     PACKED_DIAGONALS,
+    INDEXED_CLAIMS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -530,6 +532,16 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
+    case INDEXED_CLAIMS: {
+        // x rows, y positions, z bytes per output position. Rust validates
+        // every cell extent and integer bound before this synchronous call.
+        if (!x || x > 8192 || !y || y > 32 || z < 8 || z % 4 ||
+            sizes[1] != 18ull * y * 4 || sizes[2] != (uint64_t)y * z)
+            return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        void *args[] = { &b[0], &b[1], &b[2], &x, &z };
+        return rc == CUDA_SUCCESS ? launch(s, s->pack_obic, y, 256, args) : rc;
+    }
     case PACKED_DIAGONALS:
     case DIAGONALS: {
         // x = K, y = weight rows per plane, z = lanes including the final ones lane.

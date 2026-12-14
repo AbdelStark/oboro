@@ -1,4 +1,4 @@
-// Public OBPC v3. A warp encodes one complete column of 256 diagonals.
+// Public OBPC v3. A warp encodes one column of up to 256 signed sums.
 // Every packed column is at most 1 + 256 * 4 bytes, since Raw wins ties.
 #pragma once
 #include <stdint.h>
@@ -31,28 +31,37 @@ __device__ __forceinline__ void put(unsigned *dst, unsigned at, unsigned value) 
 // Candidate keys sort by length, then Raw, ascending PFOR low and ascending Rice k.
 // The lower half of stats counts unary bits, the upper half counts escapes.
 __device__ __forceinline__ unsigned rice(const unsigned (&v)[8], unsigned k,
-                                         unsigned top, unsigned &stats) {
+                                         unsigned top, unsigned rows, unsigned &stats) {
     unsigned local = 0;
     #pragma unroll
     for (int i = 0; i < 8; ++i) {
         unsigned q = v[i] >> k;
-        local += q < 8 ? q + 1 : 8 + 65536;
+        if (32u * i + (threadIdx.x & 31) < rows) local += q < 8 ? q + 1 : 8 + 65536;
     }
     stats = __reduce_add_sync(FULL, local);
     unsigned n = stats >> 16;
-    unsigned bytes = 1 + 32 * k + ((stats & 65535) + 7) / 8;
+    unsigned bytes = 1 + (rows * k + 7) / 8 + ((stats & 65535) + 7) / 8;
     if (n) bytes += 1 + (n * bits((top >> k) - 8) + 7) / 8;
     return bytes * 256 + 97 + k;
 }
 
-__device__ __forceinline__ unsigned encode(const int32_t *src, unsigned stride, unsigned *dst) {
+struct Column {
+    const int32_t *src;
+    unsigned stride;
+    __device__ int32_t operator[](unsigned row) const { return src[row * stride]; }
+};
+
+template<class Values>
+__device__ __forceinline__ unsigned encode(Values src, unsigned rows, unsigned *dst) {
     const unsigned lane = threadIdx.x & 31;
     // Reuse the zeroed output for the bit-width histogram. Bin 32 is
     // implicit because each candidate low is in 0..31.
     unsigned v[8], top = 0, hi = 0, lo = 0;
     #pragma unroll
     for (int i = 0; i < 8; ++i) {
-        const int32_t x = src[(i * 32 + lane) * stride];
+        // Zero padding counts toward bin 0 only, never the Rice stream.
+        unsigned row = i * 32 + lane;
+        const int32_t x = row < rows ? src[row] : 0;
         unsigned z = (unsigned(x) << 1) ^ unsigned(x >> 31);
         v[i] = z;
         top = max(top, z);
@@ -71,21 +80,22 @@ __device__ __forceinline__ unsigned encode(const int32_t *src, unsigned stride, 
     dst[lane] = 0;
     __syncwarp();
     unsigned max_bits = bits(top);
-    unsigned best = (1 + 32 * max_bits) * 256;
-    if (exc && exc < ROWS) {
+    unsigned bitmap = (rows + 7) / 8;
+    unsigned best = (1 + (rows * max_bits + 7) / 8) * 256;
+    if (exc && exc < rows) {
         unsigned high = bits((top >> lane) - 1);
-        unsigned size = 2 + 32 * lane + min(exc + 1, 32u) + (high * exc + 7) / 8;
+        unsigned size = 2 + (rows * lane + 7) / 8 + min(exc + 1, bitmap) + (high * exc + 7) / 8;
         best = min(best, size * 256 + 1 + lane);
     }
     best = __reduce_min_sync(FULL, best);
     // The two reduced halves each fit 24 bits, the sum fits 40.
     uint64_t mean = (uint64_t(__reduce_add_sync(FULL, hi)) * 65536 +
-                     __reduce_add_sync(FULL, lo)) / ROWS;
+                     __reduce_add_sync(FULL, lo)) / rows;
     unsigned k0 = min(max(1u, bits(unsigned(mean * 177 / 256))) - 1, max_bits - 1);
     unsigned k1 = min(k0 + 1, max_bits - 1);
     unsigned stats0, stats1;
-    best = min(best, rice(v, k0, top, stats0));
-    best = min(best, rice(v, k1, top, stats1));
+    best = min(best, rice(v, k0, top, rows, stats0));
+    best = min(best, rice(v, k1, top, rows, stats1));
 
     unsigned code = best & 255;
     bool use_rice = code >= 97;
@@ -94,11 +104,11 @@ __device__ __forceinline__ unsigned encode(const int32_t *src, unsigned stride, 
     unsigned stats = low == k0 ? stats0 : stats1;
     unsigned count = __shfl_sync(FULL, exc, low & 31);
     if (use_rice) count = stats >> 16;
-    bool index = pfor && count + 1 < 32;
+    bool index = pfor && count + 1 < bitmap;
     unsigned tag = use_rice ? code : pfor ? (index ? 33 : 65) + low : low;
     unsigned header = pfor ? (index ? 24 : 16) : 8;
-    unsigned stream = header + ROWS * low;
-    unsigned extra = use_rice ? ((stats & 65535) + 7) / 8 : index ? count : 32;
+    unsigned stream = header + ((rows * low + 7) & ~7u);
+    unsigned extra = use_rice ? ((stats & 65535) + 7) / 8 : index ? count : bitmap;
     unsigned high = count && code ? bits((top >> (low & 31)) - (use_rice ? 8 : 1)) : 0;
     unsigned tail = stream + extra * 8;
     if (!lane) {
@@ -117,8 +127,8 @@ __device__ __forceinline__ unsigned encode(const int32_t *src, unsigned stride, 
         if (!code) continue;
         unsigned q = v[i] >> (low & 31);
         if (use_rice) {
-            unsigned n = prefix(min(q, 7u) + 1);
-            if (q < 8) put(dst, stream + cursor + n - 1, 1);
+            unsigned n = prefix(row < rows ? min(q, 7u) + 1 : 0);
+            if (row < rows && q < 8) put(dst, stream + cursor + n - 1, 1);
             cursor += __shfl_sync(FULL, n, 31);
         }
         unsigned ballot = __ballot_sync(FULL, q >= (use_rice ? 8 : 1));
@@ -150,7 +160,7 @@ void oboro_pack_obpc_sm90(int32_t *sums, const uint64_t *positions,
     if (col < pitch) {
         for (unsigned i = lane; i < 257; i += 32) scratch[col][i] = 0;
         __syncwarp();
-        unsigned bytes = encode(sums + start + col, pitch, scratch[col]);
+        unsigned bytes = encode(Column{sums + start + col, pitch}, ROWS, scratch[col]);
         if (!lane) offsets[col + 1] = bytes;
     }
     __syncthreads();

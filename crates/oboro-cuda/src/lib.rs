@@ -69,7 +69,8 @@ pub use carry_collapse_sumcheck::{
 };
 
 pub use gemv_tc::{
-    split_m31_to_u8_limbs, CpuReferenceGpuBackend, CudaError, GpuKernelBackend, MAX_SAFE_INT32_K,
+    split_m31_to_u8_limbs, CpuReferenceGpuBackend, CudaError, GpuKernelBackend,
+    IndexedClaimPosition, MAX_SAFE_INT32_K,
 };
 pub use lazy_m31::{dot_product_lazy_acc96, fold_u64_4prod, Acc96, MAX_U64_UNREDUCED_PRODUCTS};
 pub use promotion::{GateAssessment, GateInputs, GateStatus, PromotionGateChecker};

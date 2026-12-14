@@ -6,6 +6,8 @@ use oboro_pcs::{interlevel::row_equality, wire::eval_deg2_from_012};
 use std::collections::BTreeMap;
 
 mod codec;
+#[cfg(all(test, feature = "cuda"))]
+mod device_tests;
 #[cfg(feature = "proving")]
 mod prover;
 
