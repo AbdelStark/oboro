@@ -3863,3 +3863,28 @@ and the candidate in A B B A order on one H100. Check all
 rounds against the CPU on irregular inputs, padding and both
 signs. Verify every new opening and retain the same claim and
 output hashes. Keep packing and contractions out of this change.
+
+#### Eight opened public tiles with device-built tables
+
+| [Job 2202](../../../docs/measurements/obpc-indexed-tables-h100-2202.json) | Host tables, 22b4adb | Device tables, 79cfb97 |
+| --- | ---: | ---: |
+| Indexed opening | 15.688 s | 8.422 s |
+| Residual and quadratic rounds together | 7.992 s | 0.961 s |
+| Indexed verification | 3.871 s | 3.852 s |
+| Complete opening | 2.027 s | 2.074 s |
+| Peak issuer RSS across each trial of eight pairs | 2,975,356 KiB | 2,081,806 KiB |
+
+The adjacent opening comparisons saved 46.23% and 46.40%.
+The combined clocks saved 87.97%. Both cleared the predictions.
+The packing clock remained near 5.4 s. The receiver on each
+architecture accepted all 32 pairs and rejected 512 mutations.
+The second receiver also rejected 16 indexed proofs from other
+registrations covering the same public frames. Each trial matched
+256 frames and 31,688,448 BF16 words.
+
+The remaining 5.715 s of binding and row folds exceed the whole
+complete opening. Avoid repeating the encoder's per-output work
+on both sides of the binding step. First share the position's
+bounds in the encoder, then measure how much a retained rank
+map can save. This comparison starts from recorded products.
+It changes neither the five-reply session nor its score.
