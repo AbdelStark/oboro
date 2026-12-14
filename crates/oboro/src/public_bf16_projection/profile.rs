@@ -8,6 +8,8 @@ use std::time::Instant;
 pub const ROUNDING_CHECK: usize = 0;
 pub const CLAIMS_HASH: usize = 1;
 pub const ACTIVATION_FOLD: usize = 2;
+/// For indexed openings the wall clock includes the worker joins. The
+/// CPU counter measures the coordinating thread, excluding helper threads.
 pub const ROW_FOLD: usize = 3;
 pub const WEIGHT_GEMV: usize = 4;
 pub const LIGERITO: usize = 5;

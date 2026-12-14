@@ -1078,3 +1078,15 @@ max(1/2, |x|/256) in grid units. For integer r ≥ 1 and
 |high| < 128r, the errors at high ± r are both smaller than r.
 A finer grid can fit the whole interval in a subnormal cell.
 Retain the explicit endpoint comparison there.
+
+## Measure worker CPU across the whole process (a891dab)
+
+[Job 2207](../../../docs/measurements/obpc-indexed-folds-h100-2207.json)
+cut the indexed row clock by two thirds. A timer on the
+coordinator thread misses work done by the other three CPUs.
+The paired issuer used almost the same CPU time. The receiver
+used 4.13% more across both formats and the rejection suite.
+Those process totals cannot isolate one verification or predict
+throughput with ten concurrent issuers. Count the copies from
+the contraction buffer as well as packing when comparing fresh
+products.
