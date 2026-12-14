@@ -4662,3 +4662,43 @@ assembly. Require all bytes unchanged, full replay, controls
 for misreported boundaries and tests at the launch cap.
 These ceilings and predictions are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Reprice full indexed issuance with more concurrent tiles
+
+The two honest indexed sessions in job 2252 used four lanes.
+Summing clocks across the 33 tasks gives 387.6 and 383.7 s
+in row folding, 262.6 and 266.4 s encoding claims and 137.4
+and 139.1 s in the quadratic proof. At four busy lanes the
+first two cost about 19.3 and 13.2 GPU-s per reply. Those are
+estimates from overlapping clocks. Removing either phase at
+fixed cost elsewhere would improve a 357 s run by at most
+about 1.37× or 1.23× under this model.
+
+Replay the queue with slot 224 first and then 32 layers.
+Assign the next task to the first free lane. Keep each
+worker's elapsed time less its request wait fixed. The two
+runs give 331.7 and 332.5 s at four lanes, 179.8 and 181.1 s at
+eight, 149.2 and 149.4 s at nine. That puts higher concurrency
+first at about 1.74× for eight lanes once the other 25 s
+are included. CPU contention, context switches and device
+queues can erase the gain. At 5,115 positions, eight or nine
+largest prefix tables cost 64.36 or 72.41 GB respectively.
+This excludes the rest of the GPU allocations.
+
+On one H100 run A B C D D C B A. Use 5abdc6e with four
+lanes for A. Use 401843d at four, eight and nine lanes for
+B, C and D. Predict at least 3% less median proof time
+for B versus A, 20% less for C versus B and 3% less for
+D versus C. Count generation through durable publication,
+including every retry. Keep the CPU verifier within 10%
+of A for each arm. Require identical claim bytes, independent
+registrations, fresh openings, exact decisions and full
+vocabulary digests, honest verification and all controls.
+A and B compare the whole set of issuer changes at fixed
+concurrency. C and D isolate scheduling. No default changes.
+
+These projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even perfect scheduling leaves a proof per tile and all
+51.14 GB of claims. Beating the complete issuer likely
+requires removing per-position work.
