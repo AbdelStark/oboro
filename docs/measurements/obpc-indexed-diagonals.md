@@ -228,6 +228,60 @@ architecture. The receiver always verifies complete claims
 first. Product audits, writes and rejection controls are
 outside the two issuance and opening clocks.
 
+## Three changes to indexed issuance
+
+These experiments use the eight tiles and trial order from
+job 2222. Each row is a separate H100 job. Compare the two
+builds within a row, A then B. Each job reran its controls,
+so multiplying the percentages would mix different baselines.
+
+| Job | Source revisions | Phase | Phase (s) | Indexed pair (s) | CPU verify (s) |
+| --- | --- | --- | ---: | ---: | ---: |
+| [2273](obpc-indexed-row-fold-h100-2273.json) | 9450d4c → 7a42cf1 | Row fold | 1.279 → 1.263 | 6.332 → 6.247 | 1.380 → 1.366 |
+| [2276](obpc-indexed-download-h100-2276.json) | 7a42cf1 → e93a3bb | Packing | 1.050 → 0.931 | 6.230 → 6.226 | 1.362 → 1.363 |
+| [2277](obpc-indexed-panels-h100-2277.json) | e93a3bb → 401843d | Packing | 0.887 → 1.006 | 6.042 → 6.131 | 1.379 → 1.372 |
+
+Each value is the median of two totals over the eight tiles.
+The pair time includes contraction, packing and the opening.
+It excludes source setup, generation, publication and verification.
+
+1. **Borrow rows.** Visit the selected products and challenge
+   limbs directly. The temporary row copies disappear. The
+   complete pair also got faster, so these runs cannot isolate
+   a benefit from borrowing.
+2. **Download occupied bytes.** Gather the packed payload in
+   the consumed input buffer. Over 1,023 positions on each of
+   eight tiles, the driver requests 222,929,998 bytes including lengths,
+   down from 1,353,164,984. The layout counts exclude bus overhead.
+   Packing took 11.25% less time. The total pair clock moved
+   by less than 0.1%.
+3. **Submit four frames together.** Preserve the boundaries,
+   byte limits and hashes for each frame. Successful submissions
+   fell from 256 to 64 per trial. Each invokes both packing and
+   gathering. A refused panel can cause individual retries.
+
+The four-frame trial missed its 15% packing target. Both
+orders took longer, by 10.15% and 16.61%, and the indexed
+pair took 1.47% longer at the median. Keep single-frame
+dispatch. The four-frame implementation is available at
+[401843d](https://github.com/AbdelStark/oboro/tree/401843d4902a5806e65738864a2f623c45759bbb)
+for reproduction. At the maximum supported dimensions the
+raw buffers, descriptors and output can occupy 32,528,640
+bytes in A and 130,114,560 in B. These ceilings and the
+download byte counts above use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The eight traces use narrower grids.
+
+To repeat a row, follow the job 2222 instructions with the two
+commits listed in the linked record. Read the A and B totals
+from the four trials in A B B A order. Each job used fresh
+registration salts, verified 32 pairs with 64 unique openings
+and checked all 1,024 indexed frames against the same reference.
+The CPU on the H100 node and a second CPU on Apple silicon
+each rejected 512 mutations. The second CPU used the opposite
+revision and also rejected 16 openings from other registrations.
+The records identify its per-trial receiver and log by SHA-512.
+
 ## Reproduce the comparison
 
 Use the [public inputs and independent enrollment](obpc-input-slices.md#run-the-current-comparison).
