@@ -1173,3 +1173,13 @@ In this device test, building, packing and submitting the
 tables took most of the time. The first clock ends before
 a completion barrier. Use the complete terminal and release
 clock when comparing variants.
+
+### 2026-12-14 · Count calls as well as bytes during upload
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used two ways to upload 1,677,651,924 bytes.
+The code calls the driver once in A and 10,230 times in B. The probe
+uses two product arrays repeatedly across 5,115 positions.
+A full session reads distinct products at those positions.
+The 39.31% improvement at this shape belongs to the whole
+clock through release. It cannot be extrapolated to all tile
+sizes or attributed entirely to transfer bandwidth.

@@ -4469,3 +4469,30 @@ Test lengths, offsets, failed uploads and cleanup before
 using the device. Follow with full receipts, fixed claims,
 fresh salts and the independent CPU verifier. This is a
 storage change. The statement and challenges stay fixed.
+
+### 2026-12-14 · Upload from the original indexed product slices
+
+| Build | Host packing bytes | Peak RSS (MiB) | Build (ms) | Through release (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A · 0257e98 | 1,677,651,924 | 1715.1 | 811.5105 | 872.0675 |
+| B · 5abdc6e | 169,320,264 | 276.6 | 463.8820 | 529.2365 |
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used the same H100 probe as job 2247.
+All eight trials matched the CPU oracle at both points in each
+of 26 rounds and at the terminal. Both builds used 8,045,199,552 B
+in the device arena.
+Host packing bytes fell 89.91%, beating the 85%
+target. That count excludes the original products, allocator
+overhead and fixed-size objects. It uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The median clock through release fell 39.31%, beating
+the 25% prediction. Even the slowest B trial (532.762 ms)
+beat the fastest A (862.057 ms). Peak RSS fell 83.87%.
+The median interval after the build clock rose 8.01%.
+Keep the upload and test it on full registered receipts.
+
+Peak RSS covers the Linux process. The build clock ends
+at launch return and sampling. Only the longer clock includes
+terminal download and confirmed release. The probe alone
+establishes no benefit for a verified inference.
