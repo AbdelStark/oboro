@@ -163,6 +163,71 @@ The receiver on the GPU host used its own build and always
 verified complete diagonals first. A verifier-only ARM
 process replayed each pair with the opposite revision.
 
+## Borrowing the indexed products
+
+[Job 2222](obpc-indexed-product-views-h100-2222.json) compared
+7ba86c3 (A) with d4cd081 (B) on one H100. The indexed opening
+needs a second pass over the raw diagonals after binding the
+claims. A copies them into 8,184 vectors. B keeps each panel
+alive and passes slices to both folds. When a tile spans
+multiple row chunks the issuer still joins them. This change
+leaves the GPU return, the gather by rank and the quadratic
+upload in place.
+
+The eight tiles returned 1,139,546,112 bytes per trial.
+All 32 panels fit a single row chunk. The host replay
+checked the address of the first slice in each panel and
+the unit test checked every slice. The issuer
+compared every signed product with the archived diagonal,
+including omitted low digits. Both revisions packed all
+256 indexed frames on the device. The opening timer includes
+construction of the new slice directory.
+
+| Median for eight tiles | A | B | Change |
+| --- | ---: | ---: | ---: |
+| Indexed contraction and return | 1.443 s | 1.227 s | −14.94% |
+| OBIC packing | 1.190 s | 1.078 s | −9.41% |
+| OBIO opening | 4.016 s | 4.135 s | +2.98% |
+| Indexed issuance and opening | 6.649 s | 6.441 s | −3.13% |
+| Indexed verification | 1.383 s | 1.385 s | +0.10% |
+| Complete issuance and opening | 3.538 s | 3.410 s | −3.61% |
+
+The contraction clock fell 14.79% with complete claims first
+and 15.09% with indexed claims first. The indexed pair improved
+1.53% and 4.64% in those orders. The unchanged complete path
+moved by a similar amount overall. The measurements support
+removing the copy, with little evidence for a net time saving
+beyond run variation. The two formats together used 31.24
+and 31.23 CPU-s in the issuer. On B, indexed proofs still
+took 1.89× as long to issue and open as complete proofs.
+They used 44.56% fewer bytes and took 58.18% less time to
+verify.
+
+The chunk rule scores a panel as rows times padded K plus
+four bytes per lane per row. For these panels the upper
+bound is `8192 × (16384 + 4 × (256 × 8 + 1))`, below the
+256 MiB threshold. This calculation selects the one-chunk
+branch. Longer traces can require a join. An independent
+single-threaded M4 Max replay of the archived panel data
+timed the copy and view construction in A and the views
+alone in B. The medians were 16.726 ms and 4.376 µs in
+A B B A A B B A order. In A the conversion also freed
+the original flat cells, offsets and temporary slice
+directory inside the timer, as it did during the H100
+contraction and return. Both host arms stopped the clock
+before checking all integers and dropping the returned
+owner and views. This host test excludes GPU work.
+
+To repeat job 2222, build 7ba86c3 and d4cd081 with the
+features below. Use the same registration for both builds
+and fresh openings for each trial. Run A B B A with complete
+claims first in the first two trials and indexed claims
+first in the last two. Use the matching receiver on the
+H100 host and the other revision's verifier on the second
+architecture. The receiver always verifies complete claims
+first. Product audits, writes and rejection controls are
+outside the two issuance and opening clocks.
+
 ## Reproduce the comparison
 
 Use the [public inputs and independent enrollment](obpc-input-slices.md#run-the-current-comparison).

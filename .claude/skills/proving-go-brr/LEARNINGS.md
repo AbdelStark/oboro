@@ -1139,6 +1139,31 @@ Savings in receiver process CPU include the repeated
 rejection checks. The time of an honest verification is a
 separate clock. Neither figure estimates a full session.
 
+### 2026-12-14 · A shorter shutdown can coincide with longer issuance
+
+[Job 2220](../../../docs/measurements/llama31-8b-h100-obpc-2220.json)
+charged 10.997–30.595 s after the last lane report. Time spent
+waiting for reports ranged from 38.834 to 55.531 s. The full
+release varied by just 0.68 s. Keep the whole release clock and
+separate worker CPU counters when evaluating changes to either
+phase. The extra 1.49 CPU-s per reply for digit preparation is
+visible even where elapsed time is flat. The timings cannot
+attribute this difference to one instruction or to Ceph.
+
+### 2026-12-14 · Count one-chunk panels before claiming a copy saving
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+eliminated the extra copies into per-position vectors for
+four panels per tile. The chunk selector uses padded K and
+the input lanes. Larger position counts can cross its
+threshold even when each shorter panel fits. A full session
+must price the joins from its actual shapes. The 16.726 ms
+host timing includes releasing the consumed panel and
+temporary views. It excludes releasing the returned owner
+and final views, GPU work and staging for the next fold.
+It cannot explain the entire 216 ms change in the H100
+contraction and return clock.
+
 ### 2026-12-14 · Price the sums as well as the repeated ranks
 
 On the first 32 inputs of all 336 tiles, sharing a schedule
@@ -1147,6 +1172,19 @@ OBIC. Using a single index per block instead of one per live
 row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
+
+### 2026-12-14 · Fewer release bytes can cost more CPU work
+
+Job [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) reduced the median time after the last lane
+report from 24.13 to 0.47 s. The indexed issuer had already spent
+334.80 s between request handoff and that report, versus
+45.55 s with complete claims. The complete issuer overlapped
+prompt work with generation. The four indexed lanes began
+after generation. Compare the whole prove clock and count
+all worker threads, including the row fold helpers. Sampled
+CPU time per reply rose from 182.8 to 475.6 s. The
+[session record](../../../docs/measurements/obpc-indexed-sessions.md) keeps setup,
+verification and publication separate.
 
 ### 2026-12-14 · Restore the zero suffix before a pair can cross it
 

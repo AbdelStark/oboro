@@ -4237,6 +4237,63 @@ from 6bcdcef, every lane and the final short group.
 Next, account for copies of the 1.14 GB of raw products
 still returned and staged on these tiles.
 
+### 2026-12-14 · Recheck the public release after sharing the exponent table
+
+The last full profile, job 2142, charged 21.152 GPU-s per
+reply. Generation and startup took 7.352 s, remaining lane
+work 8.869 s, shutdown and durability 4.712 s and other
+preparation 0.218 s per reply. Removing one of the first
+three intervals would buy at most 1.53×, 1.72× or 1.29×
+with the others fixed. Those ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The normal-exponent change reaches complete-diagonal lane
+packing and activation folds. The independent slice hashes
+and the norm registrar do not run in this session. Job 2217
+measured a 1.79% increase on the eight complete tiles.
+Check whether the same change costs a full release before
+moving more work into those loops.
+
+Compare c4e6553 with 7ba86c3 in A B B A order. Keep the
+five prompts, one H100, ten lanes, eight background sync
+workers and the pinned OBPC v3 bytes. Predict less than 5%
+change in both median GPU-s per reply and the packing and
+activation CPU subtotal. Require fresh registrations, full
+independent verification and all controls on each run.
+Use the breakdown to choose the next structural change.
+This is a public regression check. The outstanding proof
+and privacy obligations still preclude a security milestone.
+
+### 2026-12-14 · Complete-claim release after the BF16 changes
+
+| H100 session | Median GPU-s per reply | Packing and activation CPU-s per reply | CPU receiver wall for five replies |
+| --- | ---: | ---: | ---: |
+| c4e6553 | 21.195 | 53.024 | 340.06 s |
+| 7ba86c3 | 21.130 | 54.869 | 334.57 s |
+
+[Job 2220](../../../docs/measurements/llama31-8b-h100-obpc-2220.json)
+ran A B B A. The changes were −0.31% and +3.48% on the two
+planned clocks. Both fell within 5%. Two trials per revision
+cannot establish a speedup. Digit preparation alone took 16.50%
+more CPU time. A prior submission (2219) omitted the GPU request
+and stopped before measurement.
+
+All four public sessions reproduced the same 53,760 OBPC frames,
+5,115 position records and 2,560 greedy decisions. The independent
+receiver accepted each session and rejected all 28 mutations.
+The 1,344 fresh openings were distinct across the runs and from
+jobs 2115 and 2142. The public interactive bound leaves the
+post-quantum Fiat–Shamir and privacy obligations open.
+
+On B, generation and startup took 7.459 GPU-s per reply,
+the remaining lane work 10.949, shutdown and durability 2.560
+and other preparation 0.162. Removing a whole interval can buy
+at most 1.55×, 2.08× or 1.14× respectively for the first three,
+holding the rest fixed. These ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Prioritize work during issuance. Measure the returned product
+copies on the indexed path before the full receipt comparison.
+
 ### 2026-12-14 · Borrow indexed products from the original panels
 
 Job 2218 spent 1.427 s on contraction and return, 1.269 s
@@ -4263,6 +4320,69 @@ identity, ragged and split panels, the fixed opening and
 late product changes. Use both protocol orders with fresh
 products before crediting GPU savings. The H100 is running
 the separate release regression so start with CPU replay.
+
+### 2026-12-14 · Borrowing the indexed product panels
+
+| H100, eight tiles | Extra position copies | Contraction and return | Indexed issuance and opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 7ba86c3 | 1,139,546,112 B | 1.443 s | 6.649 s | 1.383 s |
+| d4cd081 | 0 B | 1.227 s | 6.441 s | 1.385 s |
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+met the three median targets. All 32 panels per trial fit
+the direct path. Contraction and return fell 14.94% and the
+indexed pair fell 3.13%. The two pair reductions by order
+were 1.53% and 4.64%. Complete issuance and opening also
+fell 3.61% with the same algorithm. Keep the memory saving
+and avoid attributing the full time difference to borrowing.
+
+Both hosts accepted 32 pairs and rejected 512 mutations
+each. All 1,024 indexed frames matched. A second architecture
+also rejected 16 foreign openings. The H100 host rejected
+20 pin and registration changes and four salt changes.
+
+The indexed opening now costs 4.135 s of 6.441 s. Even
+eliminating all contraction and return buys at most 1.24×
+on this sample. That ceiling is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete pair still took only 3.410 s. Measure the full
+indexed release with its smaller archives and final sync
+before optimizing another eight-tile phase.
+
+### 2026-12-14 · Price sharing 32 row choices before changing the opening
+
+A dense 8,192 × 8,192 indexed opening can need 12 GiB
+for its CUDA tables, including the first fold. Job 2218
+spent a median 6.613 s issuing and opening the eight traces.
+Even deleting all of the 0.193 s residual and 0.799 s
+round clocks would buy only 1.18× on that pair. The reason
+to investigate a shorter sumcheck is its memory. Cutting
+five row dimensions from both field tables and the alternate
+buffer would reduce that term to 384 MiB. This ignores
+staging, speed and other live buffers. Both projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+First price a restriction of OBIC v1. Share one grouping
+across each aligned run of 32 physical rows while transmitting
+the original rank for **each** row. Compare a rank per row
+with the prior diagnostic's one rank per block and with
+unrestricted per-row choices. Predict at least 35% fewer
+claims bytes than OBPC on both samples, 336 first cohorts
+and eight complete traces. Require exact decoded BF16 words,
+ordered masks and identical group sums. A partial final block
+counts only live rows. Test a changed rank inside a block
+before relying on that restriction. This is a CPU diagnostic.
+It cannot establish a faster proof or a new soundness claim.
+
+| Date | Diagnostic | 336 first cohorts | Eight full traces | Decision |
+| --- | --- | ---: | ---: | --- |
+| 2026-12-14 | [32 rows per schedule, one rank per row](../../../docs/measurements/obpc-indexed-shared-ranks-cpu.json) | 386,979,779 B | 264,793,964 B | CPU byte target met |
+
+The reductions from complete claims were 36.87% and 40.27%.
+Both clear 35%. Sharing schedules costs 20.87% and 18.79%
+over unrestricted indexing. Repeating the ranks accounts for
+only 3.98 and 3.03 MB of that gap. Any case for sharing
+must come from less work or a smaller live working set.
 
 ### 2026-12-14 · Price indexed claims across the full public session
 
@@ -4295,40 +4415,26 @@ sessions on the same node. Require exact replay, rejection
 controls, all 336 openings and final durability. No ladder
 credit without the remaining PQ and privacy proofs.
 
-### 2026-12-14 · Price sharing 32 row choices before changing the opening
+### 2026-12-14 · Indexed sessions on the complete five-reply workload
 
-The indexed session has a 12 GiB CUDA scratch term per
-largest active tile, including the first fold. Job 2218
-spent a median 6.613 s issuing and opening the eight traces.
-Even deleting all of the 0.193 s residual and 0.799 s
-round clocks would buy only 1.18× on that pair. The reason
-to investigate a shorter sumcheck is its memory. Cutting
-five row dimensions from both field tables and the alternate
-buffer would reduce that term to 384 MiB. This ignores
-staging, speed and other live buffers. Both projections use
-`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+| H100 job | Revision | Format | Prove (s) | GPU-s/reply | CPU verify (s) | Archive GB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Complete, 10 lanes | 106.02 | 21.204 | 343.59 | 99.63 |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Indexed, 4 lanes | 357.69 | 71.539 | 312.20 | 53.44 |
 
-First price a restriction of OBIC v1. Share one grouping
-across each aligned run of 32 physical rows while transmitting
-the original rank for **each** row. Compare a rank per row
-with the prior diagnostic's one rank per block and with
-unrestricted per-row choices. Predict at least 35% fewer
-claims bytes than OBPC on both samples, 336 first cohorts
-and eight complete traces. Require exact decoded BF16 words,
-ordered masks and identical group sums. A partial final block
-counts only live rows. Test a changed rank inside a block
-before relying on that restriction. This is a CPU diagnostic.
-It cannot establish a faster proof or a new soundness claim.
+Medians of two runs per format in B A A B order on one
+H100. The indexed runs met the three predictions. They took
+3.37× as long to prove and published 46.37% fewer bytes.
+CPU verification took 0.909× the complete verification time. Setup included
+86.03 s of catalog enrollment. The 17,603-byte catalog stays
+with the registry. The 161 archives span all five replies.
 
-| Date | Diagnostic | 336 first cohorts | Eight full traces | Decision |
-| --- | --- | ---: | ---: | --- |
-| 2026-12-14 | [32 rows per schedule, one rank per row](../../../docs/measurements/obpc-indexed-shared-ranks-cpu.json) | 386,979,779 B | 264,793,964 B | CPU byte target met |
-
-The reductions from complete claims were 36.87% and 40.27%.
-Both clear 35%. Sharing schedules costs 20.87% and 18.79%
-over unrestricted indexing. Repeating the ranks accounts for
-only 3.98 and 3.03 MB of that gap. Any case for sharing
-must come from less work or a smaller live working set.
+Every arm matched the reference decisions and vocabulary
+digests, verified 336 fresh openings and rejected every
+mutation (42 total). Each indexed run used the GPU encoder
+for 53,757 frames and the CPU for three. Keep complete claims
+as the default. These public, conditional interactive checks
+give no private or concrete PQ milestone.
 
 ### 2026-12-14 · Skip zero positions on the device
 

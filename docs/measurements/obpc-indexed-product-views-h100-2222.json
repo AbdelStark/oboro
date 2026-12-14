@@ -1,0 +1,1044 @@
+{
+  "schema_version": 1,
+  "host_diagnostic": {
+    "evidence_class": "cpu_host_surrogate",
+    "commit": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+    "architecture": "Apple M4 Max",
+    "rust": "1.95.0",
+    "build_flags": "-C target-cpu=native -C overflow-checks=yes",
+    "program_sha512": "72d7aff0b525f4575c9e785ddcd0cc31e56777dd3430bfec5074de29b465a4c6dc7e7d15fb1d9a686fd4a7e42ccc74613ebd4813cc01cd27bd55c2e1bfd17627",
+    "positions": 8184,
+    "panels": 32,
+    "method": "Compile both existing PositionSums paths from the candidate. Decode the eight request 00 tiles before timing. Use the same four panel lengths as on the H100. Start each timer with a fresh flat panel with its offsets. A calls into_owned, wraps the per-position copies as Joined and takes slices. B borrows slices from the original Tile. Include building the slice directory. End that timer before comparing every signed integer and checking the initial pointer. Sum panel times by pass. One process, single thread. In A the timer includes releasing the consumed flat cells, offsets and temporary slice directory. In both arms destruction of the returned owner and final views is outside the timer. Exclude contraction, encoding, CUDA staging and proof creation.",
+    "runs": [
+      {
+        "variant": "A",
+        "staging_copied_bytes": 1139546112,
+        "ns": 29024169
+      },
+      {
+        "variant": "B",
+        "staging_copied_bytes": 0,
+        "ns": 7498
+      },
+      {
+        "variant": "B",
+        "staging_copied_bytes": 0,
+        "ns": 4418
+      },
+      {
+        "variant": "A",
+        "staging_copied_bytes": 1139546112,
+        "ns": 17351586
+      },
+      {
+        "variant": "A",
+        "staging_copied_bytes": 1139546112,
+        "ns": 15923332
+      },
+      {
+        "variant": "B",
+        "staging_copied_bytes": 0,
+        "ns": 3791
+      },
+      {
+        "variant": "B",
+        "staging_copied_bytes": 0,
+        "ns": 4334
+      },
+      {
+        "variant": "A",
+        "staging_copied_bytes": 1139546112,
+        "ns": 16099753
+      }
+    ]
+  },
+  "kind": "public_bf16_indexed_product_views",
+  "date_utc": "2026-12-14",
+  "job_id": 2222,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "affinity": [
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174
+  ],
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "job_seconds": 589,
+  "evidence_class": "MeasuredHardware",
+  "measurement_scope": "Time the complete and indexed public protocols from fresh contractions on eight registered tiles of request 00. Compare copying product rows into separate allocations with retaining contiguous panels and borrowing the original rows for the opening. Both builds pack indexed claims on CUDA. Both paths use fresh GPU products. Balance the order of the two protocols. Compare independent CPU verification in a fixed order. No generation or session publication. Full-session result unverified.",
+  "slurm_wrapper_sha256": "f738f8cc5126f4d54f59ed83855d9d31dd7e726e7a8eeee603c1930a06bd76f8",
+  "rust": "1.95.0",
+  "cuda": "12.8.93",
+  "cuda_arch": "sm_90a",
+  "rustflags": "-C target-cpu=x86-64-v4 -C overflow-checks=no",
+  "commit": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+  "baseline_commit": "7ba86c3f319febcfafe056c23b45b83237b023ce",
+  "plan_commit": "534f7d254d073e746f32a11bbfcd2208f9963c5c",
+  "builds": [
+    {
+      "variant": "A",
+      "commit": "7ba86c3f319febcfafe056c23b45b83237b023ce",
+      "issuer_sha512": "0f9bd363374dc9a96ca6a3f127c3cea1dc42c434526a8fab2be4c77df0c2c5e957119c91f27d3d6c8ca9a8777264e7609674ae6bff485a08981bf8a0ca2c00df",
+      "verifier_sha512": "101168b105817ba4fb27d5657dd41f52963ec24a139cc98c781ad89bdd71634e10f1e6cc2a2540b2ace03e82e9b668dd9509411de9029df15a827d2d27a2b23b",
+      "proving_negative_controls": 220,
+      "verifier_only_negative_controls": 119
+    },
+    {
+      "variant": "B",
+      "commit": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+      "issuer_sha512": "421585b7c6f4d4e9f122c26146f3eb9e61bf9df262fc865214b1915774d079a7a55d4b69a05ab0d3d349755a16a0486b4cdf0983b32b6b3058a6c8853a080ef1",
+      "verifier_sha512": "75db9f4a5ba065df62036a9a469d1c784393659c3c8f07fbc3364336882cbeeb15323b0e18ab240e70084d98355267ee42e4c1cca4dcbb53bb06a66acd71399b",
+      "proving_negative_controls": 220,
+      "verifier_only_negative_controls": 119
+    }
+  ],
+  "issuer_features": "cuda,simd-sha512,parallel-reply",
+  "receiver_features": "verifier-only,simd-sha512,parallel-reply",
+  "reference": "obpc-indexed-diagonals-cpu.json",
+  "cpu_replay": "obpc-indexed-masks-cpu.json",
+  "registration": {
+    "catalog_pin": "616bffb3c48da7d3ef0ab29cf9fa8c61ca49325700f35549d64c69ef3e3b77bfac64d928012dac0402cdcf39920d61cebb7dc61e858b658ee9a0e9e845d4a207",
+    "enrollment_ns": 87265249424,
+    "norm_sha512": "9747e760e7d6e10771834eb7781a4838e4c3932020ab6bf47876f0af3c6ddffd59a32ac7ea626243025aea0f8c8adbfbe8502c2ccae5a79966f9ac59f47b7d9f",
+    "registration_seconds": 82.660735922,
+    "registry_pin": "12965b1e96be71a2133fe08171a47a35e381403a8f5e90852482ba6faeaa08ee5fcf7e8c67ef0d3b435357540bdb035ce2127d5a6681e510da7aedc1a95d52a2",
+    "roots": 336,
+    "triples": 1947
+  },
+  "cpu_fallback": {
+    "architecture": "Apple M4 Max",
+    "evidence_class": "cpu_host_surrogate",
+    "commit": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+    "issuer_sha512": "ee09c8b84f4dc670a565b40684c69a4f0bac5c7adb9d99270ef14a03705f23252500cc71cd2be55d4c4e370ea47412e87354d0007abcc570c57da846e625d7eb",
+    "verifier_sha512": "a970a7c3cdc14668898ca92a0c1ca1fde5df0393fb241deb71bf59d28853243fd87b8544b27806b5d666d11a596b221e8ac4dd2da28713859940c26e609356c3",
+    "matched_frames": 256,
+    "accepted_pairs": 8,
+    "rejections": 128,
+    "opening_list_sha512": "f3f0af5d9cd64e54d5f86d61874f867cb6d4d1419b6bb26d85b282a61c0d11b3532c623a285837e96b9453d0f21870fdbd7d05f8911a2acb0e6300c24ce2b3b2",
+    "controls": {
+      "sandbox_read_probes": 6,
+      "registry_and_catalog_mutations": 2,
+      "model": {
+        "tensor": "lm_head.weight",
+        "row": 128255,
+        "column": 4095,
+        "byte_xor": 1,
+        "raw": "78817387330133e3cbd3deb377429a796680b6aa9616312f621bb367cdb73e1dacbf2543ad5910befc091f0500fa5f9cde68d2b7354feda26c11615dc3f65cdf",
+        "changed": "b9f4020178e8ed0a0f9b305f6a8b2fffea14a168d2282989404312a81b059cc1e75590c7bd0b7774af01584a39efa02057e8ac81de32acf81f2057d5470cca7b"
+      },
+      "issuer_failed_before_publication": true
+    }
+  },
+  "prior_hardware": "obpc-indexed-binding-h100-2218.json",
+  "native_tests": {
+    "indexed_device_passed": 2,
+    "resident_quad_passed": 4,
+    "comparison_tests_passed": 4,
+    "omission_control": "paired_diagonals_respect_cohort_boundaries_and_partial_tiles",
+    "reference_rows": 31688448
+  },
+  "method": [
+    "Rebuild one salted registration from all four checkpoint shards. Check the registry, 336 roots, grids and all 1,947 plane norm triples independently. Keep the same registration for all four trials. Run A B B A. A copies complete products from each panel into one vector per position before packing and opening. B retains full panels and borrows their positions in the opening. Both builds use parallel frame hashing. Run the complete protocol first in the first two trials and indexed first in the last two. The GPU host verifies each pair with its own build.",
+    "Run open_input_slices --indexed with --diagonals-first or --indexed-first on each tile. Set OBORO_SLICE_COHORTS to 8. Each of four panels contains eight cohorts, with 256, 256, 256 and 255 positions respectively. Invoke the two GPU contractions separately for each panel. Reverse their order and the order of the openings together. Draw fresh successor salts for each opening.",
+    "Time the complete contraction, device packing, frame assembly and hashing. Require GPU packing of complete claims in all 128 panels. Record device frame counts separately for the indexed path. Charge the indexed path for its own contraction, raw return, any copy to per-position vectors and OBIC packing. Charge the candidate for preparing the borrowed views inside its opening timer. Both builds still gather the rows by rank and stage the quadratic table upload. Audit every signed product, even omitted digits, against the pinned complete frames outside those clocks. Compare complete frames and digests, ordered OBIC frame hashes and BF16 words against independent references.",
+    "Measure each opening after salt sampling, including its registered weight proof. Sum the four panel times and the corresponding opening for each tile. Exclude source reconstruction, shared preparation, audit, output writes and publication. Verification always runs complete first and includes decoding. The verifier-only binary runs in a read-only container and also exercises 16 mutations per pair outside the individual verification clocks.",
+    "Use a sandboxed verifier-only process on an Apple M4 Max to replay every pair with the opposite revision. In the B trials also replace each indexed opening with one over the same frame bytes under a different registration. Test five further registration and pin mutations and one altered level-zero salt file per trial on the GPU host. Change the last BF16 word of the LM head on CPU under the honest registration and require rejection before publication. The CPU fallback uses archived products.",
+    "Record peak RSS and total process costs for the two formats together. Sum user and system time from wait4 for each issuer and from changes in RUSAGE_CHILDREN around each isolated verifier invocation. These include startup, audit, I/O and controls inside the processes. The individual clocks exclude the rejection suite. No per-format CPU use is inferred.",
+    "Sum eight tiles per trial and take medians of the totals, within each build. Divide the savings by the baseline median and report percentages. Compare adjacent trials with matching protocol order separately. A negative reduction is a regression. The opening list digest hashes 16 binary SHA-512 digests in slot order, OBPO before OBIO. The reference gives tile offsets."
+  ],
+  "predictions": {
+    "product_copy_bytes": 0,
+    "minimum_raw_contraction_reduction_percent": 10,
+    "minimum_indexed_pair_reduction_percent": 2
+  },
+  "gate_counts": {
+    "complete_device_panels": 128,
+    "indexed_panels": 128,
+    "indexed_candidate_frames": 512,
+    "indexed_device_frames": 1024,
+    "accepted_pairs": 32,
+    "fresh_openings": 64,
+    "frames_matched": 1024,
+    "receiver_rejections": 512,
+    "registration_rejections": 20,
+    "issuer_salt_rejections": 4,
+    "second_architecture_pairs": 32,
+    "second_architecture_rejections": 512,
+    "foreign_registration_rejections": 16
+  },
+  "tile_columns": [
+    "slot",
+    "obio_open_us",
+    "obio_verify_us",
+    "obpo_open_us",
+    "obpo_verify_us",
+    "residual_us",
+    "pack_us",
+    "diagonal_us",
+    "indexed_us",
+    "raw_contraction_us",
+    "device_frames"
+  ],
+  "comparison": {
+    "indexed_us": {
+      "before": 2633456.5,
+      "after": 2305826.5,
+      "reduction_percent": 12.4411,
+      "adjacent_reduction_percent": [
+        11.7501,
+        13.0668
+      ]
+    },
+    "pack_us": {
+      "before": 1190313.5,
+      "after": 1078352.5,
+      "reduction_percent": 9.406,
+      "adjacent_reduction_percent": [
+        7.9537,
+        10.679
+      ]
+    },
+    "indexed_pair_us": {
+      "before": 6649086.5,
+      "after": 6440957.0,
+      "reduction_percent": 3.1302,
+      "adjacent_reduction_percent": [
+        1.5265,
+        4.6395
+      ]
+    },
+    "raw_contraction_us": {
+      "before": 1443143.0,
+      "after": 1227474.0,
+      "reduction_percent": 14.9444,
+      "adjacent_reduction_percent": [
+        14.785,
+        15.0927
+      ]
+    },
+    "obio_open_us": {
+      "before": 4015630.0,
+      "after": 4135130.5,
+      "reduction_percent": -2.9759,
+      "adjacent_reduction_percent": [
+        -4.9608,
+        -1.06
+      ]
+    },
+    "obio_verify_us": {
+      "before": 1383172.0,
+      "after": 1384544.0,
+      "reduction_percent": -0.0992,
+      "adjacent_reduction_percent": [
+        0.0876,
+        -0.2859
+      ]
+    },
+    "diagonal_us": {
+      "before": 1501409.5,
+      "after": 1377835.0,
+      "reduction_percent": 8.2306,
+      "adjacent_reduction_percent": [
+        7.1472,
+        9.3312
+      ]
+    },
+    "obpo_open_us": {
+      "before": 2036575.5,
+      "after": 2032315.5,
+      "reduction_percent": 0.2092,
+      "adjacent_reduction_percent": [
+        -1.7722,
+        2.2179
+      ]
+    },
+    "complete_pair_us": {
+      "before": 3537985.0,
+      "after": 3410150.5,
+      "reduction_percent": 3.6132,
+      "adjacent_reduction_percent": [
+        2.0153,
+        5.2347
+      ]
+    },
+    "obpo_verify_us": {
+      "before": 3318213.0,
+      "after": 3310838.0,
+      "reduction_percent": 0.2223,
+      "adjacent_reduction_percent": [
+        0.4541,
+        -0.0095
+      ]
+    },
+    "indexed_pair_bytes": {
+      "before": 274039761.0,
+      "after": 274083187.5,
+      "reduction_percent": -0.0158,
+      "adjacent_reduction_percent": [
+        0.0135,
+        -0.0452
+      ]
+    },
+    "complete_pair_bytes": {
+      "before": 494406685.5,
+      "after": 494374335.5,
+      "reduction_percent": 0.0065,
+      "adjacent_reduction_percent": [
+        0.0071,
+        0.006
+      ]
+    },
+    "issuer_cpu_us": {
+      "before": 31236147.5,
+      "after": 31233898.0,
+      "reduction_percent": 0.0072,
+      "adjacent_reduction_percent": [
+        0.1483,
+        -0.1341
+      ]
+    },
+    "receiver_cpu_us": {
+      "before": 38679386.0,
+      "after": 38603647.5,
+      "reduction_percent": 0.1958,
+      "adjacent_reduction_percent": [
+        0.2663,
+        0.1253
+      ]
+    },
+    "issued_process_ns": {
+      "before": 25427709188.0,
+      "after": 25210121087.5,
+      "reduction_percent": 0.8557,
+      "adjacent_reduction_percent": [
+        0.4849,
+        1.2232
+      ]
+    },
+    "verified_process_ns": {
+      "before": 14780935176.5,
+      "after": 14706586762.5,
+      "reduction_percent": 0.503,
+      "adjacent_reduction_percent": [
+        0.9983,
+        0.0029
+      ]
+    },
+    "peak_issuer_rss_kib": {
+      "before": 2089052.0,
+      "after": 2035702.0,
+      "reduction_percent": 2.5538,
+      "adjacent_reduction_percent": [
+        4.9674,
+        0.0294
+      ]
+    },
+    "source_us": {
+      "before": 3079533.5,
+      "after": 3055327.5,
+      "reduction_percent": 0.786,
+      "adjacent_reduction_percent": [
+        4.0706,
+        -2.6563
+      ]
+    },
+    "residual_us": {
+      "before": 208298.0,
+      "after": 196663.0,
+      "reduction_percent": 5.5857,
+      "adjacent_reduction_percent": [
+        -2.0392,
+        12.2624
+      ]
+    },
+    "activation_fold_us": {
+      "before": 213389.0,
+      "after": 212793.5,
+      "reduction_percent": 0.2791,
+      "adjacent_reduction_percent": [
+        0.1928,
+        0.3664
+      ]
+    },
+    "ligerito_us": {
+      "before": 1198017.5,
+      "after": 1278238.0,
+      "reduction_percent": -6.6961,
+      "adjacent_reduction_percent": [
+        -10.141,
+        -3.5466
+      ]
+    },
+    "rounding_proof_us": {
+      "before": 797063.0,
+      "after": 796685.0,
+      "reduction_percent": 0.0474,
+      "adjacent_reduction_percent": [
+        1.1631,
+        -1.0807
+      ]
+    },
+    "row_fold_us": {
+      "before": 1270133.5,
+      "after": 1331164.0,
+      "reduction_percent": -4.805,
+      "adjacent_reduction_percent": [
+        -5.0246,
+        -4.5834
+      ]
+    },
+    "weight_gemv_us": {
+      "before": 328729.0,
+      "after": 319587.0,
+      "reduction_percent": 2.781,
+      "adjacent_reduction_percent": [
+        -6.7925,
+        11.4939
+      ]
+    }
+  },
+  "by_build": {
+    "A": {
+      "indexed_device_frames": [
+        256,
+        256
+      ],
+      "indexed_over_complete_time": 1.8793,
+      "pair_byte_reduction_percent": 44.572,
+      "verification_reduction_percent": 58.3158
+    },
+    "B": {
+      "indexed_device_frames": [
+        256,
+        256
+      ],
+      "indexed_over_complete_time": 1.8888,
+      "pair_byte_reduction_percent": 44.5596,
+      "verification_reduction_percent": 58.1815
+    }
+  },
+  "trials": [
+    {
+      "tag": "0A",
+      "obio_open_us": 3944468,
+      "obio_verify_us": 1383190,
+      "obpo_open_us": 2050523,
+      "obpo_verify_us": 3317800,
+      "pack_us": 1111967,
+      "residual_us": 194486,
+      "source_us": 3151743,
+      "obio_bytes": 51198591,
+      "obpo_bytes": 51106748,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 214727,
+        "ligerito": 1144369,
+        "rounding_proof": 801490,
+        "row_fold": 1276138,
+        "weight_gemv": 313258
+      },
+      "opening_list_sha512": "337cdf23e353277e7d0d362b717b2c664c5149afe047700f220f36286459da971baf532068aa4e56959d3e70a5aa33c2f557aea94e8a8268b15fda7db34c5d00",
+      "tiles": [
+        [
+          0,
+          473928,
+          156125,
+          222588,
+          472535,
+          21348,
+          127370,
+          185775,
+          292322,
+          164952,
+          32
+        ],
+        [
+          1,
+          223736,
+          103340,
+          184493,
+          176535,
+          11831,
+          58021,
+          56487,
+          99250,
+          41229,
+          32
+        ],
+        [
+          3,
+          495869,
+          160879,
+          217341,
+          415066,
+          25074,
+          129068,
+          158276,
+          283734,
+          154666,
+          32
+        ],
+        [
+          4,
+          777489,
+          230069,
+          277957,
+          746480,
+          33989,
+          213233,
+          319532,
+          556953,
+          343720,
+          32
+        ],
+        [
+          6,
+          458327,
+          197797,
+          332034,
+          313550,
+          22892,
+          148312,
+          221446,
+          330088,
+          181776,
+          32
+        ],
+        [
+          140,
+          449753,
+          159774,
+          218777,
+          394595,
+          27485,
+          106313,
+          130676,
+          228712,
+          122399,
+          32
+        ],
+        [
+          146,
+          467818,
+          194009,
+          334243,
+          311495,
+          23147,
+          147296,
+          218272,
+          326609,
+          179313,
+          32
+        ],
+        [
+          224,
+          597548,
+          181197,
+          263090,
+          487544,
+          28720,
+          182354,
+          222854,
+          385286,
+          202932,
+          32
+        ]
+      ],
+      "call_order": "--diagonals-first",
+      "verified_by": "7ba86c3f319febcfafe056c23b45b83237b023ce",
+      "diagonal_us": 1513318,
+      "indexed_us": 2502954,
+      "raw_contraction_us": 1390987,
+      "device_frames": 256,
+      "complete_pair_us": 3563841,
+      "complete_pair_bytes": 494395758,
+      "indexed_pair_us": 6447422,
+      "indexed_pair_bytes": 274099949,
+      "issued_process_ns": 25313217064,
+      "verified_process_ns": 14851741906,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 31254244,
+      "receiver_cpu_us": 38680243,
+      "peak_issuer_rss_kib": 2135944
+    },
+    {
+      "tag": "1B",
+      "obio_open_us": 4140147,
+      "obio_verify_us": 1381979,
+      "obpo_open_us": 2086862,
+      "obpo_verify_us": 3302735,
+      "pack_us": 1023525,
+      "residual_us": 198452,
+      "source_us": 3023448,
+      "obio_bytes": 51161623,
+      "obpo_bytes": 51071838,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 214313,
+        "ligerito": 1260419,
+        "rounding_proof": 792168,
+        "row_fold": 1340259,
+        "weight_gemv": 334536
+      },
+      "opening_list_sha512": "d461614d9c1f478bfec1d6e454bfbad554bb745a9bb2d4d2b39f8007fc4e18537c5d1cc5cc648511ccfd2ac7bc27a7e699feca68736f0ac066d3589c45d2a13a",
+      "tiles": [
+        [
+          0,
+          503725,
+          156105,
+          289320,
+          474103,
+          24453,
+          117187,
+          155255,
+          257954,
+          140767,
+          32
+        ],
+        [
+          1,
+          248828,
+          102339,
+          186282,
+          176835,
+          11954,
+          60655,
+          57365,
+          97125,
+          36470,
+          32
+        ],
+        [
+          3,
+          501958,
+          163244,
+          223730,
+          417589,
+          26469,
+          115915,
+          133018,
+          246637,
+          130722,
+          32
+        ],
+        [
+          4,
+          776948,
+          229557,
+          258742,
+          746475,
+          34087,
+          181751,
+          319310,
+          456223,
+          274472,
+          32
+        ],
+        [
+          6,
+          528547,
+          197414,
+          327235,
+          295506,
+          22891,
+          152463,
+          214607,
+          331552,
+          179089,
+          32
+        ],
+        [
+          140,
+          458214,
+          160199,
+          213705,
+          392737,
+          21803,
+          116546,
+          138848,
+          204170,
+          87624,
+          32
+        ],
+        [
+          146,
+          478200,
+          191355,
+          326837,
+          310956,
+          25075,
+          149667,
+          212356,
+          329010,
+          179343,
+          32
+        ],
+        [
+          224,
+          643727,
+          181766,
+          261011,
+          488534,
+          31720,
+          129341,
+          174399,
+          286184,
+          156843,
+          32
+        ]
+      ],
+      "call_order": "--diagonals-first",
+      "verified_by": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+      "diagonal_us": 1405158,
+      "indexed_us": 2208855,
+      "raw_contraction_us": 1185330,
+      "device_frames": 256,
+      "complete_pair_us": 3492020,
+      "complete_pair_bytes": 494360848,
+      "indexed_pair_us": 6349002,
+      "indexed_pair_bytes": 274062981,
+      "issued_process_ns": 25190460903,
+      "verified_process_ns": 14703476485,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 31207885,
+      "receiver_cpu_us": 38577223,
+      "peak_issuer_rss_kib": 2029844
+    },
+    {
+      "tag": "2B",
+      "obio_open_us": 4130114,
+      "obio_verify_us": 1387109,
+      "obpo_open_us": 1977769,
+      "obpo_verify_us": 3318941,
+      "pack_us": 1133180,
+      "residual_us": 194874,
+      "source_us": 3087207,
+      "obio_bytes": 51202036,
+      "obpo_bytes": 51098813,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 211274,
+        "ligerito": 1296057,
+        "rounding_proof": 801202,
+        "row_fold": 1322069,
+        "weight_gemv": 304638
+      },
+      "opening_list_sha512": "31e61562d0c8d89bb26c061ba40c5a6022906b7c47f7e75f24fbff1b76edd951c2b3de941bd12c92f27eaf9429e2ba1c74c68cf1a64d65bf6a7b42718168212c",
+      "tiles": [
+        [
+          0,
+          502743,
+          156044,
+          209613,
+          471584,
+          23430,
+          119937,
+          153421,
+          261469,
+          141532,
+          32
+        ],
+        [
+          1,
+          266348,
+          104290,
+          190906,
+          177105,
+          16614,
+          59829,
+          58164,
+          101575,
+          41746,
+          32
+        ],
+        [
+          3,
+          480647,
+          161551,
+          215593,
+          420926,
+          21732,
+          124514,
+          133852,
+          256665,
+          132151,
+          32
+        ],
+        [
+          4,
+          815601,
+          230852,
+          254313,
+          744166,
+          37865,
+          195963,
+          299116,
+          477246,
+          281283,
+          32
+        ],
+        [
+          6,
+          481346,
+          198370,
+          325679,
+          313765,
+          22517,
+          152916,
+          205397,
+          347872,
+          194956,
+          32
+        ],
+        [
+          140,
+          462470,
+          161365,
+          204168,
+          391870,
+          21248,
+          116748,
+          131326,
+          212646,
+          95898,
+          32
+        ],
+        [
+          146,
+          476592,
+          192553,
+          326318,
+          310294,
+          21102,
+          151112,
+          198445,
+          348808,
+          197696,
+          32
+        ],
+        [
+          224,
+          644367,
+          182084,
+          251179,
+          489231,
+          30366,
+          212161,
+          170791,
+          396517,
+          184356,
+          32
+        ]
+      ],
+      "call_order": "--indexed-first",
+      "verified_by": "d4cd081534a4c9a03f03fff68905d0fe279f1a7a",
+      "diagonal_us": 1350512,
+      "indexed_us": 2402798,
+      "raw_contraction_us": 1269618,
+      "device_frames": 256,
+      "complete_pair_us": 3328281,
+      "complete_pair_bytes": 494387823,
+      "indexed_pair_us": 6532912,
+      "indexed_pair_bytes": 274103394,
+      "issued_process_ns": 25229781272,
+      "verified_process_ns": 14709697040,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 31259911,
+      "receiver_cpu_us": 38630072,
+      "peak_issuer_rss_kib": 2041560
+    },
+    {
+      "tag": "3A",
+      "obio_open_us": 4086792,
+      "obio_verify_us": 1383154,
+      "obpo_open_us": 2022628,
+      "obpo_verify_us": 3318626,
+      "pack_us": 1268660,
+      "residual_us": 222110,
+      "source_us": 3007324,
+      "obio_bytes": 51078215,
+      "obpo_bytes": 51128603,
+      "obic_bytes": 222901358,
+      "obpc_bytes": 443289010,
+      "words": 31688448,
+      "mutations_rejected": 128,
+      "components_us": {
+        "activation_fold": 212051,
+        "ligerito": 1251666,
+        "rounding_proof": 792636,
+        "row_fold": 1264129,
+        "weight_gemv": 344200
+      },
+      "opening_list_sha512": "5ef76009eaafce0e3ec016ca8a38c1a25a4bb44f32d43bf30759f4c68a817847e68772dc1b10c6e51614d272e10c70b5fdb2a25d64b642a29375d1ed1626b4d6",
+      "tiles": [
+        [
+          0,
+          492127,
+          157115,
+          190897,
+          472753,
+          20531,
+          227757,
+          184458,
+          430971,
+          203214,
+          32
+        ],
+        [
+          1,
+          261156,
+          103872,
+          176801,
+          176602,
+          15945,
+          59468,
+          53986,
+          106072,
+          46604,
+          32
+        ],
+        [
+          3,
+          502326,
+          162149,
+          196247,
+          416512,
+          47038,
+          132503,
+          155774,
+          296556,
+          164053,
+          32
+        ],
+        [
+          4,
+          793372,
+          230087,
+          255527,
+          746283,
+          39712,
+          216619,
+          316451,
+          576091,
+          359472,
+          32
+        ],
+        [
+          6,
+          479494,
+          195800,
+          321365,
+          314175,
+          23332,
+          225841,
+          249941,
+          426197,
+          200356,
+          32
+        ],
+        [
+          140,
+          455716,
+          159631,
+          203445,
+          391596,
+          21244,
+          108747,
+          127109,
+          244530,
+          135783,
+          32
+        ],
+        [
+          146,
+          470296,
+          193347,
+          444216,
+          310893,
+          22144,
+          146578,
+          213428,
+          336695,
+          190117,
+          32
+        ],
+        [
+          224,
+          632305,
+          181153,
+          234130,
+          489812,
+          32164,
+          151147,
+          188354,
+          346847,
+          195700,
+          32
+        ]
+      ],
+      "call_order": "--indexed-first",
+      "verified_by": "7ba86c3f319febcfafe056c23b45b83237b023ce",
+      "diagonal_us": 1489501,
+      "indexed_us": 2763959,
+      "raw_contraction_us": 1495299,
+      "device_frames": 256,
+      "complete_pair_us": 3512129,
+      "complete_pair_bytes": 494417613,
+      "indexed_pair_us": 6850751,
+      "indexed_pair_bytes": 273979573,
+      "issued_process_ns": 25542201312,
+      "verified_process_ns": 14710128447,
+      "registration_rejections": 5,
+      "salt_rejections": 1,
+      "issuer_cpu_us": 31218051,
+      "receiver_cpu_us": 38678529,
+      "peak_issuer_rss_kib": 2042160
+    }
+  ],
+  "panel_layout": {
+    "max_positions": 256,
+    "max_grid_digits": 8,
+    "max_padded_k": 16384,
+    "max_rows": 8192,
+    "chunk_threshold_bytes": 268435456,
+    "largest_possible_chunk_score_bytes": 201359360,
+    "positions": 8184,
+    "raw_product_bytes": 1139546112,
+    "staging_copy_bytes_A": 1139546112,
+    "staging_copy_bytes_B": 0,
+    "basis": "Apply the joint_contractions chunk rule to the shape bounds of these 32 panels. It uses padded K and one i32 per digit lane, including the unit lane. This score selects a branch and is not an allocation or device transfer size. The host replay and unit test separately check slice addresses."
+  },
+  "predictions_met": {
+    "product_copy_bytes": true,
+    "minimum_raw_contraction_reduction_percent": true,
+    "minimum_indexed_pair_reduction_percent": true
+  }
+}
