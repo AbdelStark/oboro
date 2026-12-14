@@ -1124,3 +1124,17 @@ consumers. Accept the scalar fallback whenever the grid
 cannot hold both digits, including a zero high digit at
 the last plane. Count enrollment once per registration and
 measure the paired issuer again before crediting reply time.
+
+### 2026-12-14 · Parallel public hashing preserves the serial transcript
+
+Job 2218 cut the median indexed verification clock 31.28%.
+Both binding passes can hash independent messages in groups
+of four. The caller still absorbs the original context and
+frame digests in order, and the second read must match the
+first. Keep the 17-frame unequal-length test and the pinned
+pre-change proof. A change to a rank can preserve every
+BF16 word. A test comparing outputs alone misses it.
+
+Savings in receiver process CPU include the repeated
+rejection checks. The time of an honest verification is a
+separate clock. Neither figure estimates a full session.

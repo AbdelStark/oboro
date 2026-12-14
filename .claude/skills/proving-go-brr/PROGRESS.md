@@ -4209,3 +4209,30 @@ less for indexed verification on the same eight H100 tiles.
 Repeat both protocol orders with fresh products, receipts and
 cross-build verification. Record the CPU cost of both
 formats together. Keep the five-request session unchanged.
+
+#### Eight tiles with ordered frame hashes
+
+| [Job 2218](../../../docs/measurements/obpc-indexed-binding-h100-2218.json), A B B A | 6bcdcef | 7ba86c3 | Saved |
+| --- | ---: | ---: | ---: |
+| Binding and indexed row folds | 1.924 s | 1.269 s | 34.05% |
+| Indexed issue and open | 7.193 s | 6.613 s | 8.07% |
+| Indexed verification | 2.013 s | 1.383 s | 31.28% |
+| Paired issuer CPU | 31.932 s | 31.173 s | 2.38% |
+| Paired receiver CPU | 46.938 s | 38.565 s | 17.84% |
+
+All three predictions held in both orders. The paired CPU
+clocks include both formats and the receiver's rejection
+tests. Packing increased from 1.082 to 1.175 s despite no
+change to the encoder. Count that time against the saving.
+The indexed pair still took 1.91× as long to issue and open
+as complete diagonals. It used 44.58% fewer bytes and took
+58.01% less time to verify. Keep the public session unchanged.
+
+All 1,024 indexed frames matched. Both architectures
+verified all 32 pairs and rejected 512 mutations each.
+The ARM replay rejected 16 openings from another registration.
+The GPU host rejected all 20 pin and registry changes and
+four altered salt files. NC32.9 binds a fixed-salt proof
+from 6bcdcef, every lane and the final short group.
+Next, account for copies of the 1.14 GB of raw products
+still returned and staged on these tiles.
