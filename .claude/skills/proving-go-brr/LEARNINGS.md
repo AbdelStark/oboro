@@ -1149,3 +1149,16 @@ separate worker CPU counters when evaluating changes to either
 phase. The extra 1.49 CPU-s per reply for digit preparation is
 visible even where elapsed time is flat. The timings cannot
 attribute this difference to one instruction or to Ceph.
+
+### 2026-12-14 · Count one-chunk panels before claiming a copy saving
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+eliminated the extra copies into per-position vectors for
+four panels per tile. The chunk selector uses padded K and
+the input lanes. Larger position counts can cross its
+threshold even when each shorter panel fits. A full session
+must price the joins from its actual shapes. The 16.726 ms
+host copying diagnostic excludes allocation teardown, GPU
+work and staging for the next fold. It cannot explain the
+entire 216 ms change in the H100 contraction and return
+clock.

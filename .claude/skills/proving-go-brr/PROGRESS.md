@@ -4320,3 +4320,31 @@ identity, ragged and split panels, the fixed opening and
 late product changes. Use both protocol orders with fresh
 products before crediting GPU savings. The H100 is running
 the separate release regression so start with CPU replay.
+
+### 2026-12-14 · Borrowing the indexed product panels
+
+| H100, eight tiles | Extra position copies | Contraction and return | Indexed issuance and opening | Indexed verification |
+| --- | ---: | ---: | ---: | ---: |
+| 7ba86c3 | 1,139,546,112 B | 1.443 s | 6.649 s | 1.383 s |
+| d4cd081 | 0 B | 1.227 s | 6.441 s | 1.385 s |
+
+[Job 2222](../../../docs/measurements/obpc-indexed-product-views-h100-2222.json)
+met the three median targets. All 32 panels per trial fit
+the direct path. Contraction and return fell 14.94% and the
+indexed pair fell 3.13%. The two pair reductions by order
+were 1.53% and 4.64%. Complete issuance and opening also
+fell 3.61% with the same algorithm. Keep the memory saving
+and avoid attributing the full time difference to borrowing.
+
+Both hosts accepted 32 pairs and rejected 512 mutations
+each. All 1,024 indexed frames matched. A second architecture
+also rejected 16 foreign openings. The H100 host rejected
+20 pin and registration changes and four salt changes.
+
+The indexed opening now costs 4.135 s of 6.441 s. Even
+eliminating all contraction and return buys at most 1.24×
+on this sample. That ceiling is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete pair still took only 3.410 s. Measure the full
+indexed release with its smaller archives and final sync
+before optimizing another eight-tile phase.
