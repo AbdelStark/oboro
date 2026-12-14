@@ -295,3 +295,115 @@ pub(crate) fn challenge_order() {
             .is_err());
     }
 }
+
+pub(crate) fn framing() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]];
+    // One dense rank column, one mask, one column of high sums.
+    let exact = WireLimits {
+        max_obp_bytes: 16 + 4 * ROWS + 2 + 4 * ROWS,
+        ..limits
+    };
+    let frame = tile.indexed_claims(&x[0], &full, &exact).unwrap();
+    let short = WireLimits {
+        max_obp_bytes: exact.max_obp_bytes - 1,
+        ..limits
+    };
+    assert!(frame.len() < short.max_obp_bytes);
+    assert!(tile.indexed_claims(&x[0], &full, &short).is_err());
+    let prove = |frame: &[u8], caps: &WireLimits| {
+        let frames = [frame.to_vec()];
+        let c = cohorts(&f, &tile, &x, &frames);
+        tile.prove_indexed_opening(
+            &[&c],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            caps,
+        )
+        .map_err(Box::new)
+    };
+    let valid = mixed(1);
+    let proof = prove(&valid, &limits).unwrap();
+    let frames = [valid.clone()];
+    let c = cohorts(&f, &tile, &x, &frames);
+    let verify = |p: &[u8], caps: &WireLimits| tile.verify_indexed_opening(&[&c], p, caps).is_ok();
+    assert!(verify(&proof, &limits));
+    for caps in [
+        WireLimits {
+            max_sumcheck_rounds: 2,
+            ..limits
+        },
+        WireLimits {
+            max_sumcheck_blocks: 1,
+            ..limits
+        },
+        WireLimits {
+            max_obp_bytes: proof.len() - 1,
+            ..limits
+        },
+    ] {
+        assert!(prove(&valid, &caps).is_err());
+        assert!(!verify(&proof, &caps));
+    }
+    for i in [0, 4, 5, 6, 7, 8, 15, 16, proof.len() - 1] {
+        let mut bad = proof.clone();
+        bad[i] ^= 1;
+        assert!(!verify(&bad, &limits));
+    }
+    for i in [0, 14, 29, 35] {
+        let mut bad = proof.clone();
+        let start = 16 + 64 * i;
+        bad[start..start + 4].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+        assert!(!verify(&bad, &limits));
+    }
+    for n in [16, 79, 16 + 36 * 64, proof.len() - 1, proof.len() + 1] {
+        let mut bad = proof.clone();
+        bad.resize(n, 0);
+        bad[8..16].copy_from_slice(&((n - 16) as u64).to_le_bytes());
+        assert!(!verify(&bad, &limits));
+    }
+
+    // Equivalent true sums can still have an invalid dictionary. Reissue
+    // under each new digest so a mismatch with the old proof cannot mask it.
+    let bytes = &valid[16..];
+    let mut reversed = vec![1, 0b11101];
+    reversed.extend(&bytes[8..]);
+    reversed.extend(&bytes[2..8]);
+    let mut duplicate = bytes[..8].to_vec();
+    duplicate.extend([2, 0, 5, 16]);
+    let mut gap = vec![2, 0xaa, 0x02];
+    gap.extend(&bytes[2..]);
+    let mut high = vec![32];
+    high.extend([0xff; ROWS * 4]); // i32::MIN decodes to rank u32::MAX.
+    high.extend(&bytes[2..]);
+    for body in [
+        reversed,
+        duplicate,
+        gap,
+        high,
+        [bytes, &[0]].concat(),
+        bytes[..bytes.len() - 1].to_vec(),
+    ] {
+        let bad = envelope(b"OBIC", &body);
+        assert!(prove(&bad, &limits).is_err());
+    }
+    for (i, v) in [
+        (0, 0),
+        (4, 2),
+        (7, 1),
+        (8, 0),
+        (17, 0x82),
+        (18, 0),
+        (18, 4),
+        (19, 0x80),
+    ] {
+        let mut bad = valid.clone();
+        bad[i] = v;
+        assert!(prove(&bad, &limits).is_err());
+    }
+}
