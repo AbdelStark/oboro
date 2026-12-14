@@ -1423,6 +1423,68 @@ struct ProductPair {
 };
 }  // namespace oboro_cc_sc_detail
 
+// RFC 0023. Each half-warp builds one product row from the rank-selected
+// multiplier, the public row weight and the original signed diagonals.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
+                                uint32_t words) {
+    using namespace oboro_cc_sc_detail;
+    if (words < 4u || n < 4096u || n > (1u << 26) || words > 16u * n ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.z != 1u || uint64_t{gridDim.x} * gridDim.y * 8u != n) {
+        asm volatile("trap;");
+        return;
+    }
+    const uint32_t stride = src[0], rows = src[1], count = src[2], powers = src[3];
+    if (stride != gridDim.x * 8u || stride > 8192u || !rows || rows > stride ||
+        !count || count > gridDim.y || count > 8192u || !powers || powers > 15u ||
+        4u + 16u * (stride + powers) + 3u * count > words) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x, limb = tid & 15u, local = tid >> 4;
+    const unsigned row = blockIdx.x * 8u + local;
+    const unsigned pos = blockIdx.y, out = (pos * stride + row) * 16u + limb;
+    const uint32_t* alpha = src + 4u;
+    const uint32_t* z = alpha + 16u * stride;
+    __shared__ ProductPair pair[8];
+    uint32_t sum = 0;
+    bool live = pos < count && row < rows;
+    if (live) {
+        const uint32_t* entry = z + 16u * powers + 3u * pos;
+        const uint32_t base = entry[0], width = entry[1], groups = entry[2];
+        if (!width || width > powers || !groups || groups > rows ||
+            uint64_t{base} + 16u * groups + rows * (1u + width) > words) {
+            asm volatile("trap;");
+            live = false;
+        } else {
+            const uint32_t* ranks = src + base + 16u * groups;
+            const uint32_t rank = ranks[row];
+            if (rank >= groups) asm volatile("trap;");
+            const uint32_t* weight = src + base + 16u * (rank < groups ? rank : 0u);
+            const uint32_t x = alpha[16u * row + limb];
+            check_canonical(x);
+            check_canonical(weight[limb]);
+            pair[local].x[limb] = x;
+            pair[local].y.set(limb, product_pair(weight, limb));
+            const uint32_t* digits = ranks + rows + row * width;
+            for (unsigned j = 0; j < width; ++j) {
+                // A signed word is its low 31 bits minus the sign bit modulo p.
+                const uint32_t raw = digits[j], low = raw & prime;
+                const uint32_t digit = sub(low == prime ? 0u : low, raw >> 31);
+                const uint32_t power = z[16u * j + limb];
+                check_canonical(power);
+                sum = add(sum, mul(digit, power));
+            }
+        }
+    }
+    __syncthreads();
+    dst[out] = live ? pair[local].y.dot(limb, pair[local].x) : 0u;
+    dst[16u * n + out] = sum;
+    __syncthreads();
+    cc_volatile_zero_u32<8u * 80u>(pair);
+}
+
 // 10. Degree-2 opening sumcheck. A y slice owns one complete window.
 // Each pair contributes m0=e0*w0 and m2=(2*e1-e0)*(2*w1-w0). For
 // later rounds bind the preceding challenge as the operands enter

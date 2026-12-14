@@ -8,7 +8,7 @@ use super::{
     Session,
 };
 use crate::resident_gkr::Op;
-use crate::resident_quad::QuadOp;
+use crate::resident_quad::{QuadInput, QuadOp};
 use crate::resident_unified::UnifiedOp;
 use oboro_core::{Ext16M31 as F, Redacted, M31};
 use std::ffi::{c_int, c_void};
@@ -68,7 +68,7 @@ extern "C" {
         columns: *const *const u32,
         col_count: usize,
         input: *const u32,
-        input_fields: usize,
+        input_count: usize,
         out: *mut u32,
         out_fields: usize,
         ticket: *mut c_void,
@@ -87,7 +87,7 @@ extern "C" {
         columns: *const *const u32,
         col_count: usize,
         input: *const u32,
-        input_fields: usize,
+        input_count: usize,
         out: *mut u32,
         out_fields: usize,
         ticket: *mut c_void,
@@ -275,11 +275,16 @@ impl Driver {
         op: QuadOp,
         layout: &[[u32; 2]],
         columns: &[&[M31]],
-        input: &[F],
+        input: QuadInput<'_>,
         out: &mut [[u32; 16]],
     ) -> Result<(), DeviceError> {
         let mut ptrs = Vec::new();
-        let reserve = if op == QuadOp::Build {
+        let (input, count) = match input {
+            QuadInput::Fields(v) if op != QuadOp::Expand => (v.as_ptr().cast(), v.len()),
+            QuadInput::Indexed(v) if op == QuadOp::Expand => (v.as_ptr(), v.len()),
+            _ => return Err(DeviceError::Shape),
+        };
+        let reserve = if matches!(op, QuadOp::Build | QuadOp::Expand) {
             // SAFETY: the read-only planner consumes exactly three u32s.
             let bytes = unsafe { oboro_hopper_quad_bytes(shape.as_ptr()) };
             if bytes == 0 || columns.iter().any(|c| c.len() != 1usize << shape[0]) {
@@ -308,8 +313,8 @@ impl Driver {
                     layout.len(),
                     ptrs.as_ptr(),
                     ptrs.len(),
-                    input.as_ptr().cast(),
-                    input.len(),
+                    input,
+                    count,
                     dst,
                     len,
                     (&mut slab.ticket as *mut HbmBudgetGuard).cast(),

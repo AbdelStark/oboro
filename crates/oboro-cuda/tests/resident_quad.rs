@@ -1,4 +1,4 @@
-//! Opt-in replay of mixed windows with separate HBM reservations.
+//! Opt-in CUDA replay of indexed, dense and multi-window quadratic folds.
 #![cfg(feature = "cuda")]
 
 use oboro_core::{Ext16M31 as F, M31};
@@ -210,4 +210,80 @@ fn dense_pair_matches_both_messages_and_releases_at_terminal() {
         assert!(gpu.terminals(F::ONE).is_err());
         assert!(gpu.combine(&[F::ONE]).is_err());
     }
+}
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
+fn indexed_pair_matches_ragged_signed_dense_oracle() {
+    use oboro_cuda::IndexedQuadPosition;
+
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let arena = backend.hbm_arena();
+    let initial = arena.usage();
+    let (rows, stride, count) = (39, 64, 51);
+    let n = 4096;
+    let alpha: Vec<_> = (0..stride).map(scalar).collect();
+    let powers: Vec<_> = (101..116).map(scalar).collect();
+    let scales: Vec<_> = (200..204).map(scalar).collect();
+    let products: Vec<Vec<i32>> = (0..count)
+        .map(|p| {
+            (0..rows * (1 + p % 15))
+                .map(|k| match k % 5 {
+                    0 => i32::MIN,
+                    1 => i32::MAX,
+                    2 => -1,
+                    3 => 0,
+                    _ => 101 + k + p * 31,
+                })
+                .collect()
+        })
+        .collect();
+    let ranks: Vec<_> = (0..rows).map(|i| (i % 3) as u16).collect();
+    let pos: Vec<_> = products
+        .iter()
+        .enumerate()
+        .map(|(p, cells)| IndexedQuadPosition {
+            ranks: &ranks,
+            ids: if p % 2 == 0 { &[0, 3, 1] } else { &[3, 0, 2] },
+            lambda: scalar(p + 300),
+            products: cells,
+        })
+        .collect();
+
+    let mut left = vec![F::ZERO; n];
+    let mut right = vec![F::ZERO; n];
+    for (p, slot) in pos.iter().enumerate() {
+        for (i, row) in slot.products.chunks_exact(1 + p % 15).enumerate() {
+            let at = p * stride + i;
+            let id = slot.ids[ranks[i] as usize];
+            left[at] = alpha[i] * slot.lambda * scales[id as usize];
+            for (&x, &power) in row.iter().zip(&powers) {
+                right[at] += power * F::from_i64(i64::from(x));
+            }
+        }
+    }
+    let open = || backend.indexed_quad_session(&alpha, &powers, &scales, &pos);
+    let held = arena
+        .reserve(initial.cap_bytes - initial.reserved_bytes)
+        .unwrap();
+    assert!(matches!(open(), Err(CudaError::HbmBudgetExceeded { .. })));
+    drop(held);
+    let mut gpu = open().unwrap().expect("compact upload");
+    let mut previous = None;
+    for j in 0..12 {
+        assert_eq!(
+            gpu.round(previous).unwrap(),
+            [F::quad_round_interleaved_sum(&left, &right)]
+        );
+        let r = scalar(601 + j);
+        for table in [&mut left, &mut right] {
+            F::fold_interleaved_pairs_in_place(table, r);
+            table.truncate(table.len() / 2);
+        }
+        previous = Some(r);
+    }
+    assert_eq!(gpu.terminals(previous.unwrap()).unwrap(), [right[0]]);
+    assert_eq!(arena.usage().live_bytes, initial.live_bytes);
+    assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+    assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
 }

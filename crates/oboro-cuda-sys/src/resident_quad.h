@@ -2,7 +2,7 @@
 // in all windows by T. Round zero has A = [eq:T, W:T], B = [scratch:T].
 // The first fold writes both tables into B. Every later write to A fits
 // in its first T/2 fields, leaving W intact for the post-gamma opening.
-enum quad_op { QUAD_BUILD, QUAD_ROUND, QUAD_TERMINALS, QUAD_COMBINE };
+enum quad_op { QUAD_BUILD, QUAD_ROUND, QUAD_TERMINALS, QUAD_COMBINE, QUAD_EXPAND };
 
 struct quad_layout {
     uint32_t rows, low, high;
@@ -37,22 +37,47 @@ size_t oboro_hopper_quad_bytes(const uint32_t shape[3]) {
     return quad_plan(shape, &p);
 }
 
+// RFC 0023. Check every position extent before reserving a slab. The
+// packed words occupy the alternate buffer until the first binding.
+static int quad_index_valid(const uint32_t *src, size_t words, const struct quad_layout *p) {
+    if (words < 4u || words > p->table / 4u) return 0;
+    const uint32_t stride = src[0], rows = src[1], count = src[2], powers = src[3];
+    if (stride < 8u || stride > 8192u || (stride & (stride - 1u)) ||
+        rows <= stride / 2u || rows > stride || !powers || powers > 15u ||
+        count > 8192u || count <= (p->rows / stride) / 2u || count > p->rows / stride)
+        return 0;
+    const size_t directory = 4u + 16u * (stride + powers);
+    size_t cursor = directory + 3u * count;
+    if (cursor > words) return 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const uint32_t *entry = src + directory + 3u * i;
+        const uint32_t width = entry[1], groups = entry[2];
+        if (entry[0] != cursor || !width || width > powers || !groups || groups > rows)
+            return 0;
+        cursor += 16u * groups + rows * (1u + width);
+        if (cursor > words) return 0;
+    }
+    return cursor == words;
+}
+
 int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
                       const uint32_t shape[3], uint32_t op, uint32_t round,
                       const uint32_t *layout, size_t window_count,
                       const uint32_t *const *columns, size_t col_count,
-                      const uint32_t *input, size_t input_fields,
+                      // QUAD_EXPAND counts u32 words, all other ops count Ext16 fields.
+                      const uint32_t *input, size_t input_count,
                       uint32_t *out, size_t out_fields, void *ticket, account_change account) {
     struct session *s = handle;
     struct quad_layout p;
+    const int building = op == QUAD_BUILD || op == QUAD_EXPAND;
     if (!s || !base || !capacity || !ticket || !account || quad_plan(shape, &p) != capacity ||
-        (op == QUAD_BUILD) != (*base == 0) || (input_fields && !input) ||
+        building != (*base == 0) || (input_count && !input) ||
         (out_fields && !out) || (op != QUAD_BUILD && (window_count || col_count))) return LAUNCH;
     const uint32_t d = shape[0], windows = shape[1], cols = shape[2];
     switch (op) {
     case QUAD_BUILD: {
         if (!cols) {
-            if (round || window_count || col_count || out_fields || input_fields != 2u * p.rows)
+            if (round || window_count || col_count || out_fields || input_count != 2u * p.rows)
                 return LAUNCH;
             break;
         }
@@ -64,20 +89,23 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
             count += c;
             fields += terms * (p.low + p.high);
         }
-        if (count != col_count || fields != input_fields) return LAUNCH;
+        if (count != col_count || fields != input_count) return LAUNCH;
         for (size_t i = 0; i < count; ++i) if (!columns[i]) return LAUNCH;
         break;
     }
+    case QUAD_EXPAND:
+        if (cols || round || out_fields || !quad_index_valid(input, input_count, &p)) return LAUNCH;
+        break;
     case QUAD_ROUND:
-        if (round >= d || input_fields != (size_t)(round != 0) || out_fields != 2u * windows)
+        if (round >= d || input_count != (size_t)(round != 0) || out_fields != 2u * windows)
             return LAUNCH;
         break;
     case QUAD_TERMINALS:
-        if (round != d || input_fields != 1u || out_fields != windows) return LAUNCH;
+        if (round != d || input_count != 1u || out_fields != windows) return LAUNCH;
         break;
     case QUAD_COMBINE:
         if (!cols || round != d || !out_fields || out_fields > p.rows || p.rows % out_fields ||
-            input_fields != windows * (p.rows / out_fields)) return LAUNCH;
+            input_count != windows * (p.rows / out_fields)) return LAUNCH;
         break;
     default:
         return LAUNCH;
@@ -86,20 +114,28 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     CUcontext previous;
     int result = push_context(s, &previous);
     if (result != OK) return result;
-    if (op == QUAD_BUILD) {
+    if (building) {
         result = resident_allocate(s, base, capacity, ticket, account);
         if (result != OK) goto done;
     }
     result = LAUNCH;
     CUdeviceptr controls = *base, a = controls + p.controls;
     CUdeviceptr original = a + p.table, b = original + p.table;
+    if (op == QUAD_EXPAND) {
+        uint32_t words = (uint32_t)input_count;
+        void *args[] = { &b, &a, &p.rows, &words };
+        if (s->h2d(b, input, 4ull * words) == CUDA_SUCCESS &&
+            s->launch(s->cc_quad_indexed, input[0] / 8u, p.rows / input[0], 1,
+                      128, 1, 1, 0, NULL, args, NULL) == CUDA_SUCCESS) result = OK;
+        goto done;
+    }
     CUdeviceptr read_from = controls;
     CUdeviceptr upload = op == QUAD_COMBINE ? b : controls;
     if (op == QUAD_BUILD && !cols) upload = a;
     // The round accumulator is cleared before launch. The previous
     // challenge occupies the next field, within the retired controls.
     if (op == QUAD_ROUND && round) upload += 128ull * windows;
-    if (input_fields && s->h2d(upload, input, 64ull * input_fields) != CUDA_SUCCESS) goto done;
+    if (input_count && s->h2d(upload, input, 64ull * input_count) != CUDA_SUCCESS) goto done;
 
     if (op == QUAD_BUILD) {
         if (!cols) {
@@ -123,7 +159,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
             low = high + 64ull * terms * p.high;
         }
     } else if (op == QUAD_COMBINE) {
-        uint32_t width = (uint32_t)out_fields, height = 1u, terms = (uint32_t)input_fields;
+        uint32_t width = (uint32_t)out_fields, height = 1u, terms = (uint32_t)input_count;
         void *mix[] = { &original, &b, &a, &width, &height, &terms };
         if (launch(s, s->cc_quad_mix, (width + 127u) / 128u, 128, mix) != CUDA_SUCCESS) goto done;
         read_from = a;

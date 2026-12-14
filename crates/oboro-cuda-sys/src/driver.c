@@ -27,7 +27,7 @@ struct session {
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
     CUfunction cc_product_queries, cc_product_join, cc_product_leaf, cc_product_round;
-    CUfunction cc_quad_columns, cc_quad_mix;
+    CUfunction cc_quad_columns, cc_quad_mix, cc_quad_indexed;
     CUfunction cc_gkr_cubic, cc_gkr_leaf_message, cc_gkr_leaf_fold0, cc_quad_round;
     CUfunction cc_gkr_eq_prefix, cc_gkr_fold;
     __typeof__(&cuInit) init;
@@ -242,6 +242,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->cc_product_join, "oboro_cc_product_join_sm90")
         && checked_function(s, &s->cc_product_leaf, "oboro_cc_product_leaf_sm90")
         && checked_function(s, &s->cc_product_round, "oboro_cc_product_round_sm90")
+        && checked_function(s, &s->cc_quad_indexed, "oboro_cc_quad_indexed_sm90")
         && checked_function(s, &s->cc_quad_columns, "oboro_cc_quad_columns_sm90")
         && checked_function(s, &s->cc_quad_mix, "oboro_cc_quad_mix_sm90")
         && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;

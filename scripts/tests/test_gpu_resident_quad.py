@@ -56,6 +56,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2),
                     reinterpret_cast<unsigned long long*>(ptr(3)), u(4),
                     ptr(5), ptr(6), ptr(7))
+                RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
                 RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5))
@@ -130,6 +131,7 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
         .current=cuCtxGetCurrent, .push=cuCtxPushCurrent, .pop=cuCtxPopCurrent,
         .alloc=cuMemAlloc, .release=cuMemFree, .sync=cuCtxSynchronize,
         .h2d=cuMemcpyHtoD, .d2h=cuMemcpyDtoH, .clear=cuMemsetD8, .launch=cuLaunchKernel,
+        .cc_quad_indexed="oboro_cc_quad_indexed_sm90",
         .cc_quad_columns="oboro_cc_quad_columns_sm90", .cc_quad_mix="oboro_cc_quad_mix_sm90",
         .cc_fold_ext16="oboro_cc_fold_ext16_sm90", .cc_quad_round="oboro_cc_quad_round_sm90",
     };
@@ -140,9 +142,9 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
         return 0;
     }
     if (!s.context) s.context = malloc(1);
-    if (op == QUAD_BUILD) downloads = 0;
+    if (op == QUAD_BUILD || op == QUAD_EXPAND) downloads = 0;
     size_t bytes = oboro_hopper_quad_bytes(shape);
-    int rc = op == 4 ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
+    int rc = op == 6 ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
         : oboro_hopper_quad(&s, &base, bytes, shape, op, round, layout, windows, cols, count,
                             in, ni, out, no, &bytes, charge);
     if (g_cur_ctx || g_ctx_depth) abort();
@@ -209,7 +211,7 @@ class ResidentQuadTests(unittest.TestCase):
         ptrs = (ct.POINTER(ct.c_uint32) * len(columns))(*arrays)
         rc = self.lib.step(
             self.shape, op, j, words(layout), len(layout) // 2, ptrs, len(columns),
-            words(sc.flatten_exts(fields)), len(fields), out, count,
+            words(fields if op == 4 else sc.flatten_exts(fields)), len(fields), out, count,
         )
         self.assertEqual(rc == 0, not fail, (op, j))
         return sc.unflatten_exts(list(out))
@@ -271,6 +273,59 @@ class ResidentQuadTests(unittest.TestCase):
             self.evaluate_columns(2, 2, cols, 1, [one] * 4, fail=True)
             self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
 
+    def test_indexed_pair_expands_exactly_into_both_padded_tables(self):
+        self.shape = words([12, 1, 0])
+        rng = random.Random(231)
+        stride, rows, count, width = 64, 35, 33, 15
+        alpha = [sc.rand_ext(rng) for _ in range(stride)]
+        powers = [one] + [sc.rand_ext(rng) for _ in range(width - 1)]
+        data = [stride, rows, count, width] + sc.flatten_exts(alpha + powers)
+        directory = len(data)
+        data.extend([0] * (count * 3))
+        state = [(zero, zero)] * (1 << 12)
+        for pos in range(count):
+            d = 1 + pos % width
+            weights = [sc.rand_ext(rng) for _ in range(3)]
+            ranks = [(pos + j) % 3 for j in range(rows)]
+            base = directory + pos * 3
+            data[base:base + 3] = [len(data), d, len(weights)]
+            data.extend(sc.flatten_exts(weights))
+            data.extend(ranks)
+            for i, rank in enumerate(ranks):
+                right = zero
+                for j, power in enumerate(powers[:d]):
+                    x = rng.randint(-2**31, 2**31 - 1) if j else [-2**31, -1, 0, sc.P][i % 4]
+                    data.append(x)
+                    right = add(right, sc.ext_scale(power, x % sc.P))
+                state[pos * stride + i] = mul(alpha[i], weights[rank]), right
+
+        self.lib.mock_reset_stats()
+        for k, v in [(0, 0), (0, 63), (1, 65), (2, 65), (3, 16), (directory, 0xffffffff),
+                     (directory + 1, 16), (directory + 2, rows + 1)]:
+            bad = data.copy()
+            bad[k] = v
+            self.step(4, fields=bad, fail=True)
+        self.step(4, fields=data[:-1], fail=True)
+        self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
+        self.step(4, fields=data)
+        previous = []
+        for j in range(12):
+            self.assertEqual(self.step(1, j, previous, 2), [message(state, t) for t in (0, 2)])
+            previous = [sc.rand_ext(rng)]
+            state = gkr.fold(state, previous[0])
+        self.assertEqual(self.step(2, 12, previous, 1), [state[0][1]])
+        self.step(6)
+        self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(data) + 64 * 12)
+        self.assertEqual(self.lib.download_bytes(), 64 * 25)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+        for idx, value in [(4, sc.P), (data[directory], sc.P), (data[directory] + 48, 3)]:
+            bad = data.copy()
+            bad[idx] = value
+            self.step(4, fields=bad, fail=True)
+            self.step(6)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
     def test_dense_pair_upload_rounds_and_release(self):
         plan = self.lib.oboro_hopper_quad_bytes
         self.shape = words([12, 1, 0])
@@ -297,7 +352,7 @@ class ResidentQuadTests(unittest.TestCase):
             right = mul(right, previous[0])
         self.assertEqual(self.step(2, 12, previous, 1), [right])
         self.step(3, 12, [one], n, fail=True)
-        self.step(4)
+        self.step(6)
         self.assertEqual(self.lib.mock_get_h2d_bytes(), 64 * (2 * n + 12))
         self.assertEqual(self.lib.download_bytes(), 64 * 25)
         self.assertEqual(self.lib.mock_get_free_calls(), 1)
@@ -348,7 +403,7 @@ class ResidentQuadTests(unittest.TestCase):
                 k, j = divmod(i, width)
                 expected[j] = add(expected[j], mul(x, weights[k]))
             self.assertEqual(self.step(3, d, weights, width), expected)
-            self.step(4)
+            self.step(6)
             self.assertEqual(self.lib.mock_get_alloc_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
@@ -419,7 +474,7 @@ class ResidentQuadTests(unittest.TestCase):
                 self.lib.mock_set_failures(-1, self.lib.mock_get_launch_calls(), -1, -1, -1, 0)
             self.step(1, 1, [bad if failure == "challenge" else one], 4, fail=True)
             self.assertEqual(self.lib.download_bytes(), 4 * 64)
-            self.step(4)
+            self.step(6)
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
@@ -434,7 +489,7 @@ class ResidentQuadTests(unittest.TestCase):
             self.step(0, layout=layout, columns=[[0, 0]], fields=[one] * fields, fail=True)
         self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
         self.step(0, layout=[1, 2], columns=[[0, sc.P]], fields=[one] * 7, fail=True)
-        self.step(4)
+        self.step(6)
         self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_failed_wipe_or_sync_quarantines_allocation(self):
@@ -446,7 +501,7 @@ class ResidentQuadTests(unittest.TestCase):
                 self.lib.mock_set_failures(-1, -1, 0, -1, -1, 0)
             else:
                 self.lib.mock_fail_next_clear()
-            self.step(4, fail=True)
+            self.step(6, fail=True)
             self.assertEqual(self.lib.sync_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 0)
             self.assertEqual(self.lib.mock_live_alloc_count(), 1)

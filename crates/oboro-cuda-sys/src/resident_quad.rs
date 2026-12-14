@@ -10,6 +10,12 @@ pub(crate) enum QuadOp {
     Round,
     Terminals,
     Combine,
+    Expand,
+}
+
+pub(crate) enum QuadInput<'a> {
+    Fields(&'a [F]),
+    Indexed(&'a [u32]),
 }
 
 /// All windows have the same number of variables and share each coordinate.
@@ -65,7 +71,7 @@ impl CudaDevice {
             [dims, layout.len() as u32, max_cols],
             layout,
             columns,
-            controls,
+            QuadInput::Fields(controls),
         )
     }
 
@@ -79,7 +85,21 @@ impl CudaDevice {
         if !(12..=26).contains(&dims) {
             return Ok(None);
         }
-        self.begin_quad([dims, 1, 0], &[], &[], tables).map(Some)
+        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Fields(tables))
+            .map(Some)
+    }
+
+    /// Expand the packed public RFC 0023 inputs in the alternate buffer.
+    /// The driver checks every region before starting the fold.
+    pub fn cc_quad_indexed(
+        &self,
+        dims: u32,
+        words: &[u32],
+    ) -> Result<ResidentQuad<'_>, DeviceError> {
+        if !(12..=26).contains(&dims) || !(4..=(16usize << dims)).contains(&words.len()) {
+            return Err(DeviceError::Shape);
+        }
+        self.begin_quad([dims, 1, 0], &[], &[], QuadInput::Indexed(words))
     }
 
     fn begin_quad(
@@ -87,16 +107,21 @@ impl CudaDevice {
         shape: [u32; 3],
         layout: &[[u32; 2]],
         columns: &[&[M31]],
-        controls: &[F],
+        controls: QuadInput<'_>,
     ) -> Result<ResidentQuad<'_>, DeviceError> {
+        let op = match controls {
+            QuadInput::Fields(fields) if !fields.is_empty() => QuadOp::Build,
+            QuadInput::Indexed(words) if !words.is_empty() => QuadOp::Expand,
+            _ => return Err(DeviceError::Shape),
+        };
         let mut s = ResidentQuad {
             device: self,
             slot: None,
             shape,
             round: 0,
-            next: Some(QuadOp::Build),
+            next: Some(op),
         };
-        s.step(QuadOp::Build, layout, columns, controls, &mut [])?;
+        s.step(op, layout, columns, controls, &mut [])?;
         s.next = Some(QuadOp::Round);
         Ok(s)
     }
@@ -118,7 +143,7 @@ impl ResidentQuad<'_> {
         op: QuadOp,
         layout: &[[u32; 2]],
         columns: &[&[M31]],
-        input: &[F],
+        input: QuadInput<'_>,
         out: &mut [[u32; 16]],
     ) -> Result<(), DeviceError> {
         if self.next != Some(op) {
@@ -160,7 +185,13 @@ impl ResidentQuad<'_> {
         }
         let mut words = Redacted::new([[0u32; 16]; 40]);
         let raw = &mut words.expose_secret_mut()[..2 * self.shape[1] as usize];
-        self.step(QuadOp::Round, &[], &[], previous.as_slice(), raw)?;
+        self.step(
+            QuadOp::Round,
+            &[],
+            &[],
+            QuadInput::Fields(previous.as_slice()),
+            raw,
+        )?;
         self.round += 1;
         if self.round == self.shape[0] {
             self.next = Some(QuadOp::Terminals);
@@ -175,7 +206,7 @@ impl ResidentQuad<'_> {
     pub fn terminals(&mut self, last: F) -> Result<Vec<F>, DeviceError> {
         let mut words = Redacted::new([[0u32; 16]; 20]);
         let raw = &mut words.expose_secret_mut()[..self.shape[1] as usize];
-        self.step(QuadOp::Terminals, &[], &[], &[last], raw)?;
+        self.step(QuadOp::Terminals, &[], &[], QuadInput::Fields(&[last]), raw)?;
         if self.shape[2] == 0 {
             self.next = None;
             self.close()?;
@@ -207,7 +238,13 @@ impl ResidentQuad<'_> {
             .try_reserve_exact(width)
             .map_err(|_| DeviceError::Allocation)?;
         raw.expose_secret_mut().resize(width, [0; 16]);
-        self.step(QuadOp::Combine, &[], &[], weights, raw.expose_secret_mut())?;
+        self.step(
+            QuadOp::Combine,
+            &[],
+            &[],
+            QuadInput::Fields(weights),
+            raw.expose_secret_mut(),
+        )?;
         self.next = None;
         self.close()?;
         out.extend(raw.expose_secret().iter().copied().map(field));
