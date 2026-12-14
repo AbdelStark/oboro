@@ -1112,3 +1112,15 @@ A faster kernel can affect only part of that clock. Even
 eliminating the entire clock leaves 6.130 s against 3.432 s
 for the complete protocol. Look for work shared with the
 opening before tuning the encoder in isolation.
+
+### 2026-12-14 · Separate public enrollment from per-reply bounds
+
+Job 2217 saved 14.271 s reading the full checkpoint and
+building the authenticated plane catalog on the host. A
+46.71% reduction in isolated activation norm time on an M4
+Max did not predict an improvement in the eight-tile x86
+issuer. Use the same normal-exponent rule in all three
+consumers. Accept the scalar fallback whenever the grid
+cannot hold both digits, including a zero high digit at
+the last plane. Count enrollment once per registration and
+measure the paired issuer again before crediting reply time.
