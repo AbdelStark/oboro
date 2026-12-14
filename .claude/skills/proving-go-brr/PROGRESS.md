@@ -3679,3 +3679,34 @@ the public tile diagnostic. Removing the quadratic rounds
 alone leaves 23.082 s of opening work in this replay. A practical path
 must also avoid per-output extension products on the host.
 Full-session impact remains unverified.
+
+### 2026-12-14 · Use each mask once per position
+
+On the eight traces at 0856067, counting the ranks decoded from
+each OBIC frame gives 26,153 position and mask pairs for 31,688,448
+outputs. The most frequent mask within each position accounts
+for 27,037,228 outputs. These are sample counts. The verifier
+must also accept a different mask for every row when legal.
+
+Keep the rank local to the position and look up its schedule
+in the tile dictionary. In the terminal calculation, add the
+row weights first and multiply each rank's sum by its mask
+once. For the prover's left table, multiply by the position
+weight once per rank before broadcasting to the original rows.
+The transcript, dense table values and all proof bytes for
+fixed salts must stay identical.
+
+At 0856067, removing every part of the uninstrumented 15.725 s
+would leave 22.072 s of opening work across these eight CPU
+tiles. Free verification would save the issuer nothing.
+The full-session clock cannot move while the path is experimental.
+These are conditional ceilings, tagged
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Predict at least 20% less receiver time and 15% less indexed
+opening time in an interleaved CPU replay. Test local rank
+changes, cancellation, mixed widths and non-dyadic rows against
+the original dense expression. Verify every fresh proof and
+check every frame and output digest. Keep independent proof
+reconstruction in NC32 and plan any GPU comparison from the
+measured residual.
