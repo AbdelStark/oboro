@@ -316,6 +316,50 @@ the trace buffer capacity and checks short histories separately.
 These times measure public verification only. The change earns
 no credit on the prover clock.
 
+## Rechecking complete claims after the BF16 changes
+
+[Job 2220](llama31-8b-h100-obpc-2220.json) compared c4e6553
+(A) and 7ba86c3 (B) on one H100. B includes the shared BF16
+exponent table and parallel hashing for indexed claims. The
+complete issuer uses the table. It does not open indexed
+claims. Both revisions ran ten lanes and eight background
+sync workers on the same five requests with fresh registration.
+
+| Run | Prove (s) | GPU-s per reply | Packing and activation CPU-s per reply | After lane reports (s) | CPU receiver wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 A | 106.03 | 21.206 | 53.116 | 30.595 | 338.08 |
+| 1 B | 105.95 | 21.190 | 54.761 | 14.600 | 335.27 |
+| 2 B | 105.35 | 21.070 | 54.978 | 10.997 | 333.87 |
+| 3 A | 105.92 | 21.184 | 52.931 | 21.169 | 342.04 |
+
+The median moved from 21.195 to 21.130 GPU-s per reply
+(-0.31%). Packing and activation folding rose from 53.024 to
+54.869 CPU-s per reply (+3.48%). Digit preparation alone
+rose 16.50%. Both planned comparisons stayed within 5%.
+Two observations per revision cannot establish a small speedup.
+The phase clocks moved considerably more than the full clock.
+
+Packing sums digit preparation, device sums, copies and claim
+encoding across workers. Add activation folding and divide by
+five to get the CPU subtotal. The interval after the last lane
+report includes shutdown, archive trailers and synchronization
+of files and directories. It ranged from 11.00 to 30.59 s.
+Its duration alone cannot identify a storage bottleneck.
+
+Each run reproduced the pinned 97,336,999,638 claims bytes
+across 53,760 frames, with 336 fresh openings. All five reply
+records matched the independent replays in jobs 2042 and 2058
+through every token and vocabulary digest. Each CPU receiver
+accepted the honest release and rejected all seven mutations.
+The public interactive bound assumes binding commitments and
+prior registration. It does not establish a concrete post-quantum
+Fiat–Shamir bound or confidentiality.
+
+To repeat, use the complete-claims setup below with clean source
+trees for the two full commits listed in the JSON. Set each
+arm's SRC and COMMIT, keep the same claim digest, and run in
+A B B A order within one allocation.
+
 ## Repeat the comparison
 
 Use the [pinned workload setup](../../scripts/h200/README.md#prepare-the-bundle)
