@@ -3863,3 +3863,31 @@ and the candidate in A B B A order on one H100. Check all
 rounds against the CPU on irregular inputs, padding and both
 signs. Verify every new opening and retain the same claim and
 output hashes. Keep packing and contractions out of this change.
+
+### 2026-12-14 · Share rounding bounds across rows of a position
+
+Job 2202's first device-built trial at 79cfb97 spent 5.430 s
+packing indexed claims and 8.425 s opening them. The latter
+includes 5.712 s binding and folding rows and 0.771 s in table
+construction through quadratic rounds. Deleting packing would
+buy at most 1.64× for these two clocks together, deleting the
+row phase would buy 1.70× and deleting the quadratic phase
+1.06×. These conditional ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The five-reply session does not use this diagnostic.
+
+Take the smaller independent change first. The encoder asks
+the common-schedule planner for one row at a time, rebuilding
+bounds and allocating a vector for each of 31,688,448 outputs.
+Compute each prefix radius and admissible group bound once per
+position. Accumulate high digits once, skip only demonstrably
+impossible cuts and reuse a bounded array for each row. Keep
+the common-schedule planner as an independent byte oracle.
+
+Predict at least 30% less packing time and at least 10% less
+time across packing and opening combined. Compare the same
+eight public tiles at 79cfb97 and the candidate in A B B A
+order on one H100. Match every frame, BF16 output and rejection
+gate. Exercise signed zero, nonfinite cuts, integer spans and
+every grid width against the scalar planner. Leave the receiver
+and full-session statement unchanged.
