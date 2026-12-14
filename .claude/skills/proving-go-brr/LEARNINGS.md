@@ -1021,3 +1021,12 @@ NC32.4 preserves all rounded words. The fixed-salt opening
 matches the earlier dense prover. On the [M4 Max replay](../../../docs/measurements/obpc-indexed-masks-cpu.json)
 the indexed receiver median fell 38.56%. The source and weight
 opening did not change.
+
+The [H100-host replay](../../../docs/measurements/obpc-indexed-masks-h100-2198.json)
+isolates the same effect with the registered weight opening
+on device. Rank reuse saved 7.296 s outside the named opening
+clocks. The quadratic rounds changed by only 91 ms. Include
+the initial table upload and allocation release in any device
+comparison. Cross-registration swaps test a different boundary
+from frame edits because both registrations have the same
+public products and rounding words.
