@@ -96,6 +96,7 @@ enum Order {
     EarlyRound,
     WrongSum,
     WrongTerminal,
+    NonzeroPadding,
 }
 
 struct Query {
@@ -122,7 +123,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for _ in 2..15 {
         draw(&mut tr, b"group-start");
     }
-    let selected = usize::from(order == Order::Honest);
+    let selected = usize::from(matches!(order, Order::Honest | Order::NonzeroPadding));
     let mut q = [F::ZERO; 29];
     let mut low = [F::ZERO; 8];
     let mut high = [F::ZERO; 8];
@@ -144,7 +145,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
         q[15] += high[o] * eight;
     }
     let mut z = (order == Order::EarlyPoint).then(|| draw(&mut tr, b"indexed-point"));
-    if order != Order::Honest {
+    if selected == 0 {
         let delta = alpha[0] * F::from_i64(2);
         assert_ne!(delta, F::ZERO);
         q[14] += delta;
@@ -163,6 +164,13 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for i in 0..ROWS {
         a[i] = p13 * (low[i] + z * high[i]);
         b[i] = constant[i] + z * eight;
+    }
+    if order == Order::NonzeroPadding {
+        // The extra selector contributes zero to Q but changes the first
+        // cross term. B still opens honestly at the resulting point.
+        assert_eq!(b[ROWS], F::ZERO);
+        a[ROWS] = F::ONE;
+        assert_eq!(F::dot(&a, &b), sum);
     }
     let mut point = Vec::new();
     for n in [8, 4, 2] {
@@ -296,6 +304,25 @@ pub(crate) fn challenge_order() {
             .verify_indexed_opening(&[&bad], &forged, &limits)
             .is_err());
     }
+}
+
+pub(crate) fn nonzero_padding() {
+    use oboro::{OboroError, VerifyError};
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let forged = reissue(&f, &c[0], Order::NonzeroPadding);
+    let error = tile
+        .verify_indexed_opening(&[&c], &forged, &WireLimits::default())
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        OboroError::Verify(VerifyError::MalformedPayload {
+            reason: "indexed product sumcheck mismatch"
+        })
+    ));
 }
 
 pub(crate) fn framing() {

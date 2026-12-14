@@ -270,7 +270,7 @@ impl Driver {
     pub(crate) fn quad_step(
         &self,
         slot: &mut Option<usize>,
-        shape: &[u32; 3],
+        shape: &[u32; 4],
         round: u32,
         op: QuadOp,
         layout: &[[u32; 2]],
@@ -285,7 +285,7 @@ impl Driver {
             _ => return Err(DeviceError::Shape),
         };
         let reserve = if matches!(op, QuadOp::Build | QuadOp::Expand) {
-            // SAFETY: the read-only planner consumes exactly three u32s.
+            // SAFETY: the read-only planner consumes exactly four u32s.
             let bytes = unsafe { oboro_hopper_quad_bytes(shape.as_ptr()) };
             if bytes == 0 || columns.iter().any(|c| c.len() != 1usize << shape[0]) {
                 return Err(DeviceError::Shape);
