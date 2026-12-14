@@ -712,10 +712,13 @@ pub(crate) fn uneven_chunks() {
         ]
     );
 
-    // Exchange the last two products across chunks of the same grid width.
-    let mut wrong = full.clone();
-    wrong.swap(6, 7);
-    assert!(prove(&work, &wrong).is_err());
+    // Position 3 crosses a chunk boundary with two to four workers.
+    // Position 6 is the immediate neighbor. Both have the same grid width.
+    for i in [3, 6] {
+        let mut wrong = full.clone();
+        wrong.swap(i, 7);
+        assert!(prove(&work, &wrong).is_err());
+    }
     // Exchange the two ranks in the last cohort without changing any rounded word.
     let forged = mixed(0);
     work[4].frame = &forged;
