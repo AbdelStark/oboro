@@ -51,6 +51,82 @@ frames under a different registration. The GPU job rejected
 Changing the final BF16 word of the vocabulary matrix stopped
 the CPU issuer before publication.
 
+## CUDA packing
+
+[Job 2211](obpc-indexed-device-packing-h100-2211.json)
+changed the indexed issuer. On the same eight tiles, moving
+the cuts, merges, rank ordering and encoding to the H100
+saved **1.222 s** in OBIC packing. Issuing and opening
+remained **2.14×** as expensive as the complete path in
+the candidate. Its receipts used 44.56% fewer bytes and
+took 39.04% less time to verify.
+
+| Median per eight tiles | Host packing | CUDA packing |
+| --- | ---: | ---: |
+| Prepare and return indexed products | 1.392 s | 1.398 s |
+| Pack OBIC, including transfers | 2.426 s | 1.204 s |
+| Open OBIO | 4.790 s | 4.731 s |
+| Issue and open indexed | 8.608 s | 7.334 s |
+| Issue and open complete | 3.468 s | 3.432 s |
+| Verify indexed | 2.018 s | 2.019 s |
+| CPU time, both issuers together | 33.831 s | 31.869 s |
+
+Build the issuer and receiver at ece88d7 for A and c4e6553
+for B. Run A, B, B, A. Use `--diagonals-first` in trials
+one and two and `--indexed-first` in three and four with
+the same slots and options as below. The adjacent trials
+saved 13.32% and 16.22% respectively on issuing and opening
+indexed proofs. Each column uses the median of two trial
+totals. The CPU total also includes startup, source
+reconstruction, audits and file writes. The individual
+clocks exclude these costs. The receiver order stayed fixed.
+
+All 512 candidate frames packed on the H100. The host still
+computes the plane bounds, sends the products back to the
+device and assembles the frames. A ninth distinct mask in
+one position requests scalar encoding of that cohort.
+Invalid products or device errors stop issuance. Job 2213
+repeated the device parity tests at 2508605 with two more
+cases for tied mask counts and a final Rice escape. Both
+jobs used the same production sources.
+
+The paired comparison repeated all the acceptance and
+rejection checks above. Each x86 receiver used its own
+revision. The ARM receiver replayed the other revision's
+receipts. No verifier equation, wire format, public session
+setting or security claim changed.
+
+## Public plane enrollment
+
+[Job 2217](obpc-indexed-plane-norms-h100-2217.json) saved
+**14.27%** on CPU enrollment. Each pass checked the inventory
+across four shards and read and hashed all 225 registered
+projection tensors. The embedding and RMSNorm payloads fall
+outside this clock. The four passes
+took 99.934, 85.687, 85.717 and 100.012 s. All produced the
+same 17,603 bytes for the fresh registry of 336 roots and
+1,947 plane records. The fast path adds both digit magnitudes
+to the same exact norm calculation as before. Exceptional
+exponents and grids without space for both digits still
+use checked scalar decomposition.
+
+Enrollment happens once per registry. Repeating the paired
+issuers on eight tiles gave 7.226 and 7.280 s for indexed
+issuance plus opening and 3.400 and 3.461 s for complete
+diagonals. The indexed comparison changed direction between
+orders. These observations support an enrollment saving only.
+
+To repeat, use c4e6553 for A and 6bcdcef for B with the
+job 2211 procedure below. Also build `prove_llama_singleton`
+at each revision with `--release --offline --locked -p oboro
+--no-default-features --features proving,simd-sha512` and
+`--example prove_llama_singleton`. Time the entire
+`enroll-slice-norms` subprocess for A, B, B, A against one
+fresh registration, with separate output paths. Compare all
+catalog bytes against the independent enrollment before
+running the two issuers. The JSON includes separate host
+diagnostics and their sampling rules.
+
 ## Reproduce the comparison
 
 Use the [public inputs and independent enrollment](obpc-input-slices.md#run-the-current-comparison).
@@ -67,7 +143,7 @@ Use `cuda,simd-sha512,parallel-reply` for the issuer and
 `verifier-only,simd-sha512,parallel-reply` for the receiver.
 Build the a891dab receiver with the same verifier features.
 
-Use the ece88d7 issuer for **both** orders. Run A, B, B, A.
+For job 2210, use the ece88d7 issuer for **both** orders. Run A, B, B, A.
 A uses `--diagonals-first` and the a891dab receiver. B uses
 `--indexed-first` and the ece88d7 receiver. Within each trial,
 run slots 0, 1, 3, 4, 6, 140, 146 and 224 in that order. The
@@ -95,6 +171,8 @@ bytes and issuance time in microseconds. The columns in
 retained bytes, frame bytes, contraction time and total
 issuance time. Both times are in microseconds. Subtract the
 contraction from the total for the OBIC packing clock.
+From c4e6553, an eighth column counts device-packed OBIC
+frames in the panel, from zero to eight.
 
 Both orders compare the complete claims and their digests
 with the archive. They also compare every signed indexed
