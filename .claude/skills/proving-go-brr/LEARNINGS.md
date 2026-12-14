@@ -1225,9 +1225,13 @@ See [Job 2276](../../../docs/measurements/obpc-indexed-download-h100-2276.json) 
 
 ### 2026-12-14 · Packing adjacent cohorts on the H100
 
-Submitting 128 positions at once increased the largest
-temporary device payload from 32,528,640 to 130,114,560
-bytes. One success still issued two kernels. The reduction
+At the maximum 8,192 rows and 15 diagonals, increasing the
+limit from 32 to 128 positions raises the device payload cap
+from 32,528,640 to 130,114,560 bytes. This layout calculation
+uses `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The eight traces used narrower grids.
+
+One success still issued two kernels. The reduction
 in successful submissions alone did not predict time.
 The 32-position build packed these frames in 887 ms and
 the 128-position build took 1,006 ms. No transfer or
