@@ -1161,7 +1161,11 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
         }
         done = upto;
     }
-    let early_wall = started.elapsed();
+    let early_wall = if early == 0 {
+        Duration::ZERO
+    } else {
+        started.elapsed()
+    };
 
     // The rest once the requests exist.
     let t = Instant::now();

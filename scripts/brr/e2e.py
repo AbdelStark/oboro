@@ -514,7 +514,8 @@ def check_captures(src, numerics, replies, refs, out):
 def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, catalog_pin=None, expected_claims_sha512=None):
     src, session = base / "src", base / "session"
     release = session / "release"
-    if (catalog_pin is not None) != (out["issuer"] == "reply-indexed"):
+    # The windowed CPU runner has no GPU issuer metadata.
+    if (catalog_pin is not None) != (out.get("issuer") == "reply-indexed") or (windowed and catalog_pin is not None):
         raise ValueError("the indexed issuer and receiver require the same registration")
     # Gates. The receiver must accept the session and reject every control.
     def check(label, rows=replies, registry_pin=pin, **kwargs):

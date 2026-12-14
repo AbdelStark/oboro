@@ -96,10 +96,14 @@ worker payloads including rank state and decoded outputs. Keep
 the adapter's canonical USTAR checks, including zero padding
 and termination, ahead of the native member index.
 
-The largest prover tables need
-2 · 2¹³ · 2¹³ · 64 B = 8 GiB per active tile, in addition to
-products and the resident source. The receiver never constructs
-those two tables. Fail on unsupported grids or resource limits.
+The two largest logical tables need 2 · 2¹³ · 2¹³ · 64 B =
+8 GiB per active tile. CUDA also needs the alternate fold
+buffer and three field words. Its [allocation](../../crates/oboro-cuda-sys/src/resident_quad.h)
+is 12 GiB + 192 B at this shape. Four concurrent lanes can need
+48 GiB + 768 B for these buffers alone. Add the source, driver
+and other scratch separately. A per-process arena limit does
+not bound aggregate usage. The receiver constructs neither
+table. Fail on unsupported grids or resource limits.
 
 Test swapped or mutated catalogs, group and reply transplants,
 a frame changed between passes, mixed formats, malformed final

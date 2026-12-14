@@ -215,6 +215,18 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
 
 
 class WindowedControlsTests(unittest.TestCase):
+    def test_cpu_windowed_gate_needs_no_gpu_issuer_metadata(self):
+        from unittest.mock import patch
+        cpu = load_module("cpu_session", "scripts/brr/cpu_session.py")
+        with patch.object(cpu.e2e, "verify", return_value={"verdict": "reject"}) as receiver:
+            args = (Path("."), [], [], [], [], "aa" * 64)
+            with self.assertRaisesRegex(RuntimeError, "honest verification failed"):
+                cpu.e2e.gate(*args, {}, windowed=True)
+            for report, pin in [({}, "bb" * 64), ({"issuer": "reply-indexed"}, None)]:
+                with self.assertRaisesRegex(ValueError, "same registration"):
+                    cpu.e2e.gate(*args, report, windowed=False, catalog_pin=pin)
+            receiver.assert_called_once()
+
     def test_cpu_slot_rejects_replaced_prompt_and_shard(self):
         from unittest.mock import patch
         cpu = load_module("cpu_session", "scripts/brr/cpu_session.py")
