@@ -35,6 +35,35 @@ struct BoundCohort<'a> {
     positions: Vec<F>,
 }
 
+// Each frame keeps its own SHA-512 padding and length. Only the
+// compression of shared full blocks runs in parallel.
+fn frame_digests<T>(items: &[T], frame: impl Fn(&T) -> &[u8]) -> Vec<[u8; 64]> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut groups = items.chunks_exact(4);
+    for group in &mut groups {
+        out.extend(oboro_core::sha512::sha512_four_with::<
+            crate::PublicWordCompressor,
+        >(std::array::from_fn(|i| frame(&group[i]))));
+    }
+    out.extend(groups.remainder().iter().map(|c| sha512(frame(c))));
+    out
+}
+
+#[test]
+fn frame_digests_keep_lengths_padding_and_short_tails() {
+    let inputs = [
+        111, 112, 127, 128, 239, 240, 255, 256, 257, 511, 4096, 4097, 16, 0, 1,
+    ]
+    .map(|n| (0..n).map(|i| (n + i) as u8).collect::<Vec<_>>());
+    for n in 0..=inputs.len() {
+        let frames = &inputs[..n];
+        assert_eq!(
+            frame_digests(frames, Vec::as_slice),
+            frames.iter().map(|f| sha512(f)).collect::<Vec<_>>()
+        );
+    }
+}
+
 fn cohort_workers(count: usize) -> usize {
     if cfg!(feature = "parallel-reply") && count > 1 {
         std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
@@ -166,24 +195,33 @@ impl RegisteredTile<'_> {
         let mut bound = Vec::new();
         for reply in replies {
             tr.absorb_u64(b"reply-cohorts", reply.len() as u64)?;
-            for c in *reply {
-                let ctx = &c.context;
-                if (ctx.registry_sha512, ctx.source_slot, ctx.output_row_offset) != self.location()
-                {
-                    return Err(invalid("wrong slice projection context"));
+            // The workers never see the transcript. Absorb the results
+            // in reply and cohort order before drawing any challenge.
+            let parts = joint::ordered_chunks(reply, cohort_workers(reply.len()), |chunk| {
+                let mut contexts = Vec::with_capacity(chunk.len());
+                for c in chunk {
+                    let ctx = &c.context;
+                    if (ctx.registry_sha512, ctx.source_slot, ctx.output_row_offset)
+                        != self.location()
+                    {
+                        return Err(invalid("wrong slice projection context"));
+                    }
+                    check_cohort(c.activations, self.anchor.k, limits)?;
+                    open_frame(c.frame, magic, VERSION, cap(limits))?;
+                    let grids = c
+                        .activations
+                        .iter()
+                        .map(|row| Bf16DigitGrid::from_words(row))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if grids.iter().any(|g| g.len() > MAX_PLANES) {
+                        return Err(invalid("unsupported activation width"));
+                    }
+                    let context = self.anchor.joint_context(ctx, c.activations, &grids);
+                    contexts.push(context);
                 }
-                check_cohort(c.activations, self.anchor.k, limits)?;
-                open_frame(c.frame, magic, VERSION, cap(limits))?;
-                let grids = c
-                    .activations
-                    .iter()
-                    .map(|row| Bf16DigitGrid::from_words(row))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if grids.iter().any(|g| g.len() > MAX_PLANES) {
-                    return Err(invalid("unsupported activation width"));
-                }
-                let context = self.anchor.joint_context(ctx, c.activations, &grids);
-                let hash = sha512(c.frame);
+                Ok(contexts.into_iter().zip(frame_digests(chunk, |c| c.frame)))
+            })?;
+            for (c, (context, hash)) in reply.iter().zip(parts.into_iter().flatten()) {
                 tr.absorb_digest(b"joint-context", &context)?;
                 tr.absorb_digest(b"joint-claims", &hash)?;
                 bound.push(BoundCohort {
@@ -207,9 +245,10 @@ impl RegisteredTile<'_> {
         let mut value = F::ZERO;
         let mut accumulators = vec![[0i64; 16]; a.k * a.weight_grid.len()];
         let mut rows = Vec::with_capacity(chunk.len());
-        for item in chunk {
+        let digests = frame_digests(chunk, |b| b.cohort.frame);
+        for (item, digest) in chunk.iter().zip(digests) {
             let c = item.cohort;
-            if item.digest != sha512(c.frame) {
+            if item.digest != digest {
                 return Err(invalid("sliced claims changed after absorption"));
             }
             let mut cohort = Vec::with_capacity(c.activations.len());

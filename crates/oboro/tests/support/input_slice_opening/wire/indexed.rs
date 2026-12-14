@@ -809,3 +809,82 @@ pub(crate) fn packed_rank_swap() {
         )
         .is_err());
 }
+
+// Seventeen unequal frame lengths exercise complete four-message groups
+// and a final remainder. Change only the last position of one frame.
+pub(crate) fn ordered_hashes() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    let inputs = vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]; 32];
+    let body = &mixed(1)[16..];
+    let frames: Vec<_> = (16..=32)
+        .map(|n| envelope(b"OBIC", &body.repeat(n)))
+        .collect();
+    let mut batch: Vec<_> = frames
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| Cohort {
+            context: PublicProjectionContext {
+                registry_sha512,
+                source_slot,
+                output_row_offset,
+                request_sha512: sha512(&[i as u8]),
+            },
+            activations: &inputs[..16 + i],
+            frame,
+        })
+        .collect();
+    let full = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; (16..=32).sum()];
+    let proof = tile
+        .prove_indexed_opening(
+            &[&batch],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    let outputs = tile
+        .verify_indexed_opening(&[&batch], &proof, &limits)
+        .unwrap();
+    assert_eq!(outputs[0].len(), 17);
+    assert!(outputs[0]
+        .iter()
+        .flatten()
+        .all(|row| row == &[0x4480; ROWS]));
+    // Serial frame hashes at 6bcdcef with fixed test salts.
+    assert_eq!(
+        sha512(&proof),
+        [
+            33, 155, 33, 137, 238, 90, 203, 251, 169, 84, 194, 78, 79, 80, 145, 159, 235, 229, 85,
+            156, 189, 227, 207, 34, 149, 165, 26, 146, 82, 225, 210, 174, 24, 199, 59, 192, 159,
+            242, 54, 59, 153, 108, 46, 44, 33, 92, 113, 148, 99, 92, 111, 77, 79, 179, 40, 97, 97,
+            55, 167, 168, 94, 41, 41, 84
+        ]
+    );
+
+    for i in [0, 3, 4, 15, 16] {
+        let mut bad = frames[i].clone();
+        let start = bad.len() - body.len();
+        bad[start..].copy_from_slice(&mixed(0)[16..]);
+        let mut forged = batch
+            .iter()
+            .map(|c| Cohort {
+                context: c.context,
+                activations: c.activations,
+                frame: c.frame,
+            })
+            .collect::<Vec<_>>();
+        forged[i].frame = &bad;
+        assert!(tile
+            .verify_indexed_opening(&[&forged], &proof, &limits)
+            .is_err());
+    }
+    batch[16].context.request_sha512[0] ^= 1;
+    assert!(tile
+        .verify_indexed_opening(&[&batch], &proof, &limits)
+        .is_err());
+}

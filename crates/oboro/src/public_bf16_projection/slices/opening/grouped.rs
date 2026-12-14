@@ -158,9 +158,10 @@ impl RegisteredTile<'_> {
             let mut sums = Vec::new();
             let mut outputs = Vec::with_capacity(chunk.len());
             let cap = cap(limits);
-            for item in chunk {
+            let digests = frame_digests(chunk, |b| b.cohort.frame);
+            for (item, digest) in chunk.iter().zip(digests) {
                 let c = item.cohort;
-                if item.digest != sha512(c.frame) {
+                if item.digest != digest {
                     return Err(invalid("grouped claims changed after absorption"));
                 }
                 let mut r = open_frame(c.frame, CLAIMS, VERSION, cap)?;
