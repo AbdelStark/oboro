@@ -7,6 +7,7 @@ mod grouped;
 mod indexed;
 #[cfg(feature = "proving")]
 pub use grouped::RetainedDiagonals;
+pub(crate) use indexed::IndexedReader;
 
 const OPENING: [u8; 4] = *b"OBXO";
 const EXT_BYTES: usize = 64;

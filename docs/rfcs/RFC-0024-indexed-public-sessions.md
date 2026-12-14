@@ -21,8 +21,12 @@ each with at most 512 prompt and 512 reply tokens. This gives
 at most 32 groups of up to 32 positions per request and at most
 5,115 positions total.
 
-The registrar recomputes the norms from the raw checkpoint
-against the registry and supplies a separate SHA-512 pin.
+An independent authority first authenticates the raw checkpoint,
+embedding tree, projection grids and salted roots, then pins
+the entire registry with SHA-512. The norm registrar checks
+the raw hashes and grids against this registry, recomputes the
+plane norms and supplies a separate SHA-512 pin. Catalog
+enrollment by itself does not attest those salted roots.
 The receiver gets this pin from the caller outside the proof,
 checks the catalog digest and embedded registry digest, and
 consumes the complete tile inventory in registry order.
@@ -80,8 +84,19 @@ reveals public values and offers no confidentiality.
 Apply the existing count, round and byte limits before use.
 Cap each frame at the lesser of 32 MiB and the caller's limit,
 including the restored OBIC budget. Apply RFC 0023's reduced
-nested budgets to OBIO. Bound retained worker payloads including
-rank state and decoded outputs. The largest prover tables need
+nested budgets to OBIO. For n positions and h rows a canonical
+OBIC needs at most 16 + 82nh bytes. Each row has a packed rank,
+at most one two-byte mask and at most 15 packed sums. Each
+packed word costs at most five bytes including its block tag.
+Check the smaller cap before archive allocation and again on
+return. Limit the sum of claim bytes to 1 GiB per replay group
+and to 1 GiB per reply per tile on the second pass. These are
+additional resource limits for this experiment. Charge retained
+worker payloads including rank state and decoded outputs. Keep
+the adapter's canonical USTAR checks, including zero padding
+and termination, ahead of the native member index.
+
+The largest prover tables need
 2 · 2¹³ · 2¹³ · 64 B = 8 GiB per active tile, in addition to
 products and the resident source. The receiver never constructs
 those two tables. Fail on unsupported grids or resource limits.

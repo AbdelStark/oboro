@@ -3,7 +3,10 @@
 //! joint receipts. A group is replayed on the K/V state accepted for every earlier
 //! position, so attention and greedy feedback cross group boundaries unchanged.
 //! A complete reply can instead open each registered tile once for all its groups.
+mod indexed;
 mod openings;
+use crate::public_bf16_projection::slices::IndexedReader;
+use indexed::IndexedSession;
 
 use super::append::KV_BYTES_PER_POSITION;
 use super::*;
@@ -283,6 +286,14 @@ impl ModelRegistry {
     /// The same bound for replies issued together. Each tile is opened once for
     /// every position of every reply, so the session is charged the 336 tiles once.
     pub fn session_interactive_bits(&self, requests: &[&ReplyRequest]) -> Result<f64, OboroError> {
+        self.session_bound(requests, Bf16ProjectionAnchor::reply_interactive_error)
+    }
+
+    fn session_bound(
+        &self,
+        requests: &[&ReplyRequest],
+        tile_error: fn(&Bf16ProjectionAnchor, usize) -> Result<f64, OboroError>,
+    ) -> Result<f64, OboroError> {
         if !(1..=MAX_SESSION_REPLIES).contains(&requests.len()) {
             return Err(invalid("unsupported session reply count"));
         }
@@ -290,7 +301,7 @@ impl ModelRegistry {
         let mut error = 0.0;
         for slot in 0..PROJECTION_COUNT {
             for tile in self.tiles(projection_role(slot)?)? {
-                error = round_error_up(error + tile.reply_interactive_error(positions)?);
+                error = round_error_up(error + tile_error(tile, positions)?);
             }
         }
         require_policy3_security(error).map_err(VerifyError::from)?;
@@ -329,10 +340,22 @@ impl ModelRegistry {
     pub fn verify_session<S: SingletonReceipts + Send>(
         &self,
         replies: &[SessionReply],
-        mut open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
         openings: &mut impl SingletonReceipts,
         limits: &WireLimits,
     ) -> Result<Vec<Vec<SingletonResult>>, OboroError> {
+        self.verify_session_inner(replies, open, openings, limits, None)
+            .map(|(results, _)| results)
+    }
+
+    fn verify_session_inner<S: SingletonReceipts + Send>(
+        &self,
+        replies: &[SessionReply],
+        mut open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        openings: &mut impl SingletonReceipts,
+        limits: &WireLimits,
+        indexed: Option<&IndexedSession<'_>>,
+    ) -> Result<(Vec<Vec<SingletonResult>>, f64), OboroError> {
         let requests: Vec<_> = replies.iter().map(|r| r.0).collect();
         if requests.is_empty()
             || replies.iter().any(|(r, e)| e.len() != r.inputs().len())
@@ -340,7 +363,11 @@ impl ModelRegistry {
         {
             return Err(invalid("incomplete reply embedding set or batch limit"));
         }
-        self.session_interactive_bits(&requests)?;
+        let bits = if indexed.is_some() {
+            self.session_bound(&requests, Bf16ProjectionAnchor::indexed_interactive_error)?
+        } else {
+            self.session_interactive_bits(&requests)?
+        };
         let shape = model_shape()?;
         for (request, embeddings) in replies {
             for (&token, (embedding, path)) in request.inputs().iter().zip(*embeddings) {
@@ -370,7 +397,8 @@ impl ModelRegistry {
         for &(b, g, tokens) in &groups {
             work[b].push((g, tokens, open(b, g).map_err(|e| *e)?));
         }
-        let replay = |b: usize, groups| self.replay_reply(&shape, replies[b], groups, limits);
+        let replay =
+            |b: usize, groups| self.replay_reply(&shape, replies[b], groups, limits, indexed);
         let replayed: Vec<_> = if parallelism == 1 || work.len() == 1 {
             work.into_iter()
                 .enumerate()
@@ -416,6 +444,12 @@ impl ModelRegistry {
             .map(|&(b, g, _)| requests[b].group_sha512(registry_digest, g))
             .collect::<Result<Vec<_>, _>>()?;
         let batch = replies.len();
+        // Each indexed opening already folds cohorts on up to four threads.
+        let parallelism = if indexed.is_some() {
+            1 + (parallelism - 1) / 4
+        } else {
+            parallelism
+        };
         openings::verify(parallelism, batch, |jobs| {
             let mut shared: Option<Arc<SharedCohortActivations>> = None;
             for slot in 0..PROJECTION_COUNT {
@@ -451,22 +485,41 @@ impl ModelRegistry {
                     let mut frames = Vec::with_capacity(groups.len());
                     let mut packed_bytes = 0usize;
                     let mut all_v3 = true;
-                    let check_inline = parallelism == 1;
+                    let check_inline = parallelism == 1 && indexed.is_none();
+                    let mut remaining = None;
                     for (i, (source, &group_sha512)) in
                         sources.iter_mut().zip(&group_digests).enumerate()
                     {
                         let context =
                             self.registered_tile_context(group_sha512, slot, offset as u32)?;
-                        let bytes = source.next_tile(slot, offset as u32)?;
+                        let (_, group, tokens) = groups[i];
+                        if group == 0 {
+                            remaining = indexed.map(|_| indexed::CLAIM_BYTES);
+                        }
+                        let bytes = indexed::read_claims(
+                            source,
+                            slot,
+                            offset as u32,
+                            tokens.len(),
+                            tile.rows,
+                            limits,
+                            &mut remaining,
+                        )?;
                         let digest = frame_digests[i][slot_index][tile_index];
                         if check_inline && raw_claims_frame_digest(&bytes) != digest {
                             return Err(invalid("claims frame changed between replay and opening"));
                         }
-                        packed_bytes += bytes.len();
+                        packed_bytes = packed_bytes
+                            .checked_add(bytes.len())
+                            .ok_or_else(|| invalid("claims payload size overflow"))?;
                         all_v3 &= bytes.get(4) == Some(&CLAIMS_PACKED_VERSION);
                         frames.push((context, bytes, digest));
                     }
-                    let opening = match openings.next_tile(slot, offset as u32) {
+                    let opening = match openings.next_bounded_tile(
+                        slot,
+                        offset as u32,
+                        limits.max_obp_bytes.min(32 << 20),
+                    ) {
                         Ok(opening) => opening,
                         Err(open_err) => {
                             if !check_inline {
@@ -482,7 +535,12 @@ impl ModelRegistry {
                         }
                     };
                     let dw = tile.weight_grid.len();
-                    let decode_bytes = if all_v3 {
+                    let decode_bytes = if indexed.is_some() {
+                        // u16 ranks, up to two u16 ID slots per live row
+                        // including vector slack, and the provisional words.
+                        let positions: usize = shared_acts.activations.iter().map(Vec::len).sum();
+                        8 * tile.rows * positions + (32 << 20)
+                    } else if all_v3 {
                         // Streaming OBPC v3 decodes one position at a time into one scratch buffer.
                         4 * tile.rows * (dw + max_dx - 1)
                     } else {
@@ -493,9 +551,20 @@ impl ModelRegistry {
                             .map(|g| 4 * tile.rows * (dw + g.len() - 1))
                             .sum()
                     };
-                    let retained = input_bytes + packed_bytes + decode_bytes + opening.len();
+                    let retained = packed_bytes
+                        .checked_add(input_bytes + decode_bytes + opening.len())
+                        .ok_or_else(|| invalid("retained opening size overflow"))?;
                     let tile_shared = Arc::clone(shared_acts);
                     jobs.submit(retained, move || {
+                        if let Some(session) = indexed {
+                            return session.verify_frames(
+                                (slot_index, tile_index),
+                                &tile_shared.activations,
+                                &frames,
+                                &opening,
+                                limits,
+                            );
+                        }
                         // The replay derived the served words from these claims and inputs;
                         // worker verifies TOCTOU digests (when parallel), decodes frames,
                         // checks bounds, and verifies the recursive opening concurrently.
@@ -520,7 +589,7 @@ impl ModelRegistry {
         for source in &mut sources {
             source.finish()?;
         }
-        Ok(results)
+        Ok((results, bits))
     }
 
     /// Replay one reply's groups in order on its own empty history. Every
@@ -535,6 +604,7 @@ impl ModelRegistry {
         (request, embeddings): SessionReply,
         groups: Vec<(usize, &[u32], S)>,
         limits: &WireLimits,
+        indexed: Option<&IndexedSession<'_>>,
     ) -> Result<
         (
             Vec<SingletonResult>,
@@ -550,10 +620,19 @@ impl ModelRegistry {
         for (g, tokens, mut source) in groups {
             let mut frames = Vec::with_capacity(PROJECTION_COUNT);
             let mut group_digests = Vec::with_capacity(PROJECTION_COUNT);
+            let mut remaining = indexed.map(|_| indexed::CLAIM_BYTES);
             for slot in 0..PROJECTION_COUNT {
                 let (mut offset, mut tiles, mut slot_digests) = (0, Vec::new(), Vec::new());
                 for tile in self.tiles(projection_role(slot)?)? {
-                    let bytes = source.next_tile(slot as u32, offset as u32)?;
+                    let bytes = indexed::read_claims(
+                        &mut source,
+                        slot as u32,
+                        offset as u32,
+                        tokens.len(),
+                        tile.rows,
+                        limits,
+                        &mut remaining,
+                    )?;
                     slot_digests.push(raw_claims_frame_digest(&bytes));
                     tiles.push((tile, bytes));
                     offset += tile.rows;
@@ -564,10 +643,19 @@ impl ModelRegistry {
             source.finish()?;
             let mut readers = frames
                 .iter()
-                .map(|tiles| {
+                .enumerate()
+                .map(|(slot, tiles)| {
                     tiles
                         .iter()
-                        .map(|(tile, bytes)| tile.claims_reader(bytes, limits))
+                        .enumerate()
+                        .map(|(i, (tile, bytes))| match indexed {
+                            Some(session) => session.slots[slot][i]
+                                .indexed_reader(bytes, limits)
+                                .map(Reader::Indexed),
+                            None => tile
+                                .claims_reader(bytes, limits)
+                                .map(|r| Reader::Complete(tile, r)),
+                        })
                         .collect::<Result<Vec<_>, _>>()
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -577,7 +665,6 @@ impl ModelRegistry {
                 let mut replay = DerivedReplay {
                     registry: self,
                     embedding: (token, &embeddings[start + p].0),
-                    frames: &frames,
                     readers: &mut readers,
                     inputs: &mut taken,
                     slot: 0,
@@ -591,9 +678,10 @@ impl ModelRegistry {
                 request.check_feedback(start + p, result.token_id)?;
                 results.push(result);
             }
-            for (tiles, readers) in frames.iter().zip(readers) {
-                for ((tile, _), reader) in tiles.iter().zip(readers) {
-                    tile.finish_claims(reader)?;
+            for reader in readers.into_iter().flatten() {
+                match reader {
+                    Reader::Complete(tile, r) => tile.finish_claims(r)?,
+                    Reader::Indexed(r) => r.finish()?,
                 }
             }
             inputs.push(taken);
@@ -603,13 +691,17 @@ impl ModelRegistry {
     }
 }
 
+enum Reader<'a> {
+    Complete(&'a Bf16ProjectionAnchor, ClaimsReader<'a>),
+    Indexed(IndexedReader<'a>),
+}
+
 /// One position's projections, served from its group's claims frames over the
 /// inputs the graph computes. Each slot reads the position's diagonals once.
 struct DerivedReplay<'a, 'b, 'c> {
     registry: &'a ModelRegistry,
     embedding: (u32, &'a [u16]),
-    frames: &'b [Vec<(&'a Bf16ProjectionAnchor, Vec<u8>)>],
-    readers: &'c mut [Vec<ClaimsReader<'b>>],
+    readers: &'c mut [Vec<Reader<'b>>],
     inputs: &'c mut [Vec<Vec<u16>>],
     slot: usize,
     cached_grid: Option<(usize, Bf16DigitGrid)>,
@@ -656,8 +748,13 @@ impl SingletonSource for DerivedReplay<'_, '_, '_> {
             }
         };
         let mut words = Vec::with_capacity(outputs);
-        for ((tile, _), reader) in self.frames[slot].iter().zip(self.readers[slot].iter_mut()) {
-            words.extend(tile.read_position_with_grid(reader, input, grid, self.limits)?);
+        for reader in &mut self.readers[slot] {
+            words.extend(match reader {
+                Reader::Complete(tile, r) => {
+                    tile.read_position_with_grid(r, input, grid, self.limits)?
+                }
+                Reader::Indexed(r) => r.read(input)?,
+            });
         }
         if words.len() != outputs {
             return Err(invalid("wrong joint output extent"));

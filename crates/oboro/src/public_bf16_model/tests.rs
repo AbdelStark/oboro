@@ -746,7 +746,9 @@ fn linked_reply_groups(
     assert_eq!(session(&other[..68]), (false, vec![]));
 }
 
-fn zero_reply_fixture() -> (
+fn zero_reply_fixture(
+    digits: usize,
+) -> (
     ModelRegistry,
     ReplyRequest,
     [(Vec<u16>, MerkleAuthPath512); 1],
@@ -769,12 +771,122 @@ fn zero_reply_fixture() -> (
     for sibling in &path.siblings {
         root = hash_internal_node(&root, sibling);
     }
-    let grid = Bf16DigitGrid::from_descriptor(0, 1).unwrap();
+    let grid = Bf16DigitGrid::from_descriptor(0, digits).unwrap();
     let (registry, _) = fixture_with_grid(root, grid);
     // One evaluated position with all-zero logits -> lowest-index argmax is token 0.
     let request = ReplyRequest::new(&[token], &[token]).unwrap();
     let embeddings = [(embedding, path)];
     (registry, request, embeddings)
+}
+
+#[test]
+fn indexed_session_requires_pinned_norms_and_the_same_claims_on_both_passes() {
+    // All-zero public activations. Either of the two high cuts below
+    // decodes to exactly the same outputs on every registered tile.
+    let (registry, request, embeddings) = zero_reply_fixture(5);
+    let limits = WireLimits::default();
+    let planes: usize = registry
+        .projections
+        .iter()
+        .flatten()
+        .map(|t| t.weight_grid.len())
+        .sum();
+    assert_eq!(planes, 336 * 5);
+    let mut catalog = b"OBNX\x01\0\0\0".to_vec();
+    catalog.extend(((64 + 9 * planes) as u64).to_le_bytes());
+    catalog.extend(registry.digest());
+    catalog.resize(16 + 64 + 9 * planes, 0);
+    let pin = sha512(&catalog);
+
+    struct ZeroClaims<'a> {
+        registry: &'a ModelRegistry,
+        mask: u16,
+    }
+    impl SingletonReceipts for ZeroClaims<'_> {
+        fn next_tile(&mut self, _: u32, _: u32) -> Result<Vec<u8>, OboroError> {
+            panic!("expected a bounded read")
+        }
+        fn next_bounded_tile(
+            &mut self,
+            slot: u32,
+            offset: u32,
+            bound: usize,
+        ) -> Result<Vec<u8>, OboroError> {
+            let tiles = self.registry.tiles(projection_role(slot as usize)?)?;
+            let mut first = 0;
+            for tile in tiles {
+                if offset as usize == first {
+                    assert_eq!(bound, 16 + 82 * tile.rows);
+                    let blocks = tile.rows.div_ceil(256);
+                    let mut frame = b"OBIC\x01\0\0\0".to_vec();
+                    frame.extend(((2 * blocks + 2) as u64).to_le_bytes());
+                    frame.resize(16 + blocks, 0);
+                    frame.extend(self.mask.to_le_bytes());
+                    frame.resize(frame.len() + blocks, 0);
+                    return Ok(frame);
+                }
+                first += tile.rows;
+            }
+            Err(invalid("wrong indexed test offset"))
+        }
+        fn finish(&mut self) -> Result<(), OboroError> {
+            Ok(())
+        }
+    }
+    // Give the worker an opening. A missing file would exercise the
+    // reader's separate failure path before any worker runs.
+    struct StubOpenings(usize);
+    impl SingletonReceipts for StubOpenings {
+        fn next_tile(&mut self, _: u32, _: u32) -> Result<Vec<u8>, OboroError> {
+            self.0 += 1;
+            Ok(vec![0; 16])
+        }
+        fn finish(&mut self) -> Result<(), OboroError> {
+            panic!("bad claims reached publication")
+        }
+    }
+    let check = |catalog: &[u8], masks: [u16; 2]| {
+        let mut passes = 0;
+        let mut openings = StubOpenings(0);
+        let err = registry
+            .verify_indexed_session(
+                &[(&request, &embeddings)],
+                &pin,
+                catalog,
+                |b, g| {
+                    assert_eq!((b, g), (0, 0));
+                    let mask = masks[passes];
+                    passes += 1;
+                    Ok(ZeroClaims {
+                        registry: &registry,
+                        mask,
+                    })
+                },
+                &mut openings,
+                &limits,
+            )
+            .err()
+            .unwrap();
+        (passes, openings.0, err)
+    };
+    let (passes, openings, err) = check(&catalog, [16, 8]);
+    assert_eq!(passes, 2);
+    assert!(openings >= 1);
+    assert!(matches!(
+        err,
+        OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "claims frame changed between replay and opening"
+        })
+    ));
+    *catalog.last_mut().unwrap() ^= 1;
+    let (passes, openings, err) = check(&catalog, [16, 16]);
+    assert_eq!((passes, openings), (0, 0));
+    assert!(matches!(
+        err,
+        OboroError::Verify(VerifyError::MalformedPayload {
+            reason: "wrong registry or independent norm pin"
+        })
+    ));
 }
 
 #[test]
@@ -805,7 +917,7 @@ fn served_replies_reject_bad_feedback_before_openings() {
         }
     }
 
-    let (registry, request, embeddings) = zero_reply_fixture();
+    let (registry, request, embeddings) = zero_reply_fixture(1);
     // Only the second reply has a second group. Its last prediction is
     // checked at absolute position 32, after the shorter history has ended.
     let long = vec![embeddings[0].clone(); REPLY_GROUP_POSITIONS + 1];
@@ -850,7 +962,7 @@ fn served_replies_reject_bad_feedback_before_openings() {
 
 #[test]
 fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
-    let (registry, request, embeddings) = zero_reply_fixture();
+    let (registry, request, embeddings) = zero_reply_fixture(1);
     let limits = WireLimits::default();
 
     #[derive(Clone, Copy)]
