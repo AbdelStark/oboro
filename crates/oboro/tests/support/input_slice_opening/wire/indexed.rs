@@ -679,10 +679,21 @@ pub(crate) fn uneven_chunks() {
     let mut work = cohorts(&f, &tile, &x[..4], &frames[..4]);
     work.extend(cohorts(&f, &tile, &x[4..], &frames[4..]));
     work[4].context.request_sha512 = sha512(&[3, 0]);
+    // The row fold and quadratic tables must share one snapshot.
+    struct View<'a>(std::cell::Cell<Option<&'a [i32]>>);
+    impl AsRef<[i32]> for View<'_> {
+        fn as_ref(&self) -> &[i32] {
+            self.0.take().expect("product view read twice")
+        }
+    }
     let prove = |items: &[Cohort<'_>], rows: &[Vec<i32>]| {
+        let views: Vec<_> = rows
+            .iter()
+            .map(|r| View(std::cell::Cell::new(Some(r))))
+            .collect();
         tile.prove_indexed_opening(
             &[&items[..1], &items[1..]],
-            rows,
+            &views,
             &CpuReferenceGpuBackend,
             TileSource::Materialized(&f.source),
             salts(),
@@ -695,6 +706,7 @@ pub(crate) fn uneven_chunks() {
             .map_err(Box::new)
     };
     let proof = prove(&work, &full).unwrap();
+    assert!(prove(&work, &vec![Vec::new(); 5 * 32 * 32 + 1]).is_err());
     let got = verify(&work, &proof).unwrap();
     assert_eq!(got.iter().map(Vec::len).collect::<Vec<_>>(), [1, 4]);
     assert_eq!(
