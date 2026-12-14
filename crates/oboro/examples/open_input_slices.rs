@@ -4,8 +4,8 @@
 //! RFC 0023 frames. The issuer reports encoding microseconds, raw
 //! product bytes and the component clocks of the indexed opening.
 //! For fresh products, add --diagonals-first or --indexed-first
-//! on the issuer. indexed.txt adds a final count of device-packed
-//! frames to the grouped.txt columns.
+//! on the issuer. indexed.txt appends the number of device-packed
+//! frames and successful device submissions to the grouped.txt columns.
 //! Indexed retains the product panels. Opening includes borrowing
 //! their positions in cohort order.
 //! Pass --grouped on both sides to replay complete diagonal products

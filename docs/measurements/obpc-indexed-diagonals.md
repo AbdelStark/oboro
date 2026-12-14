@@ -273,7 +273,12 @@ retained bytes, frame bytes, contraction time and total
 issuance time. Both times are in microseconds. Subtract the
 contraction from the total for the OBIC packing clock.
 From c4e6553, an eighth column counts device-packed OBIC
-frames in the panel, from zero to eight.
+frames in the panel, from zero to eight. From 4899b00 a ninth
+counts successful device submissions. Each submission can
+return up to four frames and launches both the pack and
+gather kernels. A refused panel can retry individual frames.
+The count omits unsuccessful attempts, but the timer includes
+them.
 
 Both orders compare the complete claims and their digests
 with the archive. They also compare every signed indexed
