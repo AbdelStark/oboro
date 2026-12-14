@@ -1147,3 +1147,18 @@ OBIC. Using a single index per block instead of one per live
 row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
+
+### 2026-12-14 · Restore the zero suffix before a pair can cross it
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+tested the case of 5,115 positions of 8,192 rows. Separate
+tests used a 64-entry row stride. A short prefix aligned to
+128 elements still has an even number of entries after six
+bindings. Clear the full destination at that point. Waiting
+until two entries of a pair are on opposite sides of the
+boundary would allow stale values to enter the round.
+
+In this device test, building, packing and submitting the
+tables took most of the time. The first clock ends before
+a completion barrier. Use the complete terminal and release
+clock when comparing variants.

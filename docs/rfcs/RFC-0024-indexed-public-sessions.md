@@ -99,7 +99,7 @@ and termination, ahead of the native member index.
 The two largest logical tables need 2 · 2¹³ · 2¹³ · 64 B =
 8 GiB per active tile. CUDA also needs the alternate fold
 buffer and three field words. Its [allocation](../../crates/oboro-cuda-sys/src/resident_quad.h)
-is 12 GiB + 192 B at this shape. Four concurrent lanes can need
+can reach 12 GiB + 192 B at this shape. Four concurrent lanes can need
 48 GiB + 768 B for these buffers alone. Add the source, driver
 and other scratch separately. A per-process arena limit does
 not bound aggregate usage. The receiver constructs neither
@@ -111,3 +111,43 @@ groups and a late failed opening. Compare every position and
 full-vocabulary digest against the complete replay. Time setup,
 generation through durable publication, and independent CPU
 verification separately.
+
+## Physical storage for indexed CUDA folds
+
+Leave the logical tables, position padding and round count
+unchanged. Let N be the product of the two padded axis
+lengths. The row axis comes first. The live prefix includes
+every padded row for every actual position. Round its length
+up to a multiple of 128 and take at least 4,096 entries.
+Call that length S. Use S only when N/2 < S < N and the
+packed upload fits the alternate buffer (at most 16S words
+of four bytes each). Otherwise reserve the full tables.
+
+Both logical tables vanish beyond S. After j low-bit bindings,
+each pair of entries in the omitted part folds to zero. For
+j up to six, divisibility by 128 leaves S/2ʲ even. All pairs
+up to this point lie wholly within or outside the prefix.
+At binding six, clear the full destination before writing the
+prefix. After the seventh binding, S/128 can be odd. Restoring
+zeros first allows later pairs to straddle that boundary.
+The cleared destination fits because N/64 < S/32. Reject a bad
+shape or a failed clear. NC32.10 checks that a nonzero padded
+multiplier can change the terminal relation even with a valid
+registered opening and an unchanged initial product sum.
+
+The short reservation costs 192(S + 1) bytes including the
+alternate buffer and controls. [Job 2247](../measurements/obpc-indexed-prefix-h100-2247.json)
+measured 8,045,199,552 B for 8,192 rows and 5,115 positions,
+down 37.56% from 12,884,902,080 B. These are arena deltas.
+The maximum above remains valid for the fallback.
+
+The [probe](../../scripts/brr/check-indexed-prefix.rs) uses
+synthetic inputs with separable row and position factors.
+Link the probe at 923b4f4 with 009bbdc and 923b4f4 in turn.
+Run A B B A A B B A with the release flags in the record.
+All 26 pairs and the terminal field matched a CPU reference
+each time. The median clock through terminal download and
+release went from 876.597 to 860.979 ms. The earlier clock
+ends at launch return and sampling, without a completion
+barrier. It cannot isolate kernel time. This test measures
+one shape and excludes inference, registration and receipts.

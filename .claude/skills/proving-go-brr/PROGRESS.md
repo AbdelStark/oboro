@@ -4359,3 +4359,26 @@ out of 6.613 s issuing and opening eight shorter traces.
 Even eliminating that cost would buy at most 1.14× there.
 This ceiling and the reservation predictions are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-14 · Indexed quadratic reservation on the full domain
+
+| H100 probe | Live arena delta | Median through terminal and release |
+| --- | ---: | ---: |
+| 009bbdc | 12,884,902,080 B | 876.597 ms |
+| 923b4f4 | 8,045,199,552 B | 860.979 ms |
+
+[Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
+met the 30% reservation target. Arena use fell 37.56%.
+All eight trials matched the CPU oracle through both values
+in all 26 pairs and the final right evaluation. Every arena
+returned to its starting live, reserved and unconfirmed counts.
+The device tests included 51, 65, 128 and 5,115 positions.
+NC32.10 rejected a forged padding multiplier with a correct
+initial sum and honest right opening.
+
+Only 1.78% of total time disappeared on the synthetic probe.
+The clock after launch return fell from 89.46 to 60.14 ms
+while preparation through launch rose from 787.26 to
+800.94 ms. These intervals include asynchronous work.
+Next, compare full proofs with the same four lanes and
+pinned claims. No inference or session credit from this test.
