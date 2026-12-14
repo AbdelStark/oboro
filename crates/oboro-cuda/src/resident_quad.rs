@@ -14,15 +14,15 @@ pub struct QuadWindow<'a> {
     pub lut14: Option<&'a [F]>,
 }
 
-/// A single lockstep descent followed by one witness opening.
+/// A lockstep descent for a dense pair or multiple windows.
 pub trait QuadSession {
     /// Return [m(0), m(2)] for every window. Pass None on the first call
     /// and the preceding round's coordinate on each following call.
     fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, CudaError>;
     /// Bind the last coordinate and return each window's batched witness MLE.
     fn terminals(&mut self, last: F) -> Result<Vec<F>, CudaError>;
-    /// Contract the original batched witnesses after the terminal claims bind
-    /// gamma. Weights are window-major, one per equal-size contiguous strip.
+    /// Windowed sessions only. Contract the original witnesses after gamma binds.
+    /// Weights are window-major, one per equal-size contiguous strip.
     fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, CudaError>;
 }
 

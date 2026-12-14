@@ -12,6 +12,13 @@ struct quad_layout {
 static size_t quad_plan(const uint32_t shape[3], struct quad_layout *p) {
     if (!shape) return 0;
     uint32_t d = shape[0], windows = shape[1], cols = shape[2];
+    // A dense pair has no source columns. Reserve m(0), m(2) and the binding.
+    if (!cols && windows == 1u && d >= 12u && d <= 26u) {
+        p->rows = 1u << d;
+        p->controls = 3u * 64u;
+        p->table = 64ull * p->rows;
+        return p->controls + 3u * p->table;
+    }
     if (!d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
     p->rows = 1u << d;
     uint32_t low = (d + 1u) / 2u;
@@ -44,6 +51,11 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     const uint32_t d = shape[0], windows = shape[1], cols = shape[2];
     switch (op) {
     case QUAD_BUILD: {
+        if (!cols) {
+            if (round || window_count || col_count || out_fields || input_fields != 2u * p.rows)
+                return LAUNCH;
+            break;
+        }
         if (round || !layout || window_count != windows || !columns || out_fields) return LAUNCH;
         size_t count = 0, fields = cols;
         for (unsigned w = 0; w < windows; ++w) {
@@ -64,7 +76,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
         if (round != d || input_fields != 1u || out_fields != windows) return LAUNCH;
         break;
     case QUAD_COMBINE:
-        if (round != d || !out_fields || out_fields > p.rows || p.rows % out_fields ||
+        if (!cols || round != d || !out_fields || out_fields > p.rows || p.rows % out_fields ||
             input_fields != windows * (p.rows / out_fields)) return LAUNCH;
         break;
     default:
@@ -83,12 +95,17 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     CUdeviceptr original = a + p.table, b = original + p.table;
     CUdeviceptr read_from = controls;
     CUdeviceptr upload = op == QUAD_COMBINE ? b : controls;
+    if (op == QUAD_BUILD && !cols) upload = a;
     // The round accumulator is cleared before launch. The previous
     // challenge occupies the next field, within the retired controls.
     if (op == QUAD_ROUND && round) upload += 128ull * windows;
     if (input_fields && s->h2d(upload, input, 64ull * input_fields) != CUDA_SUCCESS) goto done;
 
     if (op == QUAD_BUILD) {
+        if (!cols) {
+            result = OK;
+            goto done;
+        }
         CUdeviceptr low = controls + 64ull * cols;
         size_t col = 0, pitch = 4ull * p.rows;
         for (unsigned w = 0; w < windows; ++w) {

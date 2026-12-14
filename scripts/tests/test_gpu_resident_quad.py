@@ -271,6 +271,38 @@ class ResidentQuadTests(unittest.TestCase):
             self.evaluate_columns(2, 2, cols, 1, [one] * 4, fail=True)
             self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
 
+    def test_dense_pair_upload_rounds_and_release(self):
+        plan = self.lib.oboro_hopper_quad_bytes
+        self.shape = words([12, 1, 0])
+        n = 1 << 12
+        self.assertEqual(plan(self.shape), 64 * (3 + 3 * n))
+        self.assertEqual(plan(words([26, 1, 0])), 64 * (3 + (3 << 26)))
+        for shape in ([11, 1, 0], [27, 1, 0], [12, 2, 0]):
+            self.assertEqual(plan(words(shape)), 0)
+        self.lib.mock_reset_stats()
+        rng = random.Random(223)
+        left, right = sc.rand_ext(rng), sc.rand_ext(rng)
+        # One nonzero product at the last row reaches both tables' right edges.
+        data = [zero] * (n - 1) + [left] + [zero] * (n - 1) + [right]
+        self.step(0, fields=data[:-1], fail=True)
+        self.step(0, fields=data, layout=[1, 2], fail=True)
+        self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
+        self.step(0, fields=data)
+        previous = []
+        for j in range(12):
+            product = mul(left, right)
+            self.assertEqual(self.step(1, j, previous, 2), [zero, sc.ext_scale(product, 4)])
+            previous = [sc.rand_ext(rng)]
+            left = mul(left, previous[0])
+            right = mul(right, previous[0])
+        self.assertEqual(self.step(2, 12, previous, 1), [right])
+        self.step(3, 12, [one], n, fail=True)
+        self.step(4)
+        self.assertEqual(self.lib.mock_get_h2d_bytes(), 64 * (2 * n + 12))
+        self.assertEqual(self.lib.download_bytes(), 64 * 25)
+        self.assertEqual(self.lib.mock_get_free_calls(), 1)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
     def test_exact_oracle_traffic_and_lifetime(self):
         for d, counts, strips in [(1, [197], 1), (3, [2, 1, 6], 4), (8, [5, 7], 2)]:
             self.lib.mock_reset_stats()

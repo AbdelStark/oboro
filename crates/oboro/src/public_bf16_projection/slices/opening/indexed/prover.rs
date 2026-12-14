@@ -63,7 +63,7 @@ impl RegisteredTile<'_> {
             successor_salts,
             &limits,
             (OPENING, batch.word_count()),
-            |_| batch.prove(a, products, q),
+            |_| batch.prove(a, products, q, backend),
         )
     }
 }
@@ -82,13 +82,15 @@ impl Batch<'_> {
         a: &Bf16ProjectionAnchor,
         products: &[Vec<i32>],
         q: [F; COEFFICIENTS],
+        backend: &dyn GpuKernelBackend,
     ) -> Result<(Prepared, Vec<F>), OboroError> {
         let mut message = Vec::with_capacity(self.word_count());
         message.extend(q);
         let mut check = self.start(&q)?;
         let z = powers(check.z, MAX_GROUPS);
-        let mut left = table(1 << self.rounds)?;
-        let mut right = table(left.len())?;
+        let n = 1 << self.rounds;
+        let mut tables = table(2 * n)?;
+        let (left, right) = tables.split_at_mut(n);
         let mut digits = [M31::ZERO; MAX_GROUPS];
         let mut scaled = Vec::new();
         let mut values = Vec::with_capacity(a.rows);
@@ -120,19 +122,43 @@ impl Batch<'_> {
             }
         }
         let started = profile::start();
+        let mut device = backend.quad_pair_session(&tables)?;
+        let (left, right) = tables.split_at_mut(n);
+        let mut len = n;
         for _ in 0..self.rounds {
-            let pair = F::quad_round_interleaved_sum(&left, &right);
+            let pair = if let Some(gpu) = &mut device {
+                let pairs = gpu.round(check.point.last().copied())?;
+                let [pair] = pairs.as_slice() else {
+                    return Err(invalid("wrong indexed round count"));
+                };
+                *pair
+            } else {
+                F::quad_round_interleaved_sum(&left[..len], &right[..len])
+            };
             message.extend(pair);
             let r = self.advance(&mut check, pair)?;
-            for t in [&mut left, &mut right] {
-                F::fold_interleaved_pairs_in_place(t, r);
-                t.truncate(t.len() / 2);
+            if device.is_none() {
+                F::fold_interleaved_pairs_in_place(&mut left[..len], r);
+                F::fold_interleaved_pairs_in_place(&mut right[..len], r);
+                len /= 2;
             }
         }
+        let terminal = if let Some(mut gpu) = device {
+            let last = check
+                .point
+                .last()
+                .ok_or_else(|| invalid("no indexed rounds"))?;
+            let terminals = gpu.terminals(*last)?;
+            let [terminal] = terminals.as_slice() else {
+                return Err(invalid("wrong indexed terminal count"));
+            };
+            *terminal
+        } else {
+            right[0]
+        };
         profile::add(profile::ROUNDING_PROOF, started);
-        let terminal = right[0];
         message.push(terminal);
-        drop((left, right));
+        drop(tables);
         Ok((self.finish(a, check, terminal)?, message))
     }
 }

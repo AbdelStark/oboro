@@ -16,7 +16,7 @@ pub(crate) enum QuadOp {
 pub struct ResidentQuad<'a> {
     device: &'a CudaDevice,
     slot: Option<usize>,
-    // log2(rows), number of windows, largest column count.
+    // log2(rows), number of windows, largest column count (zero for a dense pair).
     shape: [u32; 3],
     round: u32,
     next: Option<QuadOp>,
@@ -61,10 +61,38 @@ impl CudaDevice {
         {
             return Err(DeviceError::Shape);
         }
+        self.begin_quad(
+            [dims, layout.len() as u32, max_cols],
+            layout,
+            columns,
+            controls,
+        )
+    }
+
+    /// Upload two concatenated extension-field tables. Their opening ends at
+    /// terminals, with no retained witness for a later combination.
+    pub fn cc_quad_pair(&self, tables: &[F]) -> Result<Option<ResidentQuad<'_>>, DeviceError> {
+        if tables.len() < 2 || !tables.len().is_power_of_two() {
+            return Err(DeviceError::Shape);
+        }
+        let dims = tables.len().ilog2() - 1;
+        if !(12..=26).contains(&dims) {
+            return Ok(None);
+        }
+        self.begin_quad([dims, 1, 0], &[], &[], tables).map(Some)
+    }
+
+    fn begin_quad(
+        &self,
+        shape: [u32; 3],
+        layout: &[[u32; 2]],
+        columns: &[&[M31]],
+        controls: &[F],
+    ) -> Result<ResidentQuad<'_>, DeviceError> {
         let mut s = ResidentQuad {
             device: self,
             slot: None,
-            shape: [dims, layout.len() as u32, max_cols],
+            shape,
             round: 0,
             next: Some(QuadOp::Build),
         };
@@ -148,7 +176,12 @@ impl ResidentQuad<'_> {
         let mut words = Redacted::new([[0u32; 16]; 20]);
         let raw = &mut words.expose_secret_mut()[..self.shape[1] as usize];
         self.step(QuadOp::Terminals, &[], &[], &[last], raw)?;
-        self.next = Some(QuadOp::Combine);
+        if self.shape[2] == 0 {
+            self.next = None;
+            self.close()?;
+        } else {
+            self.next = Some(QuadOp::Combine);
+        }
         Ok(raw.iter().copied().map(field).collect())
     }
 

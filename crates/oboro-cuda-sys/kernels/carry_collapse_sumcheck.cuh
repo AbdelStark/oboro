@@ -1434,9 +1434,11 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     using namespace oboro_cc_sc_detail;
     // At most 2^24 contributions of eight canonical products per lane.
     // The raw unbound API also permits non-dyadic, multi-stride lengths.
+    // The first binding consumes four rows per pair, up to 2^26 rows for one window.
+    const uint32_t max_bound_half = 1u << (gridDim.y == 1u ? 24u : 19u);
     if (!half || uint64_t{half} > (uint64_t{gridDim.x} << 24u) ||
         (binding == nullptr) != (folded == nullptr) ||
-        (binding && (half > (1u << 19) || (half & (half - 1u)))) ||
+        (binding && (half > max_bound_half || (half & (half - 1u)))) ||
         blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
         gridDim.y > 20u || gridDim.z != 1u) {
         asm volatile("trap;");
