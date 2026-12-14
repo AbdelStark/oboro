@@ -3710,3 +3710,22 @@ the original dense expression. Verify every fresh proof and
 check every frame and output digest. Keep independent proof
 reconstruction in NC32 and plan any GPU comparison from the
 measured residual.
+
+#### Test the same public opening on the H100 host
+
+Run 0856067 and d89bafc in A, B, B, A order under one allocation
+on h100-sxm-1. Register the checkpoint afresh. Use the same
+eight archived sets of integer products with the CUDA-backed
+matrix opener in each build. Keep 15 logical CPUs for the
+process, identical compiler settings and the same complete-first
+order within every pair. Measure issuer opening and independent
+CPU verification, excluding the mutation checks. Verify all
+fixed frame hashes and output digests against the CPU record.
+Cross-check the fresh proofs on a second architecture.
+
+Predict at least 15% lower indexed opening time and 20% lower
+indexed verification time on this host too. Check the complete
+path as a noise control. The indexed table construction and
+rounds still run on the host. This replay does not time the
+forward pass, contractions, or publication. Keep the public
+CO-9 session score unchanged.
