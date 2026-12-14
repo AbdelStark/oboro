@@ -4784,3 +4784,37 @@ These projections use
 Even perfect scheduling leaves a proof per tile and all
 51.14 GB of claims. Beating the complete issuer likely
 requires removing per-position work.
+
+### 2026-12-14 · Bound the number of transfers for indexed products
+
+The B C C B portion of job 2279 finished both orders.
+Borrowing the products reduced the largest probe's packing
+space by 89.91% but slowed both full sessions. Median time
+rose from 70.066 to 71.724 GPU-s per reply. The sum of
+quadratic proof times across overlapping workers grew from
+128.71 to 156.98 s even as coordinator CPU time fell from
+112.37 to 85.24 s. Investigate transfer granularity.
+
+Retain the compact metadata and borrowed product slices.
+Pack whole positions into at most 2 MiB of reusable host
+storage. Keep the same validated device offsets, kernel
+and release checks. On the width-nine probe, predict
+853 initial transfers instead of 10,230, 171,417,416 bytes
+of packing storage, and the same 8,045,199,552 B GPU arena.
+Require peak RSS below 350 MiB. The probe aliases two
+product buffers and may favor either transfer strategy.
+
+At four lanes the quadratic phase accounted for 12.32%
+of service time. Deleting it would buy at most 1.14×
+in worker throughput. Recovering 28 worker-seconds
+at four lanes might save 7 s of the five-reply clock.
+Compare against e93a3bb with the same compact downloads
+on both sides. Predict at least 10% less time summed over
+the quadratic phase and at least 1% less median proof time
+at fixed concurrency. Keep CPU verifier wall within 5%.
+If either paired proof comparison slows down, report
+the disagreement. Validate all frames, decisions, fresh
+openings and mutations again.
+
+The transfer, storage and speed projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
