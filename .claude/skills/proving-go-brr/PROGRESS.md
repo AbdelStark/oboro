@@ -4236,3 +4236,30 @@ four altered salt files. NC32.9 binds a fixed-salt proof
 from 6bcdcef, every lane and the final short group.
 Next, account for copies of the 1.14 GB of raw products
 still returned and staged on these tiles.
+
+### 2026-12-14 · Borrow indexed products from the original panels
+
+Job 2218 spent 1.427 s on contraction and return, 1.269 s
+on binding and row folds, 1.215 s on Ligerito and 1.175 s
+on packing in 6.613 s of indexed issuance and opening.
+Removing those phases individually would yield 1.28×, 1.24×,
+1.23× and 1.22×. These ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each full row chunk already arrives with all its positions
+contiguous. The indexed comparison copies 1,139,546,112
+bytes across eight tiles into 8,184 separate vectors solely
+to match the opening input type. Keep the panel owner alive
+until the proof is complete. Borrow position slices for both
+the row folds and the quadratic table. Preserve joined panels
+when the backend splits the rows and keep the raw product
+audit outside the timers. Include the view construction
+inside the opening time.
+
+Expect zero copied product bytes for these one-chunk panels,
+at least 10% less time in contraction and return and at
+least 2% less time for the indexed pair. Check pointer
+identity, ragged and split panels, the fixed opening and
+late product changes. Use both protocol orders with fresh
+products before crediting GPU savings. The H100 is running
+the separate release regression so start with CPU replay.
