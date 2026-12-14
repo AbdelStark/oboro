@@ -1090,3 +1090,14 @@ Those process totals cannot isolate one verification or predict
 throughput with ten concurrent issuers. Count the copies from
 the contraction buffer as well as packing when comparing fresh
 products.
+
+## Price the raw return and the device codec together (ece88d7)
+
+[Job 2210](../../../docs/measurements/obpc-indexed-diagonals.md)
+spent 1.393 s producing and retaining full products on the
+indexed path, before 2.427 s of encoding. The complete device
+path produced its entire 443.29 MB in 1.492 s. Its first
+advantage is avoiding a second pass over 1.14 GB of products.
+Both orders reproduce the issuer gap. Verification always
+checked complete first, so these trials cannot isolate any
+order effect on the receiver.

@@ -41,14 +41,19 @@ fn pairs<'a>(
     Ok(inputs.iter().map(|g| (g.activations, g.expected)).collect())
 }
 
-pub(super) struct GroupedPanel {
-    pub(super) frames: Vec<(Vec<u8>, RetainedDiagonals)>,
+pub(super) struct ClaimPanel {
+    pub(super) frames: Vec<Vec<u8>>,
+    pub(super) retained: Vec<RetainedDiagonals>,
     pub(super) contraction_us: u128,
     // Keep the raw sums until the caller can audit them outside the timer.
     products: joint_contractions::PositionSums,
 }
 
-impl GroupedPanel {
+impl ClaimPanel {
+    pub(super) fn into_indexed(self) -> Vec<Vec<i32>> {
+        self.products.into_owned()
+    }
+
     /// Include the omitted digits in the comparison. Return positions and raw bytes.
     pub(super) fn audit(
         &self,
@@ -62,44 +67,62 @@ impl GroupedPanel {
         for g in panel {
             for saved in anchor.read_cohort_claims(&g.activations, &g.original, limits)? {
                 if raw.next() != Some(saved.as_slice()) {
-                    return Err("grouped products differ from complete diagonals".into());
+                    return Err("products differ from complete diagonals".into());
                 }
                 bytes += std::mem::size_of_val(saved.as_slice());
             }
         }
         if raw.next().is_some() || self.frames.len() != panel.len() {
-            return Err("grouped panel extent mismatch".into());
+            return Err("claim panel extent mismatch".into());
         }
         Ok((positions.len(), bytes))
     }
 }
 
-pub(super) fn grouped_panel(
+pub(super) fn claim_panel(
     backend: &dyn oboro::cuda::GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
     tile: &RegisteredTile<'_>,
     weights: &[i8],
     inputs: &[CohortInputs<'_>],
     limits: &WireLimits,
-) -> Result<GroupedPanel, Box<dyn std::error::Error>> {
+    format: super::Format,
+) -> Result<ClaimPanel, Box<dyn std::error::Error>> {
     let start = std::time::Instant::now();
     let products = joint_contractions::contract_cohorts(backend, anchor, weights, &pairs(inputs)?)?;
+    // Charge any copy into the position vectors required by the indexed opening.
+    let products = if format == super::Format::Indexed {
+        joint_contractions::PositionSums::Joined(products.into_owned())
+    } else {
+        products
+    };
     let contraction_us = start.elapsed().as_micros();
     let positions = products.slices();
     let mut raw = positions.as_slice();
     let mut frames = Vec::with_capacity(inputs.len());
+    let mut retained = Vec::new();
     for g in inputs {
         let (sums, tail) = raw
             .split_at_checked(g.activations.len())
-            .ok_or("missing grouped position")?;
-        frames.push(tile.retain_grouped_claims(g.activations, sums, limits)?);
+            .ok_or("missing product position")?;
+        let frame = match format {
+            super::Format::Indexed => tile.indexed_claims(g.activations, sums, limits)?,
+            super::Format::Grouped => {
+                let (frame, cells) = tile.retain_grouped_claims(g.activations, sums, limits)?;
+                retained.push(cells);
+                frame
+            }
+            super::Format::Slices => return Err("slices require a separate issuer".into()),
+        };
+        frames.push(frame);
         raw = tail;
     }
     if !raw.is_empty() {
-        return Err("extra grouped position".into());
+        return Err("extra product position".into());
     }
-    Ok(GroupedPanel {
+    Ok(ClaimPanel {
         frames,
+        retained,
         contraction_us,
         products,
     })
@@ -241,16 +264,29 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
         cat.extend(n.squared.to_le_bytes());
     }
     let tile = RegisteredTile::single(&a, &oboro::core::sha512(&cat), &cat, &limits).unwrap();
-    let run_grouped = |groups: &[CohortInputs<'_>]| {
-        grouped_panel(&CpuReferenceGpuBackend, &a, &tile, &packed, groups, &limits)
+    use super::Format;
+    let issue = |groups: &[CohortInputs<'_>], format| {
+        claim_panel(
+            &CpuReferenceGpuBackend,
+            &a,
+            &tile,
+            &packed,
+            groups,
+            &limits,
+            format,
+        )
     };
-    let grouped = run_grouped(&inputs).unwrap();
+    let grouped = issue(&inputs, Format::Grouped).unwrap();
+    let indexed = issue(&inputs, Format::Indexed).unwrap();
+    assert_eq!(grouped.retained.len(), inputs.len());
+    assert!(indexed.retained.is_empty());
+    let mut all = Vec::new();
     let mut original = Vec::new();
     let mut raw_bytes = 0;
     let panel = run(&inputs).unwrap();
     assert!(!panel.device_packed);
     assert_eq!(panel.frames.len(), 2);
-    for ((input, frame), (claims, _)) in inputs.iter().zip(panel.frames).zip(&grouped.frames) {
+    for (i, (input, frame)) in inputs.iter().zip(panel.frames).enumerate() {
         let sums = joint_contractions::check_cohort(
             &CpuReferenceGpuBackend,
             &a,
@@ -265,14 +301,20 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
                 .unwrap()
         );
         assert_eq!(
-            *claims,
+            grouped.frames[i],
             tile.grouped_claims(input.activations, &sums, &limits)
+                .unwrap()
+        );
+        assert_eq!(
+            indexed.frames[i],
+            tile.indexed_claims(input.activations, &sums, &limits)
                 .unwrap()
         );
         raw_bytes += sums
             .iter()
             .map(|x| std::mem::size_of_val(x.as_slice()))
             .sum::<usize>();
+        all.extend(sums);
         original.push(super::Group {
             activations: input.activations.to_vec(),
             original: frame.0,
@@ -280,25 +322,26 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
             request: [0; 64],
         });
     }
-    assert_eq!(
-        grouped.audit(&a, &original, &limits).unwrap(),
-        (3, raw_bytes)
-    );
-    assert!(grouped.audit(&a, &original[..1], &limits).is_err());
-    original.swap(0, 1);
-    assert!(grouped.audit(&a, &original, &limits).is_err());
-
-    original.swap(0, 1);
-    // Alter a low digit that neither the grouped frame nor BF16 reveals.
+    for result in [&grouped, &indexed] {
+        assert_eq!(
+            result.audit(&a, &original, &limits).unwrap(),
+            (3, raw_bytes)
+        );
+        assert!(result.audit(&a, &original[..1], &limits).is_err());
+        original.swap(0, 1);
+        assert!(result.audit(&a, &original, &limits).is_err());
+        original.swap(0, 1);
+    }
+    // Alter a low digit that both formats omit and BF16 rounding hides.
     let x = &original[1].activations;
     let mut changed = a
         .read_cohort_claims(x, &original[1].original, &limits)
         .unwrap();
     changed[0][0] += 1;
-    assert_eq!(grouped.frames[1].0[16] & 1, 0);
+    assert_eq!(grouped.frames[1][16] & 1, 0);
     assert_eq!(
         tile.grouped_claims(x, &changed, &limits).unwrap(),
-        grouped.frames[1].0
+        grouped.frames[1]
     );
     assert_eq!(
         Bf16ProjectionContractions::diagonal_outputs(
@@ -311,17 +354,26 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
         .unwrap(),
         ys[2],
     );
-    original[1].original = a.claims_frame(x, &changed, &limits).unwrap().0;
     assert_eq!(
-        grouped
-            .audit(&a, &original, &limits)
-            .unwrap_err()
-            .to_string(),
-        "grouped products differ from complete diagonals"
+        tile.indexed_claims(x, &changed, &limits).unwrap(),
+        indexed.frames[1]
     );
+    original[1].original = a.claims_frame(x, &changed, &limits).unwrap().0;
+    for result in [&grouped, &indexed] {
+        assert_eq!(
+            result
+                .audit(&a, &original, &limits)
+                .unwrap_err()
+                .to_string(),
+            "products differ from complete diagonals"
+        );
+    }
+    assert_eq!(indexed.into_indexed(), all);
     inputs[1].expected = &ys[..2];
-    assert!(run_grouped(&inputs).is_err());
-    assert!(run_grouped(&[]).is_err());
+    for format in [Format::Grouped, Format::Indexed] {
+        assert!(issue(&inputs, format).is_err());
+        assert!(issue(&[], format).is_err());
+    }
     assert!(run(&inputs).is_err());
     assert!(run(&[]).is_err());
 }

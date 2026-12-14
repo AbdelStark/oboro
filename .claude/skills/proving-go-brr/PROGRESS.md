@@ -4012,3 +4012,61 @@ reports still leaves 16.44 GPU-s per reply. To reach 14.725
 with the same generation clock, some work before the last
 report must also finish sooner.
 No change to the session score.
+
+### 2026-12-14 · Price indexed claims from fresh GPU products
+
+The first parallel trial of job 2207 at a891dab spent 2.487 s
+packing and 4.638 s opening eight public tiles. The complete
+opening took 2.168 s. The archived replay excludes the cost
+of producing either set of claims. Job 2145 measured 1.154 s
+to contract and return raw products and 1.412 s to contract
+and pack complete claims on the H100. Adding those costs gives
+8.279 s indexed against 3.580 s complete. With other costs
+fixed, deleting indexed packing alone buys at most 1.43× and
+deleting the whole indexed opening buys at most 2.27×.
+These are conditional comparisons across experiments under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Run both issuers from the same registered source and public
+activation words in the same process. Compute the contractions
+twice. Use the actual complete device codec for one arm. Return
+and keep the exact row products in the other, charging any
+copy needed for the indexed opening. Check every signed term
+against the pinned complete frames, including omitted digits.
+Audit the raw data outside both timers. Require identical
+frames and BF16 words, fresh openings and both independent
+receivers. Reverse both panel and opening order in A B B A
+trials at eight cohorts per call on one H100.
+
+Predict at least 40% fewer total bytes and 20% lower indexed
+verification time. Expect indexed issuance plus opening to take
+at least twice the time of the complete pair of operations.
+Use the result to decide whether to promote the format or
+remove more work. This comparison excludes generation,
+registration, source reconstruction and publication from the
+paired times. It cannot change the five-reply score.
+
+#### Eight pairs of fresh public projections
+
+| [Job 2210](../../../docs/measurements/obpc-indexed-live-h100-2210.json), ece88d7 | Complete | Indexed |
+| --- | ---: | ---: |
+| Issue claims | 1.492 s | 3.821 s |
+| Open weights | 1.999 s | 4.796 s |
+| Issue and open | 3.492 s | 8.618 s |
+| Verify | 3.314 s | 2.014 s |
+| Total decimal MB | 494.428 | 274.070 |
+
+All three predictions held. Indexed receipts used 44.57%
+fewer bytes and took 39.23% less time to verify, but the
+issuer took 2.47× as long. Both orders favored complete
+diagonals. Both architectures verified 32 pairs and rejected
+512 mutations each. See the [reproduction and limits](../../../docs/measurements/obpc-indexed-diagonals.md).
+
+The 8.279 s forecast above sums rounded inputs. Job 2207
+excluded fresh contractions on both paths and already timed
+indexed packing. The live comparison also charges the copy to
+the position vectors when they are needed.
+
+Keep complete diagonals for the five replies. Revisit device
+packing first, then the duplicate host pass over rows. The
+session metric remains unchanged.
