@@ -226,6 +226,8 @@ class ResidentQuadTests(unittest.TestCase):
             words(fields if op == 4 else sc.flatten_exts(fields)), len(fields), out, count,
         )
         self.assertEqual(rc == 0, not fail, (op, j))
+        if fail:
+            return rc
         return sc.unflatten_exts(list(out))
 
     def test_concurrent_reductions_remain_canonical(self):
@@ -419,24 +421,21 @@ class ResidentQuadTests(unittest.TestCase):
             image.extend(products[-1])
             if i == 2:
                 self.assertEqual(len(image), 1 << 19)
-        self.lib.mock_reset_stats()
-        self.lib.refuse_next_batch()
-        self.step(4, fields=meta, layout=list(map(len, products)), columns=products, fail=True)
-        self.assertEqual(self.lib.upload_count(), 0)
-        self.assertEqual(self.lib.mock_get_launch_calls(), 0)
-        self.step(6)
-        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
-        for failure in (1, -1):
+        allocation, launch = 4, 5  # driver.c status codes
+        for failure, attempts, transferred in ((None, 0, 0), (0, 1, 0), (1, 2, 2 << 20), (-1, 2, 4 * len(image))):
             self.lib.mock_reset_stats()
-            # Stop at launch to inspect the alternate slab before any folding.
-            self.lib.mock_set_failures(failure, 0, -1, -1, -1, 0)
-            self.step(4, fields=meta, layout=list(map(len, products)), columns=products, fail=True)
-            self.assertEqual(self.lib.upload_count(), 2)
+            if failure is None:
+                self.lib.refuse_next_batch()
+            else:
+                # Stop at launch to inspect the alternate slab before any folding.
+                self.lib.mock_set_failures(failure, 0, -1, -1, -1, 0)
+            rc = self.step(4, fields=meta, layout=list(map(len, products)), columns=products, fail=True)
+            self.assertEqual(rc, allocation if failure is None else launch)
+            self.assertEqual(self.lib.upload_count(), attempts)
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), transferred)
             self.assertEqual(self.lib.mock_get_launch_calls(), int(failure == -1))
             if failure == -1:
                 self.assertEqual(self.lib.uploaded_image()[:len(image)], image)
-            else:
-                self.assertEqual(self.lib.mock_get_h2d_bytes(), 2 << 20)
             self.step(6)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
