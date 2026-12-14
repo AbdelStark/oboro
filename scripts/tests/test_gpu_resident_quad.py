@@ -211,7 +211,7 @@ class ResidentQuadTests(unittest.TestCase):
         arrays = [words(col) for col in columns]
         ptrs = (ct.POINTER(ct.c_uint32) * len(columns))(*arrays)
         rc = self.lib.step(
-            self.shape, op, j, words(layout), len(layout) // 2, ptrs, len(columns),
+            self.shape, op, j, words(layout), len(layout) if op == 4 else len(layout) // 2, ptrs, len(columns),
             words(fields if op == 4 else sc.flatten_exts(fields)), len(fields), out, count,
         )
         self.assertEqual(rc == 0, not fail, (op, j))
@@ -327,18 +327,49 @@ class ResidentQuadTests(unittest.TestCase):
             bad[k] = v
             self.step(4, fields=bad, fail=True)
         self.step(4, fields=data[:-1], fail=True)
+        # Keep the original device offsets while removing signed products
+        # from the host image. The final block ends exactly at the boundary.
+        metadata, products = data[:directory + 3 * count], []
+        for i in range(count):
+            at = directory + 3 * i
+            start, d, groups = data[at:at + 3]
+            end = start + 16 * groups + rows
+            metadata.extend(data[start:end])
+            products.append(data[end:end + rows * d])
+        lengths = list(map(len, products))
+        self.assertEqual(len(metadata) + sum(lengths), len(data))
+        bad_offset = metadata.copy()
+        bad_offset[directory + 3 * (count - 1)] -= 1
+        for fields, sizes, blocks in (
+            (metadata[:-1], lengths, products), (metadata + [0], lengths, products),
+            (bad_offset, lengths, products), (metadata, lengths[:-1], products),
+            (metadata, lengths[:-1], products[:-1]),
+            (metadata, lengths[:-2] + [lengths[-2] + 1, lengths[-1] - 1], products),
+        ):
+            self.step(4, fields=fields, layout=sizes, columns=blocks, fail=True)
         self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
-        self.step(4, fields=data)
-        previous = []
-        for j in range(dims):
-            self.assertEqual(self.step(1, j, previous, 2), [message(state, t) for t in (0, 2)])
-            previous = [sc.rand_ext(rng)]
-            state = gkr.fold(state, previous[0])
-        self.assertEqual(self.step(2, dims, previous, 1), [state[0][1]])
-        self.step(6)
-        self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(data) + 64 * dims)
-        self.assertEqual(self.lib.download_bytes(), 64 * (2 * dims + 1))
-        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+        for failure in (0, 1, 2 * count - 2, 2 * count - 1):
+            self.lib.mock_reset_stats()
+            self.lib.mock_set_failures(failure, -1, -1, -1, -1, 0)
+            self.step(4, fields=metadata, layout=lengths, columns=products, fail=True)
+            self.assertEqual(self.lib.mock_get_launch_calls(), 0)
+            self.step(6)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+        challenges = [sc.rand_ext(rng) for _ in range(dims)]
+        expected = []
+        for r in challenges:
+            expected.append([message(state, t) for t in (0, 2)])
+            state = gkr.fold(state, r)
+        for fields, sizes, blocks in [(data, [], []), (metadata, lengths, products)]:
+            self.lib.mock_reset_stats()
+            self.step(4, fields=fields, layout=sizes, columns=blocks)
+            for j, pair in enumerate(expected):
+                self.assertEqual(self.step(1, j, challenges[max(0, j - 1):j], 2), pair)
+            self.assertEqual(self.step(2, dims, challenges[-1:], 1), [state[0][1]])
+            self.step(6)
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(data) + 64 * dims)
+            self.assertEqual(self.lib.download_bytes(), 64 * (2 * dims + 1))
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
         if prefix:
             self.step(4, fields=data)

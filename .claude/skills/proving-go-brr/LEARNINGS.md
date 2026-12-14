@@ -1209,3 +1209,25 @@ fell 9–12.1 s after sampling began. The largest sample was
 The 37.56% drop in job 2247 concerns the largest individual
 quadratic reservation. It cannot establish the peak across
 processes or the number of issuers that will fit.
+
+### 2026-12-14 · Count calls as well as bytes during upload
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used two ways to upload 1,677,651,924 bytes.
+The code calls the driver once in A and 10,230 times in B. The probe
+uses two product arrays repeatedly across 5,115 positions.
+A full session reads distinct products at those positions.
+The 39.31% improvement at this shape belongs to the whole
+clock through release. It cannot be extrapolated to all tile
+sizes or attributed entirely to transfer bandwidth.
+
+### 2026-12-14 · A faster synthetic upload can slow a session
+
+Direct upload won on the two repeated product buffers in
+job 2272 and lost on fresh five-reply sessions in job 2279.
+CUDA expansion uses two transfers per position. Applying it
+to all 336 tiles of 5,115 positions gives 3,437,280 calls before
+challenges. This is a count from the upload loop under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The coordinator spent less CPU time in the quadratic phase
+while the whole prove consumed more CPU time. The coordinator
+counters omit helper threads.

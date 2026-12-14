@@ -4511,3 +4511,80 @@ Keep the prefix for its smaller arena footprint. At four
 lanes the median lane interval still exceeded 320 s.
 Measure issuer concurrency next. This public experiment
 earns no security or speed milestone.
+
+### 2026-12-14 · Upload indexed products from the borrowed rows
+
+Job 2247 reduced the device reservation by 37.56%. The
+full-size probe still spent a median 800.94 ms through
+launch return and 60.14 ms after it. These clocks overlap
+device work. The host builds a 1,677,651,924 B vector.
+Of this, 1,508,474,880 B are signed product words already
+present in caller-owned slices. Eliminate that copy. Keep
+the directory, ranks and multipliers in one 169,177,044 B
+vector and stream the signed words directly to their old
+device addresses. Preserve the contiguous input for direct
+callers. Charge each additional host-to-device call.
+
+At 6.441 s for the indexed pair in job 2222, deleting all
+quadratic work (0.797 s), binding and row folds (1.331 s)
+or contraction and return (1.227 s) could buy at most 1.14×,
+1.26× or 1.24× respectively, with other costs fixed. These
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The upload change targets peak host memory as well as time.
+It leaves the row-fold logic and claim encoder alone.
+
+Predict at least 85% less host packing space on the width-nine
+probe, counting the pointer and length directories, and at
+least 25% lower median time through terminal release. Require
+the same arena delta, all 26 messages and the terminal field.
+Test lengths, offsets, failed uploads and cleanup before
+using the device. Follow with full receipts, fixed claims,
+fresh salts and the independent CPU verifier. This is a
+storage change. The statement and challenges stay fixed.
+
+### 2026-12-14 · Upload from the original indexed product slices
+
+| Build | Host packing bytes | Peak RSS (MiB) | Build (ms) | Through release (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A · 0257e98 | 1,677,651,924 | 1715.1 | 811.5105 | 872.0675 |
+| B · 5abdc6e | 169,320,264 | 276.6 | 463.8820 | 529.2365 |
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used the same H100 probe as job 2247.
+All eight trials matched the CPU oracle at both points in each
+of 26 rounds and at the terminal. Both builds used 8,045,199,552 B
+in the device arena.
+Host packing bytes fell 89.91%, beating the 85%
+target. That count excludes the original products, allocator
+overhead and fixed-size objects. It uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The median clock through release fell 39.31%, beating
+the 25% prediction. Even the slowest B trial (532.762 ms)
+beat the fastest A (862.057 ms). Peak RSS fell 83.87%.
+The median interval after the build clock rose 8.01%.
+Keep the upload and test it on full registered receipts.
+
+Peak RSS covers the Linux process. The build clock ends
+at launch return and sampling. Only the longer clock includes
+terminal download and confirmed release. The probe alone
+establishes no benefit for a verified inference.
+
+### 2026-12-14 · Borrowed products on the full workload
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | CPU-s per reply |
+| --- | --- | ---: | ---: | ---: |
+| B · packed products | 0257e98 | 70.066 | 311.885 | 468.64 |
+| C · borrowed products | 5abdc6e | 71.724 | 312.190 | 488.33 |
+
+C was 2.37% slower at four lanes. Both orders agree.
+The reduction in temporary storage from job 2272 still
+matters for larger tiles, but direct upload is a time
+tradeoff. The median sum of quadratic proof times across
+workers rose 28.27 s. That increase exceeded the 8.29 s
+change on the shared prove clock because workers overlap.
+
+Keep the memory reduction for the experimental indexed
+issuer. The default complete issuer stays unchanged.
+The next transfer test should cap staging space and send
+multiple positions per call. Check the same claim bytes
+and both verification passes again.

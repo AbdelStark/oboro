@@ -279,9 +279,29 @@ impl Driver {
         out: &mut [[u32; 16]],
     ) -> Result<(), DeviceError> {
         let mut ptrs = Vec::new();
-        let (input, count) = match input {
-            QuadInput::Fields(v) if op != QuadOp::Expand => (v.as_ptr().cast(), v.len()),
-            QuadInput::Indexed(v) if op == QuadOp::Expand => (v.as_ptr(), v.len()),
+        let mut lengths = Vec::new();
+        let (input, count, layout_ptr, layout_count) = match input {
+            QuadInput::Fields(v) if op != QuadOp::Expand => (
+                v.as_ptr().cast(),
+                v.len(),
+                layout.as_ptr().cast(),
+                layout.len(),
+            ),
+            QuadInput::Indexed(v, products)
+                if op == QuadOp::Expand && columns.is_empty() && layout.is_empty() =>
+            {
+                // QUAD_EXPAND pairs each raw pointer with its actual i32 count.
+                lengths
+                    .try_reserve_exact(products.len())
+                    .map_err(|_| DeviceError::Allocation)?;
+                ptrs.try_reserve_exact(products.len())
+                    .map_err(|_| DeviceError::Allocation)?;
+                for p in products {
+                    lengths.push(u32::try_from(p.len()).map_err(|_| DeviceError::Shape)?);
+                    ptrs.push(p.as_ptr().cast::<u32>());
+                }
+                (v.as_ptr(), v.len(), lengths.as_ptr(), lengths.len())
+            }
             _ => return Err(DeviceError::Shape),
         };
         let reserve = if matches!(op, QuadOp::Build | QuadOp::Expand) {
@@ -298,8 +318,10 @@ impl Driver {
             None
         };
         self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
-            // SAFETY: the C shim checks all lengths, the padded rows per
-            // column were checked above, and all host borrows end in-call.
+            // SAFETY: dense columns have the padded length checked above.
+            // For indexed input C checks the complete directory and every
+            // product length before copying. The pointer and length arrays
+            // and all source slices stay live for the synchronous uploads.
             // resident_step holds the context lock and matching slab ticket.
             unsafe {
                 oboro_hopper_quad(
@@ -309,8 +331,8 @@ impl Driver {
                     shape.as_ptr(),
                     op as u32,
                     round,
-                    layout.as_ptr().cast(),
-                    layout.len(),
+                    layout_ptr,
+                    layout_count,
                     ptrs.as_ptr(),
                     ptrs.len(),
                     input,
