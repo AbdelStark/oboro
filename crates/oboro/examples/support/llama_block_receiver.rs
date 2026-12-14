@@ -409,7 +409,8 @@ pub(super) fn reply_group(args: &[String]) -> Result<()> {
 /// `openings`, or with PARTS its request and archive indices. Several replies
 /// issued together take one pin each, comma-separated in session order, and
 /// keep each reply's request and indices in `RUN/BB`.
-pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
+/// Only reply-indexed-parts takes an additional trusted catalog and pin.
+pub(super) fn reply(args: &[String], command: &str) -> Result<()> {
     use oboro::public_bf16_model::{ReplyRequest, MAX_REPLY_REQUEST_BYTES};
     let [directory, registry_pin, request_pins, extra @ ..] = args else {
         return Err("expected RUN REGISTRY_PIN REQUEST_PIN[,REQUEST_PIN...] [PARTS]".into());
@@ -418,10 +419,24 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
     // Joining the working directory preserves symlinks for the existing file checks.
     let directory = std::path::absolute(directory)?;
     let run = directory.as_path();
-    let pins: Vec<_> = request_pins.split(',').collect();
-    let (meta, parts) = match (indexed, extra) {
-        (false, []) if pins.len() == 1 => (run.join("00/public"), None),
-        (true, [proof]) => (run.to_owned(), Some(std::path::absolute(proof)?)),
+    let max = oboro::public_bf16_projection::MAX_SESSION_REPLIES;
+    let pins: Vec<_> = request_pins.split(',').take(max + 1).collect();
+    if pins.len() > max {
+        return Err("unsupported session reply count".into());
+    }
+    let (meta, parts, catalog) = match (command, extra) {
+        ("reply", []) if pins.len() == 1 => (run.join("00/public"), None, None),
+        ("reply-parts", [proof]) => (run.to_owned(), Some(std::path::absolute(proof)?), None),
+        ("reply-indexed-parts", [proof, path, pin]) => {
+            let limits = WireLimits::default();
+            let cap = limits.max_obm_bytes.min(limits.max_obp_bytes).min(32 << 20);
+            let bytes = read_bounded(&std::path::absolute(path)?, cap)?;
+            (
+                run.to_owned(),
+                Some(std::path::absolute(proof)?),
+                Some((sha512_pin::parse_digest(pin)?, bytes)),
+            )
+        }
         _ => return Err("wrong arguments for reply transport".into()),
     };
     let registry_bytes = read_bounded(&meta.join("registry.bin"), MAX_REGISTRY_BYTES)?;
@@ -440,7 +455,7 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
     }
     let registry = ModelRegistry::decode(&registry_bytes, sha512_pin::parse_digest(registry_pin)?)?;
     let result = if let Some(proof) = parts {
-        super::reply_parts::verify(run, &proof, &registry, &requests)?
+        super::reply_parts::verify(run, &proof, &registry, &requests, catalog.as_ref())?
     } else {
         verify_directories(
             run,
@@ -480,6 +495,13 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
         r#""reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{}"#,
         result.tiles, result.opening_bytes, result.claims_bytes,
     );
+    let totals = match catalog {
+        Some((pin, _)) => format!(
+            r#"{totals},"catalog_sha512":"{}","claims_format":"OBIC-v1""#,
+            hex(&pin)
+        ),
+        None => totals,
+    };
     let bits = result.interactive_bits;
     if let [reply] = &replies[..] {
         println!(

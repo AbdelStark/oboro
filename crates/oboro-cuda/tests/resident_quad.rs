@@ -215,13 +215,19 @@ fn dense_pair_matches_both_messages_and_releases_at_terminal() {
 #[test]
 #[ignore = "requires an authenticated CUDA image and a device"]
 fn indexed_pair_matches_ragged_signed_dense_oracle() {
-    use oboro_cuda::IndexedQuadPosition;
-
     let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    // Include a rounded prefix, a full table, and the five-reply length.
+    for (count, stored) in [(51, 4096), (65, 4224), (128, 8192), (5115, 327424)] {
+        check_indexed(&backend, count, stored);
+    }
+}
+
+fn check_indexed(backend: &CudaKernelBackend, count: usize, stored: u64) {
+    use oboro_cuda::IndexedQuadPosition;
     let arena = backend.hbm_arena();
     let initial = arena.usage();
-    let (rows, stride, count) = (39, 64, 51);
-    let n = 4096;
+    let (rows, stride) = (39, 64);
+    let n = stride * count.next_power_of_two();
     let alpha: Vec<_> = (0..stride).map(scalar).collect();
     let powers: Vec<_> = (101..116).map(scalar).collect();
     let scales: Vec<_> = (200..204).map(scalar).collect();
@@ -233,7 +239,7 @@ fn indexed_pair_matches_ragged_signed_dense_oracle() {
                     1 => i32::MAX,
                     2 => -1,
                     3 => 0,
-                    _ => 101 + k + p * 31,
+                    _ => i32::try_from(101 + k + p * 31).unwrap(),
                 })
                 .collect()
         })
@@ -269,8 +275,12 @@ fn indexed_pair_matches_ragged_signed_dense_oracle() {
     assert!(matches!(open(), Err(CudaError::HbmBudgetExceeded { .. })));
     drop(held);
     let mut gpu = open().unwrap().expect("compact upload");
+    assert_eq!(
+        arena.usage().live_bytes - initial.live_bytes,
+        192 * (1 + stored)
+    );
     let mut previous = None;
-    for j in 0..12 {
+    for j in 0..n.ilog2() as usize {
         assert_eq!(
             gpu.round(previous).unwrap(),
             [F::quad_round_interleaved_sum(&left, &right)]

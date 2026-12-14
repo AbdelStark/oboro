@@ -7,6 +7,7 @@ mod grouped;
 mod indexed;
 #[cfg(feature = "proving")]
 pub use grouped::RetainedDiagonals;
+pub(crate) use indexed::IndexedReader;
 
 const OPENING: [u8; 4] = *b"OBXO";
 const EXT_BYTES: usize = 64;
@@ -18,6 +19,34 @@ pub struct Cohort<'a> {
     pub context: PublicProjectionContext,
     pub activations: &'a [Vec<u16>],
     pub frame: &'a [u8],
+}
+
+impl<'a> Cohort<'a> {
+    /// Preserve the authenticated group counts, including shorter replies.
+    pub fn split_replies(
+        cohorts: &'a [Self],
+        groups: &[usize],
+    ) -> Result<Vec<&'a [Self]>, OboroError> {
+        if !(1..=MAX_SESSION_REPLIES).contains(&groups.len()) {
+            return Err(invalid("wrong indexed reply count"));
+        }
+        let mut remaining = cohorts;
+        let mut replies = Vec::with_capacity(groups.len());
+        for &n in groups {
+            if !(1..=MAX_REPLY_COHORTS).contains(&n) {
+                return Err(invalid("wrong indexed group count"));
+            }
+            let (reply, rest) = remaining
+                .split_at_checked(n)
+                .ok_or_else(|| invalid("missing indexed reply groups"))?;
+            replies.push(reply);
+            remaining = rest;
+        }
+        if !remaining.is_empty() {
+            return Err(invalid("extra indexed reply groups"));
+        }
+        Ok(replies)
+    }
 }
 
 /// BF16 outputs in reply, cohort, position, row order.

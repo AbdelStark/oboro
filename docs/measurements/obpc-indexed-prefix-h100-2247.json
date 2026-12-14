@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_indexed_prefix_probe",
+  "date_utc": "2026-12-14",
+  "evidence_class": "MeasuredHardware",
+  "job_id": 2247,
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 180,
+  "node": "h100-sxm-1",
+  "bound_gpus": 1,
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "allocated_cpus": 16,
+  "affinity": [
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174
+  ],
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "cargo": "1.95.0",
+  "plan_commit": "7971603ecaeb6769eae528f5f67d4247adced0a2",
+  "probe_commit": "923b4f43b5e509ce8a437240167edb6131769928",
+  "probe_file": "scripts/brr/check-indexed-prefix.rs",
+  "probe_sha256": "80f02abdd7c24a6ea2650adef01628d33174b206287ef6e70b9e840809d05e3b",
+  "slurm_wrapper_sha256": "da194eb12384d345ad165374fc6daa0c69a3aea6f6dae81f01f860b4525dc95a",
+  "build": {
+    "cuda_arch": "sm_90a",
+    "features": "oboro-cuda/cuda",
+    "profile": "release",
+    "locked": true,
+    "offline": true,
+    "rustflags": "-C target-cpu=x86-64-v4 -C overflow-checks=no",
+    "probe_flags": "--edition 2021 -O -C target-cpu=x86-64-v4 -C overflow-checks=yes -D warnings"
+  },
+  "builds": [
+    {
+      "label": "A",
+      "commit": "009bbdc56ee79884b57feeda76bd64bde9b543c9",
+      "executable_sha256": "b3cd92364eac820e7fadb776c375427ce13e9d559d212ac5409cbc43b3a06bad",
+      "negative_controls": 221,
+      "verifier_only_controls": 119,
+      "resident_quad": 4,
+      "device_parity": 1,
+      "device_indexed": 2
+    },
+    {
+      "label": "B",
+      "commit": "923b4f43b5e509ce8a437240167edb6131769928",
+      "executable_sha256": "ccf9203fb4f06192a5719793fcb322995869bab2a2f53881eb6c2fd6a24807d1",
+      "negative_controls": 222,
+      "verifier_only_controls": 119,
+      "resident_quad": 4,
+      "device_parity": 1,
+      "device_indexed": 2
+    }
+  ],
+  "scope": "Synthetic public arithmetic on a session-sized domain with one rank schedule and factored products. No checkpoint, receipt, throughput, privacy or security milestone follows.",
+  "method": [
+    "Link the same probe from B against each revision. Construct identical signed inputs, three mask IDs and width-nine polynomials for 8,192 rows and 5,115 positions. Use the same row mask sequence and alternate the sign of the products by position modulo three. Pad to 8,192 positions.",
+    "Compute a CPU reference by factoring each table into its row and position vectors. The first 13 rounds scale by the position dot product. The final 13 scale by the product of the two bound row values. Compare both fields in every pair, then the nonzero right terminal. Hash the resulting 3,392 little-endian bytes.",
+    "Run A B B A A B B A in separate processes. Record the change in live arena bytes between the initial sample and the return of indexed_quad_session. Check that live, reserved and unconfirmed byte counts return to their initial values after terminals. These are arena deltas, not total GPU usage.",
+    "build_us runs from before host packing through upload, launch return and arena sampling. No expansion completion barrier separates build_us from the remaining work. total_us ends after the terminal download and confirmed release. It includes pair checks and serialization. Exclude input and reference preparation, terminal comparison, final serialization and SHA-512.",
+    "Subtract the two integer microsecond clocks within each trial for rounds_and_release_us. It can include work from the initial launch. Take medians by variant. A positive reduction means B used less."
+  ],
+  "expected": {
+    "rounds": 26,
+    "terminal_fields": 1,
+    "response_bytes": 3392,
+    "response_sha512": "b963940fdcc060a80e2f9b53f3461daf508cd041e778b0be0855f8a13605c99965ffa920a9a2003d8d7a854223053922578139e0e73262b15b3cd4161f153a9b",
+    "arena_bytes": {
+      "A": 12884902080,
+      "B": 8045199552
+    }
+  },
+  "additional_cpu_reference": {
+    "evidence_class": "cpu_host_surrogate",
+    "cpu": "Apple M4 Max",
+    "dense_toy_shapes": 36,
+    "row_bits": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "position_bits": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "same_full_response_digest": true
+  },
+  "hypothesis": {
+    "minimum_arena_reduction_percent": 30,
+    "matching_messages": true
+  },
+  "trials": [
+    {
+      "trial": 0,
+      "label": "A",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 12884902080,
+      "build_us": 806368,
+      "total_us": 895907,
+      "rounds_and_release_us": 89539
+    },
+    {
+      "trial": 1,
+      "label": "B",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 804481,
+      "total_us": 864631,
+      "rounds_and_release_us": 60150
+    },
+    {
+      "trial": 2,
+      "label": "B",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 797393,
+      "total_us": 857282,
+      "rounds_and_release_us": 59889
+    },
+    {
+      "trial": 3,
+      "label": "A",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 12884902080,
+      "build_us": 789891,
+      "total_us": 878982,
+      "rounds_and_release_us": 89091
+    },
+    {
+      "trial": 4,
+      "label": "A",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 12884902080,
+      "build_us": 784626,
+      "total_us": 874212,
+      "rounds_and_release_us": 89586
+    },
+    {
+      "trial": 5,
+      "label": "B",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 796788,
+      "total_us": 857327,
+      "rounds_and_release_us": 60539
+    },
+    {
+      "trial": 6,
+      "label": "B",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 817445,
+      "total_us": 877579,
+      "rounds_and_release_us": 60134
+    },
+    {
+      "trial": 7,
+      "label": "A",
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 12884902080,
+      "build_us": 780129,
+      "total_us": 869517,
+      "rounds_and_release_us": 89388
+    }
+  ],
+  "medians": {
+    "live": {
+      "before": 12884902080.0,
+      "after": 8045199552.0,
+      "reduction_percent": 37.56103
+    },
+    "build_us": {
+      "before": 787258.5,
+      "after": 800937.0,
+      "reduction_percent": -1.73749
+    },
+    "rounds_and_release_us": {
+      "before": 89463.5,
+      "after": 60142.0,
+      "reduction_percent": 32.77482
+    },
+    "total_us": {
+      "before": 876597.0,
+      "after": 860979.0,
+      "reduction_percent": 1.78166
+    }
+  }
+}
