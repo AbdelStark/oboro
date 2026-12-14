@@ -1292,3 +1292,14 @@ The 32-position build packed these frames in 887 ms and
 the 128-position build took 1,006 ms. No transfer or
 kernel counter isolates the cause.
 See [Job 2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json) for the paired observations.
+
+### 2026-12-14 · Check the user quota before an eight-run job
+
+Job 2317 failed with EDQUOT while copying the first changed-model
+shard, after its first honest replay. The mount had hundreds of
+terabytes free. The user's Ceph scratch quota had about 1 GB.
+Check the quota on the user directory. Include 11,274,289,152
+bytes per registration for the retained salt files, in addition
+to archives, the mutation copy and build outputs. Retire only
+one-use files from completed disposable runs. Keep the receiver
+reports and opening digests for cross-run checks.

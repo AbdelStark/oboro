@@ -4900,3 +4900,17 @@ These projections use
 Even perfect scheduling leaves a proof per tile and all
 51.14 GB of claims. Beating the complete issuer likely
 requires removing per-position work.
+
+### 2026-12-14 · Lane comparison interrupted before the first full gate
+
+| H100 job | First build | Completed sessions | Outcome |
+| --- | --- | ---: | --- |
+| [2317](../../../docs/measurements/llama31-8b-h100-indexed-2317.json) | 5abdc6e | 0 of 8 | Unverified, scratch quota exhausted |
+
+The first honest replay agreed with both references. The
+receiver rejected the changed output and registry. The next
+test stopped while copying the changed-model shard. Exclude
+this attempt from all comparisons. Job 2323 repeats the
+whole sequence on the same node with the same script and
+fresh salts. Keep the 336 opening hashes from job 2317 in
+the cross-run check.
