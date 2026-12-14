@@ -67,6 +67,25 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
     }
     assert!(pack(&[B], 0, &[i32::MIN], 1).is_err());
 
+    // Tied counts order masks by value, even when mask 2 appears first.
+    let mut expected = Vec::new();
+    assert!(packed::write(&mut expected, &[-1, 0], 1, MAX_FRAME));
+    for (mask, sum) in [(1u16, 0), (2, 8)] {
+        expected.extend(mask.to_le_bytes());
+        assert!(packed::write(&mut expected, &[sum], 1, MAX_FRAME));
+    }
+    assert_eq!(
+        pack(&[2, 8], 0, &[0, 8, 0, 0], 2).unwrap().unwrap(),
+        expected
+    );
+
+    // A partial Rice block with one escaped value in the last lane group.
+    let v: Vec<_> = (0..32).map(|i| i % 3 - 1).chain([5]).collect();
+    assert_eq!(
+        pack(&[5], 0, &v, 33).unwrap().unwrap(),
+        single_rank(33, 1, &v)
+    );
+
     // Nonzero terms in successive columns force nine different cuts.
     let mut matrix = [0; 9 * 15];
     for i in 0..9 {

@@ -1010,7 +1010,7 @@ def _prepare_gemv_for_host_exec(src_dir: Path, dst_dir: Path):
             assert count == 1, f"expected 1 mma.sync.aligned.m16n8k32 asm block in gemv.cu, found {count}"
             # Strip other header includes we do not exercise in gemv_exec.cu so host
             # compilation stays fast and warning-free with -Wall -Wextra -Werror.
-            txt = re.sub(r'#include\s+"(?:carry_collapse|dot|obpc|circle|ext16_pcs|sha512|source)\.cuh"\n', "", txt)
+            txt = re.sub(r'#include\s+"(?:carry_collapse|dot|obpc|obic|circle|ext16_pcs|sha512|source)\.cuh"\n', "", txt)
             (dst_dir / "gemv_exec.cu").write_text(txt, encoding="utf-8")
         else:
             (dst_dir / p.name).write_text(txt, encoding="utf-8")
