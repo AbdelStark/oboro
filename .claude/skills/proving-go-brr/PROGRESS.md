@@ -3748,6 +3748,25 @@ the rounds alone cannot close the gap on this host. Compare
 the same phases in the H100 allocation before choosing the
 next step. Full-session impact remains unverified.
 
+| 2026-12-14 · [Eight public tiles on the H100 host](../../../docs/measurements/obpc-indexed-masks-h100-2198.json) | 0856067 | d89bafc | Median time saved |
+| --- | ---: | ---: | ---: |
+| Indexed opening | 35.063 s | 28.006 s | 20.13% |
+| Indexed CPU verification | 6.343 s | 3.855 s | 39.22% |
+| Complete opening | 2.108 s | 2.035 s | 3.48% |
+| Complete CPU verification | 3.308 s | 3.312 s | −0.13% |
+
+Job 2198 met both predictions in both adjacent comparisons.
+The independent Mac verifier accepted all 32 fresh pairs. It
+rejected all 512 mutations and 16 proof swaps across registrations
+with identical indexed frames. Every frame and output digest
+matched the CPU replay.
+
+The uninstrumented part of opening fell from 14.614 to 7.318 s.
+Quadratic rounds now take 12.821 s of 28.006 s. Move those rounds
+to device memory next. The gap to 2.035 s also requires cheaper
+table construction and row folding. Keep the complete session
+path and CO-9 result unchanged.
+
 ### 2026-12-14 · Run RFC 0023 quadratic rounds in device memory
 
 In job 2198, trials 1B and 2B averaged 28.006 s to open the
