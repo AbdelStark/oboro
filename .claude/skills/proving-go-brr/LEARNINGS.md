@@ -1138,3 +1138,14 @@ BF16 word. A test comparing outputs alone misses it.
 Savings in receiver process CPU include the repeated
 rejection checks. The time of an honest verification is a
 separate clock. Neither figure estimates a full session.
+
+### 2026-12-14 · A shorter shutdown can coincide with longer issuance
+
+[Job 2220](../../../docs/measurements/llama31-8b-h100-obpc-2220.json)
+charged 10.997–30.595 s after the last lane report. Time spent
+waiting for reports ranged from 38.834 to 55.531 s. The full
+release varied by just 0.68 s. Keep the whole release clock and
+separate worker CPU counters when evaluating changes to either
+phase. The extra 1.49 CPU-s per reply for digit preparation is
+visible even where elapsed time is flat. The timings cannot
+attribute this difference to one instruction or to Ceph.
