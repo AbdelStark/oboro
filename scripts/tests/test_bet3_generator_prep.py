@@ -324,6 +324,16 @@ class WindowedControlsTests(unittest.TestCase):
         def frame(magic, data):
             return magic + (6 if magic == b"OBRS" else 3).to_bytes(4, "little") + len(data).to_bytes(8, "little") + data
 
+        payload = bytes(80 * 64) + b"pcs"
+        obio = b"OBIO\x01\0\0\0" + len(payload).to_bytes(8, "little") + payload
+        self.assertEqual(bench.indexed_offsets(obio), {
+            "coefficient": 16 + 14 * 64, "round": 16 + 29 * 64,
+            "terminal": 16 + 79 * 64, "recursive": len(obio) - 2,
+        })
+        for bad in [obio[:-1], obio + b"x", b"OBPO" + obio[4:]]:
+            with self.assertRaises(ValueError):
+                bench.indexed_offsets(bad)
+
         body = b"\x15\x02\x01\0" + blob(b"aaa") + blob(b"bb") + blob(b"cccc")
         pair = frame(b"OBRS", body) + frame(b"OBPO", b"ddddd")
         offsets = bench.paired_offsets(pair)

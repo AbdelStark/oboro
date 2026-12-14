@@ -47,10 +47,15 @@ src_slug=$(basename "$src")-$(printf '%s' "$src" | sha256sum | cut -c1-8)
 target="${target_root}/brr-target-${src_slug}-${cpu}-${OBORO_CUDA_ARCH}"
 verifier_target="${target_root}/brr-target-${src_slug}-${verifier_cpu}-verifier"
 
+features=cuda,simd-sha512
+for arg in "${@:6}"; do
+    if [[ "$arg" == --indexed ]]; then features+=,parallel-reply; fi
+done
+
 (cd "$src" && RUSTFLAGS="-C target-cpu=$cpu" OBORO_CUDA_ARCH="$OBORO_CUDA_ARCH" \
     CARGO_TARGET_DIR="$target" \
     cargo build -q --offline --locked --release -p oboro \
-    --features cuda,simd-sha512 --example prove_llama_singleton)
+    --features "$features" --example prove_llama_singleton)
 
 (cd "$src" && RUSTFLAGS="-C target-cpu=$verifier_cpu" \
     CARGO_TARGET_DIR="$verifier_target" \
@@ -68,15 +73,15 @@ nvcc -arch="$OBORO_NVCC_ARCH" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shar
 # Fail before timing if the wire controls or device/host parity checks fail.
 (cd "$src"
     export RUSTFLAGS="-C target-cpu=$cpu" CARGO_TARGET_DIR="$target" OBORO_CUDA_ARCH
-    cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 --test negative_controls
+    cargo test -q --offline --locked --release -p oboro --features "$features" --test negative_controls
     cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test resident_gkr --test resident_unified --test resident_quad --test resident_product -- --ignored --test-threads=1
     cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test device_parity -- \
         --ignored --exact cuda_device_kernel_parity
     if nvidia-smi --query-gpu=name --format=csv,noheader -i 0 | grep -q H100; then
-        cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 \
+        cargo test -q --offline --locked --release -p oboro --features "$features" \
             --lib --test contraction_backend -- --ignored --test-threads=1
     else
-        cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 \
+        cargo test -q --offline --locked --release -p oboro --features "$features" \
             --lib -- --ignored device_streamed_successor_matches_host
     fi
     cargo test -q --offline --locked --release -p oboro-prover --features cuda --lib -- \

@@ -45,7 +45,9 @@ def read(path):
 
 
 def setup(base, session, shards, *, run_command=measured, changed_k_control=False,
-          register_workers=4):
+          register_workers=4, indexed=False):
+    if indexed and changed_k_control:
+        raise ValueError("the indexed registrar requires the pinned checkpoint")
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
@@ -65,6 +67,17 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         pin = read(session / "seal.json")["registry_sha512"]
         run_command([issuer, "enroll-full-embedding", session / "enrolled",
                   reg / "public/registry.bin", pin, *shards], session / "enroll.json")
+    if indexed:
+        registry = session / "enrolled/public/registry.bin"
+        pin = read(session / "enroll.json")["registry_sha512"]
+        catalog = session / "norms.bin"
+        report = session / "norms.json"
+        run_command([issuer, "enroll-slice-norms", catalog, registry, pin, *shards], report)
+        norms = read(report)
+        if (norms["kind"] != "llama31_public_slice_catalog" or norms["registry_sha512"] != pin
+                or not 16 <= catalog.stat().st_size == norms["catalog_bytes"] <= 2 << 20
+                or hashlib.sha512(catalog.read_bytes()).hexdigest() != norms["catalog_sha512"]):
+            raise ValueError("indexed registration and independent norm catalog disagree")
     record(session / "commit-time.json", {"seconds": (time.monotonic_ns() - start) / 1e9})
 
 
@@ -114,9 +127,9 @@ def stage_parts(release, replies):
 
 class Lanes:
     """The issuer lanes of a session, started on its stage before its requests exist.
-    Each lane claims the first EARLY groups of every reply once the captures hold them,
-    below the generator's priority, then waits for its go file, which holds the request
-    pins, to claim the rest and open its tiles. An empty go file stops a lane."""
+    Complete diagonals can claim the first EARLY groups during generation.
+    Windowed and indexed workers start only after their request pins exist.
+    An empty go file stops a waiting lane."""
 
     def __init__(
         self,
@@ -130,7 +143,10 @@ class Lanes:
         early_first_groups=None,
         early_batch_groups=None,
         windowed=False,
+        indexed_pin=None,
     ):
+        if windowed and indexed_pin is not None:
+            raise ValueError("cannot combine windowed and indexed proofs")
         stage, reg = release / "staged", session / "enrolled/public/registry.bin"
         self.pin = read(session / "enroll.json")["registry_sha512"]
         if hashlib.sha512(reg.read_bytes()).hexdigest() != self.pin:
@@ -149,14 +165,20 @@ class Lanes:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
         if early_batch_groups is not None:
             extra_early["OBORO_EARLY_BATCH"] = str(early_batch_groups)
+        whole = windowed or indexed_pin is not None
         stage_name = "reply-windowed" if windowed else "reply"
+        catalog = []
+        if indexed_pin is not None:
+            stage_name = "reply-indexed"
+            catalog = [session / "norms.bin", indexed_pin]
+
         def start(first, end):
-            env = dict(os.environ, OBORO_EARLY_GROUPS="0" if windowed else str(EARLY),
-                       OBORO_TILE_WORKERS="1" if windowed else ("4" if first == 224 else "2"),
+            env = dict(os.environ, OBORO_EARLY_GROUPS="0" if whole else str(EARLY),
+                       OBORO_TILE_WORKERS="1" if whole else ("4" if first == 224 else "2"),
                        GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)
             return self.pool.submit(
                 run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
-                              ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
+                              ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *catalog, *shards],
                 release / f"tiles-{first:03}.json", env=env)
 
         # Only the legacy issuer has prefill work. Queueing a device context
@@ -167,7 +189,7 @@ class Lanes:
         self.pool = ThreadPoolExecutor(len(LANES) + 1)
         try:
             self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
-            if not windowed:
+            if not whole:
                 for i, lane in enumerate(LANES):
                     self.waiting_for_pins.add(i)
                     self.running[i] = start(*lane)
