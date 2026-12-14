@@ -99,8 +99,10 @@ setting or security claim changed.
 ## Public plane enrollment
 
 [Job 2217](obpc-indexed-plane-norms-h100-2217.json) saved
-**14.27%** on CPU enrollment. Both revisions read and
-hashed the full checkpoint on each pass. The four passes
+**14.27%** on CPU enrollment. Each pass checked the inventory
+across four shards and read and hashed all 225 registered
+projection tensors. The embedding and RMSNorm payloads fall
+outside this clock. The four passes
 took 99.934, 85.687, 85.717 and 100.012 s. All produced the
 same 17,603 bytes for the fresh registry of 336 roots and
 1,947 plane records. The fast path adds both digit magnitudes

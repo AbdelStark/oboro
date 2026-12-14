@@ -4155,7 +4155,7 @@ costs from fresh measurements.
 
 | [Job 2217](../../../docs/measurements/obpc-indexed-plane-norms-h100-2217.json), A B B A | c4e6553 | 6bcdcef | Saved |
 | --- | ---: | ---: | ---: |
-| CPU enrollment, checkpoint | 99.973 s | 85.702 s | 14.27% |
+| CPU enrollment, 225 projections | 99.973 s | 85.702 s | 14.27% |
 | OBIC packing, eight tiles | 1.165 s | 1.155 s | 0.86% |
 | Indexed issue and open | 7.226 s | 7.280 s | −0.75% |
 | Complete issue and open | 3.400 s | 3.461 s | −1.79% |
