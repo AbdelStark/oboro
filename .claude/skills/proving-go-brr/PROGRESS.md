@@ -3729,3 +3729,21 @@ path as a noise control. The indexed table construction and
 rounds still run on the host. This replay does not time the
 forward pass, contractions, or publication. Keep the public
 CO-9 session score unchanged.
+
+| 2026-12-14 · [Eight public tiles on M4 Max](../../../docs/measurements/obpc-indexed-masks-cpu.json) | 0856067 | d89bafc | Median time saved |
+| --- | ---: | ---: | ---: |
+| Indexed opening | 39.184 s | 29.863 s | 23.79% |
+| Indexed verification | 6.238 s | 3.833 s | 38.56% |
+
+Both CPU predictions held in both adjacent comparisons. The
+complete opening moved 2.47% in the opposite direction. All 64
+fresh openings verified. The 1,024 indexed frames matched the
+reference, and all 512 mutations failed. The revised issuer
+also rejected the changed checkpoint.
+
+The uninstrumented part of opening fell from 16.286 to 6.767 s.
+Quadratic rounds now take 15.104 s of 29.863 s. The complete
+opening still takes only 4.761 s on this pairing. Offloading
+the rounds alone cannot close the gap on this host. Compare
+the same phases in the H100 allocation before choosing the
+next step. Full-session impact remains unverified.

@@ -1010,3 +1010,14 @@ factor. Use the complete opening clock when comparing a device
 descent to the [CPU replay](../../../docs/measurements/obpc-indexed-diagonals-cpu.json).
 The receiver does not allocate those tables, but it does evaluate
 the mask polynomial at a separate row and position point.
+
+## Rank order belongs to the position (d89bafc)
+
+The tile dictionary stores a schedule's width and mask. Every
+position can assign a different frequency rank to that same
+entry. Sum the equality weights using the local rank and use
+the dictionary only for the multiplier. Reversing the ranks in
+NC32.4 preserves all rounded words. The fixed-salt opening
+matches the earlier dense prover. On the [M4 Max replay](../../../docs/measurements/obpc-indexed-masks-cpu.json)
+the indexed receiver median fell 38.56%. The source and weight
+opening did not change.
