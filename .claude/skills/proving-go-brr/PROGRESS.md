@@ -4008,6 +4008,7 @@ staging through generation cost 7.352 GPU-s per reply, the rest
 of the lane work after preparation 8.869, shutdown 4.532
 and everything else 0.399. The 21.152 total includes work
 overlapping generation. Removing everything after the lane
-reports still leaves 16.44 GPU-s per reply. A smaller receipt
-has to help both live issuance and storage to reach 14.725.
+reports still leaves 16.44 GPU-s per reply. To reach 14.725
+with the same generation clock, some work before the last
+report must also finish sooner.
 No change to the session score.
