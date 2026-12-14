@@ -595,3 +595,45 @@ pub(crate) fn resident_failures() {
         );
     }
 }
+
+pub(crate) fn isolated_cut() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::OboroError;
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    // 1024 + 896 + 1 in every row except row 1, which subtracts 896.
+    let x = [vec![vec![0x4480, 0, 0x4460, 0x3f80, 0, 0, 0]]];
+    let full = [vec![1, 15, 1, 1, 1, 15, 1, 15, 1, 15]];
+    let frames = [tile.indexed_claims(&x[0], &full, &limits).unwrap()];
+    assert_eq!(&frames[0][16..20], &[1, 2, 2, 0]);
+    let c = cohorts(&f, &tile, &x, &frames);
+    let proof = tile
+        .prove_indexed_opening(
+            &[&c],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    let words = tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(words[0][0][0], [0x44f0, 0x4301, 0x44f0, 0x44f0, 0x44f0]);
+
+    // Give row 1 its neighbors' cut with every high digit correct.
+    // Its endpoints 127 and 129 disagree before any proof comparison.
+    let mut body = vec![0, 2, 0, 5];
+    let packed = [15, 1, 15, 15, 15]
+        .iter()
+        .rev()
+        .fold(0u32, |v, x| (v << 5) | (2 * x));
+    body.extend(packed.to_le_bytes());
+    let forged = [envelope(b"OBIC", &body)];
+    let bad = cohorts(&f, &tile, &x, &forged);
+    assert!(matches!(
+        tile.verify_indexed_opening(&[&bad], &proof, &limits),
+        Err(OboroError::NativeFp(NativeFpError::EnclosureMismatch))
+    ));
+}
