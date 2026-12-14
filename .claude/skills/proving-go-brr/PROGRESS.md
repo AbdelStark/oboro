@@ -4123,3 +4123,30 @@ Binding and folding now cost the most at 1.928 s. Check the
 plane norms used in both packing and folding next. Complete
 diagonals still win 3.432 s to 7.334 s. Keep the public
 session and its score unchanged.
+
+### 2026-12-14 · Recheck the public release after sharing the exponent table
+
+The last full profile, job 2142, charged 21.152 GPU-s per
+reply. Generation and startup took 7.352 s, remaining lane
+work 8.869 s, shutdown and durability 4.712 s and other
+preparation 0.218 s per reply. Removing one of the first
+three intervals would buy at most 1.53×, 1.72× or 1.29×
+with the others fixed. Those ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The normal-exponent change reaches complete-diagonal lane
+packing and activation folds. The independent slice hashes
+and the norm registrar do not run in this session. Job 2217
+measured a 1.79% increase on the eight complete tiles.
+Check whether the same change costs a full release before
+moving more work into those loops.
+
+Compare c4e6553 with 7ba86c3 in A B B A order. Keep the
+five prompts, one H100, ten lanes, eight background sync
+workers and the pinned OBPC v3 bytes. Predict less than 5%
+change in both median GPU-s per reply and the packing and
+activation CPU subtotal. Require fresh registrations, full
+independent verification and all controls on each run.
+Use the breakdown to choose the next structural change.
+This is a public regression check. The outstanding proof
+and privacy obligations still preclude a security milestone.
