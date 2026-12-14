@@ -38,6 +38,26 @@ impl Position<'_> {
     }
 }
 
+#[derive(Default)]
+struct Schedules {
+    ids: BTreeMap<DiagonalGroups, u16>,
+    entries: Vec<DiagonalGroups>,
+}
+
+impl Schedules {
+    fn intern(&mut self, s: DiagonalGroups) -> Result<u16, OboroError> {
+        if let Some(&id) = self.ids.get(&s) {
+            return Ok(id);
+        }
+        // Fewer than 2^16 pairs (width, nonzero mask) for widths 1..=15.
+        let id =
+            u16::try_from(self.entries.len()).map_err(|_| invalid("too many indexed schedules"))?;
+        self.entries.push(s);
+        self.ids.insert(s, id);
+        Ok(id)
+    }
+}
+
 struct Batch<'a> {
     transcript: Transcript512,
     alpha: Vec<F>,
@@ -56,18 +76,13 @@ struct Product {
 }
 
 impl RegisteredTile<'_> {
-    fn indexed_batch<'a>(
+    fn indexed_batch<'a, D: Default + Send>(
         &self,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
-        mut visit: impl FnMut(
-            usize,
-            F,
-            DiagonalGroups,
-            &[usize],
-            &[[u32; 16]],
-        ) -> Result<(), OboroError>,
-    ) -> Result<(Batch<'a>, TileOutputs), OboroError> {
+        visit: impl Fn(&mut D, usize, F, DiagonalGroups, &[usize], &[[u32; 16]]) -> Result<(), OboroError>
+            + Sync,
+    ) -> Result<(Batch<'a>, TileOutputs, Vec<D>), OboroError> {
         let a = self.anchor;
         let (mut transcript, mut bound) = self.absorb(Protocol::Indexed, replies, limits)?;
         let count = bound
@@ -93,68 +108,100 @@ impl RegisteredTile<'_> {
             *g = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"group-start")?;
         }
 
-        let mut dictionary = BTreeMap::new();
-        let mut schedules = Vec::new();
+        // Challenges are global. A cohort may contain several positions.
+        let mut start = 0;
+        let work: Vec<_> = bound
+            .into_iter()
+            .map(|b| {
+                let at = start;
+                start += b.positions.len();
+                (at, b)
+            })
+            .collect();
+        let parts = joint::ordered_chunks(&work, cohort_workers(work.len()), |chunk| {
+            let mut local = D::default();
+            let mut schedules = Schedules::default();
+            let mut middle = F::ZERO;
+            let mut positions = Vec::new();
+            let mut outputs = Vec::with_capacity(chunk.len());
+            let cap = cap(limits);
+            for (base, b) in chunk {
+                if sha512(b.cohort.frame) != b.digest {
+                    return Err(invalid("indexed claims changed after absorption"));
+                }
+                let mut r = open_frame(b.cohort.frame, CLAIMS, VERSION, cap)?;
+                let mut remaining = cap - HEADER_BYTES;
+                let mut words = Vec::with_capacity(b.positions.len());
+                for (i, (input, &lambda)) in
+                    b.cohort.activations.iter().zip(&b.positions).enumerate()
+                {
+                    let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, input)?;
+                    let mut ranks = vec![0; a.rows];
+                    let mut ids = Vec::new();
+                    let mut weighted = [F::ZERO; MAX_GROUPS];
+                    words.push(codec::read_position(
+                        &mut r,
+                        &mut remaining,
+                        &plan,
+                        a.rows,
+                        |s, members, sums| {
+                            // One nonempty group per rank and at most MAX_ROWS live rows.
+                            let rank = ids.len() as u16;
+                            ids.push(schedules.intern(s)?);
+                            let weights: Vec<_> = members
+                                .iter()
+                                .map(|&o| {
+                                    ranks[o] = rank;
+                                    limbs[o]
+                                })
+                                .collect();
+                            let width = s.mask().count_ones() as usize;
+                            let (values, _) = joint::fold_rows_with_max(&weights, sums, width);
+                            for (range, value) in s.ranges().zip(values) {
+                                weighted[range.start] += value;
+                            }
+                            visit(&mut local, base + i, lambda, s, members, &weights)
+                        },
+                    )?);
+                    middle += lambda * F::dot(&gamma, &weighted);
+                    positions.push(Position {
+                        lambda,
+                        input,
+                        grid: Bf16DigitGrid::from_words(input)?,
+                        ranks,
+                        ids,
+                    });
+                }
+                if r.remaining() != 0 {
+                    return Err(invalid("trailing indexed claims"));
+                }
+                outputs.push(words);
+            }
+
+            Ok((local, middle, schedules.entries, positions, outputs))
+        })?;
+
+        // Remap only the small directory of schedule IDs. Ranks stay local
+        // to each position and never expand into a schedule per output.
+        let mut schedules = Schedules::default();
         let mut positions = Vec::with_capacity(count);
         let mut middle = F::ZERO;
-        let mut outputs = Vec::with_capacity(bound.len());
-        let cap = cap(limits);
-        for b in bound {
-            if sha512(b.cohort.frame) != b.digest {
-                return Err(invalid("indexed claims changed after absorption"));
+        let mut outputs = Vec::with_capacity(work.len());
+        let mut partials = Vec::with_capacity(parts.len());
+        for (local, value, entries, mut chunk, words) in parts {
+            middle += value;
+            outputs.extend(words);
+            partials.push(local);
+            let remap = entries
+                .into_iter()
+                .map(|s| schedules.intern(s))
+                .collect::<Result<Vec<_>, _>>()?;
+            for p in &mut chunk {
+                for id in &mut p.ids {
+                    *id = remap[*id as usize];
+                }
             }
-            let mut r = open_frame(b.cohort.frame, CLAIMS, VERSION, cap)?;
-            let mut remaining = cap - HEADER_BYTES;
-            let mut words = Vec::with_capacity(b.positions.len());
-            for (input, lambda) in b.cohort.activations.iter().zip(b.positions) {
-                let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, input)?;
-                let mut ranks = vec![0; a.rows];
-                let mut ids = Vec::new();
-                let mut weighted = [F::ZERO; MAX_GROUPS];
-                words.push(codec::read_position(
-                    &mut r,
-                    &mut remaining,
-                    &plan,
-                    a.rows,
-                    |s, members, sums| {
-                        let id = *dictionary.entry(s).or_insert_with(|| {
-                            schedules.push(s);
-                            schedules.len() - 1
-                        });
-                        // There are fewer than 2^16 pairs (width, nonzero mask) for widths 1..=15.
-                        let id =
-                            u16::try_from(id).map_err(|_| invalid("too many indexed schedules"))?;
-                        // One nonempty group per rank and at most MAX_ROWS live rows.
-                        let rank = ids.len() as u16;
-                        ids.push(id);
-                        let weights: Vec<_> = members
-                            .iter()
-                            .map(|&o| {
-                                ranks[o] = rank;
-                                limbs[o]
-                            })
-                            .collect();
-                        let width = s.mask().count_ones() as usize;
-                        let (values, _) = joint::fold_rows_with_max(&weights, sums, width);
-                        for (range, value) in s.ranges().zip(values) {
-                            weighted[range.start] += value;
-                        }
-                        visit(positions.len(), lambda, s, members, &weights)
-                    },
-                )?);
-                middle += lambda * F::dot(&gamma, &weighted);
-                positions.push(Position {
-                    lambda,
-                    input,
-                    grid: Bf16DigitGrid::from_words(input)?,
-                    ranks,
-                    ids,
-                });
-            }
-            if r.remaining() != 0 {
-                return Err(invalid("trailing indexed claims"));
-            }
-            outputs.push(words);
+            positions.append(&mut chunk);
         }
         let mut outputs = outputs.into_iter();
         let words = replies
@@ -166,12 +213,13 @@ impl RegisteredTile<'_> {
                 transcript,
                 alpha,
                 gamma,
-                schedules,
+                schedules: schedules.entries,
                 positions,
                 middle,
                 rounds: rounds as usize,
             },
             words,
+            partials,
         ))
     }
 
@@ -191,7 +239,8 @@ impl RegisteredTile<'_> {
             max_obp_bytes: r.remaining().saturating_sub((COEFFICIENTS + 1) * EXT_BYTES),
             ..limits
         })?;
-        let (mut batch, outputs) = self.indexed_batch(replies, &limits, |_, _, _, _, _| Ok(()))?;
+        let (mut batch, outputs, _) =
+            self.indexed_batch(replies, &limits, |_: &mut (), _, _, _, _, _| Ok(()))?;
         let encoded = r.read_exact(batch.word_count() * EXT_BYTES)?;
         let body = r.remaining_bytes();
         let (wire, restored) = wire::compact_budgets(&limits, cap, opening, body);

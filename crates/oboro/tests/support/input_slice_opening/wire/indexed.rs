@@ -637,3 +637,88 @@ pub(crate) fn isolated_cut() {
         Err(OboroError::NativeFp(NativeFpError::EnclosureMismatch))
     ));
 }
+
+pub(crate) fn uneven_chunks() {
+    let limits = WireLimits::default();
+    let f = fixture(1);
+    let tile = tile(&f);
+    let weights = fixture_weights(1, 1);
+    let a = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let b = vec![0x4480, 0, 0, 0, 0, 0, 0];
+    let c = vec![0x4480, 0, 0x4460, 0x3f80, 0, 0, 0];
+    // Five cohorts split 2/2/1 at four workers, with global offsets 0/3/7.
+    let x = [
+        vec![b.clone()],
+        vec![a.clone(), c.clone()],
+        vec![c.clone(), a.clone(), b],
+        vec![c],
+        vec![a],
+    ];
+    let mut full = Vec::new();
+    let mut expected = Vec::new();
+    let mut frames = Vec::new();
+    for group in &x {
+        let start = full.len();
+        for row in group {
+            full.push(
+                Bf16ProjectionContractions::from_operands(&weights, row)
+                    .unwrap()
+                    .diagonals()
+                    .unwrap(),
+            );
+            expected.push(
+                weights
+                    .chunks_exact(K)
+                    .map(|w| bf16_dot(w, row).unwrap().bits)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        frames.push(tile.indexed_claims(group, &full[start..], &limits).unwrap());
+    }
+    frames[4] = mixed(1);
+    let mut work = cohorts(&f, &tile, &x[..4], &frames[..4]);
+    work.extend(cohorts(&f, &tile, &x[4..], &frames[4..]));
+    work[4].context.request_sha512 = sha512(&[3, 0]);
+    let prove = |items: &[Cohort<'_>], rows: &[Vec<i32>]| {
+        tile.prove_indexed_opening(
+            &[&items[..1], &items[1..]],
+            rows,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .map_err(Box::new)
+    };
+    let verify = |items: &[Cohort<'_>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&items[..1], &items[1..]], proof, &limits)
+            .map_err(Box::new)
+    };
+    let proof = prove(&work, &full).unwrap();
+    let got = verify(&work, &proof).unwrap();
+    assert_eq!(got.iter().map(Vec::len).collect::<Vec<_>>(), [1, 4]);
+    assert_eq!(
+        got.into_iter().flatten().flatten().collect::<Vec<_>>(),
+        expected
+    );
+    // Serial cec78b8 with the same deterministic test salts.
+    assert_eq!(
+        sha512(&proof),
+        [
+            222, 245, 229, 120, 133, 149, 134, 41, 167, 76, 149, 87, 135, 58, 65, 120, 236, 154,
+            53, 200, 86, 60, 44, 190, 102, 54, 42, 158, 109, 182, 59, 132, 230, 81, 16, 30, 175,
+            126, 83, 81, 227, 141, 171, 25, 1, 194, 33, 113, 0, 152, 144, 27, 113, 96, 62, 79, 238,
+            203, 37, 126, 138, 67, 52, 151
+        ]
+    );
+
+    // Exchange the last two products across chunks of the same grid width.
+    let mut wrong = full.clone();
+    wrong.swap(6, 7);
+    assert!(prove(&work, &wrong).is_err());
+    // Exchange the two ranks in the last cohort without changing any rounded word.
+    let forged = mixed(0);
+    work[4].frame = &forged;
+    assert!(prove(&work, &full).is_err());
+    assert!(verify(&work, &proof).is_err());
+}

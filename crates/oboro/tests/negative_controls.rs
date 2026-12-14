@@ -3009,3 +3009,9 @@ fn nc32_5_indexed_device_errors_and_forged_terminals_stop_issuance() {
 fn nc32_6_sharing_bounds_cannot_force_a_neighbors_rounding_cut() {
     input_slice_opening::indexed::isolated_cut();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_7_indexed_chunks_keep_global_product_offsets_and_local_ranks() {
+    input_slice_opening::indexed::uneven_chunks();
+}
