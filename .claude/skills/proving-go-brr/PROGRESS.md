@@ -4329,3 +4329,33 @@ Both clear 35%. Sharing schedules costs 20.87% and 18.79%
 over unrestricted indexing. Repeating the ranks accounts for
 only 3.98 and 3.03 MB of that gap. Any case for sharing
 must come from less work or a smaller live working set.
+
+### 2026-12-14 · Skip zero positions on the device
+
+Keep the independent OBIC choices. Sharing them would grow
+claims by 19–21% on the two CPU samples. Instead trim the
+dense zero suffix of both indexed quadratic tables and their
+alternate buffer. No new frame, challenge or claimed value.
+For a first fold with 5,115 positions and 8,192 rows, predict
+a 37.56% smaller reservation, from 12,884,902,080 bytes to
+8,045,199,552. Both totals include three control fields.
+
+The full product uses low row bits first. Keep a prefix
+aligned to 128 entries until the sixth binding. At that
+binding restore the omitted zero pairs before either side
+can straddle the original position boundary. Keep the full
+round count and all terminal checks. Fall back to the full
+reservation if the original packed input needs the space.
+
+Measure the actual reservation and messages against a dense
+oracle at odd and dyadic position counts. Check short and
+oversized regions before device allocation. Then compare
+identical 5,115-position products and include full registered
+openings. The first target is memory. Predict at least 30%
+less arena space at the largest session tile, unchanged
+claims and matching binding messages, without relying on a
+throughput gain. Job 2218 spent 0.799 s in quadratic rounds
+out of 6.613 s issuing and opening eight shorter traces.
+Even eliminating that cost would buy at most 1.14× there.
+This ceiling and the reservation predictions are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
