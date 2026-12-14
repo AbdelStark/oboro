@@ -1,6 +1,6 @@
-//! Public BF16 diagonal grouping from RFC 0022. A schedule is common
-//! to every output row of one position. Opening the registered matrix
-//! is still required to authenticate every reported group.
+//! Public BF16 grouping with a common schedule (RFC 0022) or one per
+//! output row (RFC 0023). Both require an opening of the registered
+//! matrix to authenticate every reported group.
 
 use super::{checked_grid, round_dyadic, Bf16DigitGrid, NativeFpError, Norm, PlaneNorm, MAX_ROWS};
 use oboro_core::check_integer_span;
@@ -90,15 +90,11 @@ impl GroupedDiagonals {
         Ok(groups)
     }
 
-    /// Greedily omit a common prefix and merge the longest legal groups.
-    /// The caller supplies complete row-major signed diagonals. Every
-    /// accepted row has identical finite BF16 endpoints. The verifier
-    /// still checks the reported sums independently in `unverified_outputs`.
-    pub fn group(
+    fn checked_rows<'a>(
         &self,
         rows: usize,
-        diagonals: &[i32],
-    ) -> Result<(DiagonalGroups, Vec<i32>), NativeFpError> {
+        diagonals: &'a [i32],
+    ) -> Result<core::slice::ChunksExact<'a, i32>, NativeFpError> {
         let d = self.bounds.len();
         if !(1..=MAX_ROWS).contains(&rows) || diagonals.len() != d * rows {
             return Err(NativeFpError::Shape);
@@ -111,6 +107,86 @@ impl GroupedDiagonals {
         }) {
             return Err(NativeFpError::Bound);
         }
+        Ok(matrix)
+    }
+
+    /// Apply the single-row greedy rule independently in row order.
+    /// The callback may have received earlier rows if a later row fails.
+    pub fn group_rows(
+        &self,
+        rows: usize,
+        diagonals: &[i32],
+        mut visit: impl FnMut(usize, DiagonalGroups, &[i32]),
+    ) -> Result<(), NativeFpError> {
+        const MAX: usize = 2 * super::MAX_PLANES - 1;
+        let matrix = self.checked_rows(rows, diagonals)?;
+        let width = self.bounds.len();
+        let mut radii = [0i128; MAX];
+        let mut spans = [[0i128; 4]; MAX];
+        for i in 0..width {
+            radii[i] = value(&self.bounds[..i]);
+            for j in 1..4.min(width - i) {
+                spans[i][j] = value(&self.bounds[i..=i + j]);
+            }
+        }
+
+        let mut sums = [0; MAX];
+        for (index, row) in matrix.enumerate() {
+            let mut start = width;
+            let mut high = 0i128;
+            loop {
+                start -= 1;
+                high += i128::from(row[start]) << (7 * start);
+                if start == 0 {
+                    self.round(high, 0)?;
+                    break;
+                }
+                let radius = radii[start];
+                // At unit >= 2^-133 an endpoint's finite rounding error is
+                // <= max(1/2, |endpoint|/256) units. If |high| < 128r both
+                // errors are < r, so the endpoints cannot coincide.
+                if self.exponent >= -133 && high.abs() >> 7 < radius {
+                    continue;
+                }
+                if self.round(high, radius).is_ok() {
+                    break;
+                }
+            }
+
+            let mut mask = 0;
+            let mut n = 0;
+            while start < width {
+                mask |= 1 << start;
+                let mut sum = i128::from(row[start]);
+                let mut len = 1;
+                while len < 4.min(width - start) {
+                    let next = sum + (i128::from(row[start + len]) << (7 * len));
+                    if check_integer_span(spans[start][len] + next.abs()).is_err() {
+                        break;
+                    }
+                    sum = next;
+                    len += 1;
+                }
+                sums[n] = i32::try_from(sum).map_err(|_| NativeFpError::Bound)?;
+                n += 1;
+                start += len;
+            }
+            visit(index, DiagonalGroups { width, mask }, &sums[..n]);
+        }
+        Ok(())
+    }
+
+    /// Greedily omit a common prefix and merge the longest legal groups.
+    /// The caller supplies complete row-major signed diagonals. Every
+    /// accepted row has identical finite BF16 endpoints. The verifier
+    /// still checks the reported sums independently in `unverified_outputs`.
+    pub fn group(
+        &self,
+        rows: usize,
+        diagonals: &[i32],
+    ) -> Result<(DiagonalGroups, Vec<i32>), NativeFpError> {
+        let matrix = self.checked_rows(rows, diagonals)?;
+        let d = self.bounds.len();
         // Larger cuts widen a nested interval. A nonfinite endpoint
         // only rules out this cut. The exact value can still be finite.
         let mut start = d - 1;
@@ -210,6 +286,60 @@ mod tests {
     use super::*;
     use crate::native_fp::{bf16_dot, Bf16ProjectionContractions};
 
+    fn compare_rows(p: &GroupedDiagonals, diagonals: &[i32]) {
+        let d = p.bounds.len();
+        let rows = diagonals.len() / d;
+        let mut seen = 0;
+        let got = p.group_rows(rows, diagonals, |i, schedule, sums| {
+            assert_eq!(seen, i);
+            let one = p.group(1, &diagonals[i * d..][..d]).unwrap();
+            assert_eq!((schedule, sums), (one.0, one.1.as_slice()));
+            seen += 1;
+        });
+        if seen == rows {
+            got.unwrap();
+        } else {
+            assert_eq!(
+                got.unwrap_err(),
+                p.group(1, &diagonals[seen * d..][..d]).unwrap_err()
+            );
+        }
+    }
+
+    #[test]
+    fn independent_cuts_match_single_rows_at_integer_and_bf16_limits() {
+        let cap = 2 * 16_384 * 127 * 127;
+        for exponent in [-266, -140, -134, -133, -132, -120, 0, 112] {
+            for width in 1..=15 {
+                let p = GroupedDiagonals {
+                    bounds: vec![cap; width],
+                    exponent,
+                };
+                let mut rows = vec![0; width];
+                for v in [-cap, -1, 1, cap] {
+                    rows.extend(vec![v; width]);
+                }
+                compare_rows(&p, &rows);
+                rows[5 * width - 1] = i32::MIN;
+                assert_eq!(
+                    p.group_rows(5, &rows, |_, _, _| unreachable!()),
+                    Err(NativeFpError::Bound)
+                );
+                assert_eq!(
+                    p.group_rows(5, &rows[1..], |_, _, _| unreachable!()),
+                    Err(NativeFpError::Shape)
+                );
+            }
+        }
+        // A subnormal cell can contain the interval even for |high| < 128r.
+        let p = GroupedDiagonals {
+            bounds: vec![2, 1],
+            exponent: -142,
+        };
+        compare_rows(&p, &[1, 1, -1, -1, 1, 0, -1, 0]);
+        assert_eq!(p.group(1, &[1, 1]).unwrap().0.mask(), 2);
+    }
+
     #[test]
     fn schedules_partition_one_suffix_and_charge_every_high_bit() {
         let cap = 2 * 16_384 * 127 * 127;
@@ -265,6 +395,7 @@ mod tests {
             let x = [0x7f7f, 0x7afe, tail];
             let p = GroupedDiagonals::new(grid, &norms, &x).unwrap();
             let cells = [low, 126, 3];
+            compare_rows(&p, &cells);
             let checked = p.unverified_outputs(1, p.schedule(mask).unwrap(), &[claim]);
             if tail == 0x7780 {
                 assert_eq!(bf16_dot(&w, &x), Err(NativeFpError::Overflow));
@@ -294,6 +425,7 @@ mod tests {
                 let row = [sign, low * sign, 2_097_152 * sign];
                 let mut both = [1, 268_435_455, 2_097_152, 0, 0, 0];
                 both[3..].copy_from_slice(&row);
+                compare_rows(&p, &both);
                 let (s, grouped) = p.group(2, &both).unwrap();
                 assert_eq!(s.mask(), mask);
                 assert_eq!(
@@ -327,6 +459,7 @@ mod tests {
                 let p = GroupedDiagonals::new(grid, &norms, &x).unwrap();
                 let reference = Bf16ProjectionContractions::from_operands(&weights, &x).unwrap();
                 let diag = reference.diagonals().unwrap();
+                compare_rows(&p, &diag);
                 let (s, claims) = p.group(rows, &diag).unwrap();
                 assert_eq!(s.width(), dw + dx - 1);
                 let actual = p.unverified_outputs(rows, s, &claims).unwrap();

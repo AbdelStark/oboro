@@ -3003,3 +3003,9 @@ fn nc32_4_indexed_masks_can_trade_ranks_between_positions() {
 fn nc32_5_indexed_device_errors_and_forged_terminals_stop_issuance() {
     input_slice_opening::indexed::resident_failures();
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_6_sharing_bounds_cannot_force_a_neighbors_rounding_cut() {
+    input_slice_opening::indexed::isolated_cut();
+}

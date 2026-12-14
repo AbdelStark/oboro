@@ -31,12 +31,11 @@ impl RegisteredTile<'_> {
             }
             charge_ranks(&mut remaining, a.rows)?;
             let mut buckets = BTreeMap::new();
-            for (o, row) in cells.chunks_exact(d).enumerate() {
-                let (s, claims) = plan.group(1, row)?;
+            plan.group_rows(a.rows, cells, |o, s, claims| {
                 let (rows, sums) = buckets.entry(s).or_insert_with(|| (Vec::new(), Vec::new()));
                 rows.push(o);
-                sums.extend(claims);
-            }
+                sums.extend_from_slice(claims);
+            })?;
             let mut groups: Vec<_> = buckets.into_iter().collect();
             // The stable sort preserves mask order on ties.
             groups.sort_by_key(|(_, (rows, _))| Reverse(rows.len()));

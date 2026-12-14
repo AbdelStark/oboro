@@ -3888,3 +3888,53 @@ on both sides of the binding step. First share the position's
 bounds in the encoder, then measure how much a retained rank
 map can save. This comparison starts from recorded products.
 It changes neither the five-reply session nor its score.
+
+### 2026-12-14 · Share rounding bounds across rows of a position
+
+Job 2202's first device-built trial at 79cfb97 spent 5.430 s
+packing indexed claims and 8.425 s opening them. The latter
+includes 5.712 s binding and folding rows and 0.771 s in table
+construction through quadratic rounds. Deleting packing would
+buy at most 1.64× for these two clocks together, deleting the
+row phase would buy 1.70× and deleting the quadratic phase
+1.06×. These conditional ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The five-reply session does not use this diagnostic.
+
+Take the smaller independent change first. The encoder asks
+the common-schedule planner for one row at a time, rebuilding
+bounds and allocating a vector for each of 31,688,448 outputs.
+Compute each prefix radius and admissible group bound once per
+position. Accumulate high digits once, skip only demonstrably
+impossible cuts and reuse a bounded array for each row. Keep
+the common-schedule planner as an independent byte oracle.
+
+Predict at least 30% less packing time and at least 10% less
+time across packing and opening combined. Compare the same
+eight public tiles at 79cfb97 and the candidate in A B B A
+order on one H100. Match every frame, BF16 output and rejection
+gate. Exercise signed zero, nonfinite cuts, integer spans and
+every grid width against the scalar planner. Leave the receiver
+and full-session statement unchanged.
+
+#### Eight full public traces with independent row schedules
+
+| [Job 2204](../../../docs/measurements/obpc-indexed-row-schedule-h100-2204.json) | Previous planner, 79cfb97 | Shared bounds, cec78b8 |
+| --- | ---: | ---: |
+| Pack OBIC | 5.434 s | 2.480 s |
+| Open OBIO | 8.431 s | 8.563 s |
+| Pack and open | 13.865 s | 11.044 s |
+| Verify OBIO | 3.894 s | 3.849 s |
+
+Packing fell 54.35% and combined time fell 20.35%, clearing
+both predictions. Both adjacent comparisons saved over 20%
+combined even with the opening taking 1.58% longer at the
+median. Each verifier accepted 32 pairs and rejected 512
+mutations. The second architecture also rejected 16 proofs
+from other registrations. Each run matched all 256 frames
+and 31,688,448 BF16 words.
+
+The binding and row phase took 5.854 s. The next comparison
+will split already bound cohorts in order and measure both
+issuer and receiver. Keep this as a public tile experiment.
+It starts with archived products and leaves CO-9 unchanged.

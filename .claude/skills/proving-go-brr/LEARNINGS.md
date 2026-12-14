@@ -1062,3 +1062,19 @@ meaning. Add the residual to both round clocks before comparing
 them. The two together take under one second for eight openings
 on this host. Packing and binding the row choices now cost
 more than eleven seconds together.
+
+## One position supplies bounds for every row (cec78b8)
+
+[Job 2204](../../../docs/measurements/obpc-indexed-row-schedule-h100-2204.json)
+reused prefix radii and group spans while keeping independent
+cut decisions. The greedy single-row planner still matches every
+frame. Sharing a cut across rows can be unsound. NC32.6 gives
+a row with endpoints 127 and 129 next to four rows that can
+safely omit the same low digit.
+
+When one grid unit is at least 2⁻¹³³, the error of rounding
+a finite endpoint x to finite BF16 is bounded by
+max(1/2, |x|/256) in grid units. For integer r ≥ 1 and
+|high| < 128r, the errors at high ± r are both smaller than r.
+A finer grid can fit the whole interval in a subnormal cell.
+Retain the explicit endpoint comparison there.
