@@ -67,18 +67,21 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         pin = read(session / "seal.json")["registry_sha512"]
         run_command([issuer, "enroll-full-embedding", session / "enrolled",
                   reg / "public/registry.bin", pin, *shards], session / "enroll.json")
+    timing = {}
     if indexed:
         registry = session / "enrolled/public/registry.bin"
         pin = read(session / "enroll.json")["registry_sha512"]
         catalog = session / "norms.bin"
         report = session / "norms.json"
-        run_command([issuer, "enroll-slice-norms", catalog, registry, pin, *shards], report)
+        timing["catalog_seconds"] = run_command(
+            [issuer, "enroll-slice-norms", catalog, registry, pin, *shards], report)
         norms = read(report)
         if (norms["kind"] != "llama31_public_slice_catalog" or norms["registry_sha512"] != pin
                 or not 16 <= catalog.stat().st_size == norms["catalog_bytes"] <= 2 << 20
                 or hashlib.sha512(catalog.read_bytes()).hexdigest() != norms["catalog_sha512"]):
             raise ValueError("indexed registration and independent norm catalog disagree")
-    record(session / "commit-time.json", {"seconds": (time.monotonic_ns() - start) / 1e9})
+    timing["seconds"] = (time.monotonic_ns() - start) / 1e9
+    record(session / "commit-time.json", timing)
 
 
 def sync_directory(path):

@@ -134,6 +134,28 @@ def members(path):
 
 
 class SessionIssue(unittest.TestCase):
+    def test_setup_times_catalog_enrollment_only_for_indexed_replies(self):
+        pin = "ab" * 64
+
+        def run(args, log):
+            if args[1] == "enroll-slice-norms":
+                self.assertEqual(args[4], pin)
+                payload = b"OBNX" + bytes(12)
+                args[2].write_bytes(payload)
+                driver.record(log, dict(kind="llama31_public_slice_catalog", registry_sha512=pin,
+                                        catalog_bytes=len(payload), catalog_sha512=hashlib.sha512(payload).hexdigest()))
+                return 0.125
+            if args[1] != "register":
+                driver.record(log, {"registry_sha512": pin})
+
+        for indexed in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                with patch.object(driver.time, "monotonic_ns", side_effect=[0, 2_000_000_000]):
+                    driver.setup(base, base, ["shard"], run_command=run, indexed=indexed)
+                timing = driver.read(base / "commit-time.json")
+                self.assertEqual(timing, {"seconds": 2, "catalog_seconds": 0.125} if indexed else {"seconds": 2})
+
     def test_indexed_lanes_read_the_independent_pin_only_after_release(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(driver, "LANES", [(0, 7)]):
             base = Path(tmp)
