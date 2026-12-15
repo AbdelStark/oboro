@@ -73,10 +73,15 @@ BRIDGE_C = r"""
 #undef cuLaunchKernel
 #undef cuMemcpyDtoH_v2
 static size_t downloads;
+static const uint32_t *indexed_image;
+const uint32_t *uploaded_image(void) { return indexed_image; }
+int upload_count(void) { return g_h2d_count; }
 int run_quad(const char *, unsigned, unsigned, unsigned, void **);
 CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
                         unsigned bx, unsigned by, unsigned bz,
                         unsigned smem, CUstream stream, void **args, void **extra) {
+    if (!strcmp(fn, "oboro_cc_quad_indexed_sm90"))
+        indexed_image = (const uint32_t *)(uintptr_t)*(CUdeviceptr *)args[0];
     int rc = mock_launch(fn, gx, gy, gz, bx, by, bz, smem, stream, args, extra);
     if (rc || !gy || gz != 1 || by != 1 || bz != 1) return CUDA_ERROR_INVALID_VALUE;
     return run_quad(fn, gx, gy, bx, args);
@@ -87,7 +92,11 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
 }
 size_t download_bytes(void) { return downloads; }
 int sync_calls(void) { return g_sync_calls; }
+static int refuse_batch;
+void refuse_next_batch(void) { refuse_batch = 1; }
+#define malloc(bytes) (refuse_batch ? (refuse_batch = 0, (void *)0) : malloc(bytes))
 #include "driver.c"
+#undef malloc
 static int charge(void *ticket, size_t n, int release, int (*fn)(void *), void *ptr) {
     (void)release;
     return *(size_t *)ticket == n ? fn(ptr) : CUDA_ERROR_INVALID_VALUE;
@@ -136,6 +145,7 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
         .cc_quad_columns="oboro_cc_quad_columns_sm90", .cc_quad_mix="oboro_cc_quad_mix_sm90",
         .cc_fold_ext16="oboro_cc_fold_ext16_sm90", .cc_quad_round="oboro_cc_quad_round_sm90",
     };
+    if (op == 6) indexed_image = NULL;
     if (op == 5) {
         if (s.context) cuCtxDestroy(s.context);
         s.context = NULL;
@@ -200,6 +210,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.lib.oboro_hopper_quad_bytes.restype = size
         cls.lib.mock_get_h2d_bytes.restype = size
         cls.lib.download_bytes.restype = size
+        cls.lib.uploaded_image.restype = p
 
     def tearDown(self):
         if hasattr(self, "shape"):
@@ -215,6 +226,8 @@ class ResidentQuadTests(unittest.TestCase):
             words(fields if op == 4 else sc.flatten_exts(fields)), len(fields), out, count,
         )
         self.assertEqual(rc == 0, not fail, (op, j))
+        if fail:
+            return rc
         return sc.unflatten_exts(list(out))
 
     def test_concurrent_reductions_remain_canonical(self):
@@ -348,13 +361,12 @@ class ResidentQuadTests(unittest.TestCase):
         ):
             self.step(4, fields=fields, layout=sizes, columns=blocks, fail=True)
         self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
-        for failure in (0, 1, 2 * count - 2, 2 * count - 1):
-            self.lib.mock_reset_stats()
-            self.lib.mock_set_failures(failure, -1, -1, -1, -1, 0)
-            self.step(4, fields=metadata, layout=lengths, columns=products, fail=True)
-            self.assertEqual(self.lib.mock_get_launch_calls(), 0)
-            self.step(6)
-            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+        self.lib.mock_reset_stats()
+        self.lib.mock_set_failures(0, -1, -1, -1, -1, 0)
+        self.step(4, fields=metadata, layout=lengths, columns=products, fail=True)
+        self.assertEqual(self.lib.mock_get_launch_calls(), 0)
+        self.step(6)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
         challenges = [sc.rand_ext(rng) for _ in range(dims)]
         expected = []
         for r in challenges:
@@ -386,6 +398,44 @@ class ResidentQuadTests(unittest.TestCase):
             bad = data.copy()
             bad[idx] = value
             self.step(4, fields=bad, fail=True)
+            self.step(6)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+    def test_indexed_upload_full_batch_and_short_tail(self):
+        # The directory and the first three positions fill 2 MiB exactly.
+        self.shape = words([16, 1, 0, 0])
+        rows, count = 8188, 8
+        meta = [8192, rows, count, 15] + [0] * (16 * (8192 + 15))
+        directory = len(meta)
+        meta.extend([0] * (3 * count))
+        image = meta.copy()
+        products = []
+        for i, width in enumerate([15, 15, 14, 1, 2, 1, 3, 1]):
+            groups = 505 if i == 2 else 1
+            at = directory + 3 * i
+            image[at:at + 3] = meta[at:at + 3] = [len(image), width, groups]
+            ranks = [1] * (16 * groups) + [0] * rows
+            meta.extend(ranks)
+            products.append([0xffffffff - i] * (rows * width))
+            image.extend(ranks)
+            image.extend(products[-1])
+            if i == 2:
+                self.assertEqual(len(image), 1 << 19)
+        allocation, launch = 4, 5  # driver.c status codes
+        for failure, attempts, transferred in ((None, 0, 0), (0, 1, 0), (1, 2, 2 << 20), (-1, 2, 4 * len(image))):
+            self.lib.mock_reset_stats()
+            if failure is None:
+                self.lib.refuse_next_batch()
+            else:
+                # Stop at launch to inspect the alternate slab before any folding.
+                self.lib.mock_set_failures(failure, 0, -1, -1, -1, 0)
+            rc = self.step(4, fields=meta, layout=list(map(len, products)), columns=products, fail=True)
+            self.assertEqual(rc, allocation if failure is None else launch)
+            self.assertEqual(self.lib.upload_count(), attempts)
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), transferred)
+            self.assertEqual(self.lib.mock_get_launch_calls(), int(failure == -1))
+            if failure == -1:
+                self.assertEqual(self.lib.uploaded_image()[:len(image)], image)
             self.step(6)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
