@@ -4914,3 +4914,39 @@ this attempt from all comparisons. Job 2323 repeats the
 whole sequence on the same node with the same script and
 fresh salts. Keep the 336 opening hashes from job 2317 in
 the cross-run check.
+
+### 2026-12-15 · Nine lanes finish the same indexed release sooner
+
+| [H100 job 2323](../../../docs/measurements/llama31-8b-h100-indexed-2323.json) | Lanes | GPU-s per reply | CPU-s per reply | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 5abdc6e | 4 | 71.846 | 489.39 | 312.260 |
+| e93a3bb | 4 | 68.858 | 462.34 | 308.055 |
+| e93a3bb | 8 | 50.014 | 538.90 | 308.220 |
+| e93a3bb | 9 | 45.923 | 548.85 | 307.940 |
+
+All three timing predictions held in both orders. Median proving
+time fell 4.16% for the joint change to row folding and downloads,
+27.37% moving from four to eight lanes, and 8.18% from eight to
+nine. The verifier stayed inside the 10% limit. Nine lanes cost
+18.71% more CPU time per reply than four on the same build.
+
+Each of the eight sessions matched two references and the
+51,139,964,587-byte claim payload. The CPU verifier accepted
+2,688 fresh openings and rejected 112 mutations with the same
+errors as both indexed runs in job 2252. The public interactive
+bound remains conditional. No confidential or noninteractive
+milestone follows. See the [run instructions](../../../docs/measurements/obpc-indexed-sessions.md#changing-the-number-of-active-tiles).
+
+The new worker profile puts row folding including binding
+first at 509.03 summed seconds, claim encoding next at
+362.06, the quadratic phase at 245.44 and contraction at
+239.03. At nine occupied lanes and five replies the estimated
+costs are 11.31, 8.05, 5.45 and 5.31 GPU-s per reply. If one
+interval vanished and everything else stayed fixed the respective
+ceilings would be 1.33×, 1.21×, 1.13× and 1.13×. These estimates
+use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test bounded uploads at four and nine lanes next. Even removing
+the entire quadratic phase would leave the indexed path slower
+than the complete issuer. A larger gain needs to eliminate a
+whole pass over raw products or remove per-position work.

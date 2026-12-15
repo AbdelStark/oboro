@@ -1,10 +1,15 @@
 # Indexed claims for five Llama 3.1 8B replies
 
-The [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
-the median release from **99.63 to 53.44 GB**
-(46.37% smaller). It took **3.37× as long to prove**.
-The [complete format](llama31-8b-h100-public-session.md) remains
-the faster choice. Both publish public values.
+In the [first comparison](#first-full-session-comparison),
+the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
+the median release from **99.63 to 53.44 GB** (46.37% smaller).
+With four lanes, indexed proving took 71.54 GPU-s per reply,
+3.37× the time of the complete issuer.
+[Scheduling nine lanes](#changing-the-number-of-active-tiles)
+on a later build took **45.92 GPU-s per reply**. The
+[complete format](llama31-8b-h100-public-session.md) remains
+faster at 21.20 in the first comparison. Both formats publish
+public values.
 
 ## First full-session comparison
 
@@ -177,6 +182,109 @@ a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
 b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
 c="SRC=$src3 COMMIT=$rev3 --indexed --lanes 4 --expected-claims-sha512 $claims"
 export ARMS="$a;$b;$c;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+## Changing the number of active tiles
+
+A uses the upload implementation from the previous experiment.
+B borrows row and challenge data and downloads only occupied
+claim bytes. C and D use the same build as B. Only their
+lane count changes.
+
+[Job 2323](llama31-8b-h100-indexed-2323.json) ran
+A B C D D C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 5abdc6e | 4 | 71.814, 71.878 | 71.846 | 312.260 | 489.4 | 48,354 |
+| B | e93a3bb | 4 | 68.822, 68.894 | 68.858 | 308.055 | 462.3 | 48,354 |
+| C | e93a3bb | 8 | 50.002, 50.026 | 50.014 | 308.220 | 538.9 | 48,354 |
+| D | e93a3bb | 9 | 45.772, 46.074 | 45.923 | 307.940 | 548.9 | 48,354 |
+
+At four lanes, changing both row folding and claim downloads
+reduced median proving time by 4.16%. This comparison cannot
+separate the two changes.
+
+On `e93a3bb`, increasing concurrency from four lanes to eight
+cut proving time by 27.37%. Nine lanes saved 33.31% against four.
+CPU time per reply rose 18.71% from four to nine. The
+median number of busy CPUs during issuance rose from 6.95
+to 12.865.
+
+Both nine-lane runs finished ahead of both eight-lane
+runs. The ninth lane saved a further 8.18%. Verification took
+307.94 s for five replies at nine lanes and 308.22 s at
+eight. The sample covers two runs per setting on one node.
+
+The nine-lane issuer took 207.19 s from handoff through
+the last report. Replaying the original four-lane worker
+times from job 2252 had suggested 149 s. Replaying the
+observed nine-lane times instead gives 205.24 s. In each
+replay, start with the vocabulary tile range, then dispatch
+layers in order to the first free lane. Hold each worker's
+time after its request wait fixed. This model omits process
+startup and changes in service time with concurrency.
+
+If all nine lanes held maximum-size quadratic tables at
+once, those tables would use 72.41 GB. This bound
+excludes contexts, resident sources and other buffers. The
+queue replay and table estimate use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The [first attempt](llama31-8b-h100-indexed-2317.json)
+ran out of scratch space during the changed-model test after
+honest verification. None
+of its clocks enter the comparison. Job 2323 used the same
+script and independent registrations from the start.
+
+For a repeat, check the per-user scratch quota as well as
+filesystem capacity. The runner removes the release archives
+after successful verification. Each registration leaves 336
+salt files of 32 MiB each. Eight registrations alone take
+90.19 GB in salts. Allow space for the current 53.44 GB release,
+the 4.98 GB changed-model copy, builds and logs on top of that.
+These size estimates come from the layout and use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,688 fresh openings
+and rejected all 112 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2323
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=5abdc6ed2f52cab670f6583dd383e8a2013bdd1d
+rev2=e93a3bb604b7ab6f03831af8bec29d63a23d40cd
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src2 COMMIT=$rev2 --indexed --lanes 8 --expected-claims-sha512 $claims"
+d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
 cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
 taskset -c "$cpus" bash scripts/brr/job.sh
 ```

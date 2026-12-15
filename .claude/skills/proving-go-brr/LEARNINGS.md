@@ -1303,3 +1303,22 @@ bytes per registration for the retained salt files, in addition
 to archives, the mutation copy and build outputs. Retire only
 one-use files from completed disposable runs. Keep the receiver
 reports and opening digests for cross-run checks.
+
+### 2026-12-15 · Price concurrency with the worker times it produces
+
+The [nine-lane runs](../../../docs/measurements/llama31-8b-h100-indexed-2323.json)
+used a median 12.865 CPUs during issuance. The 33 worker clocks
+after their request waits add to 1,748.74 s. At fixed worker
+times the queue needs at least 194.30 s by division, even with
+perfect load balance. The measured lane interval was 207.19 s.
+The earlier 149 s prediction used service times at four lanes.
+It missed the increase in work per lane assignment.
+
+The verifier still reads each claim twice. CPU fallback in
+three packed frames permits more than eight ranks in their
+positions. For a conservative staging bound, charge up to
+96 positions with a distinct rank for every physical row
+to each tile in turn. Even the tightest registered shape
+needs at most 96.04% of the available staging words. Queue
+bounds and staging sizes use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
