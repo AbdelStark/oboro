@@ -5,11 +5,12 @@ the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
 the median release from **99.63 to 53.44 GB** (46.37% smaller).
 With four lanes, indexed proving took 71.54 GPU-s per reply,
 3.37× the time of the complete issuer.
-[Scheduling nine lanes](#changing-the-number-of-active-tiles)
-on a later build took **45.92 GPU-s per reply**. The
-[complete format](llama31-8b-h100-public-session.md) remains
-faster at 21.20 in the first comparison. Both formats publish
-public values.
+[Using nine lanes](#changing-the-number-of-active-tiles)
+and [batching uploads](#sending-several-positions-in-one-transfer)
+brought the indexed median to **43.76 GPU-s per reply** in a
+later trial. The [complete format](llama31-8b-h100-public-session.md)
+remains faster at 21.20 in the first comparison. Both formats
+publish public values.
 
 ## First full-session comparison
 
@@ -306,6 +307,96 @@ claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456f
 a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
 b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
 c="SRC=$src2 COMMIT=$rev2 --indexed --lanes 8 --expected-claims-sha512 $claims"
+d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+## Sending several positions in one transfer
+
+A and C upload each position in two calls. B and D pack
+whole positions into a 2 MiB buffer. Compare B with A at
+four lanes and D with C at higher concurrency. Both builds
+use the same compact downloads.
+
+[Job 2369](llama31-8b-h100-indexed-2369.json) ran
+A B C D D C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | e93a3bb | 4 | 68.278, 69.072 | 68.675 | 309.270 | 460.6 | 48,354 |
+| B | 1668424 | 4 | 65.492, 65.086 | 65.289 | 307.580 | 444.2 | 48,354 |
+| C | e93a3bb | 9 | 45.702, 45.396 | 45.549 | 308.575 | 547.5 | 48,354 |
+| D | 1668424 | 9 | 44.078, 43.434 | 43.756 | 307.640 | 519.2 | 48,354 |
+
+The plan specified the quicker of eight and nine lanes in
+job 2317. That attempt stopped before the first full gate.
+Its exact retry, [job 2323](llama31-8b-h100-indexed-2323.json),
+selected nine. The upload comparison kept the planned order
+and thresholds.
+
+At four lanes, batching reduced the median proof clock by
+4.93%. The savings were 4.08% and 5.77% in the two orders.
+The median sum of quadratic proof times across the workers
+fell 47.68%, from 155.87 to 81.55 s.
+
+At nine lanes, batching saved 3.55% of the proof clock in
+the first pair and 4.32% in the reverse pair. The median fell
+3.94%. The CPU receiver took 2.70 s less in the first pair and
+0.83 s more in the reverse pair.
+
+At nine lanes, the median sum of quadratic proof times fell
+from 246.37 to 102.67 s, a 58.33% reduction. The workers
+overlap. Over the same runs
+the row fold grew from 492.13 to 517.42 summed seconds and
+claim encoding grew from 361.61 to 379.99. The five-reply
+clock saved **8.965 s** from generation through publication.
+
+The [width-nine upload probe](obpc-indexed-batched-upload-h100-2316.json)
+helps explain the change. The input and transfer limit imply
+853 initial uploads for 5,115 positions, down from 10,230.
+Both send 1,677,651,924 bytes before challenges. These counts
+use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The probe reuses two product arrays. Its measured 40.04%
+reduction through terminal download and release applies to
+that isolated workload.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,688 fresh openings
+and rejected all 112 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2369
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=e93a3bb604b7ab6f03831af8bec29d63a23d40cd
+rev2=16684249929722fcb8118f0e8c7d5f3c60d66e1e
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src1 COMMIT=$rev1 --indexed --lanes 9 --expected-claims-sha512 $claims"
 d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
 export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
 cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
