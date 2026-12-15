@@ -5047,3 +5047,75 @@ divides summed workers by nine lanes and five replies. It uses
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 Stop tuning individual uploads. Test removing per-frame
 device allocation before reconsidering the row fold.
+
+### 2026-12-15 · Reuse the indexed issuer's packing buffers
+
+In job 2323 the nine-lane workers spent a combined 362.06 s
+encoding 53,760 claim frames. At nine occupied lanes that is
+about 8.05 of 45.923 GPU-s per reply. Removing the entire
+phase would buy 1.21× at unchanged cost elsewhere. The CPU
+row fold ranks higher, but even its largest substep accounts
+for only part of its time. Packing makes up to three device
+allocations per frame in the driver today.
+
+Reuse the existing scratch arena for the indexed issuer.
+At 32 positions, 8,192 rows and 15 diagonals the largest OBIC
+call needs 15,728,640 bytes for products, 2,304 for plans and
+16,797,696 for output. All three are aligned to 256 bytes.
+One 32 MiB reservation per worker covers the 32,528,640 bytes
+and can serve other small calls on that handle. Nine concurrent
+reservations add 288 MiB, separate from the quadratic tables.
+Keep per-call wiping, oversized-call accounting and checked
+release before reporting success. These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+After the upload comparison, use the validated build on main
+as the control. Compare fresh indexed sessions on one H100 in
+A B C D D C B A order. A and B use four lanes. C and D use
+nine. Only B and D reserve scratch. Predict 10% lower median
+worker time in claims encoding and 2% lower median prove time
+at each setting, with no more than 5% longer median CPU
+verification. Check both orders, claim bytes, independent
+registrations, openings, exact decisions, vocabulary digests
+and all rejection controls. Keep the existing default issuer.
+
+### 2026-12-15 · Indexed device scratch on five-reply sessions
+
+| [Job 2492](../../../docs/measurements/llama31-8b-h100-indexed-2492.json) | Lanes | GPU-s per reply | Encoding worker sum (s) | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 8a486e2 on demand | 4 | 64.891 | 228.24 | 307.790 |
+| 5b856a3 reuse | 4 | 62.064 | 182.33 | 307.360 |
+| 8a486e2 on demand | 9 | 43.419 | 383.37 | 307.355 |
+| 5b856a3 reuse | 9 | 42.292 | 280.47 | 309.395 |
+
+Both lane counts met all three predictions. Four lanes saved
+4.36% of the median proof clock and 20.12% of summed encoding
+time. Nine saved 2.60% and 26.84%. Both orders improved at
+each setting. Median verification changed by −0.14% and
++0.66% respectively. Each median covers two fresh sessions.
+
+All eight sessions matched two references and the pinned
+51,139,964,587 claim bytes. The verifier accepted 2,688 new
+openings and rejected 112 mutations with the expected errors.
+[The reproduction notes](../../../docs/measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames)
+cover the device budget and maximum-size checks. These public
+results retain the conditional interactive bound. They give
+no confidential or post-quantum milestone credit.
+
+At nine lanes, rank the remaining costs by dividing worker
+sums by nine lanes and five replies. Binding and row folding
+account for 12.41 GPU-s per reply, encoding 6.23, contraction
+5.50 and the quadratic proof 2.29. Deleting each separately
+would buy 1.42×, 1.17×, 1.15× and 1.06× with fixed work
+elsewhere. These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Keep the complete issuer as the speed default. The indexed
+format suits the smaller 53.44 GB release. Stop tuning buffer
+sizes. Even free folding and encoding under perfect balance
+would leave about 21.39 GPU-s per reply. A faster design
+needs to remove work across phases. Investigate keeping
+products on the device from contraction through packing
+and folding while preserving the ordered frame digests
+and all integer bounds. Generation alone still took
+21.955 s for five replies against a 7.3625 s total target.

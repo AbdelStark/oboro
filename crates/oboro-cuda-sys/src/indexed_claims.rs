@@ -119,6 +119,28 @@ impl CudaDevice {
 }
 
 #[test]
+fn largest_frame_fits_the_indexed_issuer_scratch() {
+    let bounds = [BOUND; MAX_WIDTH];
+    let row_sums = vec![0; 8192 * MAX_WIDTH];
+    let panel = Panel::new(
+        8192,
+        &[(bounds.as_slice(), -266, row_sums.as_slice()); POSITIONS],
+    )
+    .unwrap();
+    let output = panel.output_size(32 << 20).unwrap();
+    let bytes: usize = [
+        4 * panel.cells,
+        std::mem::size_of_val(&panel.fields),
+        output,
+    ]
+    .map(|n| super::align256(n).unwrap())
+    .into_iter()
+    .sum();
+    assert_eq!(bytes, 32_528_640);
+    assert!(bytes <= 32 << 20);
+}
+
+#[test]
 fn validate_every_descriptor_before_launch() {
     let one = [1];
     let tall = [BOUND; MAX_WIDTH];

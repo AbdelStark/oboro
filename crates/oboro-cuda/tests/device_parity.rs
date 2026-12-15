@@ -347,6 +347,28 @@ fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     check_diagonals(gpu);
     {
+        // Charge every remaining byte. Even one extra per-call allocation must fail.
+        let arena = gpu.hbm_arena();
+        let initial = arena.usage();
+        let position = [oboro_cuda::IndexedClaimPosition {
+            bounds: &[1],
+            exponent: 0,
+            products: &[-1, 0, 1],
+        }];
+        let reference = gpu.try_pack_indexed(3, &position).unwrap().unwrap();
+        gpu.enable_scratch_arena(32 << 20).unwrap();
+        let held = arena.usage();
+        let block = arena.reserve(held.cap_bytes - held.reserved_bytes).unwrap();
+        assert_eq!(
+            gpu.try_pack_indexed(3, &position).unwrap().unwrap(),
+            reference
+        );
+        drop(block);
+        gpu.release_scratch_arena().unwrap();
+        assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+        assert_eq!(arena.usage().live_bytes, initial.live_bytes);
+    }
+    {
         // Admit exactly the raw call. The extra packed staging space
         // fits the static device cap but exceeds the remaining budget.
         let (k, rows) = (16, 256);
