@@ -1333,3 +1333,14 @@ clock includes packing and transfer through launch return.
 It does not isolate PCIe throughput. Count transfers from
 validated position boundaries and quote the host buffer
 separately from peak process RSS.
+
+### 2026-12-15 · The quadratic proof and the full session have different clocks
+
+At nine lanes in [job 2369](../../../docs/measurements/llama31-8b-h100-indexed-2369.json),
+the 33 quadratic clocks saved 143.70 s in aggregate.
+The sum of all 33 worker times after request waits fell
+84.92 s, from 1,733.74 to 1,648.81. Row folding and claim
+encoding used an additional 25.29 and 18.39 s in aggregate.
+Proving the five replies saved 8.965 s on the clock that
+counts for CO-9. Measure both orders and the cost of the
+other phases before crediting a kernel change.

@@ -5016,3 +5016,34 @@ Use four lanes for A and B. Use the quicker of eight and
 nine lanes from job 2317 for C and D. A and C transfer
 directly. B and D use the same buffer limit. Keep the
 original targets at both settings.
+
+### 2026-12-15 · Bounded uploads on five-reply sessions
+
+[Job 2323](../../../docs/measurements/llama31-8b-h100-indexed-2323.json)
+repeated the interrupted lane comparison with the same script.
+It selected nine lanes for C and D. Job 2369 used the planned
+A B C D D C B A order on one H100.
+
+| [Job 2369](../../../docs/measurements/llama31-8b-h100-indexed-2369.json) | Lanes | GPU-s per reply | Quadratic worker sum (s) | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| e93a3bb direct | 4 | 68.675 | 155.87 | 309.270 |
+| 1668424 batched | 4 | 65.289 | 81.55 | 307.580 |
+| e93a3bb direct | 9 | 45.549 | 246.37 | 308.575 |
+| 1668424 batched | 9 | 43.756 | 102.67 | 307.640 |
+
+Both settings met all three targets. Batching cut the median
+proof clock by 4.93% at four lanes and 3.94% at nine. Both
+orders improved. Worker sums fell 47.68% and 58.33%. The
+receiver stayed inside the 5% budget in each pair. The
+51,139,964,587-byte claim payload matched its pin each time.
+All eight replays matched two references and verified 2,688
+fresh openings. All 112 mutations gave their expected errors.
+The bound remains public, interactive and conditional.
+
+At nine lanes the quadratic phase now accounts for about
+2.28 GPU-s per reply under equal load. Row folding including
+binding accounts for 11.50 and packing for 8.44. The model
+divides summed workers by nine lanes and five replies. It uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Stop tuning individual uploads. Test removing per-frame
+device allocation before reconsidering the row fold.
