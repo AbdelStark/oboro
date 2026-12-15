@@ -4854,3 +4854,99 @@ Even deleting packing leaves 5.16 s against 3.36 s for the
 complete pair. Test concurrency first. Then price removing
 a full pass over the products before tuning a single codec
 kernel. None of these tile results predicts a session time.
+
+### 2026-12-14 · Reprice full indexed issuance with more concurrent tiles
+
+This replaces the prospective build choice in c79f0b1.
+Job 2277 showed a regression in both orders. Drop the
+four-frame submission change before the full experiment.
+Keep the same order, thresholds and concurrency settings.
+
+The two honest indexed sessions in job 2252 used four lanes.
+Summing clocks across the 33 tasks gives 387.6 and 383.7 s
+in row folding, 262.6 and 266.4 s encoding claims and 137.4
+and 139.1 s in the quadratic proof. At four busy lanes the
+first two cost about 19.3 and 13.2 GPU-s per reply. Those are
+estimates from overlapping clocks. Removing either phase at
+fixed cost elsewhere would improve a 357 s run by at most
+about 1.37× or 1.23× under this model.
+
+Replay the queue with slot 224 first and then 32 layers.
+Assign the next task to the first free lane. Keep each
+worker's elapsed time less its request wait fixed. The two
+runs give 331.7 and 332.5 s at four lanes, 179.8 and 181.1 s at
+eight, 149.2 and 149.4 s at nine. That puts higher concurrency
+first at about 1.74× for eight lanes once the other 25 s
+are included. CPU contention, context switches and device
+queues can erase the gain. At 5,115 positions, eight or nine
+largest prefix tables cost 64.36 or 72.41 GB respectively.
+This excludes the rest of the GPU allocations.
+
+On one H100 run A B C D D C B A. Use 5abdc6e with four
+lanes for A. Use e93a3bb at four, eight and nine lanes for
+B, C and D. Predict at least 3% less median proof time
+for B versus A, 20% less for C versus B and 3% less for
+D versus C. Count generation through durable publication,
+including every retry. Keep the CPU verifier within 10%
+of A for each arm. Require identical claim bytes, independent
+registrations, fresh openings, exact decisions and full
+vocabulary digests, honest verification and all controls.
+A and B compare borrowed rows and compact downloads at
+fixed concurrency. C and D isolate scheduling. The default
+issuer remains unchanged.
+
+These projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even perfect scheduling leaves a proof per tile and all
+51.14 GB of claims. Beating the complete issuer likely
+requires removing per-position work.
+
+### 2026-12-14 · Lane comparison interrupted before the first full gate
+
+| H100 job | First build | Completed sessions | Outcome |
+| --- | --- | ---: | --- |
+| [2317](../../../docs/measurements/llama31-8b-h100-indexed-2317.json) | 5abdc6e | 0 of 8 | Unverified, scratch quota exhausted |
+
+The first honest replay agreed with both references. The
+receiver rejected the changed output and registry. The next
+test stopped while copying the changed-model shard. Exclude
+this attempt from all comparisons. Job 2323 repeats the
+whole sequence on the same node with the same script and
+fresh salts. Keep the 336 opening hashes from job 2317 in
+the cross-run check.
+
+### 2026-12-15 · Nine lanes finish the same indexed release sooner
+
+| [H100 job 2323](../../../docs/measurements/llama31-8b-h100-indexed-2323.json) | Lanes | GPU-s per reply | CPU-s per reply | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 5abdc6e | 4 | 71.846 | 489.39 | 312.260 |
+| e93a3bb | 4 | 68.858 | 462.34 | 308.055 |
+| e93a3bb | 8 | 50.014 | 538.90 | 308.220 |
+| e93a3bb | 9 | 45.923 | 548.85 | 307.940 |
+
+All three timing predictions held in both orders. Median proving
+time fell 4.16% for the joint change to row folding and downloads,
+27.37% moving from four to eight lanes, and 8.18% from eight to
+nine. The verifier stayed inside the 10% limit. Nine lanes cost
+18.71% more CPU time per reply than four on the same build.
+
+Each of the eight sessions matched two references and the
+51,139,964,587-byte claim payload. The CPU verifier accepted
+2,688 fresh openings and rejected 112 mutations with the same
+errors as both indexed runs in job 2252. The public interactive
+bound remains conditional. No confidential or noninteractive
+milestone follows. See the [run instructions](../../../docs/measurements/obpc-indexed-sessions.md#changing-the-number-of-active-tiles).
+
+The new worker profile puts row folding including binding
+first at 509.03 summed seconds, claim encoding next at
+362.06, the quadratic phase at 245.44 and contraction at
+239.03. At nine occupied lanes and five replies the estimated
+costs are 11.31, 8.05, 5.45 and 5.31 GPU-s per reply. If one
+interval vanished and everything else stayed fixed the respective
+ceilings would be 1.33×, 1.21×, 1.13× and 1.13×. These estimates
+use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test bounded uploads at four and nine lanes next. Even removing
+the entire quadratic phase would leave the indexed path slower
+than the complete issuer. A larger gain needs to eliminate a
+whole pass over raw products or remove per-position work.
