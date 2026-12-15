@@ -4950,3 +4950,34 @@ Test bounded uploads at four and nine lanes next. Even removing
 the entire quadratic phase would leave the indexed path slower
 than the complete issuer. A larger gain needs to eliminate a
 whole pass over raw products or remove per-position work.
+
+### 2026-12-15 · Reuse the indexed issuer's packing buffers
+
+In job 2323 the nine-lane workers spent a combined 362.06 s
+encoding 53,760 claim frames. At nine occupied lanes that is
+about 8.05 of 45.923 GPU-s per reply. Removing the entire
+phase would buy 1.21× at unchanged cost elsewhere. The CPU
+row fold ranks higher, but even its largest substep accounts
+for only part of its time. Packing makes up to three device
+allocations per frame in the driver today.
+
+Reuse the existing scratch arena for the indexed issuer.
+At 32 positions, 8,192 rows and 15 diagonals the largest OBIC
+call needs 15,728,640 bytes for products, 2,304 for plans and
+16,797,696 for output. All three are aligned to 256 bytes.
+One 32 MiB reservation per worker covers the 32,528,640 bytes
+and can serve other small calls on that handle. Nine concurrent
+reservations add 288 MiB, separate from the quadratic tables.
+Keep per-call wiping, oversized-call accounting and checked
+release before reporting success. These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+After the upload comparison, use the validated build on main
+as the control. Compare fresh indexed sessions on one H100 in
+A B C D D C B A order. A and B use four lanes. C and D use
+nine. Only B and D reserve scratch. Predict 10% lower median
+worker time in claims encoding and 2% lower median prove time
+at each setting, with no more than 5% longer median CPU
+verification. Check both orders, claim bytes, independent
+registrations, openings, exact decisions, vocabulary digests
+and all rejection controls. Keep the existing default issuer.
