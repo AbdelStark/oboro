@@ -79,7 +79,7 @@ post-quantum bound. It earns no security or performance milestone.
 The commands below run the comparisons and acceptance checks.
 To reproduce the extra measurements, run a separate observer
 on the sixteenth logical CPU. Watch each arm's
-`$OBORO_FIXTURE_DIR/brr-e2e-$SLURM_JOB_ID-$index/session`
+`$OBORO_WORK_ROOT/brr-e2e-${SLURM_JOB_ID:-manual}-$index/session`
 directory, starting at index zero.
 
 - Sample `nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,power.draw --format=csv,noheader,nounits -l 3`.
@@ -94,8 +94,8 @@ directory, starting at index zero.
 - For `opening_directory_sha512`, sort by member name and
   hash the concatenation of each ASCII name, one zero byte
   and its raw 64-byte digest with SHA-512. Fresh salts change
-  this digest on every run. Only the ordered claims digest
-  should repeat within a format.
+  this digest on every run. The ordered claims digest
+  stays fixed within each format.
 
 ## Repeat the comparison
 
