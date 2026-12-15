@@ -74,6 +74,29 @@ commitments and the enrolled source. The experiment establishes
 neither confidentiality nor a concrete noninteractive
 post-quantum bound. It earns no security or performance milestone.
 
+## Recording device samples and opening hashes
+
+The commands below run the comparisons and acceptance checks.
+To reproduce the extra measurements, run a separate observer
+on the sixteenth logical CPU. Watch each arm's
+`$OBORO_FIXTURE_DIR/brr-e2e-$SLURM_JOB_ID-$index/session`
+directory, starting at index zero.
+
+- Sample `nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,power.draw --format=csv,noheader,nounits -l 3`.
+  Count a sample from the appearance of `release/` until
+  `verify-honest/` appears. This includes capture checks.
+- Once `verify-changed-output/out.json` exists, confirm that
+  `verify-honest/out.json` records acceptance. Read
+  `release/parts/openings.tar` before `job.sh` deletes the archives.
+  Hash the complete contents of each of the 336 regular `.obpr`
+  members with SHA-512. Require unique names and compare the
+  hashes for reuse within and across runs.
+- For `opening_directory_sha512`, sort by member name and
+  hash the concatenation of each ASCII name, one zero byte
+  and its raw 64-byte digest with SHA-512. Fresh salts change
+  this digest on every run. Only the ordered claims digest
+  should repeat within a format.
+
 ## Repeat the comparison
 
 Follow the [H100 setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
