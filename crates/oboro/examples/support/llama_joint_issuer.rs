@@ -1270,7 +1270,17 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
     let planes = planes.as_deref().unwrap_or_default();
-    prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts)?;
+    // A full 32-position OBIC frame needs at most 32,528,640 aligned bytes.
+    #[cfg(feature = "cuda")]
+    if matches!(session.format, SessionFormat::Indexed(_)) {
+        gpu.enable_scratch_arena(32 << 20)?;
+    }
+    let result = prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts);
+    #[cfg(feature = "cuda")]
+    if matches!(session.format, SessionFormat::Indexed(_)) {
+        gpu.release_scratch_arena()?;
+    }
+    result?;
     report(
         "llama31_public_reply_issuance",
         (targets.len(), 0..targets.iter().map(|t| t.3).sum()),

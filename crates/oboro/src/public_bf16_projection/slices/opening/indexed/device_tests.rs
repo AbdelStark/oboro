@@ -117,6 +117,29 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
 
 #[test]
 #[ignore = "requires a compiled CUDA image and matching device"]
+fn device_indexed_reuses_scratch_for_maximum_frames() {
+    const B: i32 = 2 * 16384 * 127 * 127;
+    let gpu = CudaKernelBackend::open(0).unwrap();
+    assert_eq!(gpu.enable_scratch_arena(32 << 20).unwrap(), 32 << 20);
+    for value in [B, -B] {
+        let products = vec![value; 8192 * 15];
+        let positions: Vec<_> = (0..32)
+            .map(|_| IndexedClaimPosition {
+                bounds: &[B; 15],
+                exponent: -266,
+                products: &products,
+            })
+            .collect();
+        let body = gpu.try_pack_indexed(8192, &positions).unwrap().unwrap();
+        let expected = single_rank(8192, 1 << 14, &vec![value; 8192]);
+        assert!(body == expected.repeat(32));
+    }
+    gpu.release_scratch_arena().unwrap();
+    assert_eq!(gpu.scratch_arena_bytes(), 0);
+}
+
+#[test]
+#[ignore = "requires a compiled CUDA image and matching device"]
 fn device_indexed_frames_match_scalar_for_mixed_grids() {
     let gpu = CudaKernelBackend::open(0).unwrap();
     let limits = WireLimits::default();

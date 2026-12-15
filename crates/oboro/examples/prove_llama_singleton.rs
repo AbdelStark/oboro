@@ -53,7 +53,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "cuda")]
-fn open_backend() -> Result<impl GpuKernelBackend> {
+fn open_backend() -> Result<oboro::cuda::CudaKernelBackend> {
     Ok(oboro::cuda::CudaKernelBackend::open(0)?)
 }
 
