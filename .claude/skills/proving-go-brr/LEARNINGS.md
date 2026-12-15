@@ -1173,6 +1173,19 @@ row would recover only 3,976,587 bytes. The forced changes to
 the group sums dominate. Keep the ordinary rank decoder for
 a block experiment and check sharing before using it.
 
+### 2026-12-14 · Fewer release bytes can cost more CPU work
+
+Job [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) reduced the median time after the last lane
+report from 24.13 to 0.47 s. The indexed issuer had already spent
+334.80 s between request handoff and that report, versus
+45.55 s with complete claims. The complete issuer overlapped
+prompt work with generation. The four indexed lanes began
+after generation. Compare the whole prove clock and count
+all worker threads, including the row fold helpers. Sampled
+CPU time per reply rose from 182.8 to 475.6 s. The
+[session record](../../../docs/measurements/obpc-indexed-sessions.md) keeps setup,
+verification and publication separate.
+
 ### 2026-12-14 · Restore the zero suffix before a pair can cross it
 
 [Job 2247](../../../docs/measurements/obpc-indexed-prefix-h100-2247.json)
@@ -1187,6 +1200,37 @@ In this device test, building, packing and submitting the
 tables took most of the time. The first clock ends before
 a completion barrier. Use the complete terminal and release
 clock when comparing variants.
+
+### 2026-12-14 · Measure the arena and the whole process separately
+
+In job 2279 the first maximum of every device memory trace
+fell 9–12.1 s after sampling began. The largest sample was
+48,354 MiB for each pair of runs, with or without the prefix.
+The 37.56% drop in job 2247 concerns the largest individual
+quadratic reservation. It cannot establish the peak across
+processes or the number of issuers that will fit.
+
+### 2026-12-14 · Count calls as well as bytes during upload
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used two ways to upload 1,677,651,924 bytes.
+The code calls the driver once in A and 10,230 times in B. The probe
+uses two product arrays repeatedly across 5,115 positions.
+A full session reads distinct products at those positions.
+The 39.31% improvement at this shape belongs to the whole
+clock through release. It cannot be extrapolated to all tile
+sizes or attributed entirely to transfer bandwidth.
+
+### 2026-12-14 · A faster synthetic upload can slow a session
+
+Direct upload won on the two repeated product buffers in
+job 2272 and lost on fresh five-reply sessions in job 2279.
+CUDA expansion uses two transfers per position. Applying it
+to all 336 tiles of 5,115 positions gives 3,437,280 calls before
+challenges. This is a count from the upload loop under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The coordinator spent less CPU time in the quadratic phase
+while the whole prove consumed more CPU time. The coordinator
+counters omit helper threads.
 
 ### 2026-12-14 · Borrowing rows still requires a bound
 
@@ -1211,6 +1255,17 @@ The raw dot reads the product and alpha at seven. Select
 both indices from the same member list. Keeping only one
 original alpha table avoids copying 64 bytes per output
 on each side. It still costs two indexed reads on the issuer.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+Borrowing product rows and challenge limbs removes
+1,139,546,112 bytes of product copies on the issuer and
+2,028,060,672 bytes of challenge copies on each side per
+eight-tile pass. These are cumulative byte counts. The
+H100 host still spent 1.263 s folding rows and 1.226 s
+contracting and returning products. Avoiding the copies
+alone cannot close a 1.86× gap to complete issuance.
+See [Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) for the paired observations.
 
 ### 2026-12-14 · Compact downloads of the indexed payload
 
@@ -1237,6 +1292,36 @@ The 32-position build packed these frames in 887 ms and
 the 128-position build took 1,006 ms. No transfer or
 kernel counter isolates the cause.
 See [Job 2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json) for the paired observations.
+
+### 2026-12-14 · Check the user quota before an eight-run job
+
+Job 2317 failed with EDQUOT while copying the first changed-model
+shard, after its first honest replay. The mount had hundreds of
+terabytes free. The user's Ceph scratch quota had about 1 GB.
+Check the quota on the user directory. Include 11,274,289,152
+bytes per registration for the retained salt files, in addition
+to archives, the mutation copy and build outputs. Retire only
+one-use files from completed disposable runs. Keep the receiver
+reports and opening digests for cross-run checks.
+
+### 2026-12-15 · Price concurrency with the worker times it produces
+
+The [nine-lane runs](../../../docs/measurements/llama31-8b-h100-indexed-2323.json)
+used a median 12.865 CPUs during issuance. The 33 worker clocks
+after their request waits add to 1,748.74 s. At fixed worker
+times the queue needs at least 194.30 s by division, even with
+perfect load balance. The measured lane interval was 207.19 s.
+The earlier 149 s prediction used service times at four lanes.
+It missed the increase in work per lane assignment.
+
+The verifier still reads each claim twice. CPU fallback in
+three packed frames permits more than eight ranks in their
+positions. For a conservative staging bound, charge up to
+96 positions with a distinct rank for every physical row
+to each tile in turn. Even the tightest registered shape
+needs at most 96.04% of the available staging words. Queue
+bounds and staging sizes use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 
 ### 2026-12-14 · Transfer count versus staging space
 

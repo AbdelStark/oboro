@@ -4415,6 +4415,27 @@ sessions on the same node. Require exact replay, rejection
 controls, all 336 openings and final durability. No ladder
 credit without the remaining PQ and privacy proofs.
 
+### 2026-12-14 · Indexed sessions on the complete five-reply workload
+
+| H100 job | Revision | Format | Prove (s) | GPU-s/reply | CPU verify (s) | Archive GB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Complete, 10 lanes | 106.02 | 21.204 | 343.59 | 99.63 |
+| [2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json) | dcbe77c | Indexed, 4 lanes | 357.69 | 71.539 | 312.20 | 53.44 |
+
+Medians of two runs per format in B A A B order on one
+H100. The indexed runs met the three predictions. They took
+3.37× as long to prove and published 46.37% fewer bytes.
+CPU verification took 0.909× the complete verification time. Setup included
+86.03 s of catalog enrollment. The 17,603-byte catalog stays
+with the registry. The 161 archives span all five replies.
+
+Every arm matched the reference decisions and vocabulary
+digests, verified 336 fresh openings and rejected every
+mutation (42 total). Each indexed run used the GPU encoder
+for 53,757 frames and the CPU for three. Keep complete claims
+as the default. These public, conditional interactive checks
+give no private or concrete PQ milestone.
+
 ### 2026-12-14 · Skip zero positions on the device
 
 Keep the independent OBIC choices. Sharing them would grow
@@ -4468,6 +4489,29 @@ while preparation through launch rose from 787.26 to
 Next, compare full proofs with the same four lanes and
 pinned claims. No inference or session credit from this test.
 
+### 2026-12-14 · Occupied prefix on full indexed sessions
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | Largest sample (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| A · full tables | 6ae36dc | 70.775 | 310.365 | 48,354 |
+| B · occupied prefix | 0257e98 | 70.066 | 311.885 | 48,354 |
+
+The 37.56% smaller reservation from job 2247 held up
+functionally. B verified both five-reply sessions with the
+same 51,139,964,587 claim bytes. Proof time fell in both
+orders, by 1.00% at the median. CPU verification took
+0.49% longer. The largest sampled memory value stayed
+the same. It arrived within 13 s of the first sample.
+
+Job 2279 ran A B C C B A. C also changed the host upload.
+Across the six runs the receiver checked 2,016 fresh
+openings and rejected 84 mutations. Every position and
+full-vocabulary digest matched the two earlier references.
+Keep the prefix for its smaller arena footprint. At four
+lanes the median lane interval still exceeded 320 s.
+Measure issuer concurrency next. This public experiment
+earns no security or speed milestone.
+
 ### 2026-12-14 · Upload indexed products from the borrowed rows
 
 Job 2247 reduced the device reservation by 37.56%. The
@@ -4497,6 +4541,53 @@ Test lengths, offsets, failed uploads and cleanup before
 using the device. Follow with full receipts, fixed claims,
 fresh salts and the independent CPU verifier. This is a
 storage change. The statement and challenges stay fixed.
+
+### 2026-12-14 · Upload from the original indexed product slices
+
+| Build | Host packing bytes | Peak RSS (MiB) | Build (ms) | Through release (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A · 0257e98 | 1,677,651,924 | 1715.1 | 811.5105 | 872.0675 |
+| B · 5abdc6e | 169,320,264 | 276.6 | 463.8820 | 529.2365 |
+
+[Job 2272](../../../docs/measurements/obpc-indexed-upload-h100-2272.json) used the same H100 probe as job 2247.
+All eight trials matched the CPU oracle at both points in each
+of 26 rounds and at the terminal. Both builds used 8,045,199,552 B
+in the device arena.
+Host packing bytes fell 89.91%, beating the 85%
+target. That count excludes the original products, allocator
+overhead and fixed-size objects. It uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The median clock through release fell 39.31%, beating
+the 25% prediction. Even the slowest B trial (532.762 ms)
+beat the fastest A (862.057 ms). Peak RSS fell 83.87%.
+The median interval after the build clock rose 8.01%.
+Keep the upload and test it on full registered receipts.
+
+Peak RSS covers the Linux process. The build clock ends
+at launch return and sampling. Only the longer clock includes
+terminal download and confirmed release. The probe alone
+establishes no benefit for a verified inference.
+
+### 2026-12-14 · Borrowed products on the full workload
+
+| [H100 job 2279](../../../docs/measurements/llama31-8b-h100-indexed-2279.json) | Revision | GPU-s per reply | CPU verify (s) | CPU-s per reply |
+| --- | --- | ---: | ---: | ---: |
+| B · packed products | 0257e98 | 70.066 | 311.885 | 468.64 |
+| C · borrowed products | 5abdc6e | 71.724 | 312.190 | 488.33 |
+
+C was 2.37% slower at four lanes. Both orders agree.
+The reduction in temporary storage from job 2272 still
+matters for larger tiles, but direct upload is a time
+tradeoff. The median sum of quadratic proof times across
+workers rose 28.27 s. That increase exceeded the 8.29 s
+change on the shared prove clock because workers overlap.
+
+Keep the memory reduction for the experimental indexed
+issuer. The default complete issuer stays unchanged.
+The next transfer test should cap staging space and send
+multiple positions per call. Check the same claim bytes
+and both verification passes again.
 
 ### 2026-12-14 · Separate indexed opening work before changing the fold
 
@@ -4597,6 +4688,31 @@ All 1,024 OBIC frames matched the reference. Both sets of
 fresh openings verified for each tile and the receiver
 rejected all 512 mutations. Test both removals together on
 the target machine before drawing a timing conclusion.
+
+### 2026-12-14 · Indexed row folds on fresh products
+
+| Build | Row fold (s) | Indexed pair (s) | Indexed verify (s) | Complete pair (s) | Complete verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 9450d4c | 1.279 | 6.332 | 1.380 | 3.429 | 3.306 |
+| 7a42cf1 | 1.263 | 6.247 | 1.366 | 3.354 | 3.313 |
+
+[Job 2273](../../../docs/measurements/obpc-indexed-row-fold-h100-2273.json) ran the two builds in A B B A order on one H100.
+Each clock is a median of two totals over eight request 00
+tiles. Each pair includes a fresh GPU contraction, packing
+and the registered opening. It excludes generation and
+publication. Row fold time fell 1.26%. Indexed pair time
+fell 1.35%. The two comparisons with the same protocol order
+gave −1.65% and −1.07% for the indexed pair.
+
+The complete pair also fell 2.19%. Packing
+fell 6.80% even though the encoder did not change.
+The measurements support removing the temporary arrays.
+They give little evidence for a speedup. Test compact device
+downloads next, with exactly the same input frames.
+
+All 32 public pairs verified on both CPU hosts. Each host
+rejected 512 mutations. All 1,024 indexed frames matched
+the reference. This comparison earns no milestone credit.
 
 ### 2026-12-14 · Download the occupied bytes of an indexed claim
 
@@ -4784,6 +4900,56 @@ These projections use
 Even perfect scheduling leaves a proof per tile and all
 51.14 GB of claims. Beating the complete issuer likely
 requires removing per-position work.
+
+### 2026-12-14 · Lane comparison interrupted before the first full gate
+
+| H100 job | First build | Completed sessions | Outcome |
+| --- | --- | ---: | --- |
+| [2317](../../../docs/measurements/llama31-8b-h100-indexed-2317.json) | 5abdc6e | 0 of 8 | Unverified, scratch quota exhausted |
+
+The first honest replay agreed with both references. The
+receiver rejected the changed output and registry. The next
+test stopped while copying the changed-model shard. Exclude
+this attempt from all comparisons. Job 2323 repeats the
+whole sequence on the same node with the same script and
+fresh salts. Keep the 336 opening hashes from job 2317 in
+the cross-run check.
+
+### 2026-12-15 · Nine lanes finish the same indexed release sooner
+
+| [H100 job 2323](../../../docs/measurements/llama31-8b-h100-indexed-2323.json) | Lanes | GPU-s per reply | CPU-s per reply | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 5abdc6e | 4 | 71.846 | 489.39 | 312.260 |
+| e93a3bb | 4 | 68.858 | 462.34 | 308.055 |
+| e93a3bb | 8 | 50.014 | 538.90 | 308.220 |
+| e93a3bb | 9 | 45.923 | 548.85 | 307.940 |
+
+All three timing predictions held in both orders. Median proving
+time fell 4.16% for the joint change to row folding and downloads,
+27.37% moving from four to eight lanes, and 8.18% from eight to
+nine. The verifier stayed inside the 10% limit. Nine lanes cost
+18.71% more CPU time per reply than four on the same build.
+
+Each of the eight sessions matched two references and the
+51,139,964,587-byte claim payload. The CPU verifier accepted
+2,688 fresh openings and rejected 112 mutations with the same
+errors as both indexed runs in job 2252. The public interactive
+bound remains conditional. No confidential or noninteractive
+milestone follows. See the [run instructions](../../../docs/measurements/obpc-indexed-sessions.md#changing-the-number-of-active-tiles).
+
+The new worker profile puts row folding including binding
+first at 509.03 summed seconds, claim encoding next at
+362.06, the quadratic phase at 245.44 and contraction at
+239.03. At nine occupied lanes and five replies the estimated
+costs are 11.31, 8.05, 5.45 and 5.31 GPU-s per reply. If one
+interval vanished and everything else stayed fixed the respective
+ceilings would be 1.33×, 1.21×, 1.13× and 1.13×. These estimates
+use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test bounded uploads at four and nine lanes next. Even removing
+the entire quadratic phase would leave the indexed path slower
+than the complete issuer. A larger gain needs to eliminate a
+whole pass over raw products or remove per-position work.
 
 ### 2026-12-14 · Bound the number of transfers for indexed products
 

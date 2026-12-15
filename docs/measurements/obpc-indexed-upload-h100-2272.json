@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_indexed_upload_probe",
+  "date_utc": "2026-12-14",
+  "evidence_class": "MeasuredHardware",
+  "job_id": 2272,
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 187,
+  "node": "h100-sxm-1",
+  "bound_gpus": 1,
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "allocated_cpus": 16,
+  "affinity": [
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174
+  ],
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "cargo": "1.95.0",
+  "plan_commit": "e5ef6e2bbee97cacd3bed4f47abac6e7081f5a2d",
+  "probe_commit": "5abdc6ed2f52cab670f6583dd383e8a2013bdd1d",
+  "probe_file": "scripts/brr/check-indexed-prefix.rs",
+  "probe_sha256": "80f02abdd7c24a6ea2650adef01628d33174b206287ef6e70b9e840809d05e3b",
+  "slurm_wrapper_sha256": "8331acf9874f1b88fefff9930a9d2697737d7397965917cc0ed3fda996a88abe",
+  "build": {
+    "cuda_arch": "sm_90a",
+    "features": "oboro-cuda/cuda",
+    "profile": "release",
+    "locked": true,
+    "offline": true,
+    "rustflags": "-C target-cpu=x86-64-v4 -C overflow-checks=no",
+    "probe_flags": "--edition 2021 -O -C target-cpu=x86-64-v4 -C overflow-checks=yes -D warnings"
+  },
+  "builds": [
+    {
+      "label": "A",
+      "commit": "0257e98c6e012c9034c3cbb74b775c871ce50a9f",
+      "executable_sha256": "011369a177fb32b8d1c08e0d18195e9bd546bf5ebd114dd19f29c06374307d75",
+      "negative_controls": 222,
+      "verifier_only_controls": 119,
+      "resident_quad": 4,
+      "device_parity": 1,
+      "device_indexed": 2
+    },
+    {
+      "label": "B",
+      "commit": "5abdc6ed2f52cab670f6583dd383e8a2013bdd1d",
+      "executable_sha256": "fb39d62aa6899f8022d76e232409595db0e53a36f636b571c7fa07ed96c3f2f1",
+      "negative_controls": 222,
+      "verifier_only_controls": 119,
+      "resident_quad": 4,
+      "device_parity": 1,
+      "device_indexed": 2
+    }
+  ],
+  "scope": "Synthetic public arithmetic on a session-sized domain with one rank schedule and factored products. No checkpoint, receipt, throughput, privacy or security milestone follows.",
+  "method": [
+    "B sends each metadata segment and signed payload separately. The probe aliases two product arrays across positions, so its CPU cache behavior differs from that of the model. The same number of words reaches the device in the same order. Measure process peak RSS via ru_maxrss in a fresh Linux parent with exactly one child per trial.",
+    "Link the same probe from B against each revision. Construct identical signed inputs, three mask IDs and width-nine polynomials for 8,192 rows and 5,115 positions. Use the same row mask sequence and alternate the sign of the products by position modulo three. Pad to 8,192 positions.",
+    "Compute a CPU reference by factoring each table into its row and position vectors. The first 13 rounds scale by the position dot product. The final 13 scale by the product of the two bound row values. Compare both fields in every pair, then the nonzero right terminal. Hash the resulting 3,392 little-endian bytes.",
+    "Run A B B A A B B A in separate processes. Record the change in live arena bytes between the initial sample and the return of indexed_quad_session. Check that live, reserved and unconfirmed byte counts return to their initial values after terminals. These are arena deltas, not total GPU usage.",
+    "build_us runs from before host packing through upload, launch return and arena sampling. No expansion completion barrier separates build_us from the remaining work. total_us ends after the terminal download and confirmed release. It includes pair checks and serialization. Exclude input and reference preparation, terminal comparison, final serialization and SHA-512.",
+    "Subtract the two integer microsecond clocks within each trial for rounds_and_release_us. It can include work from the initial launch. Take medians by variant. A positive reduction means B used less."
+  ],
+  "expected": {
+    "rounds": 26,
+    "terminal_fields": 1,
+    "response_bytes": 3392,
+    "response_sha512": "b963940fdcc060a80e2f9b53f3461daf508cd041e778b0be0855f8a13605c99965ffa920a9a2003d8d7a854223053922578139e0e73262b15b3cd4161f153a9b",
+    "arena_bytes": {
+      "A": 8045199552,
+      "B": 8045199552
+    }
+  },
+  "additional_cpu_reference": {
+    "evidence_class": "cpu_host_surrogate",
+    "cpu": "Apple M4 Max",
+    "dense_toy_shapes": 36,
+    "row_bits": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "position_bits": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "same_full_response_digest": true
+  },
+  "host_packing": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "method": "Count the packed words in A. In B retain directory, scales and ranks and charge a 16-byte slice, 8-byte pointer and 4-byte length per position. Exclude allocator rounding, already-owned input, fixed-size containers and stack. This is packing payload only.",
+    "metadata_bytes": 169177044,
+    "signed_product_bytes": 1508474880,
+    "packing_payload_bytes": {
+      "A": 1677651924,
+      "B": 169320264
+    },
+    "reduction_percent": 89.90731,
+    "host_to_device_bytes": 1677651924,
+    "host_to_device_calls": {
+      "A": 1,
+      "B": 10230
+    }
+  },
+  "hypothesis": {
+    "minimum_host_packing_reduction_percent": 85,
+    "minimum_total_time_reduction_percent": 25,
+    "matching_messages": true
+  },
+  "met": {
+    "host_packing": true,
+    "total_time": true,
+    "matching_messages": true
+  },
+  "trials": [
+    {
+      "trial": 0,
+      "label": "A",
+      "peak_rss_kib": 1756340,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 817547,
+      "total_us": 878379,
+      "rounds_and_release_us": 60832
+    },
+    {
+      "trial": 1,
+      "label": "B",
+      "peak_rss_kib": 283284,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 464259,
+      "total_us": 529324,
+      "rounds_and_release_us": 65065
+    },
+    {
+      "trial": 2,
+      "label": "B",
+      "peak_rss_kib": 283284,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 463505,
+      "total_us": 529149,
+      "rounds_and_release_us": 65644
+    },
+    {
+      "trial": 3,
+      "label": "A",
+      "peak_rss_kib": 1756256,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 820559,
+      "total_us": 881043,
+      "rounds_and_release_us": 60484
+    },
+    {
+      "trial": 4,
+      "label": "A",
+      "peak_rss_kib": 1756308,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 805474,
+      "total_us": 865756,
+      "rounds_and_release_us": 60282
+    },
+    {
+      "trial": 5,
+      "label": "B",
+      "peak_rss_kib": 279712,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 463087,
+      "total_us": 528460,
+      "rounds_and_release_us": 65373
+    },
+    {
+      "trial": 6,
+      "label": "B",
+      "peak_rss_kib": 283288,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 467974,
+      "total_us": 532762,
+      "rounds_and_release_us": 64788
+    },
+    {
+      "trial": 7,
+      "label": "A",
+      "peak_rss_kib": 1754452,
+      "rows": 8192,
+      "positions": 5115,
+      "width": 9,
+      "live": 8045199552,
+      "build_us": 801849,
+      "total_us": 862057,
+      "rounds_and_release_us": 60208
+    }
+  ],
+  "medians": {
+    "live": {
+      "before": 8045199552.0,
+      "after": 8045199552.0,
+      "reduction_percent": 0.0
+    },
+    "build_us": {
+      "before": 811510.5,
+      "after": 463882.0,
+      "reduction_percent": 42.83722
+    },
+    "rounds_and_release_us": {
+      "before": 60383.0,
+      "after": 65219.0,
+      "reduction_percent": -8.00888
+    },
+    "total_us": {
+      "before": 872067.5,
+      "after": 529236.5,
+      "reduction_percent": 39.31244
+    },
+    "peak_rss_kib": {
+      "before": 1756282.0,
+      "after": 283284.0,
+      "reduction_percent": 83.87024
+    }
+  }
+}

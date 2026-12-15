@@ -1,0 +1,313 @@
+# Indexed claims for five Llama 3.1 8B replies
+
+In the [first comparison](#first-full-session-comparison),
+the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
+the median release from **99.63 to 53.44 GB** (46.37% smaller).
+With four lanes, indexed proving took 71.54 GPU-s per reply,
+3.37× the time of the complete issuer.
+[Scheduling nine lanes](#changing-the-number-of-active-tiles)
+on a later build took **45.92 GPU-s per reply**. The
+[complete format](llama31-8b-h100-public-session.md) remains
+faster at 21.20 in the first comparison. Both formats publish
+public values.
+
+## First full-session comparison
+
+[Job 2252](llama31-8b-h100-indexed-2252.json) ran commit
+`dcbe77c` four times on one H100 on `h100-sxm-1`. Each run
+registered the same weights with fresh salts and generated the same five replies
+from 512 prompt tokens to 512 output tokens each. The complete
+issuer used ten lanes, with prompt work during generation. The
+indexed issuer used four lanes and waited for the generated
+requests. The comparison includes that scheduling difference.
+The job reserved 16 logical CPUs and used 15 for the workload.
+
+| Run | Format | Setup (s) | Generation (s) | Lanes (s) | Finalization (s) | Prove (s) | GPU-s/reply | Archive bytes | CPU verify (s) |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | Indexed | 174.33 | 22.18 | 334.34 | 0.46 | 357.14 | 71.428 | 53,437,921,280 | 311.98 |
+| 1 | Complete | 87.10 | 35.26 | 45.38 | 24.86 | 105.97 | 21.194 | 99,632,998,400 | 344.68 |
+| 2 | Complete | 87.69 | 36.76 | 45.71 | 23.39 | 106.07 | 21.214 | 99,633,305,600 | 342.50 |
+| 3 | Indexed | 174.57 | 22.37 | 335.25 | 0.48 | 358.25 | 71.650 | 53,437,562,880 | 312.43 |
+
+Proving starts before staging and ends after syncing all
+161 USTAR archives to Ceph. The lane interval runs from the
+request handoff to the last worker report. Finalization
+covers worker shutdown, trailers and the last file and directory
+syncs. These columns omit some preparation inside the prove
+clock. CO-9 charges one GPU times that full clock divided by
+five. Setup and verification are separate. The receiver clock
+includes adapter work.
+
+Indexed enrollment added a 17,603-byte catalog to setup and spent
+a median 86.03 s building it. The release count includes
+archive framing and excludes the registry and catalog. Claim
+payloads fell from 97,336,999,638 to 51,139,964,587 bytes.
+The median interval after the last lane report fell from
+24.13 to 0.47 s. The lane interval
+grew from 45.55 to 334.80 s. Sampled CPU time for the
+whole prove grew from about 182.8 to
+475.6 CPU-s per reply. Overlapping workers
+and missing Ceph block counters prevent attributing elapsed
+time to disk traffic alone.
+
+## What the verifier checked
+
+Each run checked 5,115 positions, 2,560 output decisions and
+every full-vocabulary digest against jobs 2042 and 2058.
+The independent CPU receiver read the 53,760 claim frames twice,
+then released results only after verifying all 336 openings.
+Within each format the ordered claim digest repeated exactly.
+The indexed device encoder handled 53,757 frames per run. Three
+used the CPU fallback. All 1,344 openings had distinct hashes.
+
+Each complete run rejected seven mutations. Each indexed run
+rejected fourteen, including a changed catalog, a late output,
+mixed claims and changes inside the polynomial and recursive
+opening. The changed K projection and changed registry keep
+the original catalog. Their rejection in the indexed case
+checks the pairing of the public pins and cannot isolate a
+failure of the polynomial commitment check.
+
+The verifier reported at least 386 bits in the conditional
+interactive calculation for every session. This assumes binding
+commitments and the enrolled source. The experiment establishes
+neither confidentiality nor a concrete noninteractive
+post-quantum bound. It earns no security or performance milestone.
+
+## Recording device samples and opening hashes
+
+The commands below run the comparisons and acceptance checks.
+To reproduce the extra measurements, run a separate observer
+on the sixteenth logical CPU. Watch each arm's
+`$OBORO_WORK_ROOT/brr-e2e-${SLURM_JOB_ID:-manual}-$index/session`
+directory, starting at index zero.
+
+- Sample `nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,power.draw --format=csv,noheader,nounits -l 3`.
+  Count a sample from the appearance of `release/` until
+  `verify-honest/` appears. This includes capture checks.
+- Once `verify-changed-output/out.json` exists, confirm that
+  `verify-honest/out.json` records acceptance. Read
+  `release/parts/openings.tar` before `job.sh` deletes the archives.
+  Hash the complete contents of each of the 336 regular `.obpr`
+  members with SHA-512. Require unique names and compare the
+  hashes for reuse within and across runs.
+- For `opening_directory_sha512`, sort by member name and
+  hash the concatenation of each ASCII name, one zero byte
+  and its raw 64-byte digest with SHA-512. Fresh salts change
+  this digest on every run. The ordered claims digest
+  stays fixed within each format.
+
+## Repeat the comparison
+
+Follow the [H100 setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file-descriptor limit. Use a clean checkout at
+`dcbe77cc29604d9bb79f93a0b72e781ff76d29b9` and replace the commit check
+there with the check below. Use Ceph for the fresh work directory
+and shared memory for captures. Run these four arms in one
+allocation in place of the windowed arms.
+
+```bash
+test "$COMMIT" = dcbe77cc29604d9bb79f93a0b72e781ff76d29b9
+a=3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9
+b=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+complete="--lanes 10 --expected-claims-sha512 $a"
+indexed="--indexed --lanes 4 --expected-claims-sha512 $b"
+export ARMS="$indexed;$complete;$complete;$indexed"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+Job 2252 established the indexed digest. A repeat can require it
+from the first run. Check each arm's ordered claims and receiver
+result. Fresh salts change the registry and catalog pins and can
+change the archive size. The driver retains metrics and removes
+the bulk receipts after verification.
+
+## Reserving the occupied prefix and uploading borrowed products
+
+A reserves the full power-of-two domain. B omits its known zero
+suffix until the sixth binding. C also uploads product slices
+directly. All three builds use four lanes. Compare A with B for
+space and B with C for upload costs. The two comparisons share
+the same B runs.
+
+[Job 2279](llama31-8b-h100-indexed-2279.json) ran
+A B C C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 6ae36dc | 4 | 70.850, 70.700 | 70.775 | 310.365 | 467.7 | 48,354 |
+| B | 0257e98 | 4 | 70.324, 69.808 | 70.066 | 311.885 | 468.6 | 48,354 |
+| C | 5abdc6e | 4 | 72.034, 71.414 | 71.724 | 312.190 | 488.3 | 48,354 |
+
+Both B runs finished sooner than their paired A runs. The
+median fell 1.00%. This is a much smaller change than the
+37.56% drop in the largest isolated arena allocation in
+[job 2247](obpc-indexed-prefix-h100-2247.json). The highest
+sample in each session occurred 9.0–12.1 s after sampling began.
+The largest sample across each pair of runs was 48,354 MiB for
+all three builds. Looking only at samples from 45 s onward,
+the largest values for A, B and C were 26,756, 18,274 and
+18,500 MiB. This exploratory window does not isolate a phase.
+
+C was slower than B in both orders. The median rose 2.37%.
+The quadratic proof clock summed across workers rose from
+128.71 to 156.98 s while the corresponding coordinator CPU
+time fell from 112.37 to 85.24 s. Workers overlap, so those
+sums cannot be added to proof time. At 5,115 positions, C requests
+10,230 initial transfers per tile where B requests one.
+This count follows from the upload loop. A bounded staging
+buffer could reduce the call count while limiting host space.
+
+The [isolated upload test](obpc-indexed-upload-h100-2272.json)
+used just two distinct arrays for all 5,115 positions. In
+that test `5abdc6e` reduced median peak process RSS from
+1,715.1 to 276.6 MiB and took 39.31% less time through release.
+Fresh sessions have different product buffers and concurrent
+workers. Choose direct upload for its smaller temporary
+allocation. The four-lane session took longer.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,016 fresh openings
+and rejected all 84 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2279
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2`, `src3` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=6ae36dc63caa68e8ca24e9972bc563e9c4430a50
+rev2=0257e98c6e012c9034c3cbb74b775c871ce50a9f
+rev3=5abdc6ed2f52cab670f6583dd383e8a2013bdd1d
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+check_oboro_revision "$src3" "$rev3"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src3 COMMIT=$rev3 --indexed --lanes 4 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+## Changing the number of active tiles
+
+A uses the upload implementation from the previous experiment.
+B borrows row and challenge data and downloads only occupied
+claim bytes. C and D use the same build as B. Only their
+lane count changes.
+
+[Job 2323](llama31-8b-h100-indexed-2323.json) ran
+A B C D D C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 5abdc6e | 4 | 71.814, 71.878 | 71.846 | 312.260 | 489.4 | 48,354 |
+| B | e93a3bb | 4 | 68.822, 68.894 | 68.858 | 308.055 | 462.3 | 48,354 |
+| C | e93a3bb | 8 | 50.002, 50.026 | 50.014 | 308.220 | 538.9 | 48,354 |
+| D | e93a3bb | 9 | 45.772, 46.074 | 45.923 | 307.940 | 548.9 | 48,354 |
+
+At four lanes, changing both row folding and claim downloads
+reduced median proving time by 4.16%. This comparison cannot
+separate the two changes.
+
+On `e93a3bb`, increasing concurrency from four lanes to eight
+cut proving time by 27.37%. Nine lanes saved 33.31% against four.
+CPU time per reply rose 18.71% from four to nine. The
+median number of busy CPUs during issuance rose from 6.95
+to 12.865.
+
+Both nine-lane runs finished ahead of both eight-lane
+runs. The ninth lane saved a further 8.18%. Verification took
+307.94 s for five replies at nine lanes and 308.22 s at
+eight. The sample covers two runs per setting on one node.
+
+The nine-lane issuer took 207.19 s from handoff through
+the last report. Replaying the original four-lane worker
+times from job 2252 had suggested 149 s. Replaying the
+observed nine-lane times instead gives 205.24 s. In each
+replay, start with the vocabulary tile range, then dispatch
+layers in order to the first free lane. Hold each worker's
+time after its request wait fixed. This model omits process
+startup and changes in service time with concurrency.
+
+If all nine lanes held maximum-size quadratic tables at
+once, those tables would use 72.41 GB. This bound
+excludes contexts, resident sources and other buffers. The
+queue replay and table estimate use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The [first attempt](llama31-8b-h100-indexed-2317.json)
+ran out of scratch space during the changed-model test after
+honest verification. None
+of its clocks enter the comparison. Job 2323 used the same
+script and independent registrations from the start.
+
+For a repeat, check the per-user scratch quota as well as
+filesystem capacity. The runner removes the release archives
+after successful verification. Each registration leaves 336
+salt files of 32 MiB each. Eight registrations alone take
+90.19 GB in salts. Allow space for the current 53.44 GB release,
+the 4.98 GB changed-model copy, builds and logs on top of that.
+These size estimates come from the layout and use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,688 fresh openings
+and rejected all 112 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2323
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=5abdc6ed2f52cab670f6583dd383e8a2013bdd1d
+rev2=e93a3bb604b7ab6f03831af8bec29d63a23d40cd
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src2 COMMIT=$rev2 --indexed --lanes 8 --expected-claims-sha512 $claims"
+d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
