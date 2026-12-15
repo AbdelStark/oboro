@@ -1344,3 +1344,20 @@ encoding used an additional 25.29 and 18.39 s in aggregate.
 Proving the five replies saved 8.965 s on the clock that
 counts for CO-9. Measure both orders and the cost of the
 other phases before crediting a kernel change.
+
+### 2026-12-15 · What removing device allocations leaves
+
+In [job 2492](../../../docs/measurements/llama31-8b-h100-indexed-2492.json),
+nine lanes with scratch spent 1,598.20 worker-seconds after
+request waits. Removing binding, row folds and encoding
+would leave 759.50 worker-seconds. Divide by nine, add
+22.56 s outside the lane interval and divide by five replies.
+The result is 21.39 GPU-s per reply under perfect load balance
+and fixed costs elsewhere. This model uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The complete issuer already measured 21.20 in job 2252.
+The two samples per arm cannot resolve a difference that small.
+
+The scratch arena belongs to the CUDA handle. Small calls on
+that handle can use it throughout issuance. A reduced packing
+clock alone cannot attribute the proof saving to one kernel.

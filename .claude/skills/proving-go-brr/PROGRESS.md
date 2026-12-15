@@ -5078,3 +5078,44 @@ at each setting, with no more than 5% longer median CPU
 verification. Check both orders, claim bytes, independent
 registrations, openings, exact decisions, vocabulary digests
 and all rejection controls. Keep the existing default issuer.
+
+### 2026-12-15 · Indexed device scratch on five-reply sessions
+
+| [Job 2492](../../../docs/measurements/llama31-8b-h100-indexed-2492.json) | Lanes | GPU-s per reply | Encoding worker sum (s) | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 8a486e2 on demand | 4 | 64.891 | 228.24 | 307.790 |
+| 5b856a3 reuse | 4 | 62.064 | 182.33 | 307.360 |
+| 8a486e2 on demand | 9 | 43.419 | 383.37 | 307.355 |
+| 5b856a3 reuse | 9 | 42.292 | 280.47 | 309.395 |
+
+Both lane counts met all three predictions. Four lanes saved
+4.36% of the median proof clock and 20.12% of summed encoding
+time. Nine saved 2.60% and 26.84%. Both orders improved at
+each setting. Median verification changed by −0.14% and
++0.66% respectively. Each median covers two fresh sessions.
+
+All eight sessions matched two references and the pinned
+51,139,964,587 claim bytes. The verifier accepted 2,688 new
+openings and rejected 112 mutations with the expected errors.
+[The reproduction notes](../../../docs/measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames)
+cover the device budget and maximum-size checks. These public
+results retain the conditional interactive bound. They give
+no confidential or post-quantum milestone credit.
+
+At nine lanes, rank the remaining costs by dividing worker
+sums by nine lanes and five replies. Binding and row folding
+account for 12.41 GPU-s per reply, encoding 6.23, contraction
+5.50 and the quadratic proof 2.29. Deleting each separately
+would buy 1.42×, 1.17×, 1.15× and 1.06× with fixed work
+elsewhere. These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Keep the complete issuer as the speed default. The indexed
+format suits the smaller 53.44 GB release. Stop tuning buffer
+sizes. Even free folding and encoding under perfect balance
+would leave about 21.39 GPU-s per reply. A faster design
+needs to remove work across phases. Investigate keeping
+products on the device from contraction through packing
+and folding while preserving the ordered frame digests
+and all integer bounds. Generation alone still took
+21.955 s for five replies against a 7.3625 s total target.

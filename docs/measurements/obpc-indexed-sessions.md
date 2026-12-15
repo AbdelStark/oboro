@@ -5,10 +5,11 @@ the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
 the median release from **99.63 to 53.44 GB** (46.37% smaller).
 With four lanes, indexed proving took 71.54 GPU-s per reply,
 3.37× the time of the complete issuer.
-[Using nine lanes](#changing-the-number-of-active-tiles)
-and [batching uploads](#sending-several-positions-in-one-transfer)
-brought the indexed median to **43.76 GPU-s per reply** in a
-later trial. The [complete format](llama31-8b-h100-public-session.md)
+[Using nine lanes](#changing-the-number-of-active-tiles),
+[batching uploads](#sending-several-positions-in-one-transfer)
+and [reusing device buffers](#reusing-device-buffers-across-indexed-frames)
+brought the indexed median to **42.29 GPU-s per reply** in
+the latest trial. The [complete format](llama31-8b-h100-public-session.md)
 remains faster at 21.20 in the first comparison. Both formats
 publish public values.
 
@@ -386,6 +387,93 @@ in one allocation. The driver runs each arm from its own source.
 ```bash
 rev1=e93a3bb604b7ab6f03831af8bec29d63a23d40cd
 rev2=16684249929722fcb8118f0e8c7d5f3c60d66e1e
+check_oboro_revision() {
+    test "$(git -C "$1" rev-parse HEAD)" = "$2"
+    test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
+}
+check_oboro_revision "$src1" "$rev1"
+check_oboro_revision "$src2" "$rev2"
+test "$COMMIT" = "$rev1"
+claims=946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9
+a="SRC=$src1 COMMIT=$rev1 --indexed --lanes 4 --expected-claims-sha512 $claims"
+b="SRC=$src2 COMMIT=$rev2 --indexed --lanes 4 --expected-claims-sha512 $claims"
+c="SRC=$src1 COMMIT=$rev1 --indexed --lanes 9 --expected-claims-sha512 $claims"
+d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
+export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
+cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
+taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+## Reusing device buffers across indexed frames
+
+A and C allocate each packing buffer on demand. B and D
+reserve 32 MiB for each indexed issuer. Smaller calls share
+the same reservation. Calls that do not fit retain their
+usual allocation checks. Compare B with A at four lanes
+and D with C at nine.
+
+[Job 2492](llama31-8b-h100-indexed-2492.json) ran
+A B C D D C B A on one H100. Each row gives two proof
+times in execution order. Verification is the median wall
+clock for all five replies. CPU time comes from cgroup
+samples during proving. Memory is the largest device sample
+across both runs. Three-second sampling can miss peaks.
+
+| Arm | Build | Lanes | Both GPU-s/reply | Median GPU-s/reply | Verify (s) | CPU-s/reply | Max sample (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 8a486e2 | 4 | 64.878, 64.904 | 64.891 | 307.790 | 439.4 | 48,354 |
+| B | 5b856a3 | 4 | 62.098, 62.030 | 62.064 | 307.360 | 427.1 | 48,354 |
+| C | 8a486e2 | 9 | 43.448, 43.390 | 43.419 | 307.355 | 518.5 | 48,354 |
+| D | 5b856a3 | 9 | 42.472, 42.112 | 42.292 | 309.395 | 505.1 | 48,354 |
+
+At four lanes, the median proof clock fell 4.36%, from
+64.891 to 62.064 GPU-s per reply. Both orders improved
+(4.28% and 4.43%). The median sum of worker times spent
+encoding claims fell 20.12%, from 228.24 to 182.33 s.
+The CPU receiver saved 0.43 s at the median.
+
+At nine lanes, reuse cut the median proof clock by 2.60%.
+The two orders saved 2.25% and 2.95%. The median sum of
+worker times spent encoding claims fell from 383.37 to
+280.47 s, a 26.84% reduction. The workers overlap. Over
+the same runs, row folding including binding grew from
+510.89 to 558.23 summed seconds. The five-reply clock saved
+**5.635 s** from generation through publication. CPU
+verification took 2.04 s longer at the median.
+
+The issuer wipes the used portion of scratch after each call
+and checks release before reporting success. The H100 tests
+also packed a frame with no unreserved device budget and
+matched repeated maximum-size inputs against the CPU.
+At 32 positions, 8,192 rows and 15 diagonals the aligned
+products, plans and output occupy 32,528,640 bytes.
+Nine reservations total 288 MiB, excluding the sumcheck
+tables and all other allocations. These sizes follow
+from the layout and use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Sampling ran from staging through verifier startup, including
+capture checks. It cannot resolve the cost of the reservations.
+
+Each run matched all 5,115 position records and 2,560 output
+decisions. The same 51,139,964,587 claim bytes passed both
+reads. The verifier accepted all 2,688 fresh openings
+and rejected all 112 mutations. Three frames per run
+used CPU packing. The public, conditional interactive scope
+remains unchanged.
+
+### Repeat job 2492
+
+Repeat the [pinned setup](llama31-8b-h100-public-session.md#repeat-the-comparison)
+through the file descriptor limit, using the first revision
+below for the checkout and commit check. Create a fresh Ceph
+work directory. Set `src1`, `src2` to absolute paths
+without whitespace for clean checkouts of the corresponding
+revisions. From the first checkout, run the following commands
+in one allocation. The driver runs each arm from its own source.
+
+```bash
+rev1=8a486e282898955875966c1abd73502367991b0b
+rev2=5b856a3770b25870e9ac249db33fe12304cdc77a
 check_oboro_revision() {
     test "$(git -C "$1" rev-parse HEAD)" = "$2"
     test -z "$(git -C "$1" status --porcelain --untracked-files=no)"
