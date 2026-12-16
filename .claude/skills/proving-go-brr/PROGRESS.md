@@ -5672,3 +5672,34 @@ operation alone, or at most about 0.6 GPU-s/reply saved at
 that ratio under fixed queue rates. The queue calculation uses
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 The diagnostic changes no issuer or verifier.
+
+### 2026-12-16 · Separate model preparation from request-dependent work
+
+In 2955 arms 0 and 1, checkpoint reads plus BF16 weight
+plane construction took 83.28 and 74.39 worker-s. Their
+removal in the 12-worker queue would save 1.50 and 1.30
+GPU-s/reply respectively. Including all source reconstruction
+would raise those ceilings to 2.67 and 2.49. The latter would
+compete for the GPU during generation. Start with CPU work.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+After the isolated generation and terminal trials, time
+an interleaved diagnostic with 128-token prefill, with and
+without CPU preparation during fresh generation. Start 66
+nice +10 processes on the same 15 CPUs, as for the 12-worker
+queue but without a GPU context. Check the registry and
+catalog pins of 2955 arm 0, read and hash all 225 slots,
+validate each tile and hold all 336 sets of planes until the
+last worker and the generator have finished. Count the memory
+cost of retaining all 15,009,316,864 raw weight bytes and
+66,571,993,088 plane bytes. Use no other session's salts,
+witnesses or replies. Include model preparation in every
+overlap timing. Leave the issuer and full session clocks
+unchanged.
+
+Predict complete preparation before generation ends and at
+most 3.0 s additional wall per session in the median of two
+opposite-order pairs. A longer penalty could consume most of
+the benefit. Check all tokens, full-vocabulary digests and
+captures as in the other generation trials. This is a
+scheduling diagnostic without proofs or a milestone.
