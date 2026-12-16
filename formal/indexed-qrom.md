@@ -161,7 +161,25 @@ front of an event and follow its unique producer backwards.
 Check the whole [event grammar](../crates/oboro-core/src/transcript.rs)
 from initialization, including counters, lengths, labels, fields,
 rejections, method order, root barriers and actual sampling.
-Require all necessary digest preimages. For a fixed tile:
+Require all necessary digest preimages.
+
+[TranscriptHistory.lean](TranscriptHistory.lean) checks framing
+and recovery. With byte-aligned fields that fit the length
+words, each event has a unique previous digest, sequence,
+tag, label and payload. The backward decoder follows effective
+output pointers until the designated initialization and then
+submits the chronological log to a separate grammar check.
+A strictly increasing sequence, including any gaps for the
+expanded calls, bounds this walk by the final counter. Every
+successful walk has such a chain of ordinary predecessors,
+all visible in the slice. Two recovered chains in a functional,
+collision-free database agree even with different walk limits.
+An event referring to a Merkle root can also supply a path in
+that slice. The initialization test, grammar check and mapping
+of the public expansion schedules to effective outputs are
+parameters here.
+
+For a fixed tile:
 
 * Recover the [bound contexts, row words and full frames](../crates/oboro/src/public_bf16_projection/slices/opening.rs).
   The column grid and the authenticated norms come from the
@@ -586,6 +604,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/TranscriptHistory.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -610,6 +629,7 @@ lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean
 lean -DwarningAsError=true -o ReachableColumns.olean ReachableColumns.lean
+lean -DwarningAsError=true -o TranscriptHistory.olean TranscriptHistory.lean
 lean -DwarningAsError=true -o CheckpointCovers.olean CheckpointCovers.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \

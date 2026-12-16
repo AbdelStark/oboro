@@ -1738,3 +1738,16 @@ checkers accepted the combined export with 24,443 declarations
 and fresh kernel replay passed. Building those replays for the
 actual verifier and embedding the game remain open. No change
 to the security gate or wire.
+
+## Event history from ordinary chain links
+
+[TranscriptHistory.lean](../../../formal/TranscriptHistory.lean)
+checks injective byte-length framing with little-endian counters,
+a backward walk bounded by the sequence counter and uniqueness
+of the chronological log when the database is functional and
+collision-free. Gaps for expanded index calls are allowed.
+The code leaves the grammar continuation and initialization
+predicate explicit. Lean 4.33.1 and 4.37.0 passed. The two
+independent checkers accepted the nine exported results with
+2,081 declarations and fresh replay passed. These checks cover
+a piece of prefix recovery only.
