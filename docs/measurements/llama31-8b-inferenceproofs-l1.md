@@ -1,8 +1,12 @@
-# Llama 3.1 8B on the InferenceProofs Level 1 workload
+# Sizing the original Level 1 workload
 
-The frozen v1.0 serving baseline used one H200 at concurrency 256. The interval from the last warmup release to the last release of the third timed batch was 33.109624703 seconds for 768 complete replies. That gives **0.04311149049869792 H200 GPU-seconds per reply**. A 10,000× cost target would allow 431.115 H200 GPU-seconds per further reply. A measured Oboro numerator requires a full proving session. [Board](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/releases/v1.0/board.json) · [Raw serving record](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/results/v1.0/ref-serve/2026-11-11-ref-serve-l1-l31-8b-p512-o512-serving-h200x1-hosted-1/run.json)
+[Measurements](README.md) / Workload sizing
 
-## Can the current public format carry this workload?
+This calculation predates the full session runs. It explains why one large frame per tile could not carry the original workload. The [hosted H200 measurements](llama31-8b-h200-hosted-rfc0018.md) give the observed costs with the later format.
+
+The frozen v1.0 serving baseline used one H200 at concurrency 256. The interval from the last warmup release to the last release of the third timed batch was 33.109624703 seconds for 768 complete replies. That gives **0.04311149049869792 H200 GPU-seconds per reply**. A 10,000× cost target would allow 431.115 H200 GPU-seconds per further reply. [Board](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/releases/v1.0/board.json) · [Raw serving record](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/results/v1.0/ref-serve/2026-11-11-ref-serve-l1-l31-8b-p512-o512-serving-h200x1-hosted-1/run.json)
+
+## Could a single frame per tile carry a reply?
 
 One empty-KV request needs 512 prompt tokens and 512 greedy decisions, including decisions following EOS. For Oboro this is 1,023 evaluated positions. Position 511 predicts the first reply token and position 1,022 predicts the last. The harness counts all 1,024 prompt and output tokens. [Frozen workload](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/levels/L1.yaml)
 

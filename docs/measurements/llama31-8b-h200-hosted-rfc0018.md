@@ -1,4 +1,8 @@
-# Llama 3.1 8B on hosted H200s
+# Hosted H200 sessions with one proof per reply
+
+[Measurements](README.md) / Hosted H200
+
+All six sessions here failed the harness driver check. They document the cost of the public verifier's V2 and V4 receipts. The [later H100 experiments](README.md#five-replies-on-one-h100) share one receipt across a whole session.
 
 Each measured version of Oboro ran three slots under the frozen Level 1 workload. Each slot bound one H200 and processed five distinct 512-token prompts. The hosted harness recorded acceptance for every 512-token greedy reply, or 7,680 generated tokens per version. [V2 release records](llama31-8b-h200-hosted-v2-rfc0018.json) · [V4 release records](llama31-8b-h200-hosted-v4-rfc0018.json)
 
@@ -22,7 +26,7 @@ CO-1 includes one-time work across the five replies. CO-9 charges the GPU from t
 
 The reference H200 serving baseline used concurrency 256 and consumed 0.04311149 GPU-s/reply. The USD column uses the release's locked reference price of $5.345 per GPU-hour, dated 2026-11-08. Actual provider billing is separate. [Published serving baseline](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/releases/v1.0/board.json) · [Frozen price basis](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/reference/v1.0.yaml)
 
-The published 8B rung contains one peer, SASH. Recomputing its three v1.0 sessions under CO-9 gives 2,354.64 total GPU-s/reply. SASH used 4.10 times Oboro V2’s total GPU-seconds per reply under CO-9. SASH used 7.50 times Oboro V4’s total GPU-seconds per reply under CO-9. SASH's counted records lack a qualifying generation split. The v1.0 ladder itself uses the earlier whole-session rule. The systems have different proof statements and security assumptions. [Published session inputs](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/releases/v1.0/board.json)
+The [frozen board](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/releases/v1.0/board.json) used for these runs includes an earlier SASH record without a qualifying generation split. The [December comparison](../comparison.md#what-an-additional-reply-costs) uses the later published SASH sessions, which have a split. The two releases answer different timing questions.
 
 V4 reduced total GPU-seconds per reply by 45.3% relative to V2. The 15 accepted reply token-tape hashes match between versions.
 
@@ -44,4 +48,4 @@ The V2 harness marked 3 of 3 manifests nonconforming. The driver check compared 
 
 The V4 harness marked 3 of 3 manifests nonconforming. The driver check compared observed `620.70.10` with the profile value `unpinned`. The tracer recorded 69 unresolved relative file opens per trace across 15 reply traces. [V4 release records](llama31-8b-h200-hosted-v4-rfc0018.json)
 
-These are private hosted measurements of the public BF16 receipt. The verifier checks Oboro’s canonical BF16 arithmetic against an independently supplied trusted registry. The 336 interactive openings have a stated 386.16-bit union bound conditional on binding commitments. Activations and the token tape are public. Concrete noninteractive post-quantum composition remains open. Official admission and independent profile adjudication belong to the upstream maintainers. [Public receipt statement](../rfcs/RFC-0009-public-bf16-joint-opening.md)
+These project runs use a public BF16 receipt. The verifier checks Oboro’s canonical BF16 arithmetic against an independently supplied trusted registry. The 336 interactive openings have a stated 386.16-bit union bound conditional on binding commitments. Activations and the token tape are public. Concrete noninteractive post-quantum composition remains open. Official admission and independent profile adjudication belong to the upstream maintainers. [Public receipt statement](../rfcs/RFC-0009-public-bf16-joint-opening.md)

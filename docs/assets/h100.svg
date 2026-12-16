@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="912" height="250" viewBox="0 0 912 250" role="img" aria-labelledby="title description">
+  <title id="title">Five replies on one H100, with separate scales for time and size</title>
+  <desc id="description">Complete, indexed and windowed receipts use 21.01, 42.29 and 108.28 GPU-seconds per reply. The whole receipts total 99.63, 53.44 and 15.01 gigabytes respectively. Each bar starts at zero.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", sans-serif; font-variant-numeric: tabular-nums; fill: #f0f5ff; font-size: 17px }
+    .h { font-size: 18px; font-weight: 600 }
+    .n { text-anchor: end }
+    .f { font-size: 15px; fill: #b6c4d6 }
+    .track { fill: #2b3c53 }
+  </style>
+  <rect x=".5" y=".5" width="911" height="249" rx="14" fill="#101b2b" stroke="#304058"/>
+  <text class="h" x="30" y="40">Receipt</text>
+  <text class="h" x="170" y="40" style="fill:#98c5ff">GPU-seconds per reply</text>
+  <text class="h" x="550" y="40" style="fill:#83ded1">GB for all five replies</text>
+  <path d="M30 58H882M30 202H882M518 23V183" stroke="#354860"/>
+  <g transform="translate(0 87)">
+    <text x="30" y="5">Complete</text>
+    <rect class="track" x="170" y="-10" width="240" height="17" rx="3"/>
+    <rect x="170" y="-10" width="45.84" height="17" rx="3" fill="#98c5ff"/>
+    <text class="n" x="488" y="5">21.01</text>
+    <rect class="track" x="550" y="-10" width="250" height="17" rx="3"/>
+    <rect x="550" y="-10" width="249.07" height="17" rx="3" fill="#83ded1"/>
+    <text class="n" x="880" y="5">99.63</text>
+  </g>
+  <g transform="translate(0 130)">
+    <text x="30" y="5">Indexed</text>
+    <rect class="track" x="170" y="-10" width="240" height="17" rx="3"/>
+    <rect x="170" y="-10" width="92.27" height="17" rx="3" fill="#98c5ff"/>
+    <text class="n" x="488" y="5">42.29</text>
+    <rect class="track" x="550" y="-10" width="250" height="17" rx="3"/>
+    <rect x="550" y="-10" width="133.60" height="17" rx="3" fill="#83ded1"/>
+    <text class="n" x="880" y="5">53.44</text>
+  </g>
+  <g transform="translate(0 173)">
+    <text x="30" y="5">Windowed</text>
+    <rect class="track" x="170" y="-10" width="240" height="17" rx="3"/>
+    <rect x="170" y="-10" width="236.25" height="17" rx="3" fill="#98c5ff"/>
+    <text class="n" x="488" y="5">108.28</text>
+    <rect class="track" x="550" y="-10" width="250" height="17" rx="3"/>
+    <rect x="550" y="-10" width="37.52" height="17" rx="3" fill="#83ded1"/>
+    <text class="n" x="880" y="5">15.01</text>
+  </g>
+  <text class="f" x="30" y="231">GPU time includes generation and publication. Scales start at zero and end at 110 seconds and 100 GB.</text>
+</svg>

@@ -1,49 +1,145 @@
-# Command line and SDK notes
+# Run Oboro
 
-Reference notes for the public single-matrix fixture, the three binaries and the Rust entry points. The full-model public BF16 runs have their own notes under [measurements](measurements/). [CLI and API contract](spec/09-public-api.md) · [Error codes](spec/11-error-model.md)
+[Documentation](README.md) / Commands
 
-## Commands
+For a first run, all you need is a CPU, a Rust toolchain with Cargo (1.80 or newer) and a checkout of this repository. The Rust workspace has no external crate dependencies. Run these commands from the repository root in one shell. Python 3 is useful for the rejection example and the model adapter.
+
+| Goal | Start with | Extra data |
+| :--- | :--- | :--- |
+| See a proof pass and fail | [Matrix example](#prove-one-matrix-product) | None |
+| Check a Llama reply | [CPU replay](#replay-a-model-receipt) | Issued archive parts and an independently trusted job |
+| Generate a Llama session | [Hardware runs](#issue-a-model-receipt) | Licensed model files, a Linux GPU host and the appropriate harness |
+| Check the published numbers | [Read the run records](measurements/README.md#recalculate-the-h100-table) | Only the JSON files in this checkout |
+
+## Prove one matrix product
 
 ```sh
-# Run the workspace tests and constructive negative controls offline
-CARGO_TARGET_DIR=/tmp/oboro-target cargo test --workspace
-CARGO_TARGET_DIR=/tmp/oboro-target cargo clippy --workspace --all-targets -- -D warnings
-
-# Inspect exact Llama 3.1 8B and Llama 4 Maverick 400B parameter and PCS schedules
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- models
-
-# Run an end-to-end OBRM (.obm) model commit + OBRO (.obp) single-pass prove and verify
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- demo
-
-# Print the modeled-vs-measured comparison matrix against FlashProve v0.16.0 and FlashProve-Next
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- compare-flashprove
-
-# Standalone Unix pipeline binaries
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-prove -- --weights /tmp/demo.obm --out /tmp/demo.obp --out-statement /tmp/demo-statement.json
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- inspect /tmp/demo.obp --json
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-verify -- --public-fixture --weights /tmp/demo.obm --proof /tmp/demo.obp --statement /tmp/demo-statement.json --format json
+export CARGO_TARGET_DIR="${TMPDIR:-/tmp}/oboro-target"
+cargo run --locked --offline -p oboro-cli --bin oboro -- demo
 ```
 
-## Single-matrix fixture
+Look for `Verified: OK` and `872 paired Circle query draws`. The demo registers a small matrix, proves a contraction and verifies it in one process. Its reported 128.58 bits come from a numerical model for this fixture. The CLI reports that transcript privacy is uncertified. The host chooses the demo token. The proof covers one matrix product.
 
-The public single-matrix verifier accepts dense, single-request 12-M31 proofs under both storage regimes. With `commit_model_cached`, the online prover reads the queried model columns from the host codeword. With `commit_model_stream`, it retains the Merkle authentication data and recomputes queried columns from registered coefficients in a second systematic weight scan. The Rust entry point `prove_public_fixture` handles both modes. It rejects a supplied `MoeStepWitness` because the dense relation has no expert-routing claim. The CLI demo uses M-Cached. Its numerical gate includes the Policy 3 near and far branches for both the model and witness commitments. The 64-coefficient demo over 256 Circle points requires 872 draws. Earlier 360-draw proofs for this geometry fail the updated gate. Regenerate certificates and proofs created with the earlier leaf hash. Regenerate single-matrix proofs created before the corrected sumcheck mask and nonzero OOD combiner. The earlier first round exposed a partial contraction, and reissuing a proof cannot retract information already disclosed. Current Merkle roots bind the 128-byte `OBORO-VZP1` prefix.
+### Save the three files
 
-The reported security bits apply to the numerical model. The verifier checks the sampled coupled projections. Applying the tensor-folding proximity theorem to the shared mask challenges in those projections still needs a proof. The transcript binds the certificate, epoch, IO digest and declared World B numerator. **Use public weights and public inputs for the single-matrix prototype.** Its randomizer tails are shorter than the opening budget, and its OS-seeded generator supplies computational pseudorandomness. The corrected round-mask relation alone cannot establish privacy of the opened columns or prevent reuse of a model epoch. The public recursive verifier checks the reductions between successive Circle domains. Confidential PCS composition, full-model World B round accounting and transcript privacy remain open. [Recursive PCS implementation status](rfcs/RFC-0003-circle-ligerito-policy3-pcs.md)
+Build the three CLI programs and create a fresh directory. In this example **`--weights` is an output path**. Keep it separate from any real checkpoint.
 
-The RFC-0001 structural wire API is `oboro_pcs::wire::{ObpProof, ObmCertificate}`. It checks six ordered proof sections and the two public model sections. Prover manifests can attach a shard map. The model digest always covers the verifier-only encoding. Decoding a proof or a model manifest does not establish its claims. The public matrix reference certificate uses the single-source, 250-byte manifest. Regenerate earlier 102-byte flat certificates and fixed-path proofs. The public matrix fixture now writes two compact Q44 segments. Its 144-byte public anchor binds the manifest, epoch, declared numerator and application digest.
+```sh
+cargo build --locked --offline -p oboro-cli --bins
+bin="$CARGO_TARGET_DIR/debug"
+work=$(mktemp -d)
+"$bin/oboro-prove" \
+  --weights "$work/model.obm" \
+  --out "$work/proof.obp" \
+  --out-statement "$work/statement.json"
+"$bin/oboro" inspect --artifact "$work/proof.obp" --format json
+```
 
-`oboro inspect <path> [--json]` identifies proof and manifest files by magic. It checks canonical encoding and reports section sizes and the verifier-visible manifest digest. Proof inspection reports the statement kind and Q44 segment count. Use `verify` to authenticate the public fixture against the expected statement.
+| File | Contents | Role at verification |
+| :--- | :--- | :--- |
+| `model.obm` | Public model certificate, magic `OBRM` | Names the committed matrix |
+| `proof.obp` | Proof, magic `OBRO` | Evidence supplied by the prover |
+| `statement.json` | Expected statement | Supplied by the application that chose the model and inputs |
 
-For a BF16 Llama 3.1 8B checkpoint, pass every SafeTensors shard explicitly to `oboro inspect-checkpoint --shard FILE [--shard FILE ...]`. It checks all 226 matrix and 65 norm tensors, reads the payloads through their original file handles, and reports aggregate counts. Checkpoint provenance and cryptographic registration are separate checks. Use `--format json` for the machine-readable inventory.
+Inspection checks the encoding and reports `structural_only`. A `zk_tv0` flag describes what the header declares. Only the verifier checks a proof against a statement, and no confidential profile is admitted.
 
-In the public fixture generator, `oboro prove --weights OUT.obm --out OUT.obp` treats both paths as **outputs**. The generator stages the verified artifacts before replacing each destination file. It publishes the optional statement last. Each rename is atomic within its destination directory. The production grammar names the model input with `--obm` and also requires shards, a trace and a statement. This build rejects that invocation before opening any artifacts. Checkpoint certification and the measured GPU benchmark remain tracked in [#47](https://github.com/AbdelStark/oboro/issues/47) and [#56](https://github.com/AbdelStark/oboro/issues/56).
+### Verify the expected statement
 
-Both verifier binaries require the caller's expected statement for public fixture verification. The UTF-8 JSON file is limited to 16 KiB and has six required fields. `schema_version` is `1`, `statement_kind` is `"public_matrix"`, and `epoch_index` and `world_b_numerator` are unsigned integers. The two SHA-512 digests, `model_manifest_digest` and `public_io_digest`, each use 128 hex digits. The demo can write this file with `--out-statement`. For an independent check, obtain the expected statement from the application that selected the model and IO.
+```sh
+"$bin/oboro-verify" --public-fixture \
+  --obm "$work/model.obm" --proof "$work/proof.obp" \
+  --statement "$work/statement.json"
+```
 
-Use `--format text|json` on reports, the demo, inspection and public verification. JSON reports use schema version 1. The CLI returns `0` for success, `1` for cryptographic rejection, `2` for usage, `3` for malformed artifact bytes, `4` for host IO or invalid statement JSON, `5` for resource limits and `6` for execution backend errors. On failure it writes the machine error code to stderr. `--strict-qrom-128` remains a compatibility flag for the default numerical threshold.
+The expected result is `VERIFIED public matrix fixture` and exit status 0. For convenience the demo generated all three files. In an independent check, get the expected statement from a trusted source. Otherwise the prover could choose the question as well as the answer.
 
-In the Rust SDK, `prove_single_pass` and `verify_obp_bytes` request confidential assurance. They fail closed with `OBR-VRFY-013` until a privacy profile is admitted. For public weights and inputs, use `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes`. To tighten the artifact size or modeled security threshold, pass `VerifyPolicy::public_fixture_v1()` with the desired limits to `verify_obp_bytes_with_policy`. The two verifier binaries require `--public-fixture` to check a reference proof. `ObmCertificate::total_model_rows()` returns an exact `u64` count on every supported host. Callers can classify a failure with `OboroErrorCode::code()` and inspect the underlying typed error through `std::error::Error::source()`.
+### Change the question
 
-## GPU backend
+Keep the exact same proof and ask the verifier about the next epoch.
 
-On a Linux Hopper host, the optional `cuda` feature executes signed weight contractions for 12-M31 and 16-M31, canonical M31 dot products, batched standard Circle transforms, and salted SHA-512 leaf and parent hashing. The public single-matrix prover can select this backend for its weight contraction. For that single-matrix backend the host executes sumcheck, PCS and verification. The full-model public BF16 issuer also uses Hopper for Circle transforms and salted Merkle hashing. A separate CPU process verifies its recursive projection receipts. [Build and device tests](spec/07-gpu-prover-and-roofline-benchmarks.md#hopper-device-arithmetic)
+```sh
+python3 - "$work" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+expected = json.loads((directory / "statement.json").read_bytes())
+expected["epoch_index"] += 1
+(directory / "other.json").write_text(json.dumps(expected))
+PY
+"$bin/oboro-verify" --public-fixture \
+  --obm "$work/model.obm" --proof "$work/proof.obp" \
+  --statement "$work/other.json"
+```
+
+Expect exit status **1** and `OBR-VRFY-008`. The statement no longer matches. With the original statement, omitting `--public-fixture` requests confidential verification. That path rejects with `OBR-VRFY-013`.
+
+<details>
+<summary>Statement fields, exit codes and older artifacts</summary>
+
+The UTF-8 statement is limited to 16 KiB. It has six required fields. Set `schema_version` to 1 and `statement_kind` to `"public_matrix"`. Both `epoch_index` and `world_b_numerator` are unsigned integers. The `model_manifest_digest` and `public_io_digest` values are SHA-512 digests of 128 hex digits each.
+
+The CLI reports errors on stderr. Status 1 means rejection, 2 usage, 3 malformed bytes, 4 I/O or invalid statement JSON, 5 a resource limit and 6 a backend error. See the [error registry](spec/11-error-model.md). Add `--format json` to a report for schema version 1. The compatibility flag `--strict-qrom-128` retains the default numerical threshold.
+
+The current fixture uses a 250-byte single-source manifest, a 144-byte anchor and two compact Q44 segments. Regenerate the old 102-byte flat certificates, fixed-path proofs and 360-draw fixtures. Roots now bind the 128-byte `OBORO-VZP1` prefix. Older sumcheck masks could reveal a partial contraction. Reissuing a proof cannot undo prior disclosure. Use public inputs and weights.
+
+</details>
+
+## Replay a model receipt
+
+The full Llama verifier has a separate executable. Its session files differ from the demo's `.obp` and `.obm` files. Build a verifier without the prover.
+
+```sh
+export CARGO_TARGET_DIR="${TMPDIR:-/tmp}/oboro-target"
+cargo build --release --locked --offline -p oboro \
+  --no-default-features \
+  --features verifier-only,simd-sha512,parallel-reply \
+  --example replay_llama_pair
+export OBORO_REPLAY="$CARGO_TARGET_DIR/release/examples/replay_llama_pair"
+```
+
+Despite its historical name, the example can check [a whole session](architecture.md#two-passes-over-the-same-evidence). The repository includes measurements and hashes. The large receipts themselves are separate. A five-reply complete run requires about 100 GB just for the archive parts.
+
+For a standard `adapter/1` verification job, set `IPROOFS_IO` to the absolute path of a fresh writable job directory. The caller must trust `job.json`, including its registry digest, prompt IDs and expected replies. A five-reply job has this layout.
+
+```text
+job.json
+verifier/registry.bin
+proof/openings.tar
+proof/00/group-00.tar … group-31.tar
+proof/01/ … proof/04/     (same group names)
+```
+
+```sh
+python3 scripts/inferenceproofs-verify.py verify /io/job.json /io/out.json
+cat "$IPROOFS_IO/out.json"
+```
+
+The two literal `/io` paths are part of the adapter command. The script resolves them under `IPROOFS_IO`. It validates the archives, makes temporary member indexes and calls the CPU verifier. Require **`"verdict": "accept"`** in the new output. A completed adapter process can report a rejected proof.
+
+For the [indexed experiment](measurements/obpc-indexed-sessions.md#repeat-the-comparison), use its own `oboro-indexed-experiment/1` job. It also needs `verifier/norms.bin` and an independent lowercase SHA-512 digest for this catalog in `CATALOG_PIN`. Use a fresh directory without an existing `out.json`.
+
+```sh
+python3 scripts/brr/verify-indexed.py "$CATALOG_PIN"
+cat "$IPROOFS_IO/out.json"
+```
+
+[Adapter source](../scripts/inferenceproofs-verify.py) · [Native receiver](../crates/oboro/examples/support/llama_block_receiver.rs) · [Archive checks](../crates/oboro/examples/support/reply_parts.rs)
+
+## Issue a model receipt
+
+Start with the [checkpoint and workload instructions](../scripts/h200/README.md#prepare-the-bundle). The [hosted adapter](../systems/oboro/README.md) describes the harness image. The [H100 experiment](measurements/llama31-8b-h100-public-session.md#repeat-the-comparison) has its own generation and publication schedule. Record the model revision, receipt format and host configuration with any timings.
+
+To inventory a checkpoint, run `oboro inspect-checkpoint` with one `--shard FILE` per SafeTensors shard. It reads all 226 matrices and 65 normalization vectors. Inventory checks alone cannot authenticate a checkpoint. The CLI's `prove` command generates the small fixture. Full-model issuance uses the research drivers above.
+
+## Explore the SDK
+
+| Entry point | What it covers |
+| :--- | :--- |
+| [Public matrix](../crates/oboro/src/lib.rs) | `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes` for the CPU fixture |
+| [Model registry](../crates/oboro/src/public_bf16_model/reply.rs) | `ModelRegistry::verify_session` for public BF16 replies |
+| [CLI reports](spec/09-public-api.md) | `oboro models` shows geometry. `oboro compare-flashprove` prints a static comparison. For reported hardware runs see the [comparison guide](comparison.md). |
+| [Tests](spec/14-testing-strategy.md) | `cargo test --locked --offline --workspace` includes the constructive negative controls. |
+
+[Documentation](README.md) · [Contributing](../CONTRIBUTING.md) · [Security policy](../SECURITY.md)
