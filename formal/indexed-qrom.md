@@ -47,7 +47,8 @@ entire list of sampled columns.
 ## The quantum step
 
 [RecordedOracle.lean](RecordedOracle.lean) connects the
-[linked record lemma](HashDependencies.lean) to the
+[linked record lemma](HashDependencies.lean) and the
+[first-block count](FieldPrefix.lean) to the
 [compressed-oracle method](https://arxiv.org/abs/2010.11658).
 It uses [Cslib's iterative norm bound](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/CompressedOracle.lean#L676-L692)
 and [recording lemma](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/CompressedOracleMulti.lean#L662-L677).
@@ -70,8 +71,10 @@ it requires the following for the chosen game.
    success predicate may include internal log consistency checks.
 3. For each unmarked partial database and unassigned input, at
    most $K$ answers can complete a certificate using only existing
-   supporting records. This bound must hold over the **union**
-   of all choices of supporting records.
+   supporting records. The indexed theorem takes a joint cover of at most
+   $336\cdot87382$ field targets and $336\cdot 2^{118}$ seed
+   values for the **union** of all possible supports. It derives
+   the corresponding limit $K$ on 512-bit answers.
 
 Let $B$ be the raw pointer limit, $L$ the chain preimage limit.
 The marked property persists under extension. When the addressed
@@ -308,6 +311,18 @@ can lead to the target, a fraction $2^{-480}$. This includes
 a completely rejected block. In particular a later retry is
 never needed to certify the progress of that field step.
 
+[FieldPrefix.lean](FieldPrefix.lean) takes the first block as
+512 bits, with the low bit of the first byte first. It masks
+the low 31 bits of each 32-bit word and retains the accepted
+limbs in order. Those limbs must form a prefix of any final
+target, no matter what the retries produce. For any target,
+the candidate list admits a rejected word or the next target
+limb with either high bit at each step. `first_block` proves
+containment and counts the list, including any duplicates.
+`last_answers` adds the exceptional seeds. A protocol that
+also resampled zero field elements would need to account
+for that case. These checkpoints use ordinary field draws.
+
 ## Bounding one insertion
 
 [`HashDependencies.lean`](HashDependencies.lean) checks the
@@ -416,6 +431,7 @@ Run `python3 -B formal/finite_checks/indexed_qrom.py` and the
 
 ```sh
 lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/HashDependencies.lean
+lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/FieldPrefix.lean
 ```
 
 The toy checks enumerate
@@ -444,7 +460,7 @@ workspace. From the project root, run
 set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
-cp formal/HashDependencies.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/HashDependencies.lean formal/FieldPrefix.lean formal/RecordedOracle.lean "$d/proof/"
 cd "$d"
 git init -q frontier
 cd frontier
@@ -459,6 +475,7 @@ cd ../proof
 export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
+lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 leanexport RecordedOracle -- HashDependencies.conditional512 HashDependencies.collision512 >events.ndjson
 leanchecker-paranoid --from-export events.ndjson
@@ -486,10 +503,11 @@ The two statements use a fixed query count of $2^{101}$.
 The raw collision theorem is separate from the conditional
 bound for a fixed choice of index tables. The latter reserves
 $2^{-204}$ for raw collisions and $2^{-415}$ for exceptional
-tables. It assumes the endpoint and final-answer counts,
-including the bound across **all** compatible supports.
+tables. It assumes the endpoint bound and the field and seed
+cover across **all** compatible supports.
 The Lean kernel and Nanoda 0.4.31 both accepted the export of
-these statements with their dependencies, 22,167 declarations.
+these statements with their dependencies, 22,406 declarations.
 Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
-This check does not supply the game reduction, sampling tail
-proof or the implementation correspondence.
+The [table estimates](index-sampling.md) are checked separately.
+The full game reduction and implementation correspondence
+remain open.

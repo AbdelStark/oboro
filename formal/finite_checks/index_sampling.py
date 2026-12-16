@@ -45,14 +45,20 @@ def run():
         sizes = [states * a**digits for digits in d]
         assert all(x.denominator == 1 for x in sizes)
         envelope = sizes[-1]
+        integer_cutoff = int(envelope) + 1
         for live in reversed(sizes[:-1]):
             mean = live * envelope / states
             envelope = mean * factor
             threshold = int(envelope) + 1
             assert k * s * (k + 2) <= 1 << 96 <= threshold
             assert mean * (k + 2) <= threshold * k
+            # Integer recurrence checked independently by IndexSampling.public_counts.
+            numerator = int(live) * (integer_cutoff - 1) * (k + 2)
+            integer_cutoff = max(k * s * (k + 2), numerator // (states * k) + 1)
+            assert numerator <= states * integer_cutoff * k and integer_cutoff <= threshold
         bound = envelope / states
         assert bound == a**q * factor**blocks
+        assert integer_cutoff <= states >> (394 if q == 1500 else 415)
         per_tile += bound
         levels.append(dict(domain=n, strict_radius=radius, draws=q, blocks=blocks,
                            miss_bits_floor=(bound.denominator // bound.numerator).bit_length() - 1))

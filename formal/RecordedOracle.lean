@@ -1,4 +1,5 @@
 import HashDependencies
+import FieldPrefix
 import CslibFrontier.Crypto.Quantum.QROM.CompressedOracle
 import CslibFrontier.Foundations.Data.Finset.SumSubadd
 import Mathlib.Tactic.NormNum
@@ -214,9 +215,12 @@ theorem conditional512 (layout : Layout X Digest)
     (cert : ∀ a, success a → layout.Bad test (List.ofFn fun j => log j a))
     (pointers : ∀ a, (layout.inputs a).length ≤ 2 ^ 16)
     (fibers : ∀ x v, (layout.fiber x v).length ≤ 1024 * 189 ^ 2)
-    (rare : Rare layout test (336 * (87382 * 2 ^ 32 + 2 ^ 118))) :
+    (cover : ∀ (D : OracleDB X Digest) (x : X), D x = none → ¬ layout.Bad test (entries D) →
+      FieldPrefix.Cover (layout.Possible test (entries D) x)) :
     (𝔼 H : X → Digest, measureProb (A.runAt addStep H Calls) (univ.filter success))
       + 1 / 2 ^ 204 + 1 / 2 ^ 415 < 1 / 2 ^ 179 := by
+  have rare : Rare layout test (336 * (87382 * 2 ^ 32 + 2 ^ 118)) :=
+    fun d x hx good => FieldPrefix.last_answers (cover d x hx good)
   have cap := recorded_bound layout test (bitStringQromRange 512) A Calls init
     log auth success cert pointers fibers rare
   refine (add_le_add_left (add_le_add_left cap (1 / 2 ^ 204)) (1 / 2 ^ 415)).trans_lt ?_

@@ -90,7 +90,7 @@ The [exact checks](../../formal/finite_checks/circle_distance.py) concern this m
 
 ### 4.2 What an independent seed would buy
 
-For a fixed family of expansion tables, count the seeds that miss a set of at least $e+1$ columns. A [backwards counting argument](../../formal/index-sampling.md) gives a simultaneous bound for the four public schedules, outside an exceptional set of tables of probability below $2^{-415}$ in the random-oracle model. With a fresh independent 512-bit seed, the sampling term summed over 336 tiles is below $2^{-386}$. The [finite check](../../formal/finite_checks/index_sampling.py) computes the thresholds and [Lean](../../formal/IndexSampling.lean) checks the single-table counting lemmas.
+For a fixed family of expansion tables, count the seeds that miss a set of at least $e+1$ columns. A [backwards counting argument](../../formal/index-sampling.md) gives a simultaneous bound for the four public schedules, outside an exceptional set of tables of probability below $2^{-415}$ in the random-oracle model. With a fresh independent 512-bit seed, the sampling term summed over 336 tiles is below $2^{-386}$. The [finite check](../../formal/finite_checks/index_sampling.py) computes the thresholds and [Lean](../../formal/IndexSampling.lean) checks the full chain of independent tables and the four count thresholds.
 
 The fraction of seeds alone does not bound adaptive quantum selection or give an inverse for the earlier transcript history. FO-QROM-1 remains open.
 

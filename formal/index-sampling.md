@@ -70,7 +70,7 @@ below bounds the conditional probability of crossing this threshold
 by $2^{-s}$. A union bound over the first crossing in reverse order
 suffices. Otherwise $|A_0|/M\le E_0/M$, as claimed.
 
-## Two finite counting bounds
+## From one table to the full chain
 
 [Lean](IndexSampling.lean) checks the following facts for one
 independent table. For $n$ inputs, $M$ possible outputs per
@@ -91,6 +91,32 @@ least $t^r$, and $(1+1/k)^k\ge2$.
   on a crossing, fewer than $1024\cdot189^2=36{,}578{,}304$
   seeds yield that endpoint. Multiple seeds can give the same
   endpoint. This does not provide a left inverse.
+
+The same file checks the composition. `draw` enumerates one
+answer for **every** address, including those outside the
+mask. For a mask with $n$ live addresses, `draw_count` retains
+the $M^{M-n}$ completions outside that mask. `chain` iterates
+this operation in reverse, starting from the acceptable final
+outputs. `backward` counts crossings over $(M^M)^B$ tuples of
+full maps. For a fixed endpoint, `point_chain` gives the
+bound $B/2^L$ with no masks.
+
+For a fixed family of masks, `miss_chain` bounds the fraction of
+table tuples with at least $t_0$ all-miss seeds by $B/2^s$. It
+uses integer thresholds beginning with $t_B=|D_B|+1$ and
+
+$$
+t_i = \max\left(ks(k+2),
+1+\left\lfloor\frac{|D_i|(t_{i+1}-1)(k+2)}{Mk}\right\rfloor\right).
+$$
+
+This rounds down the allowed count after every step. The
+[finite check](finite_checks/index_sampling.py) compares $t_i$
+to $T_i$ at every step. `public_counts` checks $t_0\le 2^{118}$
+for the first schedule and $t_0\le 2^{97}$ for the other three
+by kernel reduction with the mask sizes above.
+
+## Simultaneous bounds
 
 Count at most $2^{96}$ choices of public parameters and step
 by allowing $2^{64}$ starting counters, 256 level bytes, four
@@ -113,9 +139,9 @@ lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/IndexSampling.lean
 
 The [finite check](finite_checks/index_sampling.py) uses exact
 rational bounds and exhaustively checks 65,536 pairs of small
-tables. Lean checks the single-table counting results. The
-connection to the transcript encoding, the backwards argument
-and the union bounds above are paper arguments. A concrete
+tables. Lean checks the full backward recurrence. Its application to the
+transcript encoding, the mask sizes and the final union over
+parameter choices, sets and endpoints are paper arguments. A concrete
 Fiat–Shamir reduction still has to handle adaptive oracle
 queries, commitment binding, challenge histories and the
 [remaining proof obligations](README.md).

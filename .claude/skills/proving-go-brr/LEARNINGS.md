@@ -1633,3 +1633,24 @@ reduces this replay by 4.030 and 3.996 GPU-s/reply.
 Use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
 for the queue model. Publication and encoding both slowed at
 the higher concurrency. Retain the full-session controls.
+
+### 2026-12-16 · Count full index maps and rejected limbs
+
+[The backward count](../../../formal/index-sampling.md) now
+has a Lean proof for independent full function tables. Taking
+the allowed integer count from the preceding step in reverse
+order gives small enough thresholds for all four schedules.
+The seed count can be bounded without assuming that each seed
+gets distinct intermediate states. The Lean kernel and Nanoda
+checked the four selected results with 4,066 declarations.
+
+[The quantum transfer](../../../formal/indexed-qrom.md) now
+derives the answer-count bound from a single cover of field
+targets and seeds for each database and address. The accepted
+limbs in the first block form a prefix of any final field
+value. Even with arbitrary retries there are at most 2^32
+first blocks per target. The two checkers accepted the updated
+export with 22,406 declarations and only the three standard
+axioms. The proof still assumes that this cover exists for
+all supporting subgraphs together and that every false
+acceptance supplies a certificate. No gate changed.
