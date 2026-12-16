@@ -5625,3 +5625,27 @@ portion of encoding is worth only about 0.27 GPU-s/reply in
 the first queue. This is a diagnostic to inform the re-rank,
 not a session candidate or milestone. Projections use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Recheck prefill with no indexed issuer overlap
+
+In job 2955 arm 0, fresh generation used 4.502 of 21.362
+GPU-s/reply. Removing all prefill alone would save 1.050
+GPU-s/reply, setup 1.286, and decode with finalization 1.414.
+These independent ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The decode alone costs almost the entire 1.4725 target.
+
+Job 10263's earlier architecture needed a short first chunk
+to start prompt claims. Indexed workers now wait for the full
+requests. Recheck the existing 128, 256 and 512 chunk sizes
+in the isolated diagnostic allocation after the packing test.
+Use fresh processes, all five frozen prompts, the same MPS
+and 15-CPU affinity, and recompute every capture digest. Use
+each order of the three sizes once. Keep profiler diagnostics
+outside the timings. No end-to-end or security claim.
+
+Predict the best larger chunk will save 0.6–1.6 s per session
+in prefill with unchanged logits. This would recover at most
+0.32 GPU-s/reply. The main reason to profile is to separate
+the setup, exact projection and capture costs before changing
+the generation path.
