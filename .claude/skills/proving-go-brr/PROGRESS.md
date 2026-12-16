@@ -5472,3 +5472,42 @@ positions. The second method avoids another BF16 decode. The
 host probe includes per-tile prefix and bound checks. It omits
 contraction, encoding, absorption, opening and release. A
 full H100 session is still needed for a performance claim.
+
+### 2026-12-16 · Candidate if the twelve-worker comparison holds
+
+Job 2861 arm 0 completed its full checks on public data. It
+took 21.186 GPU-s per reply, split into 4.420 generation,
+16.544 issuance, 0.184 durability and 0.038 other. This is
+one observation. Wait for the complete comparison before
+selecting the control for the next H100 measurement.
+
+The 66 measured worker durations replay in 79.255 s compared
+with 82.72 s observed. Zeroing all encoding saves at most 4.03
+GPU-s per reply in this replay. The corresponding savings for
+all generation, source reconstruction, publication, Ligerito,
+contractions and the activation fold are 4.42, 1.84, 1.83,
+1.71, 1.40 and 1.17 individually. They do not add.
+
+**Hypothesis.** Derive biased planes, grids and three norms
+per plane once per distinct activation member within the
+current lane. Retain one member at a time. Compare all
+activation words before reuse. Recompute the bounds from each
+tile's authenticated weight norms and keep its opening and
+all challenges separate. Use the same packed bytes for retry.
+The portable receiver continues deriving everything itself.
+
+The host diagnostic's shared packing cost per live word
+was 1.24 times the old packing cost. The head needs 1/16
+of its previous words, gate and up 1/4, other ranges 1/2.
+At that ratio, removing 40%, 50% or 65% of the CPU portion
+of encoding as well would save 1.29, 1.52 or 1.86 GPU-s per
+reply respectively. All other durations are held fixed.
+These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+If 30f378b holds, predict **19.0–20.8 GPU-s per reply**
+against 30f378b, within 5% of the independent verification
+time and identical OBIC bytes. Compare twice in opposite
+orders. Check every position, signed zeros, padding and
+cross-slot substitutions. A speedup cannot close FO-QROM-1
+or FO-PCS-3.
