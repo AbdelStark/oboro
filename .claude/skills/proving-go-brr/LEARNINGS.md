@@ -1954,3 +1954,13 @@ This closes domain hypotheses in the mathematical row-fold lemma.
 The verifier implementation, adaptive multi-session reduction and
 binding of every interlevel opening still need their own arguments.
 No probability term or benchmark status changes.
+
+### The cleared numerators have codimension one
+
+[CircleSpace](../../../formal/CircleSpace.lean) reuses the degree
+derivation for the distance proof. It checks both coefficient-order
+round trips, the injective linear map to polynomials of degree at most
+$C$ and quotient dimension one. Two export checks passed for 21,951
+declarations. The result requires $2≤C<N≤2^{30}$ and dyadic sizes.
+Rate 3/4 and the authenticated verifier implementation stay outside
+this lemma. FO-PCS-3 stays open.

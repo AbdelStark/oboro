@@ -10,7 +10,7 @@ open Lean.Grind
 variable {K : Type} [Field K]
 
 -- Track degree bounds syntactically, so a root can be removed by induction.
-private inductive Degree : Nat → (K → K) → Prop
+inductive Degree : Nat → (K → K) → Prop
   | const (b : K) : Degree 0 (fun _ => b)
   | var : Degree 1 (fun t => t)
   | add {n f g} : Degree n f → Degree n g → Degree n (fun t => f t + g t)
@@ -86,7 +86,7 @@ def Y (t : K) := (t+t) / den t
 def dbl (x : K) := x*x + x*x + (-1)
 
 -- A unit of weight pays one power of the denominator and degree two.
-private def Clears (n : Nat) (f : K → K) :=
+def Clears (n : Nat) (f : K → K) :=
   ∃ p, Degree (2*n) p ∧ ∀ t, den t ≠ 0 → den t ^ n * f t = p t
 
 private theorem quadratic (p : K → K) (hp : Degree 2 p) :
@@ -160,7 +160,7 @@ private theorem clearRest (d : Nat) (c : Row K d) (base : Clears n f) :
     rw [ar]
     simpa only [rest, Semiring.one_mul] using h
 
-private theorem clearEval (d : Nat) (c : Row K d × Row K d) :
+theorem clearEval (d : Nat) (c : Row K d × Row K d) :
     Clears (2^d) (eval d c) := by
   have h := ((Clears.const 1 (1 : K)).mul (clearRest d c.1 clearX)).add
     (clearY.mul (clearRest d c.2 clearX))

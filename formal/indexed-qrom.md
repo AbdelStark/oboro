@@ -766,7 +766,7 @@ cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
 cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
-cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean "$d/proof/"
+cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -790,6 +790,7 @@ lean -DwarningAsError=true -o Policy3.olean Policy3.lean
 lean -DwarningAsError=true -o CircleDistance.olean CircleDistance.lean
 lean -DwarningAsError=true -o CircleSteps.olean CircleSteps.lean
 lean -DwarningAsError=true -o PublicCircle.olean PublicCircle.lean
+lean -DwarningAsError=true -o CircleSpace.olean CircleSpace.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean
@@ -837,6 +838,10 @@ leanexport PublicCircle -- \
   PublicCircle.opposite PublicCircle.coordinates PublicCircle.recover PublicCircle.distinct \
   PublicCircle.pairs PublicCircle.domain PublicCircle.levels PublicCircle.lower PublicCircle.tight >geometry.ndjson
 leanchecker-paranoid --from-export geometry.ndjson
+leanexport CircleSpace -- \
+  CircleSpace.read CircleSpace.recover CircleSpace.at_point CircleSpace.faithful \
+  CircleSpace.codimension CircleSpace.m31 >space.ndjson
+leanchecker-paranoid --from-export space.ndjson
 leanexport M31Tower -- \
   M31Tower.prime M31Tower.five M31Tower.normFive M31Tower.iSquared M31Tower.characteristic M31Tower.cardinality \
   M31Tower.two M31Tower.injective M31Tower.mul M31Tower.power M31Tower.finite M31Tower.isField >tower.ndjson
@@ -875,6 +880,8 @@ integrating the [table estimates](index-sampling.md) passed
 both checks with 23,162 declarations. The four schedules,
 little-endian masks, counter bounds and joint theorem passed
 with 23,976 declarations. The M31 domain and exact-distance
-export passed with 17,313 declarations.
+export passed with 17,313 declarations. The
+[numerator space](public-row-fold.md#which-polynomials-arise)
+export passed with 21,951 declarations.
 The full game reduction and implementation correspondence
 remain open.

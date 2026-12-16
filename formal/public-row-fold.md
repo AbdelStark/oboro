@@ -152,6 +152,25 @@ The distance lower bound excludes further zeros. This argument
 applies to the coefficient recurrence. The FFT comparison above
 remains a finite implementation check.
 
+## Which polynomials arise
+
+[CircleSpace.lean](CircleSpace.lean) gives an explicit coefficient
+interface for this argument. Splitting on successive low bits and
+reading the resulting leaves are mutual inverses. Every syntactic
+degree derivation used in `clearEval` supplies an ordinary polynomial
+with that degree bound. For $h=C/2$ and $t=y/(1+x)$, the numerator
+at a regular point is $(1+t^2)^h$ times the recurrence value.
+The paired domain has more than $C$ distinct regular parameters,
+so at most one polynomial of degree at most $C$ can agree there.
+
+Uniqueness transports linearity of the recurrence to the numerators.
+Equality of two numerators forces equality of the coefficient vectors
+by paired interpolation. Hence the image has dimension $C$ in the
+space of polynomials of degree below $C+1$. `CircleSpace.m31`
+proves the quotient has dimension one for every dyadic pair above.
+This result covers the M31 embeddings and widths used here.
+It gives no distance claim for the separate rate-3/4 construction.
+
 ## Where it applies in the interactive argument
 
 The following correspondence to the [public recursive replay](../crates/oboro-pcs/src/interlevel.rs)

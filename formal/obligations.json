@@ -55,7 +55,7 @@
         "Every recursive reshape, interlevel claim and terminal check binds the same committed data. For coupled projections, justify the actual distribution of fold challenges."
       ],
       "remaining": [
-        "Mechanize the code identification, distance and application of the correlated-agreement bound. Instantiate the full reduction over authenticated levels and include all additional errors in the aggregate eps_PCS <= 2^-360.",
+        "Review the optional M31 code and distance proofs against the implementation. Establish the full application of the correlated-agreement bound. Instantiate the full reduction over authenticated levels and include all additional errors in the aggregate eps_PCS <= 2^-360.",
         "The published large-geometry query counts bound the sampling component. For the listed 12-M31 geometries even a single row variable makes the stated proximity bound exceed 2^-360."
       ],
       "finite_checks": ["formal/finite_checks/circle_distance.py", "formal/finite_checks/paired_line_udr.py"],
