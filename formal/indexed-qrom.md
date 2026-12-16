@@ -274,9 +274,16 @@ last has $(2^{31}-1)^{16}$ elements. The four coefficients
 in $z$ appear in even and odd pairs in this presentation.
 `mul` proves that the resulting product is quartic convolution
 reduced by $z^4=u$, in the [Rust coefficient order](../crates/oboro-core/src/field/ext16.rs).
-This checks the mathematical product. Mapping optimized
-implementations and their intermediate integer ranges to it
-is a separate obligation.
+[ExtProduct.lean](ExtProduct.lean) checks the seven evaluations
+at $0,1,-1,2,-2,1/2,\infty$ and three products at each of
+the two Karatsuba levels. This gives $7\cdot3\cdot3=63$
+M31 coordinates. `product` shows that decoding their pairwise
+products recovers multiplication in this field. `dot` proves
+the same statement after summing each coordinate over a finite
+set, including the empty set. It uses the two literal inverse
+constants from the interpolation and checks their exact values.
+The integer implementation of each field operation, optimized
+loads and stores, and intermediate ranges are separate obligations.
 
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
@@ -643,7 +650,8 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
-cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/M31Tower.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
+cp formal/M31Tower.lean formal/ExtProduct.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -660,6 +668,7 @@ cd ../proof
 export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
 lean -DwarningAsError=true -o M31Tower.olean M31Tower.lean
+lean -DwarningAsError=true -o ExtProduct.olean ExtProduct.lean
 lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
 lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
 lean -DwarningAsError=true -o Policy3.olean Policy3.lean
@@ -706,6 +715,8 @@ leanexport M31Tower -- \
   M31Tower.prime M31Tower.five M31Tower.normFive M31Tower.iSquared M31Tower.characteristic M31Tower.cardinality \
   M31Tower.two M31Tower.injective M31Tower.mul M31Tower.power M31Tower.finite M31Tower.isField >tower.ndjson
 leanchecker-paranoid --from-export tower.ndjson
+leanexport ExtProduct -- ExtProduct.inverses ExtProduct.qmul ExtProduct.product ExtProduct.dot >product.ndjson
+leanchecker-paranoid --from-export product.ndjson
 ```
 
 The two statements use a fixed query count of $2^{101}$.

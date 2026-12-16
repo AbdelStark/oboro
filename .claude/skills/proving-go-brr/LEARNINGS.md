@@ -1848,3 +1848,15 @@ in `resolve_listed_bounded`. At step 700 the two projection
 entries used 6.142 of 12.954 self CUDA ms. Do not sum parent
 operations and their kernels or extrapolate a single step
 into an end-to-end clock.
+
+## Check delayed interpolation independently of the packing order
+
+[ExtProduct](../../../formal/ExtProduct.lean) checks both the
+product and the arbitrary finite sum after decoding 63
+bilinear coordinates. In particular this covers a dot product
+using a single Toom interpolation at the end. The export of
+four statements with their dependencies passed the Lean and
+Nanoda kernels, 16,889 declarations. It uses only field
+operations on the [degree-16 tower](../../../formal/M31Tower.lean).
+A machine proof still needs the range of every accumulator,
+the padding lane and the actual optimized reductions.
