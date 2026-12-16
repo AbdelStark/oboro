@@ -187,7 +187,9 @@ class Lanes:
         # Only the legacy issuer has prefill work. Queueing a device context
         # while other lanes prove can exceed the orphaned-worker timeout.
         self.start = start
-        self.running = [None] * len(LANES)
+        self.indexed = indexed_pin is not None
+        self.ranges = LANES
+        self.running = [None] * len(self.ranges)
         # Keep a worker for writeback even when every lane is waiting for its pin.
         self.pool = ThreadPoolExecutor(len(LANES) + 1)
         try:
@@ -204,31 +206,51 @@ class Lanes:
         return self.release / f"go-{first:03}"
 
     def let_go(self, i, pins):
-        path = self.go(LANES[i][0])
+        path = self.go(self.ranges[i][0])
         pending = path.with_name(path.name + ".tmp")
         pending.write_text(",".join(pins))
         pending.rename(path)
         self.waiting_for_pins.discard(i)
         if self.running[i] is None:
-            self.running[i] = self.start(*LANES[i])
+            self.running[i] = self.start(*self.ranges[i])
 
     def finish(self, pins, lanes):
-        """Release the lanes `lanes` at a time, since an open tile holds its codeword on
-        the device. Return their rows and the time just before pool shutdown."""
+        """Release at most `lanes` workers and wait for every result before publication."""
         try:
-            order = iter(range(len(LANES)))
-            waiting = set()
-            for i in [*zip(range(lanes), order)]:
-                self.let_go(i[1], pins)
-                waiting.add(self.running[i[1]])
-            while waiting:
-                finished, waiting = wait(waiting, return_when=FIRST_COMPLETED)
+            if lanes < 1:
+                raise ValueError("expected at least one lane")
+            free = lanes
+            costs = [1] * len(self.ranges)
+            if self.indexed and lanes > 9:
+                # The head and gate/up need twice the row stride of the other
+                # slots. Fit nine wide tables and at most twelve H100 contexts.
+                wide = [(224, 225), *((i + 4, i + 6) for i in range(0, 224, 7))]
+                narrow = [(0, 4), *((i + 6, min(i + 11, 224)) for i in range(0, 224, 7))]
+                self.ranges = [pair for both in zip(wide, narrow, strict=True) for pair in both]
+                self.running = [None] * len(self.ranges)
+                costs = [2, 1] * len(wide)
+                free, lanes = 18, min(lanes, 12)
+
+            pending = list(enumerate(costs))
+            waiting = {}
+            while pending or waiting:
+                while len(waiting) < lanes:
+                    job = next((p for p in pending if p[1] <= free), None)
+                    if job is None:
+                        break
+                    pending.remove(job)
+                    i, cost = job
+                    self.let_go(i, pins)
+                    waiting[self.running[i]] = cost
+                    free -= cost
+                finished, _ = wait(waiting, return_when=FIRST_COMPLETED)
                 for lane in finished:
                     lane.result()
-                    if (i := next(order, None)) is not None:
-                        self.let_go(i, pins)
-                        waiting.add(self.running[i])
-            rows = [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
+                    free += waiting.pop(lane)
+            rows = [read(self.release / f"tiles-{first:03}.json") for first, _ in self.ranges]
+            if self.indexed and any(row.get("slot_range") != list(pair)
+                                    for row, pair in zip(rows, self.ranges, strict=True)):
+                raise ValueError("indexed worker reported a different slot range")
             shutdown_ns = time.monotonic_ns()
         finally:
             self.stop()
@@ -245,7 +267,7 @@ class Lanes:
             # One bad path must not strand every other worker.
             for i in sorted(self.waiting_for_pins):
                 try:
-                    self.go(LANES[i][0]).touch(exist_ok=False)
+                    self.go(self.ranges[i][0]).touch(exist_ok=False)
                     self.waiting_for_pins.remove(i)
                 except OSError as exc:
                     error = error or exc
