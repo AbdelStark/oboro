@@ -1871,3 +1871,22 @@ sparse binds together with all remaining rounds cost 1.26 ms
 extra on Query and 2.02 ms extra at double width. The measured
 arena increments do not include context overhead or concurrent
 dense retries. Keep both in the queue limit.
+
+## Check narrow, wide, padded and ninth-rank openings independently
+
+[Five projections](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json)
+from 2955 arm 2 reproduced the captured output digests using
+both stripped Rust configurations and a separate scalar
+calculation. Rebuilding the supporting hash database needs
+the salted leaves and all internal nodes as well as messages
+from the serial hash observer. The 198,339 reachable records
+are counted per tile. The three rare ninth masks occurred
+once each at slots 8, 82 and 193, in tiles of 1,024, 6,144
+and 8,192 rows. These whole-tile retries span one narrow
+and two wide tasks.
+
+The session removes generation captures before the honest
+receiver runs. Use a fresh replay only after matching all
+five full digest pins. The cheap pairing check distinguishes
+a supplied projection input from an input independently
+derived through the entire computation.

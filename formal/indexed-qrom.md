@@ -592,7 +592,7 @@ $$
 This conditional upper bound is below the public target.
 The arithmetic alone cannot validate the predicate.
 
-## A check on one real trace
+## Checks on real traces
 
 A [host replay](../docs/measurements/llama31-8b-indexed-transcript-host-2861.json)
 used the layer-zero key projection of job 2861 arm 3. It
@@ -611,6 +611,29 @@ words, and checked all four levels with direct Circle
 evaluation. This tests the interpretation of one trace.
 In particular it gives no coverage of a maliciously chosen
 dependency graph.
+
+A [second audit](../docs/measurements/llama31-8b-indexed-transcript-host-2955.json)
+used five tiles from job 2955 arm 2. They cover a padded
+14,336-wide Down input, all three selected tiles with a ninth
+rank, and the final vocabulary tile. The original captures
+had been retired. Fresh generation in job 3107 trial 18
+matched the SHA-512 digests of all five full captures.
+This audit takes the corresponding slices as inputs. It does
+not derive those inputs from the rest of the graph.
+
+The two Rust receiver configurations and the scalar checker
+agreed on all 116,540,160 output words. The checker decoded
+293,258,012 grouped sums in 800 frames. Its arithmetic checks
+also rejected 75 single-bit changes in extracted traces.
+The two Rust runs per tile produced the same hash multiset
+and ordered event chain. The observer saw 76,439 SHA-512
+calls across the five tiles in each configuration.
+The dependency check separately reconstructed Merkle leaves
+and internal nodes, combined them with the observed messages
+and collapsed the index expansions. All 198,339 resulting
+records, counted separately per tile, were reachable. The
+largest required raw pointer offset was again 2,503. These
+are empirical checks on honest traces only.
 
 ## Review and reproduction
 
