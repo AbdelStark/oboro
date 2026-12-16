@@ -71,7 +71,7 @@ This describes proving throughput for prefilled requests. The H200 table include
 
 **FlashProve.** The [Lean result](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/lean/THEOREM.md) gives an error bound of about $q/2^{124} + 2^{-101}$ after $q$ oracle queries for one exact-match proof under its stated conditions. The [authors distinguish](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/guide/how-it-works.md#what-is-established) this result from the C++ verifier and CUDA prover. Their zero-knowledge result has its own restrictions, including fresh masks and one request per proof. The timed row uses the C++ verifier and batches.
 
-**SASH.** The [segment prover](https://github.com/sg-ai-safety-hub/zk-inference-prover/blob/4f41667297430a598165c4a8604258fe37d952ae/prover/README.md) uses conjectured STWO accounting of about 100 bits per segment. The [statement record](https://github.com/OpenLabAIVerification/inference-proofs/blob/b1522422b457dcc8a5db617505fab063f9ca1a3c/systems/sash/claim.yaml) gives no corresponding bound for the complete grid. The measured revision comes from [PR 36](https://github.com/sg-ai-safety-hub/zk-inference-prover/pull/36), a benchmark-side change outside the upstream release.
+**SASH.** The [segment prover](https://github.com/sg-ai-safety-hub/zk-inference-prover/blob/4f41667297430a598165c4a8604258fe37d952ae/prover/src/util.rs#L21-L27) sets its STWO security parameter to 100. The [benchmark assessment](https://www.inferenceproofs.ai/p/sash) treats this as a conjectured estimate per segment. The [statement record](https://github.com/OpenLabAIVerification/inference-proofs/blob/b1522422b457dcc8a5db617505fab063f9ca1a3c/systems/sash/claim.yaml) gives no corresponding bound for the complete grid. The measured revision comes from [PR 36](https://github.com/sg-ai-safety-hub/zk-inference-prover/pull/36), a benchmark-side change outside the upstream release.
 
 There is no common conversion from a field multiplication, a BF16 operation or a hash to equal units of proof work. Oboro records such conversions as `UNKNOWN_CONVERSION`.
 
@@ -84,6 +84,17 @@ The benchmark's [top-token agreement](https://github.com/OpenLabAIVerification/i
 ### A different question in FlashProve-Next
 
 Liang Song's independent [FlashProve-Next v2](https://arxiv.org/abs/2611.33741v2) samples parts of a committed execution on native serving engines. Its RTX 6000D experiments cover different models and workloads. The [v1 analysis](https://arxiv.org/html/2611.33741v1) gave conditional sampling bounds of $2^{-40}$ for NI-315 and $2^{-20}$ for ExtSeed-153. These apply to that version's defined cheating conditions. Oboro's public verifier checks the full causal graph and uses random queries inside its commitment checks.
+
+## Other useful comparisons
+
+Two papers isolate questions that matter for Oboro. These are author-reported experiments with their own workloads.
+
+| Question | Reported experiment | Scope of the claim |
+| :--- | :--- | :--- |
+| Can a prover enforce an integer transformer bit for bit? | [Sable, v2](https://arxiv.org/abs/2611.14083v2) reports 92.5 s for Qwen2.5-32B at 4,096 tokens on one RTX PRO 6000 Blackwell. | Integer graph, KoalaBear field and a BaseFold opening. The authors report $2^{-103}$ round-by-round error for the interactive proof and disclose that the proof has no zero knowledge. |
+| Can the exact dot product determine a portable floating-point result? | [Ziv Meets Sumcheck, v1](https://arxiv.org/abs/2611.29188v1) reports 19 minutes to prove a GPT-2 small forward pass on two CPU cores and 21 s to verify. | Correctly rounded dot products. The privacy construction depends on stated hypotheses. |
+
+For a different unit of work, [zkLLM](https://arxiv.org/abs/2404.16109v1) studies lookup and attention proofs, [DeepProve](https://eprint.iacr.org/2026/1112) covers complete generated sequences, and [Jolt Atlas](https://arxiv.org/abs/2602.17452v1) works over ONNX tensor operations. The [Maverick delegation paper](https://eprint.iacr.org/2026/1955) concerns a matrix-vector protocol. Its name is unrelated to the Llama 4 checkpoint.
 
 ---
 
