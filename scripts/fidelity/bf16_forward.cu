@@ -1905,6 +1905,33 @@ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint
 }
 
 // Bounded exact lattice resolution over pending[1..min(pending[0], pending_cap)].
+// Finite BF16 products are exact in binary64, even at 2^-266. With at most
+// 16384 terms the two directed sums stay in range. A zero sum is +0.
+__device__ __forceinline__ uint16_t resolve_pending_dot(const uint16_t *w, const uint16_t *x,
+                                                        int k, int lane, uint32_t *errors) {
+    double lo = 0, hi = 0;
+    #pragma unroll 4
+    for (int j = lane; j < k; j += 32) {
+        double product = widen(w[j]) * widen(x[j]);
+        lo = __dsub_rd(lo, -product);
+        hi = __dadd_ru(hi, product);
+    }
+    #pragma unroll
+    for (int delta = 16; delta; delta /= 2) {
+        lo = __dsub_rd(lo, -__shfl_xor_sync(0xffffffffu, lo, delta));
+        hi = __dadd_ru(hi, __shfl_xor_sync(0xffffffffu, hi, delta));
+    }
+    unsigned word = unresolved_word;
+    if (lane == 0 && lo > -widen(0x7f7f) && hi < widen(0x7f7f)) {
+        uint16_t a = round_bf16(lo == 0.0 ? 0.0 : lo);
+        uint16_t b = round_bf16(hi == 0.0 ? 0.0 : hi);
+        if (a == b) word = a;
+    }
+    word = __shfl_sync(0xffffffffu, word, 0);
+    if (word == unresolved_word) return warp_lattice_dot_checked(w, x, k, lane, errors);
+    return uint16_t(word);
+}
+
 __global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out,
                                        int ldo, int k, int rows, const int *pending,
                                        int pending_cap, uint32_t *errors) {
@@ -1916,8 +1943,8 @@ __global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int
     }
     for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < count; i += warps) {
         int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
-        uint16_t word = warp_lattice_dot_checked(w + size_t(r) * k, x + size_t(t) * ldx,
-                                                  k, lane, errors);
+        uint16_t word = resolve_pending_dot(w + size_t(r) * k, x + size_t(t) * ldx,
+                                            k, lane, errors);
         if (lane == 0) out[size_t(t) * ldo + r] = word;
     }
 }

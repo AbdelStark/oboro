@@ -225,3 +225,58 @@ class DecodeTileTests(unittest.TestCase):
 
     def test_nonfinite_and_overflow_fail_closed(self):
         self.check(256, 1, False, invalid=True)
+
+    def test_pending_enclosures_and_lattice_retry(self):
+        src = (FIDELITY / "bf16_forward.cu").read_text()
+        body = src[src.index("uint16_t resolve_pending_dot("):src.index("__global__ void resolve_listed_bounded")]
+        with tempfile.TemporaryDirectory() as work:
+            resolve = compile_lanes(work, MODEL + r"""
+#define __dadd_ru host_exact::dadd_ru
+#define __dsub_rd host_exact::dsub_rd
+using host_exact::round_bf16;
+""" + body + r"""
+extern "C" int pending(int n, int k, const uint16_t *w, const uint16_t *x,
+                       uint16_t *out, uint32_t *err) {
+    CtaPool pool(32);
+    g_active = &pool;
+    pthread_barrier_init(warps, nullptr, 32);
+    cold = 0;
+    for (int i = 0; i < n; ++i) pool.run_cta([&] {
+        auto word = resolve_pending_dot(w+i*k, x+i*k, k, threadIdx.x, err);
+        if (!threadIdx.x) out[i] = word;
+    });
+    pthread_barrier_destroy(warps);
+    return cold.load();
+}
+""").pending
+            resolve.argtypes = [ct.c_int] * 2 + [ct.c_void_p] * 4
+            resolve.restype = ct.c_int
+            rng = random.Random(5115)
+            for k in (3, 37, 4096, 14336, 16384):
+                def padded(*words):
+                    return list(words) + [0] * (k - len(words))
+
+                one, half = 0x3F80, 0x3F00
+                # Both ties, discarded signed tails, cancellation, signed underflow,
+                # a tie spanning warp iterations and finite overflow.
+                cases = [(padded(b, 0x3B80, s), padded(one, one, 1))
+                         for b in (one, one + 1) for s in (0, 1, 0x8001)]
+                cases += [(padded(0x7F7F, 0xFF7F, 1), padded(0x7F7F, 0x7F7F, 1)),
+                          (padded(one, one | 0x8000), padded(one, one)),
+                          (padded(0x8001), padded(half)), (padded(0x7F7F), padded(one + 128))]
+                if k > 32:
+                    cases.append((padded(one, 0x3B80, *([0] * 30), 1), [one] * k))
+                for _ in range(8):
+                    cases.append([[rng.randrange(0x3000, 0x4000) | (rng.getrandbits(1) << 15)
+                                   for _ in range(k)] for _ in range(2)])
+                want = [oracle.exact_dot(a, b) for a, b in cases]
+                cases.extend([(padded(0x7F80), padded(0)), (padded(1), padded(0xFFC1))])
+                want.extend([0xFFFF] * 2)
+                n = len(cases)
+                vectors = [(ct.c_uint16 * (n*k))(*sum(rows, [])) for rows in zip(*cases, strict=True)]
+                err, out = ct.c_uint32(0), (ct.c_uint16 * n)()
+                cold = resolve(n, k, *vectors, out, ct.byref(err))
+                self.assertEqual(list(out), [0 if a == 0xFFFF else a for a in want])
+                self.assertEqual(err.value, want.count(0xFFFF))
+                self.assertGreaterEqual(cold, 5)
+                self.assertLess(cold, n - 7)

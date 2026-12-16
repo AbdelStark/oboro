@@ -508,6 +508,45 @@ class DeviceTests(unittest.TestCase):
         )
         self.assertGreater(int(overflow_err.item()), 0)
 
+    def test_listed_rounding_extremes_and_nonfinite(self):
+        p, torch = self.gen.ptr, self.torch
+        for k in (3, 37, 4096, 14336, 16384):
+            w = np.zeros((10, k), dtype=np.uint16)
+            x = np.zeros((6, k + 5), dtype=np.uint16)
+            one = 0x3F80
+            w[:, :3] = [[one, 0x3B80, 1], [one+1, 0x3B80, 1], [0xBF80, 0xBB80, 0x8001],
+                        [0x7F7F, 0xFF7F, 1], [one, 0xBF80, 0], [0x8001, 0, 0],
+                        [0x7F80, 0, 0], [0, 0x7FC0, 0], [0, 0, 0], [one, 0, 0]]
+            x[:, :3] = [[one, one, 1], [one, one, 0x8001], [one, one, 0],
+                        [0x3F00, 0, 0], [0x7F7F, 0x7F7F, 1], [0, 0, 0xFFFF]]
+            w[9, -1] = 0x3B80
+            x[0, k-1] = one
+            x[:, k:] = 0x7FC0
+            dw, dx = self.dev(w), self.dev(x)
+            expected = np.full((len(x), len(w) + 1), 0x7FC0, dtype=np.uint16)
+            out = self.dev(expected)
+            # Reverse the list and leave one finite pair and all padding untouched.
+            ids = list(range(len(x) * len(w) - 1, 0, -1))
+            pending = torch.tensor([len(ids), *ids], dtype=torch.int32, device="cuda")
+            failures = 0
+            for index in ids:
+                t, r = divmod(index, len(w))
+                row = x[t, :k]
+                try:
+                    if ((w[r] & 0x7FFF) > 0x7F7F).any() or ((row & 0x7FFF) > 0x7F7F).any():
+                        raise ValueError("nonfinite")
+                    expected[t, r] = oracle(w[r], row)
+                except ValueError:
+                    failures += 1
+                    expected[t, r] = 0
+            errors = torch.zeros_like(self.errors)
+            self.k.resolve_listed_bounded(
+                p(dw), p(dx), dx.stride(0), p(out), out.stride(0), k, len(w),
+                p(pending), len(ids), p(errors), self.stream,
+            )
+            np.testing.assert_array_equal(self.host(out), expected)
+            self.assertEqual(int(errors.item()), failures)
+
     def test_attention_prefill_matches_attention_wide_and_position_zero(self):
         p, torch = self.gen.ptr, self.torch
         requests, capacity, work_cap = 3, 1024, 512
