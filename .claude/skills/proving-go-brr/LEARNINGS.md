@@ -1964,3 +1964,23 @@ $C$ and quotient dimension one. Two export checks passed for 21,951
 declarations. The result requires $2≤C<N≤2^{30}$ and dyadic sizes.
 Rate 3/4 and the authenticated verifier implementation stay outside
 this lemma. FO-PCS-3 stays open.
+
+### Ext16 challenges consume the final retry block in full
+
+[FieldDraw](../../../formal/FieldDraw.lean) connects the ordinary
+sumcheck and two PCS interlevel contexts to the first-block bound.
+The canonical 64-byte encoding round trips. Valid retries leave
+each earlier block short of sixteen accepted words and take their
+last words from the first sufficient block. Unused words do not
+carry over. Both export checks passed for 8,484 declarations, as
+did fresh replay of the proof and a clean build of all 22 modules.
+
+The [Rust fixture](../../../crates/oboro-core/src/transcript.rs)
+`ext16_rejects_p_and_discards_the_unused_retry_words` uses SHA-512
+itself. The fixed eight-byte label has event 3 starting in
+`9ca9c91dffffff7f`. Word two equals $p$. Event 4 supplies limb 16.
+The next challenge starts at event 5. Independent little-endian
+hashing matched. Five disposable mutations changing the boundary,
+byte order, mask, attempt number or reusing the digest all failed
+the new test. No production transcript, grind or probability
+changes. A valid probe location in the verifier is still required.

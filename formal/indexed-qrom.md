@@ -529,6 +529,24 @@ containment and counts the list, including any duplicates.
 also resampled zero field elements would need to account
 for that case. These checkpoints use ordinary field draws.
 
+[FieldDraw.lean](FieldDraw.lean) connects this count to the
+[sampler](../crates/oboro-core/src/transcript.rs). It checks
+the sixteen little-endian 32-bit words, the rejection of
+$p$ after masking, both canonical encoding round trips and the
+coefficient order in the quadratic tower. `consume` walks
+ordinary events with the same label, the previous digest, an
+incremented checked counter, degree 16 and attempt zero.
+The three contexts are `sumcheck`, `pcs-interlevel-rlc` and
+`pcs-interlevel-sumcheck`. `specification` characterizes
+success in both directions. Each proper prefix has fewer than
+sixteen accepted words. The last block supplies the rest and
+any spare words in it are discarded. The next event is left
+for the following draw. `parsed` turns evidence of the first
+recorded checkpoint into the `Draw` used by the replay lemmas,
+regardless of the later retry count. Identifying that checkpoint
+in every verifier execution and authenticating the bytes of
+each event are separate obligations.
+
 ## Bounding one insertion
 
 [`HashDependencies.lean`](HashDependencies.lean) checks the
@@ -764,7 +782,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
-cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.lean "$d/proof/"
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
@@ -803,6 +821,7 @@ lean -DwarningAsError=true -o Expose.olean Expose.lean
 lean -DwarningAsError=true -o IndexSampling.olean IndexSampling.lean
 lean -DwarningAsError=true -o Expansion.olean Expansion.lean
 lean -DwarningAsError=true -o ExpansionMasks.olean ExpansionMasks.lean
+lean -DwarningAsError=true -o FieldDraw.olean FieldDraw.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -861,6 +880,12 @@ leanexport ExpansionMasks -- \
   ExpansionMasks.ordinary ExpansionMasks.chained ExpansionMasks.same_endpoint ExpansionMasks.same_draws \
   ExpansionMasks.joint >masks.ndjson
 leanchecker-paranoid --from-export masks.ndjson
+leanexport FieldDraw -- \
+  FieldDraw.unjoin FieldDraw.rejoin FieldDraw.checked FieldDraw.unique FieldDraw.bit \
+  FieldDraw.read FieldDraw.wire_decode FieldDraw.wire_injective FieldDraw.decode_wire FieldDraw.block \
+  FieldDraw.succeeds FieldDraw.stable FieldDraw.first FieldDraw.draw FieldDraw.valid \
+  FieldDraw.separate FieldDraw.counters FieldDraw.specification FieldDraw.parsed >field.ndjson
+leanchecker-paranoid --from-export field.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -882,6 +907,7 @@ little-endian masks, counter bounds and joint theorem passed
 with 23,976 declarations. The M31 domain and exact-distance
 export passed with 17,313 declarations. The
 [numerator space](public-row-fold.md#which-polynomials-arise)
-export passed with 21,951 declarations.
+export passed with 21,951 declarations. The field decoding
+and retry parser export passed with 8,484 declarations.
 The full game reduction and implementation correspondence
 remain open.
