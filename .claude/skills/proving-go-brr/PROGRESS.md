@@ -5258,3 +5258,44 @@ reassess overlapping generation and issuance. Generation alone
 is 23.09 s against the 7.3625 s target for the entire session.
 The queue replay uses
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Re-rank from job 2776 and remove the second host decode
+
+Replay the 33 measured service times in dispatch order with
+nine initially free lanes. Use the first free lane each time.
+Holding service times fixed gives 112.89 s through the last
+worker against 114.90 measured. Subtract just one component at
+a time and add the resulting delta to measured CO-9.
+
+| Component removed completely | GPU-s saved per reply | Best speedup |
+| --- | ---: | ---: |
+| Binding and row folding | 5.749 | 1.26× |
+| Generation | 4.618 | 1.20× |
+| Encoding | 3.837 | 1.16× |
+| Source reconstruction | 2.169 | 1.08× |
+| Ligerito opening | 2.130 | 1.08× |
+| Contraction | 1.857 | 1.07× |
+| Activation fold | 1.436 | 1.05× |
+
+The first full GPU experiment addressed transfers. The next
+largest opportunity is the host's second pass over grouped
+values it just generated. The public decoder must still
+recompute them. Reuse the packer's signed bitstream inputs
+on the issuer alone. Keep them separate from the rank-folded
+raw diagonals to preserve the independent middle check.
+Recover ranks and masks from private, immutable issuer buffers.
+Bind every public frame before any challenge. Use the original
+decoder for every externally supplied frame, including both
+receiver passes. Do not change the wire format or reservation.
+
+Removing 70% of row time while adding 10% to encoding predicts
+24.14 GPU-s per reply. Expect 23.5–25.2 and a receiver within 5%.
+Compare to b716908 at nine lanes with all 14 mutations and the
+same OBIC pin. Repeat in reverse if below a 10% difference.
+All projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Even eliminating generation and all CPU folding would leave
+most of the target gap. To approach 100×, also need faster exact
+generation and a smaller authenticated release. Preserve the
+current speed default while the indexed architecture is slower.
