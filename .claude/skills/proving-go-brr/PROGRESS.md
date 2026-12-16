@@ -5374,3 +5374,61 @@ stages. The 13 host resident-quad tests and six driver and GEMM
 tests also passed with Apple Clang 21 AddressSanitizer and
 UndefinedBehaviorSanitizer. These host checks do not instrument
 GPU execution.
+
+### 2026-12-16 · Re-rank after jobs 2769, 2776 and 2810
+
+Replayed the fresh 4b13072 profile. Place each of 33 measured
+worker durations, minus the request wait, on the next free
+lane in head-first order. At nine lanes this takes 93.407 s
+against 96.289 s observed. Zero one component in each worker
+and reschedule. The savings below are projections at fixed
+service time for all remaining work. They do not add.
+
+| Isolated change | Ceiling in GPU-s/reply |
+| --- | ---: |
+| Remove all encoding | 4.778 |
+| Schedule the existing work on 12 lanes, ignoring memory | 4.458 |
+| Remove all generation | 4.482 |
+| Remove source reconstruction | 1.875 |
+| Remove Ligerito or publication, individually | 1.779 |
+| Remove all contractions | 1.643 |
+| Remove the remaining row fold | 1.337 |
+| Remove activation folding | 1.286 |
+
+1. Split concurrent work by row stride. The 12-lane ceiling
+   requires less simultaneous storage. Avoid synchronizing
+   the widest claims across whole layers. Test this first.
+2. Share only identical activation preparation. Removing
+   57.86% of all 43.72 CPU-s of digit lanes and the estimated
+   55% input share of 123.99 CPU-s of encoding would save
+   about 1.44 GPU-s/reply at nine evenly loaded lanes, before
+   counting grids, validation and contention.
+3. Consider a new generation and release architecture. The
+   22.41 s generation alone exceeds the 7.3625 s session budget.
+   At current size even a producer starting at time zero would
+   have to sustain over 7.25 GB/s to release 53.44 GB by then.
+   A future integrated generator would still have to absorb
+   every indexed frame before its challenges.
+
+**Next experiment.** Keep the nine-lane schedule unchanged.
+For indexed runs above nine lanes, interleave wide work (head
+or each pair of gate and up slots) with narrow work (a down
+slot and the next layer's first four slots, with shorter ends).
+Limit active work to twelve processes and eighteen units of
+4,096 rows of stride. A wide worker uses two units. Use the
+first pending range that fits. Every registered tile still
+gets one fresh opening over all 160 cohorts. Hold all workers
+until request pins are available.
+
+For sensitivity, divide each measured layer into 40%, 50% or
+60% wide work. Give 66% of the remainder to its first four
+slots and 34% to down. Add 350 ms per range for startup.
+At fixed worker speed the 12-lane queue saves 4.32, 4.18 or
+3.14 GPU-s/reply respectively. Allowing for shared CPU, GPU
+and write bandwidth, predict **20.5–22.7 GPU-s/reply**, fewer
+than 80,000 MiB sampled and receiver time within 5%. Compare
+against 4b13072 with nine lanes on the same H100. Repeat in
+reverse below a 10% difference. Require all public checks and
+the identical OBIC frame pin. The PQ gate remains independent.
+All projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
