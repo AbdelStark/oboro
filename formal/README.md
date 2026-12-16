@@ -1,6 +1,6 @@
 # Formal verification tracker
 
-Four protocol obligations remain open. The registry gives each mathematical statement, its premises, the deployed checks and the work required for a proof. Two conjectures share a fifth, excluded entry. The public single-matrix verifier reports a conditional soundness estimate. The strict verifier refuses confidential proofs. [Obligation registry](obligations.json) · [Statement and threat model](../docs/spec/01-statement-and-threat-model.md) · [World B accounting](../docs/spec/03-pq-qrom-security-accounting.md) · [Security engineering tracker](../docs/spec/13-security-engineering.md)
+Four protocol obligations remain open. The registry gives each mathematical statement, its premises, the deployed checks and the work required for a proof. Two conjectures share a fifth, excluded entry. The matrix fixture and [public model receipts](../docs/verification.md#how-to-read-the-security-numbers) have separate conditional soundness estimates. Neither establishes the confidential protocol. Strict verification refuses confidential proofs. [Obligation registry](obligations.json) · [Statement and threat model](../docs/spec/01-statement-and-threat-model.md) · [World B accounting](../docs/spec/03-pq-qrom-security-accounting.md) · [Security engineering tracker](../docs/spec/13-security-engineering.md)
 
 From the repository root, run the deterministic checks with Python 3 and its standard library.
 

@@ -1,6 +1,15 @@
 # Contributing to Oboro
 
-Start with the public statement and the adversary. Identify which inputs a verifier authenticates, what the prover supplies, what the verifier learns, and which arithmetic relation it checks. The executable end-to-end relation today is a public single-matrix fixture. `prove_public_fixture` and `verify_public_fixture_obp_bytes` opt into that relation. The default confidential endpoints return `OBR-VRFY-013`. A new reference evaluator can ship and be tested while its proof relation remains open. [Specification](SPEC.md) · [Statement and threat model](docs/spec/01-statement-and-threat-model.md) · [Engineering invariants](AGENTS.md)
+First identify the computation your change affects. State which inputs the verifier authenticates, what the prover supplies, what the verifier learns and which arithmetic it checks. Read the [statement and threat model](docs/spec/01-statement-and-threat-model.md) and [engineering invariants](AGENTS.md) before changing a relation.
+
+| If you are changing… | Follow the path through… |
+| :--- | :--- |
+| Llama 3.1 8B replies | [Public BF16 sessions](docs/architecture.md) from the model registry to the joint tile openings |
+| Maverick routing | [One public position](docs/measurements/README.md#one-maverick-token) with the selected experts visible |
+| The CLI demo or matrix wire format | [The matrix fixture](docs/USAGE.md#prove-one-matrix-product), including `prove_public_fixture` and `verify_public_fixture_obp_bytes` |
+| The proposed confidential protocol | [The specification](SPEC.md) and [open obligations](formal/README.md). Strict verification returns `OBR-VRFY-013`. |
+
+A reference evaluator can establish the intended arithmetic before a proof exists. Identify the verifier and the rejection tests when claiming that a relation is enforced.
 
 ## Invariants at a glance
 
@@ -24,7 +33,7 @@ RUSTDOCFLAGS='-D warnings' cargo doc --locked --offline --workspace --no-deps
 RUSTDOCFLAGS='-D warnings' cargo test --locked --offline --doc --workspace
 ```
 
-Run the public fixture to exercise model commitment, proof generation, and verification together. The other two commands print the registered model counts and the comparison report.
+Run the public fixture to exercise model commitment, proof generation, and verification together. The other two commands print model counts and a static comparison. See the [run records](docs/measurements/README.md) for measured performance.
 
 ```sh
 cargo run --locked --offline -p oboro-cli --bin oboro -- demo
