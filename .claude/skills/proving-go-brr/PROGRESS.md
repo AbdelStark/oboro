@@ -12,6 +12,7 @@
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Indexed, resident products | **27.714**, 53.44 GB for five replies | 5.31 time, PQ unverified | [2776, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2776.json) |
 | Indexed, grouped values on device | **23.838**, 53.44 GB for five replies | 6.18 time, PQ unverified | [2810, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2810.json) |
+| Indexed, twelve workers by row stride | **21.433 median**, 53.44 GB for five replies | 6.87 time, PQ unverified | [2861, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2861.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -5511,3 +5512,38 @@ time and identical OBIC bytes. Compare twice in opposite
 orders. Check every position, signed zeros, padding and
 cross-slot substitutions. A speedup cannot close FO-QROM-1
 or FO-PCS-3.
+
+### 2026-12-16 · Both orders favor scheduling by row stride
+
+[H100 job 2861](../../../docs/measurements/llama31-8b-h100-indexed-2861.json)
+measured all four arms in one allocation. Times include
+generation and publication. Verification is separate.
+
+| Arm | Revision | Workers | Generation | Issuance | Durability | Other | GPU-s/reply | CPU verify s/session |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 30f378b | 12 | 4.420 | 16.544 | 0.184 | 0.038 | 21.186 | 307.45 |
+| 1 | 4b13072 | 9 | 4.382 | 19.590 | 0.138 | 0.032 | 24.142 | 308.08 |
+| 2 | 4b13072 | 9 | 4.388 | 19.328 | 0.080 | 0.032 | 23.828 | 309.97 |
+| 3 | 30f378b | 12 | 4.404 | 17.072 | 0.174 | 0.030 | 21.680 | 309.89 |
+
+The two orders saved 12.24% and 9.01%. The median fell from
+23.985 to **21.433 GPU-s/reply**, inside the 20.5–22.7
+prediction. Receiver time fell 0.11%. Sampled peak memory was
+64,354 MiB across the two twelve-worker runs and 74,137 MiB
+across the controls. Both met the 80,000 MiB sample target.
+
+All four matched every token, full-vocabulary digest and
+reference reply trace, plus the 53,760-frame OBIC pin.
+All 1,344 opening hashes and four registry hashes were distinct.
+Each run rejected all 14 mutations and passed its full
+negative suite (225 tests on 30f378b and 224 on 4b13072).
+**Unverified**, no milestone. The
+[conditional transfer](../../../formal/indexed-qrom.md)
+requires a proof that the actual replay satisfies its hypotheses.
+
+**Reflection.** The extra concurrency worked even though median
+aggregate worker time increased 15.03%. The indexed median
+is still above the earlier OBPC 21.012. Encoding remains the
+largest issuer interval. Use 30f378b as the control for the
+shared activation prediction above. Job 2955 compares 12317ab
+and 30f378b twice, using twelve workers in both.

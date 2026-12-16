@@ -625,3 +625,42 @@ To reproduce, use the [two-checkout instructions](#repeat-job-2492)
 with `rev1=4b13072635953a5b9805d299f998b056ee0f850d`
 and `rev2=b71690864d489e8523874ca9932f23c9fe4b1867`. Pass
 only the two nine-lane arms, `export ARMS="$c;$d"`.
+
+## Scheduling by row stride
+
+[Job 2861](llama31-8b-h100-indexed-2861.json) compared the
+same proof and the same workload with two work queues. The
+[driver](../../scripts/llama31-h200-session.py) splits the
+head and 32 layers into 33 wide and 33 narrow ranges. Each
+wide assignment consumes two of 18 units. A narrow assignment
+consumes one. The queue admits the first pending range that
+fits, with at most twelve active processes. The control
+assigns entire layers to at most nine processes.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 30f378b | 172.78 | 22.10 | 105.93 | 21.186 | 307.45 | 170.80 | 64,354 |
+| 1 | 4b13072 | 174.91 | 21.91 | 120.71 | 24.142 | 308.08 | 159.68 | 74,137 |
+| 2 | 4b13072 | 175.53 | 21.94 | 119.14 | 23.828 | 309.97 | 162.58 | 74,137 |
+| 3 | 30f378b | 173.05 | 22.02 | 108.40 | 21.680 | 309.89 | 175.20 | 62,380 |
+
+The median fell from 23.985 to **21.433 GPU-s per reply**
+(10.64%). Run order affected the size of the gain. Comparing
+0 with 1 gives 12.24%, comparing 3 with 2 gives 9.01%.
+These four observations do not measure long-run variability.
+The CPU-s column covers the prove stage and omits the separate
+verification. Memory samples are three seconds apart.
+
+Each run released 51,139,964,587 bytes of OBIC claims,
+matched all reference results, opened 336 tiles and rejected
+14 alterations. No opening was reused. The indexed public
+[interactive estimate](#recalculate-the-public-interactive-estimate)
+is unchanged. The noninteractive security gate is unverified.
+A [separate single-tile audit](llama31-8b-indexed-transcript-host-2861.json)
+used a copy taken after the last arm's honest verification.
+
+To repeat, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=30f378b9b59297319fa0366ec8099d9ab1550e39`
+and `rev2=4b13072635953a5b9805d299f998b056ee0f850d`. Set
+`--lanes 12` on arm C, leave D at nine and run
+`export ARMS="$c;$d;$d;$c"`.

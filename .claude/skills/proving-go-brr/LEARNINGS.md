@@ -1615,3 +1615,21 @@ for every verifier trace, plus the expansion-table estimates.
 These hypotheses concern adaptive inputs, including partial
 Merkle paths. Testing complete honest traces alone cannot
 settle them. FO-QROM-1 and FO-PCS-3 remain open.
+
+### 2026-12-16 · Scheduling by row stride raises CPU cost
+
+[Job 2861](../../../docs/measurements/llama31-8b-h100-indexed-2861.json)
+cut median prove time by 12.76 seconds over five replies,
+while measured cgroup CPU per reply increased from 161.13
+to 173.00 seconds. The 66 worker times added to a median
+909.31 s against 790.52 s over 33 workers. Charging the
+old per-worker rates to the new queue overstates its gain.
+
+With the measured twelve-worker times, a queue replay with
+18 units, two for each wide range and one otherwise, finishes
+in 79.255 and 80.425 seconds. Actual issuance took 82.72 and
+85.36 seconds. Setting encoding time to zero in isolation
+reduces this replay by 4.030 and 3.996 GPU-s/reply.
+Use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+for the queue model. Publication and encoding both slowed at
+the higher concurrency. Retain the full-session controls.
