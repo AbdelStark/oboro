@@ -35,11 +35,11 @@ work=$(mktemp -d)
 "$bin/oboro" inspect --artifact "$work/proof.obp" --format json
 ```
 
-| File | Contents | Role at verification |
+| File | Data | Role |
 | :--- | :--- | :--- |
-| `model.obm` | Public model certificate, magic `OBRM` | Names the committed matrix |
+| `model.obm` | Model, magic `OBRM` | Names the committed matrix |
 | `proof.obp` | Proof, magic `OBRO` | Evidence supplied by the prover |
-| `statement.json` | Expected statement | Supplied by the application that chose the model and inputs |
+| `statement.json` | Claim | The caller pins the model and inputs |
 
 Inspection checks the encoding and reports `structural_only`. A `zk_tv0` flag describes what the header declares. Only the verifier checks a proof against a statement, and no confidential profile is admitted.
 
@@ -135,11 +135,9 @@ To inventory a checkpoint, run `oboro inspect-checkpoint` with one `--shard FILE
 
 ## Explore the SDK
 
-| Entry point | What it covers |
-| :--- | :--- |
-| [Public matrix](../crates/oboro/src/lib.rs) | `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes` for the CPU fixture |
-| [Model registry](../crates/oboro/src/public_bf16_model/reply.rs) | `ModelRegistry::verify_session` for public BF16 replies |
-| [CLI reports](spec/09-public-api.md) | `oboro models` shows geometry. `oboro compare-flashprove` prints a static comparison. For reported hardware runs see the [comparison guide](comparison.md). |
-| [Tests](spec/14-testing-strategy.md) | `cargo test --locked --offline --workspace` includes the constructive negative controls. |
+- [Public matrix](../crates/oboro/src/lib.rs) exposes `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes` for the CPU fixture.
+- [Model registry](../crates/oboro/src/public_bf16_model/reply.rs) exposes `ModelRegistry::verify_session` for public BF16 replies.
+- [CLI reports](spec/09-public-api.md) include `oboro models` for geometry and `oboro compare-flashprove` for a static comparison. For hardware runs see the [comparison guide](comparison.md).
+- [Workspace tests](spec/14-testing-strategy.md) include the constructive negative controls. Run `cargo test --locked --offline --workspace`.
 
 [Documentation](README.md) · [Contributing](../CONTRIBUTING.md) · [Security policy](../SECURITY.md)

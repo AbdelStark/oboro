@@ -91,7 +91,7 @@ The registry and both security chapters must agree. Run `python3 -B formal/check
 
 | Obligation ID | Mathematical statement | Status | Available evidence |
 | :--- | :--- | :--- | :--- |
-| `FO-QROM-1` | Multi-session adaptive RBR lifting with `C_lift = 8` for the Fiat–Shamir transcript and Merkle commitments | `open_formal_obligation` | Exact integer evaluation of the proposed inequality. The lifting theorem remains open. |
+| `FO-QROM-1` | Multi-session adaptive RBR lifting with `C_lift = 8` for the Fiat-Shamir transcript and Merkle commitments | `open_formal_obligation` | Exact integer evaluation of the proposed inequality. The lifting theorem remains open. |
 | `FO-QROM-2` | Q49 precommitted multiplicities and SelectedProduct fraction-tree RBR soundness | `open_formal_obligation` | Exhaustive fixed-residual boundary counts over the fields of orders 5, 7 and 11. |
 | `FO-PCS-3` | Distance of the dyadic Circle code and correlated agreement under Policy 3 | `open_formal_obligation` | Exact small codes, exact sampling thresholds and independent checks of the proximity term. |
 | `FO-ZK-4` | Joint multi-epoch statistical simulator for the ideal masked algebraic observations | `open_formal_obligation` | Finite checks of specified Stele-U, coupled-row and odd-tail projections. Full transcript privacy remains open. |

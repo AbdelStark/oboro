@@ -39,7 +39,7 @@ For a worked example, [follow the first reply token](../architecture.md#where-th
 | **MLE** | Multilinear extension. The unique polynomial of degree at most one in each variable whose values on Boolean inputs reproduce a table. |
 | **Sumcheck** | A protocol that reduces a claimed sum over Boolean inputs to a polynomial evaluation at a random point. |
 | **RLC** | Random linear combination. The verifier combines several fixed claims using fresh challenge coefficients. |
-| **Transcript and Fiat–Shamir** | The ordered record of messages. Fiat–Shamir derives challenges by hashing the record so far. [`Transcript512`](../../crates/oboro-core/src/transcript.rs) uses SHA-512. |
+| **Transcript and Fiat-Shamir** | The ordered record of messages. Fiat-Shamir derives challenges by hashing the record so far. [`Transcript512`](../../crates/oboro-core/src/transcript.rs) uses SHA-512. |
 | **Circle-Ligerito** | The commitment design that encodes rows on the M31 unit circle and recursively checks folded evaluations. |
 | **Policy 3 / UDR** | The strict unique-decoding regime $3e < D$ for error count $e$ and distance $D$. [Decoding assumptions](02-field-pcs-and-zk-core.md#32-policy-3-and-the-error-terms) |
 | **Interactive bits** | The negative base-two logarithm of a conditional error bound with verifier-sampled challenges. This omits the cost of deriving challenges from the transcript. |
@@ -55,7 +55,7 @@ For a worked example, [follow the first reply token](../architecture.md#where-th
 | **Diagonal** | In a base-128 product, the sum of all digit products with the same combined exponent. [Numerical example](../verification.md#from-floating-point-to-integer-sums) |
 | **Norm catalog** | Trusted bounds on weight digit planes for indexed omission. These bounds are separate from the network's learned RMSNorm weights. |
 | **Ziv test** | Round both endpoints of a certified interval. If they disagree, refine the interval or evaluate the remaining terms exactly. |
-| **Exact-CQIS** | A deterministic integer and fixed-point graph with specified scales, rounding and lookup tables. Exactness refers to that graph. |
+| **Exact-CQIS** | A deterministic integer and fixed-point graph with specified scales, rounding and lookup tables. Exactness applies to that graph. |
 | **Native-FP** | A family of floating-point profiles with a specified rounding relation. The public BF16 projections round the exact dot product once. |
 | **M31** | The prime field modulo $p=2^{31}-1$. The signed integer bound used by Oboro is `HALF_M31`, or 1,073,741,823. |
 | **CM31, QM31, OM31** | Degree 2, 4 and 8 extensions of M31. The [field tower](02-field-pcs-and-zk-core.md#2-challenge-fields) also defines degree 12 and 16 challenge fields. |
@@ -86,7 +86,7 @@ For a worked example, [follow the first reply token](../architecture.md#where-th
 | **Per reply** | Divide the cost of a complete session by its reply count. That average can differ substantially from the latency a user waits. |
 | **GB and GiB** | $10^9$ and $2^{30}$ bytes respectively. MB and MiB use $10^6$ and $2^{20}$. |
 | **HBM** | High-bandwidth memory on a GPU. A count of logical matrix bytes cannot tell how much traffic reached HBM. |
-| **Roofline** | A bound derived from work, bandwidth or compute capacity. `DerivedRoofline` marks a model. `MeasuredHardware` applies only to the recorded hardware and workload. |
+| **Roofline** | A bound derived from work, bandwidth or compute capacity. `DerivedRoofline` identifies a model. `MeasuredHardware` applies only to the recorded hardware and workload. |
 | **M-Cached and M-Stream** | Keep the encoded level-zero weights on the host or recompute them on demand. These [storage regimes](04-single-pass-weights-and-maverick-moe.md) imply different scan counts. |
 | **B-Sync and B-Async** | Share a synchronized challenge schedule or handle independently fixed requests. `JointClaimBatch` and `Digit-RLC` name the proposed batching reductions. |
 | **JoinedTailPlan** | A proposed way to share later commitment work across registered sources while preserving each source's identity. |
@@ -99,16 +99,16 @@ Older notes use short identifiers. The [test index](14-testing-strategy.md#findi
 | :--- | :--- |
 | R1 / T75, R2 | Bound digits and quotients as integers. Draw the digit combiner after fixing the claims. |
 | MF-1, MF-2, MF-3 | Preserve the layer in bilinear folds, include the mask row in each opening and bind all requests before batch challenges. |
-| G1–G4 | Reject repeat reads, unknown slots, outstanding obligations and cross-epoch reuse. |
+| G1 to G4 | Reject repeat reads, unknown slots, outstanding obligations and cross-epoch reuse. |
 | C4, NC-0630 | No grinding on algebraic challenges. Draw column queries only after the level root. |
 | Q43, Q44 | Prove that a maximum has an attaining index $j^*$. Deduplicate shared Merkle paths while checking the required queries. |
 | Q49-1r, Q51 | Precommit lookup multiplicities before shared challenges. Evaluate the prefix indicator for multiplicity claims. |
 | NC-0124, NC-0134 | Align cache blocks to absolute 1,024-key boundaries. Split gated activations before field reduction. |
-| NC-0500–0506 | Check causality, attained maxima, normalization, grouped heads and block carries. |
+| NC-0500 to NC-0506 | Check causality, attained maxima, normalization, grouped heads and block carries. |
 | NC-1342, F13 | Check selectors at both points and key each cut-weight total by its instance. |
-| NC-MoE-1–3, NC-iRoPE-4 | Bind the expert set, pushforward counts and tie rule. Reject pairs across local rotary chunks. |
+| NC-MoE-1 to NC-MoE-3, NC-iRoPE-4 | Bind the expert set, pushforward counts and tie rule. Reject pairs across local rotary chunks. |
 | NC-ZivFP-5, `OUT_RADIX = 13` | Require correct midpoint handling and the [RMSNorm split](06-nonlinear-cqis-and-native-fp.md) that fits both bounds. |
-| B1–B6 | Test accumulator length, limb shifts, signed weights, claimed values, row order and operand format. |
+| B1 to B6 | Test accumulator length, limb shifts, signed weights, claimed values, row order and operand format. |
 
 ### Reading older citations
 

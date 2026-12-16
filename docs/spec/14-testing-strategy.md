@@ -44,15 +44,15 @@ For a new reduction, lookup compression or batching optimization, add a determin
 
 | Family | What a test changes |
 | :--- | :--- |
-| `nc1`–`nc3` | Integer quotient, order of digit claims or order of request claims before challenges |
-| `nc4`–`nc6` | Mask consumption, parity of the Circle tail or RMSNorm radix |
-| `nc7`–`nc8` | Tied expert, sparse route, pushforward counts, causal maximum, rotary pair or cache alignment |
-| `nc9`–`nc11` | Header, proof messages, authenticated paths, grinding, numerator cap or PCS query barrier |
-| [`nc12`](../../crates/oboro/tests/support/public_hardware_bounds.rs)–`nc13` | Accumulator range, byte order, carry, proximity regime or query floor |
-| `nc14`–`nc15` | Fraction-tree selectors, cut weights, BF16 midpoints, sticky tails or served unary values |
+| `nc1` to `nc3` | Integer quotient, order of digit claims or order of request claims before challenges |
+| `nc4` to `nc6` | Mask consumption, parity of the Circle tail or RMSNorm radix |
+| `nc7` to `nc8` | Tied expert, sparse route, pushforward counts, causal maximum, rotary pair or cache alignment |
+| `nc9` to `nc11` | Header, proof messages, authenticated paths, grinding, numerator cap or PCS query barrier |
+| [`nc12`](../../crates/oboro/tests/support/public_hardware_bounds.rs) to `nc13` | Accumulator range, byte order, carry, proximity regime or query floor |
+| `nc14` to `nc15` | Fraction-tree selectors, cut weights, BF16 midpoints, sticky tails or served unary values |
 | `nc16` | [Decode limits](../../crates/oboro/tests/support/public_decoder_limits.rs), debug output and [reservation recovery](../../crates/oboro/tests/support/epoch_persistence.rs) |
-| [`nc30`–`nc31`](../../crates/oboro/tests/support/input_slice_opening.rs) | Omitted input planes, signs, carry corrections, grouped sums or position coefficients |
-| [`nc32`–`nc33`](../../crates/oboro/tests/support/input_slice_opening/wire/indexed.rs) | Indexed row membership, packing, challenge order, padding or session boundaries |
+| [`nc30` to `nc31`](../../crates/oboro/tests/support/input_slice_opening.rs) | Omitted input planes, signs, carry corrections, grouped sums or position coefficients |
+| [`nc32` to `nc33`](../../crates/oboro/tests/support/input_slice_opening/wire/indexed.rs) | Indexed row membership, packing, challenge order, padding or session boundaries |
 
 These names group multiple tests. A control on a clear operator, a private subprotocol or a public fixture covers only that boundary. The [roadmap](../roadmap/IMPLEMENTATION.md) lists what a full private verifier still needs.
 

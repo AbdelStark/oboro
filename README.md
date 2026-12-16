@@ -4,7 +4,7 @@
 
 Oboro is a Rust research prototype for proving language model inference. A GPU runs Llama 3.1 8B Instruct and produces a public receipt. A CPU checks all 32 transformer blocks at every position without downloading the checkpoint.
 
-On one H100, generating and proving five 512-token replies took **105 seconds** after registration. The **99.63 GB** receipt took **337 seconds** to check on a CPU. [What we measured](#what-it-costs)
+On one H100, generating and proving five 512-token replies took **105 seconds** after registration. Checking the **99.63 GB** receipt took **337 seconds** on a CPU. [What we measured](#what-it-costs)
 
 [Architecture](docs/architecture.md) · [Measurements](docs/measurements/README.md) · [FlashProve and SASH](docs/comparison.md) · [Run locally](#run-locally) · [Documentation](docs/README.md)
 
@@ -18,37 +18,42 @@ The verifier takes an independently trusted fingerprint of the model registry an
 
 ![A registrar commits the weights once. The GPU releases claims and openings. The CPU checks them against an independently trusted registry and the requested tokens.](docs/assets/session.svg)
 
+In the default format, the prover publishes the sums behind every matrix product. The verifier checks them in batches.
+
 1. A registrar splits 225 projection matrices into 336 tiles and commits to each tile with a salted SHA-512 Merkle tree. The registry also fixes the embedding root and the normalization weights.
-2. The prover writes BF16 values as signed base-128 digits times a power of two. This turns each dot product into integer sums. One proof per tile covers all positions in the session.
-3. The CPU reconstructs the projections, rounds each exact dot product once to BF16 and runs the operations between projections, including causal attention. It checks all 128,256 vocabulary scores at each position and checks that each reply token is the highest-scoring choice, breaking ties by lowest token ID.
+2. The prover writes each 16-bit floating-point value (BF16) as signed base-128 digits times a power of two. This turns a dot product into integer sums. After fixing the sums, the prover derives random challenges from the transcript. One proof per tile, called an *opening*, links the sums across all positions to the committed weights.
+3. The CPU reconstructs the projections, rounds each exact dot product once to BF16 and runs the operations between projections, including causal attention. It compares all 128,256 vocabulary scores at each position. Every reply token must win, with ties going to the lowest token ID.
 
 Five replies share one set of openings. The CPU reads the claims in execution order to replay the model, then by weight tile to authenticate the same claims. A bad opening in the last tile invalidates the entire session. [Follow one token through the verifier](docs/architecture.md#where-the-first-reply-token-comes-from) · [Work through a dot product](docs/verification.md#why-rounding-once-matters)
 
 ## What it costs
 
-One H100, five requests, each with a 512-token prompt and a 512-token greedy reply. These are three ways to prove the same computation.
+One session has five requests. Each starts with a 512-token prompt and produces a 512-token greedy reply. These three formats prove the same computation on one H100. Receipt size and CPU time cover **all five replies**.
 
-| What the prover publishes | GPU-s / reply | Receipt / five replies | CPU check / five replies |
+| Format | GPU-s / reply | Receipt, GB | CPU, s |
 | :--- | ---: | ---: | ---: |
-| [All digit sums](docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write) | **21.01** | 99.63 GB | 337.45 s |
-| [Indexed groups of sums](docs/measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames) | 42.29 | 53.44 GB | **309.40 s** |
-| [Outputs and a rounding proof](docs/measurements/llama31-8b-h100-public-session.md#windowed-rounding) | 108.28 | **15.01 GB** | 502.60 s |
+| [All digit sums](docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write) | **21.01** | 99.63 | 337.45 |
+| [Indexed sums](docs/measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames) | 42.29 | 53.44 | **309.40** |
+| [Rounding proof](docs/measurements/llama31-8b-h100-public-session.md#windowed-rounding) | 108.28 | **15.01** | 502.60 |
 
 The GPU clock includes generation through durable publication. Registration is separate. The first two rows are medians of two runs each. The third is one run. These experiments used different issuer schedules. [Run records, hardware and accounting](docs/measurements/README.md#five-replies-on-one-h100)
 
-The default publishes every sum. It costs about 20 GB per reply, even after packing. The indexed format roughly halves the bytes. The smallest receipt spends more GPU time proving that the omitted arithmetic rounds correctly.
+**Most of the cost in bytes comes from the sums.** They take up [97.34 GB](docs/measurements/README.md#where-the-bytes-go) in the fastest format. For scale, the model's [8.03 billion parameters](docs/spec/01-statement-and-threat-model.md#model-geometry) take up 16.06 GB in BF16. The indexed format nearly halves the receipt size. The smallest format spends more GPU time proving that the omitted arithmetic rounds correctly.
 
 ## How this compares
 
-[Inference Proofs](https://www.inferenceproofs.ai/) separates token generation from the extra work of proving. Here are the costs of one more 512-token reply on an H200. These runs differ in model, arithmetic and batch size.
+[Inference Proofs](https://www.inferenceproofs.ai/) separates token generation from the extra work of proving. Each job below used one H200 and 512 prompt tokens for 512 reply tokens. Times are GPU-seconds per reply, excluding registration.
 
-| System | Model | Generation | Proving | Proof files / reply |
-| :--- | :--- | ---: | ---: | ---: |
-| [FlashProve](https://www.inferenceproofs.ai/p/flashprove) | Maverick, integer | 230.0 | 7.837 | 18.78 MB |
-| [SASH](https://www.inferenceproofs.ai/p/sash) | 8B, quantized | 97.84 | 1,041 | 3,909 MB |
-| [Oboro V4](docs/measurements/README.md#hosted-h200-runs) | 8B, BF16 | 200.55 | 113.28 | 31,687 MB |
+| Per reply | [FlashProve](https://www.inferenceproofs.ai/p/flashprove) | [SASH](https://www.inferenceproofs.ai/p/sash) | [Oboro V4](docs/measurements/README.md#hosted-h200-runs) |
+| :--- | ---: | ---: | ---: |
+| Model | Maverick | 8B | 8B |
+| Dot inputs | Integer | INT8 | BF16 |
+| Gen. time | 230.0 | 97.84 | 200.55 |
+| Proof time | 7.837 | 1,041 | 113.28 |
+| **Total** | **237.8** | **1,139** | **313.83** |
+| Files, MB | 18.78 | 3,909 | 31,687 |
 
-Times are GPU-seconds per reply. FlashProve groups 24 replies per proof. SASH and this earlier Oboro version issue one per reply. All 15 Oboro replies verified, but the harness flagged the driver configuration in every session. Our figures are outside the published ranking.
+FlashProve groups 24 replies per proof. SASH and this earlier Oboro version issue one per reply. SASH rescales its integer products to BF16. All 15 Oboro replies verified, but the harness flagged the driver configuration in every session. **Oboro is outside the published ranking.**
 
 FlashProve masks weight-dependent data. Oboro's verifier sees intermediate values and runs attention itself. On Maverick, Oboro has checked [one public token](docs/measurements/README.md#one-maverick-token). [Component comparison, security assumptions and benchmark credits](docs/comparison.md)
 

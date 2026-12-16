@@ -31,10 +31,12 @@ Branch on `error.code`. The prose can change. A nonzero status never supplies a 
 
 The [Rust error trait](../../crates/oboro-core/src/error.rs) exposes `code()`, `error_code()` and `is_retryable()`. The [SDK wrapper](../../crates/oboro/src/error.rs) preserves the cause and its code. Use `ErrorCode::numeric_code()` for an integer status at the C boundary and `cli_exit_code()` for the process status. These numbers serve different purposes.
 
-- **Rejected proof or policy.** Keep the original authorized statement and requested assurance. A retry against values copied out of the proof would answer a different question.
-- **Invalid encoding.** Reject the entire object. A decoder must not repair out-of-range field values, ignore trailing bytes or silently try another relation.
-- **Retryable resource failure.** Correct the condition first. For example, enlarge a caller-owned output buffer for `OBR-FFI-004`. For a bad shard checksum, reacquire the registered shard and check it again.
-- **Epoch failure.** Treat a spent reservation as spent. Working commitment exhaustion can require an authenticated rotation. Rollback or ambiguous persistence needs [recovery against trusted state](13-security-engineering.md). Restarting the process does not restore an epoch.
+| Failure | Response |
+| :--- | :--- |
+| Rejected proof or policy | Keep the original authorized statement and requested assurance. A retry against values copied out of the proof would answer a different question. |
+| Invalid encoding | Reject the entire object. A decoder must not repair out-of-range field values, ignore trailing bytes or silently try another relation. |
+| Retryable resource failure | Correct the condition first. For example, enlarge a caller-owned output buffer for `OBR-FFI-004`. For a bad shard checksum, reacquire the registered shard and check it again. |
+| Epoch failure | Treat a spent reservation as spent. Working commitment exhaustion can require an authenticated rotation. Rollback or ambiguous persistence needs [recovery against trusted state](13-security-engineering.md). Restarting the process does not restore an epoch. |
 
 For diagnostics, record the stable code and public operation. Avoid formatting an entire chain of underlying errors into a shared log. See the [logging rules](12-observability.md).
 

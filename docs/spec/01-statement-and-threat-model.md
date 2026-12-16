@@ -16,7 +16,7 @@ $$
 
 The minimum fixes ties. The prompt is supplied, so its tokens have no greedy constraint. Its positions still run through the whole graph. The last reply ID is checked without another forward pass. Each request starts from empty history, with $1\leq m,n\leq512$. A session contains one to five ordered requests and has one verdict.
 
-The verifier trusts a SHA-512 pin for the model registry. The registrar checks the full checkpoint, mapping from logical roles to physical tensors, digit conversion, zero padding, encoding and salted roots. The indexed profile additionally trusts a pin for an independently enrolled digit-plane norm catalog. An underestimated bound could change a rounded output. Binding a dishonest catalog to a hash would preserve that error.
+The verifier trusts a SHA-512 pin for the model registry. The registrar checks the full checkpoint, mapping from logical roles to physical tensors, digit conversion, zero padding, encoding and salted roots. The indexed profile also trusts a pin for an independently enrolled digit-plane norm catalog. An underestimated bound could change a rounded output. Binding a dishonest catalog to a hash would preserve that error.
 
 The verifier obtains the requested IDs from its caller, checks the embedding paths and computes each projection input from preceding results. It binds the same claims across the [two replay passes](../architecture.md#two-passes-over-the-same-evidence). A false projection that rounds to the right word must still satisfy its opening. The graph fixes every operator's rounding rule.
 
@@ -115,7 +115,7 @@ The native design requires one specified rounding of each exact projection dot p
 | Routing | `DenseNone`, `MoeActiveTouch` or `MoePrivateZk` | Disclose active expert access explicitly or bind all expert commitments when the route must stay private. |
 | Token disclosure | `P-Pub` or `P-ZK` | Fix whether the verifier can see the token IDs. |
 
-Bit 2 of `RegimeFlags` marks a non-dense model. The [statement submode](../../crates/oboro-core/src/wire/statement.rs) distinguishes the two routing regimes. Private routing or I/O requires bit 3, `ZK_TV0`. That bit alone proves no privacy property.
+Bit 2 of `RegimeFlags` identifies a non-dense model. The [statement submode](../../crates/oboro-core/src/wire/statement.rs) distinguishes the two routing regimes. Private routing or I/O requires bit 3, `ZK_TV0`. That bit alone proves no privacy property.
 
 ## 5. Boundaries of the claim
 

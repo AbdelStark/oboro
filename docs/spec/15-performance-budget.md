@@ -87,7 +87,7 @@ Report actual device transfers, storage medium, queueing and overlap with other 
 
 ## Which claims can a hardware run support?
 
-The [assessment code](../../crates/oboro-cuda/src/promotion.rs) evaluates five conditions on a supplied record. It does not establish where the record came from. Its production workload is an 8B run at 131,072 positions or Maverick at 1,024 to 131,072 positions with 1 to 64 requests.
+The [assessment code](../../crates/oboro-cuda/src/promotion.rs) evaluates five conditions on a supplied record. The collector must establish provenance separately. Its production workload is an 8B run at 131,072 positions or Maverick at 1,024 to 131,072 positions with 1 to 64 requests.
 
 1. The complete compiled prover image has zero register spills.
 2. Measured physical bandwidth on the 48-lane GEMV reaches at least 70% of the reference peak for the pinned hardware, with $1 \le r_\tau \le 2048$.

@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Measurements
 
-There are three different experiments here. The H100 runs ask how cheaply we can issue **one shared receipt for five replies**. The hosted H200 runs price **individually released replies** under a frozen external workload. The Maverick run checks **one forward pass**.
+On an H100 we measured **one receipt for five replies**. On a hosted H200 we measured **one receipt per reply** under the Inference Proofs workload. Both experiments use Llama 3.1 8B Instruct. The Maverick result covers **one forward pass**.
 
 [H100](#five-replies-on-one-h100) · [Hosted H200](#hosted-h200-runs) · [Fidelity](#how-often-do-the-tokens-match) · [Maverick](#one-maverick-token) · [Experiment index](experiments.md)
 
@@ -12,17 +12,19 @@ The fastest measured format cost **21.01 GPU-seconds per reply**. It wrote almos
 
 ![Complete, indexed and windowed receipts trade 21.01, 42.29 and 108.28 GPU-seconds per reply for 99.63, 53.44 and 15.01 GB per five replies, respectively.](../assets/h100.svg)
 
-All three runs use Llama 3.1 8B Instruct, five 512-token prompts and 512 greedy output tokens per prompt. Their capture hashes and verified position hashes agree. The CPU replayed [5,115 positions](../architecture.md#where-the-first-reply-token-comes-from), including 163,680 transformer blocks, and checked all 2,560 output choices.
+All three formats use Llama 3.1 8B Instruct, five 512-token prompts and 512 greedy output tokens per prompt. Their capture hashes and verified position hashes agree. The CPU replayed [5,115 positions](../architecture.md#where-the-first-reply-token-comes-from), including 163,680 transformer blocks, and checked all 2,560 output choices.
 
 ### What the clocks include
 
-| Receipt | Register once | Generate and publish | GPU-s / reply | CPU verification | Archive |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| [Complete](llama31-8b-h100-obpc-2115.json) | 87.38 s | 105.06 s | **21.01** | 337.45 s | 99.63 GB |
-| [Indexed](llama31-8b-h100-indexed-2492.json) | 174.32 s | 211.46 s | 42.29 | **309.40 s** | 53.44 GB |
-| [Windowed](llama31-8b-h100-windowed-lanes-2060.json) | 86.68 s | 541.38 s | 108.28 | 502.60 s | **15.01 GB** |
+| Cost | [All sums](llama31-8b-h100-obpc-2115.json) | [Indexed](llama31-8b-h100-indexed-2492.json) | [Windowed](llama31-8b-h100-windowed-lanes-2060.json) |
+| :--- | ---: | ---: | ---: |
+| Setup, s | 87.38 | 174.32 | 86.68 |
+| Issue, s | 105.06 | 211.46 | 541.38 |
+| GPU-s / reply | **21.01** | 42.29 | 108.28 |
+| CPU check, s | 337.45 | **309.40** | 502.60 |
+| Files, GB | 99.63 | 53.44 | **15.01** |
 
-All seconds and bytes in this table cover the whole session except the per-reply column. GPU-seconds per reply equal elapsed time from generation through durable publication, times the number of GPUs, divided by five. A request cannot be verified independently after 21 seconds. The five replies share one set of openings.
+Setup registers the model once. Issuing a session starts at generation and ends when the prover has flushed the proof files to storage. Multiply this interval by the number of bound GPUs and divide by five to get the resource cost per reply. For example, 105.06 seconds on one GPU gives 21.01 GPU-seconds per reply. The verifier still needs all five replies and the shared openings before it can accept any one of them.
 
 - The prover used one NVIDIA H100 80 GB HBM3 on `h100-sxm-1` with driver 580.196.07. The host had an Intel Xeon Platinum 8480CL. Of 16 allocated logical CPUs, 15 were available to the workload.
 - Registration includes separate norm enrollment for the indexed format. The generation and publication clock includes host work and flushing the archives to Ceph. The CPU clock includes the adapter and the independent verifier.
@@ -32,11 +34,17 @@ All seconds and bytes in this table cover the whole session except the per-reply
 
 These are the fastest measured configurations in the three cited experiments. The table uses the median of each reported field. With two observations that is their arithmetic mean. A single observation cannot tell us about variance.
 
-| Format and source | Observations, zero-based | Tile workers | Both session times, where available | Rejected changes per run |
-| :--- | :--- | ---: | :--- | ---: |
-| Complete [`d13b1d2`](https://github.com/AbdelStark/oboro/commit/d13b1d2087a793b3bf1b0065b7e88d14d660e7af) | 2115, B at 1 and 2 | 10 | 105.06, 105.06 s | 7 |
-| Indexed [`5b856a3`](https://github.com/AbdelStark/oboro/commit/5b856a3770b25870e9ac249db33fe12304cdc77a) | 2492, D at 3 and 4 | 9 | 212.36, 210.56 s | 14 |
-| Windowed [`410c536`](https://github.com/AbdelStark/oboro/commit/410c53638f5447c61f86703ad143ec2dcebd6a11) | 2060, arm 1 | 11 | 541.38 s | 9 |
+| Runs | All sums | Indexed | Windowed |
+| :--- | ---: | ---: | ---: |
+| Job | 2115 | 2492 | 2060 |
+| Arm | B | D | 1 |
+| Row indices | 1 and 2 | 3 and 4 | 1 |
+| Lanes | 10 | 9 | 11 |
+| First time, s | 105.06 | 212.36 | 541.38 |
+| Repeat, s | 105.06 | 210.56 | No repeat |
+| Invalid inputs | 7 | 14 | 9 |
+
+The source revisions were [`d13b1d2`](https://github.com/AbdelStark/oboro/commit/d13b1d2087a793b3bf1b0065b7e88d14d660e7af) for complete sums, [`5b856a3`](https://github.com/AbdelStark/oboro/commit/5b856a3770b25870e9ac249db33fe12304cdc77a) for indexed sums and [`410c536`](https://github.com/AbdelStark/oboro/commit/410c53638f5447c61f86703ad143ec2dcebd6a11) for windowed rounding. A lane is a worker issuing proofs for weight tiles. The row indices start at zero in the linked JSON records. Each rejection is a check that a deliberately altered input failed verification.
 
 The complete issuer starts prompt work during generation. Indexed issuance starts afterward. Their generation clocks were 36.54 s and 21.96 s respectively. The windowed run spent 22.40 s generating. Subtracting these numbers from the totals would give inconsistent estimates of proving work.
 
@@ -94,12 +102,15 @@ PY
 
 Here each reply had its own 33 archive parts. We ran three five-request sessions per version on the [frozen Inference Proofs workload](https://github.com/OpenLabAIVerification/inference-proofs/tree/89fc6bc9e7c869f08e277cbd8cb3d6080568010d). Each session bound one H200. The harness recorded acceptance for all 15 replies per version.
 
-| Version | Generation | Proving | Total | One-time work | Mean size per reply |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| [V2](llama31-8b-h200-hosted-v2-rfc0018.json) | 408.51 | 165.29 | 573.81 | 171.13 | 61.29 GB |
-| [V4](llama31-8b-h200-hosted-v4-rfc0018.json) | 200.55 | 113.28 | 313.83 | 192.87 | 31.69 GB |
+| Measure | [V2](llama31-8b-h200-hosted-v2-rfc0018.json) | [V4](llama31-8b-h200-hosted-v4-rfc0018.json) |
+| :--- | ---: | ---: |
+| Generate, GPU-s / reply | 408.51 | 200.55 |
+| Prove, GPU-s / reply | 165.29 | 113.28 |
+| Total, GPU-s / reply | 573.81 | 313.83 |
+| One-time work, GPU-s | 171.13 | 192.87 |
+| Files, GB / reply | 61.29 | 31.69 |
 
-The first three numbers are mean GPU-seconds per additional reply under CO-9. The one-time column is GPU-seconds per registration. The V4 session means ranged from 310.69 to 318.94 GPU-s/reply. All 15 token sequences stayed identical between versions.
+The harness starts the total clock after registration and stops it when it observes the last proof file. We divide the combined GPU time across the three sessions by 15 replies. The V4 session means ranged from 310.69 to 318.94 GPU-s/reply. All 15 token sequences stayed identical between versions.
 
 **These are project measurements outside the published ranking.** All six manifests failed the driver check. The harness compared driver `620.70.10` with the literal profile value `unpinned`. It also left 69 relative file opens unresolved per trace. Some runs overlapped on shared machines. The [run notes](llama31-8b-h200-hosted-rfc0018.md) give the conditions and session clocks. The [comparison](../comparison.md) explains why dividing the H200 time by the H100 time would mix several changes.
 

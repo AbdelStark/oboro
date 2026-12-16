@@ -2,7 +2,7 @@
 
 [Documentation](README.md) / Names
 
-Use **Oboro** (朧) in prose, `oboro` in commands and `oboro-*` for Cargo packages. Rust imports replace hyphens with underscores. For example, package `oboro-core` exports `oboro_core`. See the [workspace map](spec/08-architecture.md) for all crates.
+Use **Oboro** (朧) in prose, `oboro` in commands and `oboro-*` for Cargo packages. In Rust, import `oboro-core` as `oboro_core`. See the [workspace map](spec/08-architecture.md) for all crates.
 
 ## Which tool reads this file?
 
@@ -37,7 +37,7 @@ The [archive reader](../crates/oboro/examples/support/reply_parts.rs) reads unco
 | [Indexed](../crates/oboro/src/public_bf16_projection/slices/opening/indexed.rs) | `OBIC` v1, indices and grouped sums | `OBIO` v1, indexed reduction and opening |
 | [Windowed](../crates/oboro/src/public_bf16_projection/succinct.rs) | `OBRY` v2, packed BF16 outputs | `OBRS` v6 rounding evidence with an `OBPO` v3 weight opening |
 
-These version numbers belong to individual formats. For instance, a v3 weight opening from a windowed run cannot serve as a complete session opening. Earlier [standalone projection receipts](../crates/oboro/src/public_bf16_projection/wire.rs) use `OBPA` anchors and `OBPR` evidence.
+These version numbers belong to individual formats. For instance, a v3 weight opening from a windowed run cannot authenticate a complete session. Earlier [standalone projection receipts](../crates/oboro/src/public_bf16_projection/wire.rs) use `OBPA` anchors and `OBPR` evidence.
 
 ### Maverick at position zero
 
@@ -45,6 +45,6 @@ These version numbers belong to individual formats. For instance, a v3 weight op
 
 ## Citing a design
 
-Use the full filename for [RFCs](rfcs/README.md) where a number alone is ambiguous. Two documents share 0009. One specifies native floating-point semantics and the other defines public BF16 joint openings. A number prefixed with `Stele RFC` refers to an earlier project.
+Use the full filename for [RFCs](rfcs/README.md) where a number alone is ambiguous. Two documents share 0009. One specifies native floating-point semantics and the other defines public BF16 joint openings. A number prefixed with `Stele RFC` identifies an earlier project.
 
 [Glossary](spec/17-glossary.md) · [Commands](USAGE.md) · [Model architecture](architecture.md)

@@ -57,7 +57,7 @@ RFCs 0015 through 0024 belong to the v0.5 proposals and experiments. Some have w
 
 ## Cite the right project
 
-A bare RFC link in this directory refers to Oboro. Prefix historical citations with `Stele RFC`. In particular, Stele RFC-0008 refers to lookup costs, Stele RFC-0014 to an HBM budget, Stele RFC-0021 to integer semantics and Stele RFC-0026 to lookup challenges. Identical numbers in Oboro describe different decisions.
+A bare RFC link in this directory names an Oboro proposal. Prefix historical citations with `Stele RFC`. In particular, Stele RFC-0008 covers lookup costs, Stele RFC-0014 covers an HBM budget, Stele RFC-0021 covers integer semantics and Stele RFC-0026 covers lookup challenges. Identical numbers in Oboro describe different decisions.
 
 ## Writing or amending an RFC
 

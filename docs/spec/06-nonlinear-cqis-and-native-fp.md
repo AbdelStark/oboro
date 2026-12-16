@@ -41,7 +41,7 @@ For the reciprocal-root mantissa check the bias is +256 on both signed carry cha
 
 A block with 512 entries satisfies $4\cdot512\cdot4095\cdot128=1{,}073{,}479{,}680$. Summing many such residuals in one base-field identity loses the bound. The [digit reduction](04-single-pass-weights-and-maverick-moe.md#1-check-digits-before-joining-claims) checks narrow contractions before combining them.
 
-The public numerical reference covers the checked reciprocal-root mantissa, two residual packings, group conversion, imported nonlinear tables and the 226-source dyadic 8B layout. Full-model proof admission additionally requires authenticated tables, weight slabs, sumcheck inputs and masked terminal openings. [Executable public operators](../rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md#executable-public-exact-cqis-operators)
+The public numerical reference covers the checked reciprocal-root mantissa, two residual packings, group conversion, imported nonlinear tables and the 226-source dyadic 8B layout. Full-model proof admission also requires authenticated tables, weight slabs, sumcheck inputs and masked terminal openings. [Executable public operators](../rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md#executable-public-exact-cqis-operators)
 
 ## 2. Checking nonlinear tables
 

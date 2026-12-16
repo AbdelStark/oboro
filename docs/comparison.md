@@ -16,7 +16,7 @@
 | Link between steps | Derived inputs and per-layer key/value history, checked against joint weight openings | Check the supplied sequence in one forward pass of the integer model | Bind layer outputs and key/value boundaries across segments |
 | Proof machinery | Digit polynomials, recursive Circle-Ligerito openings, SHA-512 | Sumcheck, lookups, proximity testing, BLAKE2b Merkle trees and Fiat-Shamir | Grid of STWO proofs with FRI queries |
 | Verifier in these runs | Rust CPU session verifier | C++ `cp_verify`, exact match | `boundary-grid --verify` |
-| What stays private | Public tokens, intermediate evidence and weight openings | Masking enabled with [declared leakage](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/what-is-not-hidden.md) | No confidentiality claim on the [benchmark card](https://www.inferenceproofs.ai/p/sash) |
+| Disclosure | Public tokens, intermediate evidence and weight openings | Masking enabled with [declared leakage](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/what-is-not-hidden.md) | No confidentiality claim on the [benchmark card](https://www.inferenceproofs.ai/p/sash) |
 
 Implementation sources are the [Oboro graph](architecture.md), the [FlashProve integer model](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/model.md) and [protocol guide](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/guide/how-it-works.md), and the SASH [statement](https://github.com/sg-ai-safety-hub/zk-inference-prover/blob/4f41667297430a598165c4a8604258fe37d952ae/docs/statement.md) and [quantizer](https://github.com/sg-ai-safety-hub/zk-inference-prover/blob/4f41667297430a598165c4a8604258fe37d952ae/harness/witness/quant.py).
 
@@ -26,19 +26,19 @@ For a concrete difference, consider attention. Oboro's verifier reconstructs eac
 
 [Inference Proofs](https://github.com/OpenLabAIVerification/inference-proofs/blob/b1522422b457dcc8a5db617505fab063f9ca1a3c/STANDARD.md#42-table-of-required-figures) uses 512 prompt tokens and 512 greedy output tokens. It charges for the GPUs held until the last proof is released and divides by the number of replies. It also separates generation, the extra cost of proving and the cost of registering a model once.
 
-The tables below adapt the [FlashProve](https://www.inferenceproofs.ai/p/flashprove) and [SASH](https://www.inferenceproofs.ai/p/sash) results from Inference Proofs v1.0, data through 9 December 2026. The third column is our [own hosted V4 record](measurements/llama31-8b-h200-hosted-v4-rfc0018.json). **Oboro has no ranked result here.** All three V4 manifests failed the driver conformance check. The [run notes](measurements/llama31-8b-h200-hosted-rfc0018.md) document unresolved trace entries and overlapping use of the hosts.
+The tables below adapt the [FlashProve](https://www.inferenceproofs.ai/p/flashprove) and [SASH](https://www.inferenceproofs.ai/p/sash) results from Inference Proofs v1.0, data through 9 December 2026. The Oboro column is our [own hosted V4 record](measurements/llama31-8b-h200-hosted-v4-rfc0018.json). **Oboro has no ranked result here.** All three V4 manifests failed the driver conformance check. The [run notes](measurements/llama31-8b-h200-hosted-rfc0018.md) document unresolved trace entries and overlapping use of the hosts.
 
-| One H200 per prover job | [FlashProve](https://www.inferenceproofs.ai/p/flashprove) | [SASH](https://www.inferenceproofs.ai/p/sash) | [Oboro V4](measurements/llama31-8b-h200-hosted-v4-rfc0018.json) |
+| One H200 | [FlashProve](https://www.inferenceproofs.ai/p/flashprove) | [SASH](https://www.inferenceproofs.ai/p/sash) | [Oboro V4](measurements/llama31-8b-h200-hosted-v4-rfc0018.json) |
 | :--- | ---: | ---: | ---: |
 | Model | Maverick | 8B | 8B |
-| Sessions × replies | 3 × 120 | 3 × 5 | 3 × 5 |
+| Runs × replies | 3 × 120 | 3 × 5 | 3 × 5 |
 | Replies per proof | 24 | 1 | 1 |
-| Generation, GPU-s/reply | 230.0 | 97.84 | 200.55 |
-| Proving, GPU-s/reply | 7.837 | 1,041 | 113.28 |
-| **Total GPU-s/reply** | **237.8** | **1,139** | **313.83** |
+| Gen. time, GPU-s / reply | 230.0 | 97.84 | 200.55 |
+| Proof time, GPU-s / reply | 7.837 | 1,041 | 113.28 |
+| **Total GPU-s / reply** | **237.8** | **1,139** | **313.83** |
 | One-time work, GPU-s | 1,780 | 4,951 | 192.87 |
-| Proof files, MB/reply | 18.78 | 3,909 | 31,687 |
-| CPU verification, s/reply | 17.83 | 1,161 | Unreported |
+| Files, MB / reply | 18.78 | 3,909 | 31,687 |
+| CPU check, s / reply | 17.83 | 1,161 | No data |
 
 The entries are means over three sessions, rounded independently. MB is decimal. Verification is the wall time per reply of the timed verifier. Our V4 summaries preserve verdicts but lack a comparable verifier clock. The H100 replay times belong to another experiment.
 
@@ -46,11 +46,11 @@ The entries are means over three sessions, rounded independently. MB is decimal.
 
 Divide by the GPU cost of serving one reply at full load **for that model**. The baseline uses the published serving deployment, which can have more GPUs than the prover. A multiple measures resource cost. It does not predict the delay a user will see.
 
-| Workload | Serving GPU-s/reply | Proving / serving | Total / serving |
+| Per reply | [FlashProve](https://www.inferenceproofs.ai/p/flashprove) | [SASH](https://www.inferenceproofs.ai/p/sash) | [Oboro V4](measurements/llama31-8b-h200-hosted-rfc0018.md#cost-per-reply) |
 | :--- | ---: | ---: | ---: |
-| [FlashProve on Maverick](https://www.inferenceproofs.ai/p/flashprove) | 0.1918 | 40.85× | 1,240× |
-| [SASH on 8B](https://www.inferenceproofs.ai/p/sash) | 0.04311 | 24,140× | 26,410× |
-| [Oboro V4 on 8B](measurements/llama31-8b-h200-hosted-rfc0018.md#cost-per-reply) | 0.04311 | 2,628× | 7,280× |
+| Serve, GPU-s | 0.1918 | 0.04311 | 0.04311 |
+| Prove / serve | 40.85× | 24,140× | 2,628× |
+| Total / serve | 1,240× | 26,410× | 7,280× |
 
 For example, most of FlashProve's 237.8 GPU-seconds went into generating tokens. Its 40.85× figure counts the 7.837 GPU-seconds of proving alone. Oboro's 8B V4 run spent about 64% of its total on generation. Both phases matter when the prover must generate a reply in its own arithmetic.
 

@@ -12,10 +12,10 @@ A request is small enough to encode by hand. All ranges below include both endpo
 
 | Offset in bytes | `OBRQ` version 1 |
 | :--- | :--- |
-| 0–3 | ASCII `OBRQ` |
-| 4–7 | `01 00 00 00` |
-| 8–11 | Prompt length $P$ in tokens |
-| 12–15 | Reply length $R$ in tokens |
+| 0 to 3 | ASCII `OBRQ` |
+| 4 to 7 | `01 00 00 00` |
+| 8 to 11 | Prompt length $P$ in tokens |
+| 12 to 15 | Reply length $R$ in tokens |
 | 16 onward | $P$ prompt IDs followed by $R$ reply IDs, four bytes each |
 
 Each length is between 1 and 512. Token IDs are below 128,256. The request has exactly $16 + 4(P + R)$ bytes, at most **4,112 bytes**. The graph takes $P+R-1$ inputs. Its final input predicts the last reply token. A resumed prefix uses a separate `OBRK` encoding and digest.
@@ -34,12 +34,12 @@ The public matrix example uses the [version 1 header](../../crates/oboro-core/sr
 
 | Offset in bytes | Width | Field |
 | :--- | ---: | :--- |
-| 0–3 | 4 | ASCII `OBRO` for a proof or `OBRM` for a manifest |
+| 0 to 3 | 4 | ASCII `OBRO` for a proof or `OBRM` for a manifest |
 | 4 | 1 | Protocol version |
 | 5 | 1 | Arithmetic profile |
 | 6 | 1 | Regime flags |
 | 7 | 1 | Reserved, must be zero |
-| 8–15 | 8 | Payload length, exactly the file length minus 16 |
+| 8 to 15 | 8 | Payload length, exactly the file length minus 16 |
 
 For example, the first 16 bytes of the cached matrix manifest from [`oboro-prove`](../USAGE.md#save-the-three-files) are
 
@@ -72,9 +72,9 @@ Each section starts with a one-byte ID, one byte of flags, two zero bytes and a 
 | 0 | Statement anchor | Blueprint |
 | 1 | Phase-one roots | Source table and registration proof bytes |
 | 2 | Phase-two roots | Optional shard map, prover mode only |
-| 3 | Interactive proof messages and claims | — |
-| 4 | Recursive commitment openings and row combinations | — |
-| 5 | Deduplicated Merkle openings (Q44) | — |
+| 3 | Interactive proof messages and claims | No section |
+| 4 | Recursive commitment openings and row combinations | No section |
+| 5 | Deduplicated Merkle openings (Q44) | No section |
 
 The matrix proof sets section 0 flag `01`. Its [144-byte anchor](../../crates/oboro-pcs/src/wire/anchor.rs) holds the 64-byte manifest digest, eight-byte epoch, eight-byte numerator and 64-byte I/O digest in that order. The [fixture manifest](../../crates/oboro-pcs/src/wire/reference_manifest.rs) carries zero registration proof bytes. In the general manifest codec those bytes are opaque. Verifier mode rejects a shard map without resolving any prover host paths.
 

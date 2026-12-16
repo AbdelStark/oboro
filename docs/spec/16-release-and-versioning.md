@@ -36,7 +36,7 @@ For a stable item, document its replacement and retain the deprecated interface 
 
 Revalidate the model manifest, the expected roots and any shard digests. Preserve the authoritative epoch history across upgrades. Stop on corruption, ambiguous state or exhaustion. A new process or a new software version cannot reset a working commitment's mask budget.
 
-The proposed rotation scheme keeps the registered root fixed and requires an authenticated equivalence check for each new working root. The [local journal](13-security-engineering.md#why-an-epoch-stays-spent-after-a-crash) exercises generation zero. It gives no authority to unlock a new window.
+The proposed rotation scheme keeps the registered root fixed and requires an authenticated equivalence check for each new working root. The [local journal](13-security-engineering.md#why-an-epoch-stays-spent-after-a-crash) exercises generation zero. Only an authenticated rotation can authorize a new window.
 
 ## Preparing a release
 

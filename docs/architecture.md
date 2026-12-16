@@ -2,7 +2,7 @@
 
 [Documentation](README.md) / Architecture
 
-The most expensive step in a transformer is applying its weight matrices. Oboro splits the work there. A prover supplies evidence for the matrix products. A verifier runs the rest of the model, so it knows which vector each matrix should have multiplied. A commitment ties every product to the same registered checkpoint.
+Almost all of the 8 billion parameters in Llama 3.1 8B belong to weight matrices. Oboro splits the work at each matrix product. A prover supplies evidence for the product. A verifier runs the rest of the model, so it knows which vector each matrix should have multiplied. A commitment ties every product to the same registered checkpoint.
 
 This page follows the public Llama 3.1 8B Instruct session. Use the [verification guide](verification.md) for the arithmetic and the [crate map](spec/08-architecture.md) for library boundaries.
 
