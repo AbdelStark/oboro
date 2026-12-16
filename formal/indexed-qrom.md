@@ -2,8 +2,9 @@
 
 **Status.** This is an argument for review. It gives a conditional
 inequality, not an assurance level for the implementation. The
-interpretation of the database predicate, its correspondence
-to replay and the quantum steps below are paper arguments. [Finite checks](finite_checks/indexed_qrom.py)
+quantum transfer for an abstract predicate is checked in Lean.
+The interpretation of that predicate and its correspondence
+to replay remain paper arguments. [Finite checks](finite_checks/indexed_qrom.py)
 cover small cases and arithmetic. The [formal registry](obligations.json)
 keeps FO-QROM-1 and FO-PCS-3 open.
 
@@ -45,71 +46,58 @@ entire list of sampled columns.
 
 ## The quantum step
 
-Use the [compressed-oracle method](https://arxiv.org/abs/2010.11658).
-Here is a sufficient one-query bound, with its constant. For comparison,
-[Cslib's iterative norm bound](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/CompressedOracle.lean#L676-L692)
-uses a sharper constant under a local stability hypothesis.
+[RecordedOracle.lean](RecordedOracle.lean) connects the
+[linked record lemma](HashDependencies.lean) to the
+[compressed-oracle method](https://arxiv.org/abs/2010.11658).
+It uses [Cslib's iterative norm bound](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/CompressedOracle.lean#L676-L692)
+and [recording lemma](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/CompressedOracleMulti.lean#L662-L677).
+The model has finite address and work spaces, table-independent
+isometries between sequential queries and one final measurement.
+Use a large enough finite domain for each fixed circuit.
 
-Take a property $P$ of partial databases of input-answer pairs.
-It must be false on the empty database and persist under consistent
-extension. Suppose for each unassigned $x$ and each unmarked
-database $D$ of size at most $q$,
+Represent the classical part by retaining copies of its inputs,
+answers and decision in private registers. Defer measurement and
+use the copies to control later operations. Allow arbitrary
+quantum queries in between. Pad the computation to $q$ calls with
+a uniform XOR target. Pad the log to $q$ records by repeating a
+setup record. The proof assumes this representation. In particular
+it requires the following for the chosen game.
+
+1. For **every** function table and every final classical outcome
+   with nonzero amplitude, all logged input-answer pairs match the
+   table. No logging of adversarial quantum queries is required.
+2. Every successful log contains a mark as defined below. The
+   success predicate may include internal log consistency checks.
+3. For each unmarked partial database and unassigned input, at
+   most $K$ answers can complete a certificate using only existing
+   supporting records. This bound must hold over the **union**
+   of all choices of supporting records.
+
+Let $B$ be the raw pointer limit, $L$ the chain preimage limit.
+The marked property persists under extension. When the addressed
+cell is cleared, either a mark survives for every replacement, or
+the insertion lemma bounds the exceptional replacements at step
+$t$ by $C(t)=t(1+L)+(t+1)(B+L)+K$. This is precisely the local
+stability condition. The compressed marked norm is at most
+$q\sqrt{6C(q)/M}$. Each recorded pair is absent or wrong on
+squared mass at most $2/M$ in this basis. A union bound over the
+log and the exact adversary marginal identity give the following
+bound on success probability for $\delta=C(q)/M$.
 
 $$
-\Pr_{y\gets [M]}[P(D\cup\{x\mapsto y\})]\le\delta .
+T(\delta)=6q^2\delta+2q/M.
 $$
 
-Then the probability that the retained classical records witness
-$P$ is at most
-
-$$
-T(\delta)=\frac{8q^2\delta}{1-2q/M}.
-$$
-
-To see this, purify the oracle by starting every table cell in
-the uniform vector $u$ on its $M$ answers. Ordinary queries are
-controlled by this table, without changing its entries. Tracing
-out the table gives the random-function experiment. Add a basis
-state $\bot$ per cell. Let $S$ exchange $u$ and $\bot$ and fix
-their orthogonal complement. Conjugate the query by the product
-of these swaps, starting in the empty database. Only the addressed
-cell is affected, so the support after $t$ queries has at most $t$
-assigned cells. A query on that cell is $S O S$ for the ordinary
-controlled XOR $O$, extended by identity at $\bot$.
-
-Fix the address and all other cells. If those cells already
-witness $P$, there is no unmarked input here. Otherwise at most
-$M\delta$ ordinary answers are marked and $\bot$ is unmarked.
-Write $B$ for the local marked projection. Since
-$S=I-(|\bot\rangle-|u\rangle)(\langle\bot|-\langle u|)$,
-
-$$
-\|BS(I-B)\|\le\sqrt{2\delta}.
-$$
-
-The first factor after projecting has norm at most $\sqrt{\delta}$,
-the second at most $\sqrt{2}$. The query $O$ commutes with $B$.
-Inserting $B+(I-B)$ between the swaps gives marked transition
-norm at most $2\sqrt{2\delta}$, including all work registers.
-The address and other cells give orthogonal blocks. Non-query
-operations leave the database alone. By the triangle inequality
-the final marked norm is at most $2q\sqrt{2\delta}$.
-
-Condition on a classical record with $m\le q$ distinct queries.
-In the ordinary basis those cells have the recorded answers,
-even after subsequent queries, since the table never changes
-and the records are retained. In the compressed basis each is
-$S|y\rangle$, with amplitude $1-1/M$ on $y$. Thus all those
-answers are present on measurement with probability at least
-$(1-1/M)^{2m}\ge1-2q/M$. Monotonicity and squaring the norm
-give the stated transfer. This argument uses a classical log
-of actual setup and verifier calls. It never measures the
-adversary's quantum queries.
+The formal result covers this transfer, including its constants.
+The representation of the game, definition of a successful
+replay and verification of the three hypotheses for Oboro are
+outside the theorem.
 
 ## Separate raw collisions and index expansion
 
 1. On the original oracle, a collision in the retained records
-   costs at most $T(q/M)$ by taking $P$ to be a collision.
+   costs at most $T((3q+1)/M)<2^{-204}$. Use the identity chain,
+   no raw pointers and an empty final test, so $B=K=0,L=1$.
    This covers the registry and norm pins, paths to registered
    roots, and both passes over the frames. A change to the frame
    with the same [four-part digest](../crates/oboro/src/public_bf16_projection/joint.rs)
@@ -334,8 +322,9 @@ same candidate. Thus the bound on final answers must cover
 all such lists at once. The lemma assumes this last bound.
 It counts answer aliases and missing links separately.
 
-
-Fix an unmarked database $D$ with at most $q$ cells. Add an
+Fix an unmarked database $D$. Use $q$ below as an upper
+bound on its size, without a size restriction in the final-answer
+argument. Add an
 arbitrary new input $x$ with answer $y$. No order is assigned
 to the existing cells. In particular a pointer to an existing
 answer is perfectly legitimate. Bound the new marks as follows.
@@ -394,7 +383,7 @@ the joint query cap. No independence of the sessions is used.
 The [exact calculation](finite_checks/indexed_qrom.py) gives
 
 $$
-T(q/M)+T(\delta)+2^{-415}<2^{-179}.
+T((3q+1)/M)+T(\delta)+2^{-415}<2^{-179}.
 $$
 
 This conditional upper bound is below the public target.
@@ -440,3 +429,67 @@ one. The verifier, including optimized arithmetic and parsers,
 also needs to implement the stated game. No unconditional
 noninteractive claim or change to the interactive ledger
 follows from these experiments.
+
+
+### Optional quantum transfer check
+
+[RecordedOracle.lean](RecordedOracle.lean) uses the pinned
+[Cslib Frontier source](https://github.com/cslib-community/cslib-frontier/tree/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf)
+and its Lean 4.37.0-rc2 toolchain. This separate check needs
+Elan, Git, the pinned Lean libraries and several GiB of disk
+space. Keep the toolchain and Lake build outside the Rust
+workspace. From the project root, run
+
+```sh
+set -eu
+d=$(mktemp -d)
+mkdir "$d/proof"
+cp formal/HashDependencies.lean formal/RecordedOracle.lean "$d/proof/"
+cd "$d"
+git init -q frontier
+cd frontier
+git remote add origin https://github.com/cslib-community/cslib-frontier
+git fetch --depth 1 origin 7c25159ebb6c524deab1ccb0128ec99b9b4c1baf
+git checkout --detach FETCH_HEAD
+cp lean-toolchain ..
+lake exe cache get
+lake build CslibFrontier.Crypto.Quantum.QROM.CompressedOracle \
+  CslibFrontier.Foundations.Data.Finset.SumSubadd
+cd ../proof
+export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
+export PATH="$(lean --print-prefix)/bin:$PATH"
+lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
+lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
+leanexport RecordedOracle -- HashDependencies.conditional512 HashDependencies.collision512 >events.ndjson
+leanchecker-paranoid --from-export events.ndjson
+: >terms.txt
+cat >nanoda.json <<'JSON'
+{
+  "export_file_path": "events.ndjson",
+  "num_threads": 5,
+  "permitted_axioms": ["propext", "Classical.choice", "Quot.sound"],
+  "unpermitted_axiom_hard_error": true,
+  "nat_extension": true,
+  "string_extension": true,
+  "print_success_message": true,
+  "pp_output_path": "terms.txt",
+  "pp_declars": ["HashDependencies.conditional512", "HashDependencies.collision512"],
+  "pp_to_stdout": false,
+  "pp_options": {"proofs": false, "width": 95}
+}
+JSON
+nanoda_bin nanoda.json
+grep -E '^(theorem|axiom)' terms.txt
+```
+
+The two statements use a fixed query count of $2^{101}$.
+The raw collision theorem is separate from the conditional
+bound for a fixed choice of index tables. The latter reserves
+$2^{-204}$ for raw collisions and $2^{-415}$ for exceptional
+tables. It assumes the endpoint and final-answer counts,
+including the bound across **all** compatible supports.
+The Lean kernel and Nanoda 0.4.31 both accepted the export of
+these statements with their dependencies, 22,167 declarations.
+Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
+This check does not supply the game reduction, sampling tail
+proof or the implementation correspondence.

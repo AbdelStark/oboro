@@ -126,9 +126,9 @@ def run():
     assert all((n - 14) % 64 for n in lengths)
 
     def transfer(density):
-        return 8 * q * q * density / (1 - Fraction(2*q, m))
+        return 6 * q * q * density + Fraction(2*q, m)
 
-    first = Fraction(q, m)
+    first = Fraction(3*q + 1, m)
     alias = Fraction(q * (1 + endpoint), m)
     links = Fraction((q + 1) * ((1 << 16) + endpoint), m)
     limb = Fraction(4**16, m)
@@ -136,7 +136,8 @@ def run():
     fields = tiles * 87382 * limb
     indices = Fraction(tiles, 1 << 394)
     step = alias + links + fields + indices
-    bound = transfer(first) + transfer(step) + Fraction(1, 1 << 415)
+    assert transfer(first) < Fraction(1, 1 << 204)
+    bound = transfer(step) + Fraction(1, 1 << 204) + Fraction(1, 1 << 415)
     assert step < Fraction(1, 1 << 384)
     assert Fraction(1, 1 << 180) < bound < Fraction(1, 1 << 179)
     assert sessions * bound < Fraction(1, 1 << 159)

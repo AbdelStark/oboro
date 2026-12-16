@@ -8,7 +8,7 @@ From the repository root, run the deterministic checks with Python 3 and its sta
 python3 -B formal/check.py
 ```
 
-The command checks the registry against the security specifications and prints the exact finite results as JSON. Each module also runs independently. The optional [row-fold](public-row-fold.md) and [sampling](index-sampling.md) lemmas use Lean independently of the Python checks. A null `theorem` field records the absence of a reviewed kernel proof for the complete obligation. Promoting an obligation requires a reviewed statement matching its security game, a pinned proof build, and CI checks that reject unfinished proofs or axioms assuming the conclusion. [Runner](check.py)
+The command checks the registry against the security specifications and prints the exact finite results as JSON. Each module also runs independently. The optional [row-fold](public-row-fold.md), [sampling](index-sampling.md) and [recorded-query](indexed-qrom.md#optional-quantum-transfer-check) lemmas use Lean independently of the Python checks. A null `theorem` field records the absence of a reviewed kernel proof for the complete obligation. Promoting an obligation requires a reviewed statement matching its security game, a pinned proof build, and CI checks that reject unfinished proofs or axioms assuming the conclusion. [Runner](check.py)
 
 | Obligation | Reproducible result | Remaining proof boundary |
 | --- | --- | --- |

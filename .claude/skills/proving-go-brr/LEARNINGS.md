@@ -1593,3 +1593,25 @@ found all 35,856 ordinary records through those pointers.
 Treat the arithmetic as conditional pending review of the
 database predicate and verifier correspondence. No gate
 change.
+
+### 2026-12-16 · Separate the quantum transfer from its hypotheses
+
+The [optional transfer check](../../../formal/indexed-qrom.md#optional-quantum-transfer-check)
+works with one additive oracle on 512-bit strings. For an
+insertion cap $C(q)$ and $m$ retained classical queries, the
+bound is $6q^2 C(q)/2^{512} + 2m/2^{512}$. Clearing the cell
+first handles coherent replacement as well as insertion.
+If it stays marked, monotonicity handles every answer. Otherwise
+use the linked-record bound. Two independent kernel checks
+accepted the exported conditional statements at the public
+parameters with only the three standard axioms enabled.
+The pinned toolchain's separate Lean4Lean binary could not
+read its own version of the object files. Use the declaration
+export with Nanoda as documented.
+
+The argument still needs a proof of the game representation
+and of the positive certificate and final-answer hypotheses
+for every verifier trace, plus the expansion-table estimates.
+These hypotheses concern adaptive inputs, including partial
+Merkle paths. Testing complete honest traces alone cannot
+settle them. FO-QROM-1 and FO-PCS-3 remain open.
