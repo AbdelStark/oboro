@@ -12,7 +12,7 @@ use oboro::public_bf16_projection::{
 };
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// One cohort's rows for a single projection slot, and where its receipts go.
@@ -31,7 +31,7 @@ impl JointCohort<'_> {
 }
 
 enum IndexedTile<'a, 'd> {
-    Host(Vec<Vec<u8>>, joint_contractions::PositionSums),
+    Host(Arc<[Vec<u8>]>, joint_contractions::PositionSums),
     Device(RetainedIndexed<'a, 'd>),
 }
 
@@ -87,7 +87,7 @@ fn pack_indexed<'a, 'd>(
     }
     profile::add(profile::CLAIMS_ENCODE, started);
     counts.tile_timings.encoding += start.elapsed();
-    Ok(IndexedTile::Host(frames, products))
+    Ok(IndexedTile::Host(frames.into(), products))
 }
 
 impl RegisteredSlot<'_> {
@@ -410,46 +410,37 @@ impl RegisteredSlot<'_> {
             let (_, plan) = prepare(counts)?;
             let products =
                 pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
-            let frames = match &products {
+            let frames = Arc::clone(match &products {
                 IndexedTile::Device(tile) => tile.frames(),
                 IndexedTile::Host(frames, _) => frames,
-            };
-            if frames.len() != session.parts.len() {
-                return Err("wrong indexed frame count".into());
-            }
-            let start = Instant::now();
-            for (frame, part) in frames.iter().zip(&session.parts) {
-                append_member(part, &name, frame)?;
-            }
-            counts.publish += start.elapsed();
-            let start = Instant::now();
-            let salts = singleton_tiles::successor_salts(anchor)?;
-            let tree = TileSource::Streamed(&source);
-            let opening = match products {
-                IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
-                IndexedTile::Host(frames, sums) => {
-                    let cohorts: Vec<_> = inputs
-                        .iter()
-                        .zip(&frames)
-                        .map(|(&(context, activations), frame)| Cohort {
-                            context,
-                            activations,
-                            frame,
-                        })
-                        .collect();
-                    let replies = Cohort::split_replies(&cohorts, &session.groups)?;
-                    registered.prove_indexed_opening(
-                        &replies,
-                        &sums.slices(),
-                        gpu,
-                        tree,
-                        salts,
-                        &limits,
-                    )?
-                }
-            };
-            counts.tile_timings.openings += start.elapsed();
-            opening
+            });
+            append_during_opening(&session.parts, &name, &frames, counts, || {
+                let salts = singleton_tiles::successor_salts(anchor)?;
+                let tree = TileSource::Streamed(&source);
+                Ok(match products {
+                    IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
+                    IndexedTile::Host(frames, sums) => {
+                        let cohorts: Vec<_> = inputs
+                            .iter()
+                            .zip(frames.iter())
+                            .map(|(&(context, activations), frame)| Cohort {
+                                context,
+                                activations,
+                                frame,
+                            })
+                            .collect();
+                        let replies = Cohort::split_replies(&cohorts, &session.groups)?;
+                        registered.prove_indexed_opening(
+                            &replies,
+                            &sums.slices(),
+                            gpu,
+                            tree,
+                            salts,
+                            &limits,
+                        )?
+                    }
+                })
+            })?
         } else if matches!(session.format, SessionFormat::Windowed) {
             let (expected, plan) = prepare(counts)?;
             let start = Instant::now();
@@ -576,6 +567,38 @@ fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
     let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
     write_octal(&mut header[148..155], u64::from(sum));
     Ok(header)
+}
+
+/// The opening can only be published after all its staged members were written.
+fn append_during_opening(
+    parts: &[File],
+    name: &str,
+    frames: &[Vec<u8>],
+    counts: &mut IssuanceCounts,
+    open: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    if frames.len() != parts.len() {
+        return Err("wrong indexed frame count".into());
+    }
+    std::thread::scope(|scope| {
+        let start = Instant::now();
+        let writer = std::thread::Builder::new().spawn_scoped(scope, || {
+            parts.iter().zip(frames).try_for_each(|(part, frame)| {
+                append_member(part, name, frame).map_err(|e| e.to_string())
+            })
+        })?;
+        // APPEND records the whole write. Charge only launch and join here.
+        counts.publish += start.elapsed();
+        let start = Instant::now();
+        let opening = open();
+        counts.tile_timings.openings += start.elapsed();
+        let start = Instant::now();
+        writer
+            .join()
+            .map_err(|_| "indexed archive writer panicked")??;
+        counts.publish += start.elapsed();
+        opening
+    })
 }
 
 /// Append one member with a single write. Workers in other processes append to
@@ -1678,6 +1701,36 @@ mod tests {
             let frames = ["i0.tar", "i1.tar", "i2.tar"].map(members);
             let proof = members("indexed.tar");
             assert_eq!(proof.len(), 1);
+
+            // A read-only second part must suppress even a valid opening.
+            let broken = Session {
+                format: SessionFormat::Indexed(vec![enrolled()]),
+                parts: vec![
+                    archive("partial.tar"),
+                    File::open(dir.join("i1.tar")).unwrap(),
+                    archive("unreached.tar"),
+                ],
+                openings: archive("failed.tar"),
+                groups: vec![1, 2],
+            };
+            let mut failed = IssuanceCounts::default();
+            assert!(prove_reply(&lane, &[], &[], &gpu, &broken, 1, &mut failed).is_err());
+            assert_eq!(members("partial.tar"), frames[0]);
+            assert_eq!(members("i1.tar"), frames[1]);
+            assert!(members("unreached.tar").is_empty() && members("failed.tar").is_empty());
+            assert_eq!(failed.receipts_published, 0);
+
+            // Even when proving fails first, join the writer before returning.
+            let error = append_during_opening(
+                &[archive("orphan.tar")],
+                &frames[0][0].0,
+                std::slice::from_ref(&frames[0][0].1),
+                &mut failed,
+                || Err("opening failed".into()),
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), "opening failed");
+            assert_eq!(members("orphan.tar"), frames[0]);
             assert_eq!(&proof[0].1[..4], b"OBIO");
             let mut views = [0, 1, 2].map(|i| {
                 assert_eq!(frames[i].len(), 1);

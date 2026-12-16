@@ -105,8 +105,8 @@ impl RegisteredTile<'_> {
 }
 
 impl RetainedIndexed<'_, '_> {
-    /// Canonical OBIC frames in the supplied cohort order.
-    pub fn frames(&self) -> &[Vec<u8>] {
+    /// Share the immutable OBIC frames with a writer while the opening runs.
+    pub fn frames(&self) -> &std::sync::Arc<[Vec<u8>]> {
         &self.frames
     }
 
@@ -122,7 +122,7 @@ impl RetainedIndexed<'_, '_> {
         let cohorts = self
             .inputs
             .iter()
-            .zip(&self.frames)
+            .zip(self.frames.iter())
             .map(|(&(context, activations), frame)| Cohort {
                 context,
                 activations,
