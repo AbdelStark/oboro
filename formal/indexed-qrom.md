@@ -321,9 +321,25 @@ After the specified depth, checking the first hash fixes the
 only root. For every original query, `authenticated` recovers
 the individual left/right path with that root. It requires the
 checked indices, decoded leaves, exact sibling consumption
-and an authentic hash call per visited parent. The concrete
-cell decoder and Rust implementation of these checks remain
-separate obligations.
+and an authentic hash call per visited parent.
+
+[ColumnCells.lean](ColumnCells.lean) checks the successor
+[Ext16 column layout](../crates/oboro-pcs/src/terminal/column.rs).
+Each logical row occupies sixteen contiguous little-endian
+32-bit words. Its parser accepts exactly the canonical row
+encoding, rejects short columns and trailing bits, and binds
+the source, physical height and column index in the leaf.
+For a bundle with these leaf records, the sibling walk above
+and a checked root, every queried column agrees with the
+database snapshot. The same holds for any fixed function of
+the column, including the row-weighted symbol used in
+`interlevel`. A linked root in the earlier transcript prefix
+suffices to recover the column in that challenge's slice of
+the final database. This last assertion concerns evidence in
+a database, not the prover's information at the earlier time.
+We still need the correspondence between actual verifier
+execution and these records, including compact wire decoding
+and any omitted known-zero rows of the registered base.
 
 The grammar is deterministic once the tile and the ordered
 events are given. All the surviving history for a new challenge
@@ -794,7 +810,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
-cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.lean formal/Q44Paths.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.lean formal/Q44Paths.lean formal/ColumnCells.lean "$d/proof/"
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
@@ -835,6 +851,7 @@ lean -DwarningAsError=true -o Expansion.olean Expansion.lean
 lean -DwarningAsError=true -o ExpansionMasks.olean ExpansionMasks.lean
 lean -DwarningAsError=true -o FieldDraw.olean FieldDraw.lean
 lean -DwarningAsError=true -o Q44Paths.olean Q44Paths.lean
+lean -DwarningAsError=true -o ColumnCells.olean ColumnCells.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -905,6 +922,11 @@ leanexport Q44Paths -- \
   Q44Paths.cut Q44Paths.batch_end Q44Paths.member Q44Paths.strict \
   Q44Paths.plan Q44Paths.shifts >q44.ndjson
 leanchecker-paranoid --from-export q44.ndjson
+leanexport ColumnCells -- \
+  ColumnCells.size ColumnCells.roundtrip ColumnCells.canonical ColumnCells.packed \
+  ColumnCells.salted_leaf ColumnCells.individual ColumnCells.known ColumnCells.symbol \
+  ColumnCells.ordered_bundle ColumnCells.visible ColumnCells.earlier >cells.ndjson
+leanchecker-paranoid --from-export cells.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -928,6 +950,7 @@ export passed with 17,313 declarations. The
 [numerator space](public-row-fold.md#which-polynomials-arise)
 export passed with 21,951 declarations. The field decoding
 and retry parser export passed with 8,484 declarations.
-The Q44 path export passed with 2,415 declarations.
+The Q44 path export passed with 2,415 declarations and the
+successor column export with 8,263.
 The full game reduction and implementation correspondence
 remain open.

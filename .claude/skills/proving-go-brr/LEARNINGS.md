@@ -1996,3 +1996,21 @@ only its digest. Both independent export checks accepted 2,415
 declarations. Fresh replay and the Lean 4.33.1 and 4.37.0 checks
 passed. This assumes canonical leaves and authentic parent calls.
 It makes no cost or noninteractive soundness claim.
+
+### Successor columns are canonical in a linked Q44 snapshot
+
+[ColumnCells](../../../formal/ColumnCells.lean) connects a complete
+sibling walk, salted leaf records and the exact Ext16 row layout to
+`known` and `symbol`. A linked root gives the same column at the
+earlier challenge's slice of the final database. No sibling
+preimage is needed. The parser accepts exactly the canonical
+sequence. Both independent checks accepted 8,263 declarations.
+Fresh replay and a clean build of all 24 modules passed.
+
+The [Rust comparison](../../../crates/oboro-pcs/src/merkle_q44/bundle.rs)
+checks all 255 nonempty subsets of eight leaves in descending
+order with a repeat, with two Ext16 rows per leaf. It reconstructs
+the sibling list from individual paths. Each of the 734 single
+sibling mutations across the subsets gave a root mismatch in
+both builds. This tests the correspondence on a small tree.
+It does not establish a verifier reduction.

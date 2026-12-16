@@ -453,6 +453,53 @@ mod tests {
     }
 
     #[test]
+    fn q44_matches_individual_paths_for_every_nonempty_depth_three_subset() {
+        let columns: Vec<Vec<_>> = (0..8)
+            .map(|j| (0..32).map(|k| M31::new(32 * j + k)).collect())
+            .collect();
+        let salts = (0..8).map(|i| [i; LEAF_SALT_BYTES]).collect();
+        let tree = SaltedMerkleTree512::build(7, &columns, salts).unwrap();
+        for mask in 1..256 {
+            let mut queries: Vec<usize> = (0..8).rev().filter(|j| mask & (1 << j) != 0).collect();
+            queries.push(queries[0]);
+            let mut bundle = tree.open_q44(2, &queries, &columns).unwrap();
+            let verify = |b: &Q44OpeningBundle| {
+                SaltedMerkleTree512::verify_q44(&tree.root(), 7, 32, 3, &queries, b)
+            };
+            verify(&bundle).unwrap();
+
+            let mut missing = std::collections::BTreeMap::new();
+            for (p, &j) in queries[..queries.len() - 1].iter().rev().enumerate() {
+                let path = tree.open(j).unwrap();
+                assert_eq!(bundle.leaf_salts[p], path.salt);
+                SaltedMerkleTree512::verify_opening(
+                    &tree.root(),
+                    7,
+                    32,
+                    3,
+                    &bundle.opened_columns[p],
+                    &path,
+                )
+                .unwrap();
+                for (level, &hash) in path.siblings.iter().enumerate() {
+                    let sibling = (j >> level) ^ 1;
+                    if !queries.iter().any(|q| q >> level == sibling) {
+                        missing.insert((level, sibling), hash);
+                    }
+                }
+            }
+            assert!(missing
+                .into_values()
+                .eq(bundle.dedup_siblings.iter().copied()));
+            for p in 0..bundle.dedup_siblings.len() {
+                bundle.dedup_siblings[p][0] ^= 1;
+                assert_eq!(verify(&bundle), Err(MerkleError::RootMismatch));
+                bundle.dedup_siblings[p][0] ^= 1;
+            }
+        }
+    }
+
+    #[test]
     fn analytical_alternative_caps_share_the_wire_traversal() {
         let queries = [0, 7, (1 << 23) - 1];
         let wire = Q44QueryPlan::new(23, 11, &queries).unwrap();
