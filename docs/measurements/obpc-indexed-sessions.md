@@ -10,9 +10,9 @@ With four lanes, indexed proving took 71.54 GPU-s per reply,
 and [reusing device buffers](#reusing-device-buffers-across-indexed-frames)
 brought the indexed median to **42.29 GPU-s per reply** in
 [job 2492](#repeat-job-2492). [Keeping products on the device](#keeping-signed-products-on-the-h100)
-reduced that to **27.714** in one run. The [complete format](llama31-8b-h100-public-session.md)
-remains faster at 21.20 in the first comparison. Both formats
-publish public values.
+reduced that to **27.714** in one run. [Retaining grouped values](#retaining-the-sums-used-by-the-bit-packer)
+brought it to **23.838**. A separate [complete sums run](llama31-8b-h100-obpc-2769.json)
+took 21.224. Both formats publish public values.
 
 ## First full-session comparison
 
@@ -500,7 +500,7 @@ in **138.57 s**. That is **27.714 GPU-s per reply**. The unchanged
 [complete issuer](llama31-8b-h100-obpc-2769.json) took 21.224
 in a separate run and wrote almost twice as many bytes.
 
-The [device issuer](../../crates/oboro-cuda-sys/src/resident_quad/indexed.rs)
+In that revision, the [device issuer](https://github.com/AbdelStark/oboro/blob/b71690864d489e8523874ca9932f23c9fe4b1867/crates/oboro-cuda-sys/src/resident_quad/indexed.rs)
 retains the signed diagonals and a column of row ranks in the
 alternate quadratic buffer. The CPU binds all frames, reads them
 again and computes the grouped sum from the decoded bytes. Only
@@ -584,3 +584,44 @@ assert Fraction(1, 2**387) < error <= Fraction(1, 2**386)
 assert doc["gate_status"] == "unverified" and not doc["milestone_counted"]
 PY
 ```
+
+## Retaining the sums used by the bit packer
+
+[Job 2810](llama31-8b-h100-indexed-2810.json) measured one pair
+in the following order on the same H100. Reusing the grouped
+values saved **18.90 seconds per session** (13.69%). The
+independent CPU check took 1.02 seconds longer.
+
+| Commit | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4b13072 | 172.68 | 22.41 | 119.19 | 23.838 | 308.50 | 159.54 | 74,137 |
+| b716908 | 173.77 | 21.97 | 138.09 | 27.618 | 307.48 | 275.12 | 74,137 |
+
+The [packer](../../crates/oboro-cuda-sys/kernels/obic.cuh)
+saves each signed group sum at its starting diagonal in a
+separate buffer. The issuer reads the rank and mask layout
+from the actual frames. It binds all 160 frames of the tile
+before drawing challenges. The device then folds both the
+raw products by rank and the retained sums by start column.
+The [issuer](../../crates/oboro/src/public_bf16_projection/slices/opening/indexed/prover.rs)
+still checks that the middle coefficient derived from raw
+products equals the weighted sum of the claims. It absorbs
+the coefficients before the evaluation challenge. The receiver
+still decodes and checks every external claim.
+
+In these nine-lane runs, aggregate worker time in binding and
+row folding fell from 270.20 to 56.77 seconds. Encoding grew
+from 163.35 to 200.90 seconds. These intervals overlap across
+workers. Measure the gain from the complete prove clock.
+
+Both runs matched the ordered SHA-512 digest over 53,760
+claims, including 480 frames that required a whole-tile retry.
+All 672 fresh openings passed, the full verified position
+records were identical and 14 mutations per run were rejected.
+The [interactive calculation](#recalculate-the-public-interactive-estimate)
+is unchanged. The noninteractive post-quantum gate remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=4b13072635953a5b9805d299f998b056ee0f850d`
+and `rev2=b71690864d489e8523874ca9932f23c9fe4b1867`. Pass
+only the two nine-lane arms, `export ARMS="$c;$d"`.
