@@ -1094,3 +1094,50 @@ pub(crate) fn resident_claim_shift() {
     reject_resident(Fault::Directory(2, 4), "invalid resident mask directory");
     reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
 }
+
+pub(crate) fn retained_sum_differs_from_wire() {
+    use oboro::ir::native_fp::{input_slices::GroupedDiagonals, NativeFpError};
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let plan = GroupedDiagonals::new(
+        f.registry.anchor.weight_grid,
+        &f.registry.norms,
+        &inputs[0][0],
+    )
+    .unwrap();
+    let group = plan.schedule(1).unwrap();
+    let limits = WireLimits::default();
+    for claim in [1026, 1027, 1025] {
+        // Keep 1026 in the raw product and the retained fold. Encode another
+        // sum on the wire and bind that exact frame, including in the real PCS.
+        let mut frames = [mixed(1)];
+        assert_eq!(&frames[0][26..], &[12, 4, 8]);
+        frames[0][27..].copy_from_slice(&u16::try_from(2 * claim).unwrap().to_le_bytes());
+        let c = cohorts(&f, &tile, &inputs, &frames);
+        let opening = reissue(&f, &c[0], Order::Honest);
+        let result = tile.verify_indexed_opening(&[&c], &opening, &limits);
+        let rounded = plan.unverified_outputs(1, group, &[claim]);
+        match claim {
+            1026 => assert_eq!(result.unwrap()[0][0][0], vec![0x4480; ROWS]),
+            1027 => {
+                assert_eq!(rounded, Err(NativeFpError::Bound));
+                assert!(matches!(
+                    result,
+                    Err(OboroError::NativeFp(NativeFpError::Bound))
+                ));
+            }
+            _ => {
+                assert_eq!(rounded.unwrap(), [0x4480]);
+                assert!(matches!(
+                    result,
+                    Err(OboroError::Verify(VerifyError::MalformedPayload {
+                        reason: "indexed middle coefficient mismatch"
+                    }))
+                ));
+            }
+        }
+    }
+}

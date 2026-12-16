@@ -3048,6 +3048,12 @@ fn nc32_12_indexed_resident_group_shift_and_directory_rejected() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_13_indexed_reissued_wire_sum_with_same_bf16_word_is_rejected() {
+    input_slice_opening::indexed::retained_sum_differs_from_wire();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
