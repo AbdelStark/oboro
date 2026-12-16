@@ -215,7 +215,7 @@ impl<'a> ResidentIndexed<'a> {
         Ok(Some(&buf[..len]))
     }
 
-    /// Download [position][rank 0..8][diagonal], zero padded to the
+    /// Download `[position][rank 0..8][diagonal]`, zero padded to the
     /// largest diagonal width of the tile. K here is the true dot length.
     pub fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, DeviceError> {
         let [stride, _, count, width] = self.layout.header;

@@ -14,7 +14,7 @@ pub trait IndexedProducts<'a> {
         rows: usize,
         positions: &[(&[i32], i32)],
     ) -> Result<Option<&[u8]>, CudaError>;
-    /// [position][rank][diagonal], padded to the largest width.
+    /// `[position][rank][diagonal]`, padded to the largest width.
     fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, CudaError>;
     /// Consume the products after the middle coefficient has been checked.
     fn expand(
