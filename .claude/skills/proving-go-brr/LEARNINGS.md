@@ -1556,3 +1556,17 @@ replayed the four groups and compared all 43,008 positions
 across tiles. The reduction saved 42.33% of the shared
 preparation median. The measurement does not include any
 device work or waiting for it.
+
+### 2026-12-16 · Count good seeds before reasoning about their selection
+
+For a fixed column set and public sampling schedule, expose the
+`indices` tables backwards. The surviving inputs to each new
+table are independent trials conditional on the later tables.
+The [bound](../../../formal/index-sampling.md) applies to all
+mismatch sets at once. With an **independent** uniform seed the
+sum of the sampling terms over 336 tiles is below $2^{-386}$.
+[Lean](../../../formal/IndexSampling.lean) 4.33.1 and 4.37.0
+checked the single-table counting lemmas. The [finite check](../../../formal/finite_checks/index_sampling.py)
+verifies the thresholds and enumerates 65,536 pairs of tiny
+tables. This leaves adaptive quantum choice of commitments
+and the rest of FO-QROM-1 open. No change to a gate or ledger.

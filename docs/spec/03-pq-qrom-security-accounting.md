@@ -88,6 +88,12 @@ Consider mapping each index block of the [public model](../../crates/oboro/src/p
 
 The [exact checks](../../formal/finite_checks/circle_distance.py) concern this mapping and the sampling test alone. They establish neither a forgery nor a lower bound on security for Oboro. A reduction for the actual hash chain must handle the full challenge distribution, committed messages and adaptive sessions. FO-QROM-1 remains open.
 
+### 4.2 What an independent seed would buy
+
+For a fixed family of expansion tables, count the seeds that miss a set of at least $e+1$ columns. A [backwards counting argument](../../formal/index-sampling.md) gives a simultaneous bound for the four public schedules, outside an exceptional set of tables of probability below $2^{-415}$ in the random-oracle model. With a fresh independent 512-bit seed, the sampling term summed over 336 tiles is below $2^{-386}$. The [finite check](../../formal/finite_checks/index_sampling.py) computes the thresholds and [Lean](../../formal/IndexSampling.lean) checks the single-table counting lemmas.
+
+The fraction of seeds alone does not bound adaptive quantum selection or give an inverse for the earlier transcript history. FO-QROM-1 remains open.
+
 ## 5. Setup and private randomness
 
 Derive public parameters, domain separators and static tables deterministically. Keep private masks, randomizer tails and leaf salts independent of public setup. Use fresh 64-byte salts on Merkle leaves and an approved randomness source with at least 256 bits of seed entropy for the proposed private construction.

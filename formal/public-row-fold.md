@@ -168,6 +168,8 @@ Sum the errors over every level and tile. The implementation charges
 $2\ell(e+1)/|K|$ for proximity, which covers the conditional row
 bound above. The interlevel charge remains $(1+2s)/|K|$.
 This analysis treats all $q$ indices at a level as a single vector
-of fresh coins. Converting that step to the
-[implemented SHA-512 chain](../docs/spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
+of fresh coins. The [seed-counting argument](index-sampling.md)
+bounds the miss fraction for the implemented expansion rule
+under an independent seed hypothesis. The
+[adaptive SHA-512 chain](../docs/spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
 still requires a quantum reduction.
