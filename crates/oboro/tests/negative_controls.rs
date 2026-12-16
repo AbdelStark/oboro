@@ -3060,6 +3060,12 @@ fn nc32_14_indexed_rejects_reuse_after_zero_sign_change() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_15_indexed_first_fold_alias_rejected_with_honest_terminal() {
+    input_slice_opening::indexed::first_fold_alias();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

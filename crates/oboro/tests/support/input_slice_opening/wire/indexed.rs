@@ -97,6 +97,7 @@ enum Order {
     WrongSum,
     WrongTerminal,
     NonzeroPadding,
+    FirstFoldAlias,
 }
 
 struct Query {
@@ -123,7 +124,10 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for _ in 2..15 {
         draw(&mut tr, b"group-start");
     }
-    let selected = usize::from(matches!(order, Order::Honest | Order::NonzeroPadding));
+    let selected = usize::from(matches!(
+        order,
+        Order::Honest | Order::NonzeroPadding | Order::FirstFoldAlias
+    ));
     let mut q = [F::ZERO; 29];
     let mut low = [F::ZERO; 8];
     let mut high = [F::ZERO; 8];
@@ -204,6 +208,14 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
                 table[i] = table[2 * i] + r * (table[2 * i + 1] - table[2 * i]);
             }
         }
+        if n == 8 && order == Order::FirstFoldAlias {
+            // A premature dense store of the second group's folded pair
+            // overwrites selector inputs 2 and 3 before the first group reads.
+            assert_eq!(a[3], F::ZERO);
+            assert_eq!(F::dot(&a[..4], &b[..4]), sum);
+            a[1] = (F::ONE - r) * a[2] + r * a[3];
+            assert_ne!(F::dot(&a[..4], &b[..4]), sum);
+        }
     }
     let value = if order == Order::WrongTerminal {
         let forged = sum * a[0].inv().unwrap();
@@ -212,7 +224,10 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     } else {
         b[0]
     };
-    assert_eq!(a[0] * value == sum, order != Order::WrongSum);
+    assert_eq!(
+        a[0] * value == sum,
+        !matches!(order, Order::WrongSum | Order::FirstFoldAlias)
+    );
     tr.absorb_bytes(b"indexed-terminal", &value.to_le_bytes())
         .unwrap();
     message.push(value);
@@ -307,13 +322,21 @@ pub(crate) fn challenge_order() {
 }
 
 pub(crate) fn nonzero_padding() {
+    reject_selector(Order::NonzeroPadding);
+}
+
+pub(crate) fn first_fold_alias() {
+    reject_selector(Order::FirstFoldAlias);
+}
+
+fn reject_selector(fault: Order) {
     use oboro::{OboroError, VerifyError};
     let f = fixture(1);
     let tile = tile(&f);
     let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
-    let forged = reissue(&f, &c[0], Order::NonzeroPadding);
+    let forged = reissue(&f, &c[0], fault);
     let error = tile
         .verify_indexed_opening(&[&c], &forged, &WireLimits::default())
         .unwrap_err();

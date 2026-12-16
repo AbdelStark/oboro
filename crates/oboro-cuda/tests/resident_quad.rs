@@ -305,11 +305,18 @@ fn check_pair(gpu: &mut dyn QuadSession, left: &mut Vec<F>, right: &mut Vec<F>) 
 #[test]
 #[ignore = "requires an authenticated CUDA image and a device"]
 fn indexed_contractions_survive_packing_and_both_folds() {
+    // The small stride needs a full scratch table for its nine rank folds.
+    check_indexed_contractions(39, 65, 192);
+    check_indexed_contractions(129, 131, 144);
+    check_indexed_contractions(127, 128, 144);
+}
+
+fn check_indexed_contractions(rows: usize, count: usize, bytes: u64) {
     use oboro_cuda::IndexedClaimPosition;
     let backend = CudaKernelBackend::open(0).expect("CUDA device");
     let arena = backend.hbm_arena();
     let before = arena.usage();
-    let (rows, stride, count, k) = (39usize, 64usize, 65usize, 32usize);
+    let (stride, k) = (rows.next_power_of_two(), 32usize);
     let mut weights = vec![0i8; (stride + rows) * k];
     // Two cuts in every position. The rarer rows keep the lower digit.
     for i in 0..rows {
@@ -374,7 +381,7 @@ fn indexed_contractions_survive_packing_and_both_folds() {
     let mut session = open().unwrap().unwrap();
     assert_eq!(
         arena.usage().live_bytes - before.live_bytes,
-        192 * (1 + 4224)
+        192 + bytes * (stride * count).next_multiple_of(128) as u64
     );
     assert!(session.fold(&alpha, k).is_err());
     assert!(session.pack(rows, &[(&[2], 0)], &mut [[0; 9]]).is_err());

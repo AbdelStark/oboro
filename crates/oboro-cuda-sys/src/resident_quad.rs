@@ -25,7 +25,7 @@ pub struct ResidentQuad<'a> {
     device: &'a CudaDevice,
     slot: Option<usize>,
     // Logical log2(rows), window count, column count (zero for a dense
-    // pair) and stored indexed prefix (zero for a full table).
+    // pair) and indexed prefix (zero for full), with bit 31 for quarter scratch.
     shape: [u32; 4],
     round: u32,
     next: Option<QuadOp>,

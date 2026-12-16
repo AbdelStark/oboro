@@ -1496,24 +1496,25 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
 // multiplier, the public row weight and the original signed diagonals.
 extern "C" __global__ __launch_bounds__(128)
 void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
-                                uint32_t words) {
+                                uint32_t words, uint32_t first) {
     using namespace oboro_cc_sc_detail;
     if (words < 4u || n < 4096u || n > (1u << 26) || words > 16u * n ||
         blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
-        gridDim.z != 1u || uint64_t{gridDim.x} * gridDim.y * 8u != n) {
+        gridDim.z != 1u || !gridDim.x || gridDim.x > 1024u ||
+        uint64_t{gridDim.x} * (uint64_t{first} + gridDim.y) * 8u > n) {
         asm volatile("trap;");
         return;
     }
     const uint32_t stride = src[0], rows = src[1], count = src[2], powers = src[3];
-    if (stride != gridDim.x * 8u || stride > 8192u || !rows || rows > stride ||
-        !count || count > gridDim.y || count > 8192u || !powers || powers > 15u ||
+    if (stride != gridDim.x * 8u || n % stride || !rows || rows > stride ||
+        !count || count > n / stride || count > 8192u || !powers || powers > 15u ||
         4u + 16u * (stride + powers) + 3u * count > words) {
         asm volatile("trap;");
         return;
     }
     const unsigned tid = threadIdx.x, limb = tid & 15u, local = tid >> 4;
     const unsigned row = blockIdx.x * 8u + local;
-    const unsigned pos = blockIdx.y, out = (pos * stride + row) * 16u + limb;
+    const unsigned pos = first + blockIdx.y, out = (pos * stride + row) * 16u + limb;
     const uint32_t* alpha = src + 4u;
     const uint32_t* z = alpha + 16u * stride;
     __shared__ ProductPair pair[8];
@@ -1524,8 +1525,13 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
         const uint32_t base = entry[0], width = entry[1], local_groups = entry[2];
         const uint32_t groups = local_groups ? local_groups : 8u;
         const uint32_t directory_end = 4u + 16u * (stride + powers) + 3u * count;
+        // A striped expansion may alias retired raw positions only.
+        const uint32_t header = directory_end + 128u * count;
         if (!width || width > powers || groups > rows ||
-            (!local_groups && base < directory_end + 128u * count) ||
+            (!local_groups && base < header) ||
+            (gridDim.y != n / stride &&
+             (local_groups || base > header + 16ull * stride * pos ||
+              header + 16ull * stride * gridDim.y > 4ull * n)) ||
             uint64_t{base} + 16u * local_groups + rows * (1u + width) > words) {
             asm volatile("trap;");
             live = false;
@@ -1565,7 +1571,8 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
 extern "C" __global__ __launch_bounds__(64)
 void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched,
                               uint32_t* out_m02, uint32_t half,
-                              const uint32_t* binding, uint32_t* folded, uint32_t indexed_pitch) {
+                              const uint32_t* binding, uint32_t* folded, uint32_t indexed_pitch,
+                              uint32_t sparse) {
     using namespace oboro_cc_sc_detail;
     // At most 2^24 contributions of eight canonical products per lane.
     // The raw unbound API also permits non-dyadic, multi-stride lengths.
@@ -1574,6 +1581,8 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     if (!half || uint64_t{half} > (uint64_t{gridDim.x} << 24u) ||
         (binding == nullptr) != (folded == nullptr) ||
         (binding && (half > max_bound_half || (!indexed_pitch && (half & (half - 1u))))) ||
+        (sparse && (sparse > 3u || indexed_pitch != half ||
+                    (uint64_t{half} << (sparse + 1u)) > (1ull << 26))) ||
         (indexed_pitch && (!binding || gridDim.y != 1u || indexed_pitch < half ||
                            indexed_pitch > max_bound_half ||
                            (indexed_pitch != half && indexed_pitch & (indexed_pitch - 1u)))) ||
@@ -1589,9 +1598,14 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     __shared__ uint32_t terms[64], delta[64];
     __shared__ ProductMap map;
     __shared__ ProductPair point[2];
+    // Binds 1 and 2 overwrite only their own group's first pair, after
+    // both warps read it. Bind 3 compacts into a disjoint quarter table.
+    const unsigned read_shift = sparse ? sparse - 1u : 0u;
+    const unsigned write_shift = sparse < 3u ? sparse : 0u;
     if (binding) {
         map.load_checked(binding, terms);
-        const size_t pitch = indexed_pitch ? indexed_pitch : half;
+        const size_t pitch = write_shift ? size_t{half} << write_shift :
+                             (indexed_pitch ? indexed_pitch : half);
         folded += (size_t{warp} * gridDim.y * pitch + start) * 32u;
     }
     Acc96 sum{};
@@ -1600,7 +1614,7 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
         // produce the even and odd operands respectively.
         uint32_t x;
         if (binding) {
-            const size_t pos = (start + j) * 64u + 32u * odd + limb;
+            const size_t pos = (((start + j) * 64u + 32u * odd) << read_shift) + limb;
             x = src[pos];
             const uint32_t y = src[pos + 16u];
             check_canonical(x);
@@ -1608,7 +1622,7 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
             delta[tid] = sub(y, x);
             __syncthreads();
             x = add(x, map.dot(limb, delta + (tid & ~15u)));
-            folded[32u * j + lane] = x;
+            folded[((32u * j) << write_shift) + lane] = x;
         } else {
             x = src[(start + j) * 32u + lane];
             check_canonical(x);

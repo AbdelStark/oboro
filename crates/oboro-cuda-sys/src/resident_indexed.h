@@ -1,5 +1,5 @@
-// RFC 0023. After contraction A holds packing scratch, W the checked
-// grouped values and B the raw products. Expansion consumes B exactly once.
+// RFC 0023. W holds grouped values, B raw products. In quarter mode
+// [B:T, scratch:T/4, W:T] becomes [scratch:T/4, A:T, W:T].
 struct indexed_shape {
     uint32_t quad[4], header[4], words, k, planes, lanes;
 };
@@ -35,16 +35,18 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         if (result != OK) goto done;
     }
     result = LAUNCH;
-    CUdeviceptr a = *base + p.controls, w = a + p.table, b = w + p.table;
+    CUdeviceptr arena = *base + p.controls;
+    CUdeviceptr a = p.quarter ? arena + p.table : arena;
+    CUdeviceptr w = a + p.scratch, b = p.quarter ? arena : w + p.table;
     switch (op) {
     case INDEX_CONTRACT: {
         const uint32_t k = q->k, planes = q->planes, lanes = q->lanes;
         if (!k || k > 16384u || k % 16 || !planes || planes > 8u ||
             lanes < 2u || lanes > 1u + 8u * count ||
             nx != (size_t)lanes * k || ny != ((size_t)(planes - 1) * stride + rows) * k ||
-            nz != 16ull * (lanes - 1) || bytes || nx + ny + nz > 2u * p.table) goto done;
+            nz != 16ull * (lanes - 1) || bytes || nx + ny + nz > p.scratch + p.table) goto done;
         size_t plane = (size_t)k * rows;
-        CUdeviceptr buffers[5] = { *base, *base + nx, b, *base + nx + plane * planes, 0 };
+        CUdeviceptr buffers[5] = { a, a + nx, b, a + nx + plane * planes, 0 };
         size_t sizes[5] = { nx, plane * planes, 4ull * words, nz, 0 };
         if (s->h2d(buffers[0], x, nx) != CUDA_SUCCESS ||
             s->h2d(buffers[3], z, nz) != CUDA_SUCCESS) goto done;
@@ -63,7 +65,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         size_t offsets = 32u * n;
         if (bytes <= offsets || bytes % n || bytes / n > (1u << 20) + 32u) goto done;
         size_t slots = bytes - offsets;
-        if (nx + bytes + slots > p.table) goto done;
+        if (nx + bytes + slots > p.scratch) goto done;
         uint32_t pitch = slots / n;
         CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, w };
         size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
@@ -75,7 +77,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
     }
     case INDEX_FOLD: {
         if (nx != 64ull * stride || ny != 12ull * count || nz != 4 ||
-            bytes != 9ull * 64 * count * powers || bytes > p.table) goto done;
+            bytes != 9ull * 64 * count * powers || bytes > p.scratch) goto done;
         void *args[] = { &b, &w, &a, &words, (void *)z };
         if (s->h2d(b, q->header, 16u) != CUDA_SUCCESS ||
             s->h2d(b + 16u, x, nx) != CUDA_SUCCESS ||
@@ -87,11 +89,25 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
     }
     case INDEX_EXPAND: {
         if (nx != 64ull * powers || ny != 512ull * count || nz || bytes) goto done;
-        void *args[] = { &b, &a, &p.stored, &words };
+        CUdeviceptr dst = p.quarter ? arena + p.scratch : arena;
+        uint32_t end = p.stored / stride, step = end, first;
+        if (p.quarter) {
+            // Each remaining position uses <= stride * 64 raw bytes.
+            // Retire high positions first. Even the current stripe ends
+            // below its first output byte, with all metadata still live.
+            size_t header = weights + ny, row = 64ull * stride;
+            if (header + row > p.scratch) goto done;
+            step = (uint32_t)((p.scratch - header) / row);
+        }
+        void *args[] = { &b, &dst, &p.stored, &words, &first };
         if (s->h2d(b + 16u + 64ull * stride, x, nx) != CUDA_SUCCESS ||
-            s->h2d(b + weights, y, ny) != CUDA_SUCCESS ||
-            s->launch(s->cc_quad_indexed, stride / 8u, p.stored / stride, 1,
-                      128, 1, 1, 0, NULL, args, NULL) != CUDA_SUCCESS) goto done;
+            s->h2d(b + weights, y, ny) != CUDA_SUCCESS) goto done;
+        while (end) {
+            first = end > step ? end - step : 0;
+            if (s->launch(s->cc_quad_indexed, stride / 8u, end - first, 1,
+                          128, 1, 1, 0, NULL, args, NULL) != CUDA_SUCCESS) goto done;
+            end = first;
+        }
         break;
     }
     default:
