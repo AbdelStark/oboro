@@ -101,6 +101,116 @@ class PrefillScheduleTests(unittest.TestCase):
                 schedule.resolve_prefill_schedule(**kwargs)
 
 
+class ModelPreparationTests(unittest.TestCase):
+    def setUp(self):
+        import sys
+
+        self.bench = load_module("prepare_e2e", "scripts/brr/e2e.py")
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.base = Path(root.name)
+        (self.base / "venv/bin").mkdir(parents=True)
+        (self.base / "venv/bin/python").symlink_to(sys.executable)
+        (self.base / "scripts").mkdir()
+        self.generator = self.base / "scripts/llama31-device-generate.py"
+        self.worker = self.bench.PreparedGenerator(self.base, self.base, self.base, 128, None)
+        self.addCleanup(self.worker.close)
+
+    def test_setup_overlaps_model_only_then_hands_off_five_in_order(self):
+        self.generator.write_text("""
+import json, sys, time
+from pathlib import Path
+assert sys.argv[3] == "-" and sys.argv[5:] == ["--preload-batch", "5"]
+out = Path(sys.argv[4])
+assert not out.exists()
+print(json.dumps(dict(prepared=5, ready_ns=time.monotonic_ns())), flush=True)
+data = sys.stdin.buffer.read()
+assert data == b'0\\n1\\n2\\n3\\n4\\n'
+for i in range(5):
+    (out / f"{i:02}").mkdir(parents=True)
+print("generated")
+""")
+        pin = "ab" * 64
+
+        def run(args, log):
+            if args[1] == "enroll-slice-norms":
+                self.assertIsNotNone(self.worker.process)
+                self.assertIsNone(self.worker.process.poll())
+                payload = b"OBNX" + bytes(12)
+                args[2].write_bytes(payload)
+                driver.record(log, dict(kind="llama31_public_slice_catalog", registry_sha512=pin,
+                                        catalog_bytes=len(payload), catalog_sha512=hashlib.sha512(payload).hexdigest()))
+                return 1
+            if args[1] != "register":
+                driver.record(log, {"registry_sha512": pin})
+
+        driver.setup(self.base, self.base, ["shard"], run_command=run, indexed=True, prepare=self.worker)
+        timing = driver.read(self.base / "commit-time.json")
+        self.assertTrue(0 < timing["graph_seconds"] <= timing["seconds"])
+        self.assertTrue(0 <= timing["graph_wait_seconds"] <= timing["seconds"])
+        self.assertFalse((self.base / "gen-0/out").exists())
+        prompts = self.base / "new-prompts"
+        prompts.write_bytes(b"0\n1\n2\n3\n4\n")
+        self.bench.generate(self.base, self.base, prompts, self.base / "gen", self.base, 128,
+                            prepared=self.worker)
+        self.assertEqual(self.worker.process.returncode, 0)
+        self.assertEqual((self.base / "gen-0/log").read_text(), "generated\n")
+        for i in range(5):
+            self.assertTrue((self.base / f"gen/{i:02}").samefile(self.base / f"gen-0/out/{i:02}"))
+
+    def test_child_exit_before_ready_cannot_start_proving(self):
+        self.generator.write_text("raise SystemExit(7)\n")
+        self.worker.start()
+        with self.assertRaises(RuntimeError):
+            self.worker.ready()
+        self.worker.close()
+        self.assertEqual(self.worker.process.returncode, 7)
+
+    def test_prompt_handoff_requires_ready_and_rejects_failed_generation(self):
+        self.generator.write_text("""
+import json, sys, time
+print(json.dumps(dict(prepared=5, ready_ns=time.monotonic_ns())), flush=True)
+sys.stdin.buffer.read()
+raise SystemExit(4)
+""")
+        self.worker.start()
+        with self.assertRaisesRegex(RuntimeError, "not ready"):
+            self.worker.finish(b"early")
+        self.worker.ready()
+        with self.assertRaisesRegex(RuntimeError, "generator failed"):
+            self.worker.finish(b"requests")
+        self.assertEqual(self.worker.process.returncode, 4)
+        with self.assertRaisesRegex(RuntimeError, "not ready"):
+            self.worker.finish(b"retry")
+
+    def test_bad_catalog_reaps_the_waiting_process(self):
+        self.generator.write_text("import sys\nsys.stdin.buffer.read()\n")
+
+        def run(args, log):
+            if args[1] == "enroll-slice-norms":
+                raise RuntimeError("enrollment failed")
+            if args[1] != "register":
+                driver.record(log, {"registry_sha512": "ab" * 64})
+
+        with self.assertRaisesRegex(RuntimeError, "enrollment failed"):
+            try:
+                driver.setup(self.base, self.base, ["shard"], run_command=run, indexed=True,
+                             prepare=self.worker)
+            finally:
+                self.worker.close()
+        self.assertIsNotNone(self.worker.process.returncode)
+
+    def test_shape_and_vocabulary_checks_after_preparation(self):
+        valid = [0] * 512
+        records = [json.dumps(valid).encode()] * 5
+        self.assertEqual(schedule.parse_prompts(records, 8, 5), [valid] * 5)
+        for bad in ([], records[:-1], records * 2, records[:4] + [b"[]"],
+                    records[:4] + [json.dumps([True] + valid[1:]).encode()],
+                    records[:4] + [json.dumps([8] + valid[1:]).encode()]):
+            with self.assertRaises(ValueError):
+                schedule.parse_prompts(bad, 8, 5)
+
+
 class DeferredPinVerifierTests(unittest.TestCase):
     def test_overlaps_concurrent_hashing_and_verifies_all_pins(self):
         barrier = threading.Barrier(5, timeout=2.0)
