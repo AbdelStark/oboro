@@ -5923,3 +5923,30 @@ Queue estimates are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 Even success would need measurements of PCIe and host memory
 contention in a full session.
+
+### 2026-12-17 · Resolve the prefill list before building exact bins
+
+A generation-only hypothesis after the 3107 profile. All four
+128-token chunks together spent 1.774 of 2.542 self CUDA s in
+`resolve_listed_bounded`. Eliminating it saves at most 0.355
+GPU-s/reply against a generation wall of 4.445. That is small
+against all of CO-9. Even free issuance would still leave
+generation three times the end target. Test this independently
+of the larger issuer changes and profile loading again.
+
+Try two directed binary64 sums on the pending rows. Every
+finite BF16 product is exactly representable. Reduce each
+endpoint outwards. Accept only identical finite BF16 words
+including the sign, normalizing an exactly zero endpoint to
+positive zero. Retain the entire integer lattice for straddled
+midpoints, nonfinite inputs and range boundaries. Predict
+at most 0.80 self CUDA s in this kernel over four prefills
+and 3.65–4.30 s median prefill in uninstrumented generations.
+Compare the same binaries except for this kernel in two ABBA
+orders, using fresh generations on one H100. Check all five
+capture hashes, full distributions and winners each time.
+Track startup, shard verification, model upload and decode
+separately. Check forced ambiguous products, exact cancellation,
+signed underflow, overflows and nonfinite inputs on the device.
+No wire, proof or benchmark gate change. This diagnostic
+cannot earn a rung.
