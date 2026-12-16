@@ -5594,3 +5594,34 @@ serial writer on 12317ab, unchanged OBIC digest, receiver
 wall within 5%. Compare twice in opposite orders after 2955
 passes the public checks. Determine the effect of activation
 sharing from 2955 separately. No wire or security change.
+
+### 2026-12-16 · Diagnostic before selecting a resident transfer size
+
+In the first 2955 lane trace, encoding spans 142.315 worker-s,
+of which 60.64 s ran on the calling thread. The queue replay
+gives at most 1.33 GPU-s/reply from eliminating the difference.
+There are 160 groups per tile. At 32 positions per call, each
+successful call starts only 32 CTAs in the pack kernel. It
+also waits for the lengths, payload and mask offsets. The
+older [2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json)
+found a regression with 128 positions on **nonresident**
+products. Recheck before changing the resident issuer.
+
+Measure in a separate H100 diagnostic. Hold the product
+layout, arithmetic, frame boundaries and 5,115 inputs fixed.
+Sweep 32, 64, 128, 256 and 512 positions per resident call.
+Allow a distinct short last panel per reply. Use the
+authenticated layer-zero activations of 2861 and its 160
+archived Key frames, plus wider rows. Compare all returned
+bytes, lengths, mask offsets and rank folds with the 32-position
+run. Include host staging and checked return in packing time.
+Measure the full contraction, pack, fold and wipe separately.
+Keep this diagnostic outside all session clocks.
+
+Predict 128 or 256 positions will reduce median resident pack
+time by at least 20% on wide rows by increasing the number of
+active blocks per launch. An isolated 20% cut to the waiting
+portion of encoding is worth only about 0.27 GPU-s/reply in
+the first queue. This is a diagnostic to inform the re-rank,
+not a session candidate or milestone. Projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
