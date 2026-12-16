@@ -1,0 +1,485 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3109,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "c2dbb56df88f16713ecd03a221cc604b271a1c8c",
+  "control_commit": "568ebe4dd68185d7bbae38a906d4bdfe9567e653",
+  "probe_commit": "100a1e954db0e9b05aea9a477000559ca8e6b0e4",
+  "elapsed_seconds": 188,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "f7bd47effc96da485fb626cd317159a53bfe1b8a4e6ae6924031c1fe4cc1f3f2",
+  "stage_sha256": {
+    "panel.py": "f221354875204dd345e8d79f47d2016ec8188e164524c3d65c87f82d2948506e",
+    "storage.sh": "e637bbb0477f456faa0e28dbf0d85b3b22defa5f551dafb8ab0c346bbbb010b0"
+  },
+  "negative_controls": [226, 227],
+  "resident_tests_per_build": 5,
+  "device_parity_per_build": true,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated kernels on public layer-zero inputs and one synthetic weight shape. No complete proof, receipt replay, CO-9 time or security claim.",
+  "input_sha512": "aab35b52bc5798655d0c47de0040517f137d79759615ed66e6f8bca25a9d674b1e1a16f65e28488cf092701e44a2cd2e4ebcc258fb1c1510e79d4759b434794f",
+  "weight_sha512": {
+    "model.layers.0.self_attn.k_proj.weight": "55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "model.layers.0.self_attn.q_proj.weight": "a8ea75bfb1165b01c0749cd29e663808871af36e5042ea97e27855cec5e28030fc367dbaba621f37eeb4e6bd4dceff4ea40de934324cae410c14d0d50f994783"
+  },
+  "arms_bytes_per_cell": [144, 192, 192, 144],
+  "method": "Each arm is a fresh process. For each shape, one warmup, then five timed trials. Contract on the GPU, pack 160 cohorts, rank fold, expand, send every round and return the terminal. Same fixed deterministic field elements per shape in every trial. Descent time includes terminal retrieval and confirmed arena release. Reference SHA-512 digests cover frame bytes, metadata, fold results and ordered pairs of field elements followed by the terminal. Only input words and 1,024-row frame digest are compared against job 2861. HBM is the live arena increment, excluding CUDA context.",
+  "shapes": [
+    {
+      "kind": "Layer 0 Key",
+      "rows": 1024,
+      "positions": 5115,
+      "frames": 160,
+      "bytes": 36307307,
+      "frame_sha512": "18a6160df68e1dc025f15f9089426a73683bb7b1682b8ff7de605ee05b61070c18ece274fc45907130ce62dcb96026e5f374538f55e00e3304a5762fbe21ee82",
+      "layout_sha512": "bf6cd6f8fdb6e0a53c1edc4ec6e444a4a1be5235335a50dfca1ffa4f285cd56afab34481dcaa1396b1ac6818d2decbd7d60ee6144c8e08b49262d8277a20a435",
+      "folds": 506385,
+      "fold_sha512": "78551b57f2eae95cd857a63353b711a91979b44273d5b8fe23c3457e7fd8c5bafaa5113a9f09aa00eb2f38061f179ba6e07bd2c497d1b6f8ebb2c11a727dde01",
+      "width": 11,
+      "round_and_terminal_sha512": "d339e419048493bffaaab997b70e27cd54186aa3217b52fec6cd3dc9a2688d92d96929581747b86affb95a9c2adf91e29ce6464d90a8d8ceb4d27844e911f856",
+      "fields": 47,
+      "arms": [
+        {
+          "arm": 0,
+          "size": 144,
+          "live_bytes": 754237632,
+          "medians": {
+            "contract_us": 15120,
+            "pack_us": 55129,
+            "fold_us": 15010,
+            "descent_us": 21808,
+            "total_us": 107053
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 15802, 55524, 21946, 21890, 115164],
+            [1, 15248, 55438, 21955, 21747, 114391],
+            [2, 14861, 54999, 15010, 21834, 106706],
+            [3, 15195, 55161, 14875, 21691, 106925],
+            [4, 15120, 55129, 15000, 21808, 107059],
+            [5, 15117, 55019, 15015, 21900, 107053]
+          ]
+        },
+        {
+          "arm": 1,
+          "size": 192,
+          "live_bytes": 1005650112,
+          "medians": {
+            "contract_us": 15262,
+            "pack_us": 55213,
+            "fold_us": 15242,
+            "descent_us": 21592,
+            "total_us": 107275
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 15632, 55633, 21926, 21560, 114753],
+            [1, 15342, 55393, 21727, 21592, 114056],
+            [2, 15289, 55079, 14997, 21650, 107017],
+            [3, 15262, 55213, 15204, 21595, 107275],
+            [4, 15192, 55443, 15242, 21470, 107349],
+            [5, 15217, 54852, 15472, 21230, 106773]
+          ]
+        },
+        {
+          "arm": 2,
+          "size": 192,
+          "live_bytes": 1005650112,
+          "medians": {
+            "contract_us": 15320,
+            "pack_us": 55125,
+            "fold_us": 15037,
+            "descent_us": 21604,
+            "total_us": 107440
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 16024, 55535, 22030, 21379, 114970],
+            [1, 15320, 55440, 22086, 21670, 114517],
+            [2, 15369, 54794, 14966, 21242, 106373],
+            [3, 15335, 55125, 15858, 21980, 108300],
+            [4, 15231, 55894, 15037, 21277, 107440],
+            [5, 15099, 54882, 14894, 21604, 106482]
+          ]
+        },
+        {
+          "arm": 3,
+          "size": 144,
+          "live_bytes": 754237632,
+          "medians": {
+            "contract_us": 15090,
+            "pack_us": 55020,
+            "fold_us": 15904,
+            "descent_us": 22068,
+            "total_us": 108311
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 15483, 55600, 21898, 22180, 115163],
+            [1, 15090, 55461, 22944, 22247, 115744],
+            [2, 14975, 54396, 15717, 21666, 106756],
+            [3, 15057, 55414, 15904, 22104, 108482],
+            [4, 15096, 55009, 15631, 22068, 107805],
+            [5, 15395, 55020, 15939, 21954, 108311]
+          ]
+        }
+      ],
+      "control_median": {
+        "contract_us": 15275.5,
+        "pack_us": 55169.0,
+        "fold_us": 15223.0,
+        "descent_us": 21593.5,
+        "total_us": 107312.0
+      },
+      "quarter_median": {
+        "contract_us": 15106.5,
+        "pack_us": 55074.5,
+        "fold_us": 15674.0,
+        "descent_us": 21867.0,
+        "total_us": 107432.0
+      },
+      "reduction_percent": {
+        "contract_us": 1.106,
+        "pack_us": 0.171,
+        "fold_us": -2.963,
+        "descent_us": -1.267,
+        "total_us": -0.112
+      }
+    },
+    {
+      "kind": "Layer 0 Query",
+      "rows": 4096,
+      "positions": 5115,
+      "frames": 160,
+      "bytes": 144682444,
+      "frame_sha512": "7f0e8395f8599d8f3fac1023c5ac7dc1de5a75799b3ae70b05afc95874eb15e14ed0355690c5c7db7fad185f17184f6aa40317c8bfc787aeb52134bb6a032393",
+      "layout_sha512": "e60896891ccae7b6cd9183bb0e4c607a5f3ac4195c5353d982202902e698c6ac3a8461b95f1cd296994dbef4a223c0b4b4cc642aa0cd55b454f25374edf3fb18",
+      "folds": 552420,
+      "fold_sha512": "c356c0fe7115afe39936d66f88449c3c6bf000eadb4b65fd340f7e2af8058a20a255f5675ea56e77f0d72edc5a359bc21261a61d8e1216db1893cb6c712ab58e",
+      "width": 12,
+      "round_and_terminal_sha512": "d5df77ea02c77aec4642f0628e43f84b9b46e03b88dfae054266dfb8b36c99edbbcbc5fc168e0cf22aafe3989b55c838627c1ae3df61e62db9d163ae521a96d6",
+      "fields": 51,
+      "arms": [
+        {
+          "arm": 0,
+          "size": 144,
+          "live_bytes": 3016949952,
+          "medians": {
+            "contract_us": 23264,
+            "pack_us": 164283,
+            "fold_us": 30908,
+            "descent_us": 46282,
+            "total_us": 266127
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 49949, 165000, 31309, 45951, 292212],
+            [1, 23264, 165380, 31199, 46282, 266127],
+            [2, 23233, 164057, 30435, 61600, 279328],
+            [3, 47164, 165403, 30894, 46358, 289821],
+            [4, 23056, 164148, 30908, 45888, 264002],
+            [5, 23470, 164283, 31423, 46094, 265271]
+          ]
+        },
+        {
+          "arm": 1,
+          "size": 192,
+          "live_bytes": 4022599872,
+          "medians": {
+            "contract_us": 23496,
+            "pack_us": 169615,
+            "fold_us": 30931,
+            "descent_us": 44761,
+            "total_us": 272270
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 44661, 165624, 31143, 45214, 286644],
+            [1, 31918, 170667, 31152, 44700, 278438],
+            [2, 23417, 169615, 30823, 44916, 268772],
+            [3, 23496, 172623, 30965, 45184, 272270],
+            [4, 47335, 169157, 30931, 44507, 291932],
+            [5, 23438, 168922, 30796, 44761, 267919]
+          ]
+        },
+        {
+          "arm": 2,
+          "size": 192,
+          "live_bytes": 4022599872,
+          "medians": {
+            "contract_us": 23596,
+            "pack_us": 165206,
+            "fold_us": 31151,
+            "descent_us": 44699,
+            "total_us": 269010
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 43740, 165824, 31333, 44895, 285794],
+            [1, 31833, 165206, 31305, 44699, 273044],
+            [2, 23343, 164790, 30955, 44906, 263997],
+            [3, 23332, 168780, 31151, 45744, 269010],
+            [4, 47640, 165360, 31535, 44487, 289024],
+            [5, 23596, 163761, 30990, 44495, 262843]
+          ]
+        },
+        {
+          "arm": 3,
+          "size": 144,
+          "live_bytes": 3016949952,
+          "medians": {
+            "contract_us": 23289,
+            "pack_us": 164110,
+            "fold_us": 30776,
+            "descent_us": 45693,
+            "total_us": 266612
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 43362, 165217, 31075, 46415, 286071],
+            [1, 31482, 164356, 31095, 45693, 272628],
+            [2, 23090, 163406, 30776, 45806, 263080],
+            [3, 22940, 166568, 30785, 46317, 266612],
+            [4, 46937, 164075, 30771, 45593, 287378],
+            [5, 23289, 164110, 30657, 45544, 263603]
+          ]
+        }
+      ],
+      "control_median": {
+        "contract_us": 23546.0,
+        "pack_us": 168851.0,
+        "fold_us": 30977.5,
+        "descent_us": 44730.5,
+        "total_us": 270640.0
+      },
+      "quarter_median": {
+        "contract_us": 23276.5,
+        "pack_us": 164215.5,
+        "fold_us": 30839.5,
+        "descent_us": 45991.0,
+        "total_us": 266369.5
+      },
+      "reduction_percent": {
+        "contract_us": 1.145,
+        "pack_us": 2.745,
+        "fold_us": 0.445,
+        "descent_us": -2.818,
+        "total_us": 1.578
+      }
+    },
+    {
+      "kind": "Layer 0 Query repeated twice, synthetic",
+      "rows": 8192,
+      "positions": 5115,
+      "frames": 160,
+      "bytes": 289241781,
+      "frame_sha512": "eb854f92b6966b21c86316a26231f4a107c2efbac27cefa8b0002805a40d8270aa699caaa1d1c3def6f4613b99208faac67eb15a2f87bdc720dc69ce79be12c8",
+      "layout_sha512": "a47e5d2669a909efcf7ddbd4ed19ab4b8d4c04c28ef2d654b5f3c683f54509841593e5dff308969fa93885e8f6bd5c67c0ea788dd37b0e0410003edb75b0ae5a",
+      "folds": 552420,
+      "fold_sha512": "37a1e3c25c9bd4f526839ca6167dc967b5afc908b1f01aa9eeb6f6b5cb638de9dc08cdfff782a7b3bc993a9b656feff0f3610287ae4142f2a5f225bbe100fc30",
+      "width": 12,
+      "round_and_terminal_sha512": "77f07546d1d6cfdb9e1a4d1e4f955a10df39d2bcb696e2aa597791960d7f1b033bad77b94306f1f8ffaba461f5446af3d03ab68fb57d94da8478091e7a9198b9",
+      "fields": 53,
+      "arms": [
+        {
+          "arm": 0,
+          "size": 144,
+          "live_bytes": 6033899712,
+          "medians": {
+            "contract_us": 34120,
+            "pack_us": 299444,
+            "fold_us": 41493,
+            "descent_us": 77480,
+            "total_us": 453233
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 62691, 298790, 40909, 76966, 479358],
+            [1, 33472, 299736, 41344, 78679, 453233],
+            [2, 33682, 299444, 41493, 77480, 452101],
+            [3, 36821, 299716, 41595, 76802, 454936],
+            [4, 58170, 298593, 41038, 77396, 475199],
+            [5, 34120, 298489, 42013, 77617, 452241]
+          ]
+        },
+        {
+          "arm": 1,
+          "size": 192,
+          "live_bytes": 8045199552,
+          "medians": {
+            "contract_us": 34066,
+            "pack_us": 296826,
+            "fold_us": 41491,
+            "descent_us": 75863,
+            "total_us": 452373
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 62447, 296732, 40958, 75421, 475560],
+            [1, 34346, 300941, 41491, 99143, 475923],
+            [2, 33976, 296826, 41127, 75885, 447816],
+            [3, 33803, 300952, 41752, 75863, 452373],
+            [4, 57732, 296444, 41535, 75222, 470936],
+            [5, 34066, 296498, 40593, 75334, 446493]
+          ]
+        },
+        {
+          "arm": 2,
+          "size": 192,
+          "live_bytes": 8045199552,
+          "medians": {
+            "contract_us": 34022,
+            "pack_us": 296229,
+            "fold_us": 41000,
+            "descent_us": 75339,
+            "total_us": 450545
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 70131, 302200, 41038, 75422, 488793],
+            [1, 34025, 299617, 41034, 75868, 450545],
+            [2, 33821, 295872, 40612, 75310, 445617],
+            [3, 33968, 301247, 41168, 75327, 451712],
+            [4, 58127, 296229, 40854, 75339, 470551],
+            [5, 34022, 296109, 41000, 75906, 447038]
+          ]
+        },
+        {
+          "arm": 3,
+          "size": 144,
+          "live_bytes": 6033899712,
+          "medians": {
+            "contract_us": 33905,
+            "pack_us": 305285,
+            "fold_us": 40998,
+            "descent_us": 77623,
+            "total_us": 457578
+          },
+          "columns": [
+            "trial",
+            "contract_us",
+            "pack_us",
+            "fold_us",
+            "descent_us",
+            "total_us"
+          ],
+          "values": [
+            [0, 62383, 304843, 41082, 77845, 486155],
+            [1, 33491, 306115, 41056, 77621, 458284],
+            [2, 33907, 302365, 40477, 77623, 454375],
+            [3, 33287, 306151, 40580, 77558, 457578],
+            [4, 57698, 305285, 41074, 77897, 481956],
+            [5, 33905, 304269, 40998, 77895, 457069]
+          ]
+        }
+      ],
+      "control_median": {
+        "contract_us": 34023.5,
+        "pack_us": 296662.0,
+        "fold_us": 41080.5,
+        "descent_us": 75601.0,
+        "total_us": 451128.5
+      },
+      "quarter_median": {
+        "contract_us": 33906.0,
+        "pack_us": 301050.5,
+        "fold_us": 41065.0,
+        "descent_us": 77619.0,
+        "total_us": 456002.5
+      },
+      "reduction_percent": {
+        "contract_us": 0.345,
+        "pack_us": -1.479,
+        "fold_us": 0.038,
+        "descent_us": -2.669,
+        "total_us": -1.08
+      }
+    }
+  ]
+}

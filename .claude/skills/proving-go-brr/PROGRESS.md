@@ -5817,3 +5817,31 @@ kept three terminal cases below 2×. CPU preparation completed
 early, but exceeded the 3 s overhead forecast by 1.56 s.
 Test starting after the checkpoint pins before selecting it.
 Do not add the independent savings to the 2955 clock.
+
+### 2026-12-16 · Quarter-table scratch on the H100
+
+[3109](../../../docs/measurements/llama31-8b-h100-indexed-storage-3109.json)
+compared c2dbb56 against 568ebe4 on h100-sxm-1 in the order
+144, 192, 192, 144 bytes per cell. Each process warmed each
+shape once, then timed five runs. Medians use ten trials
+per configuration. The arena also includes 192 control bytes.
+
+| Rows | Old MiB | New MiB | Old expansion through release, ms | New, ms | Total trial change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 959.063 | 719.297 | 21.594 | 21.867 | +0.11% |
+| 4,096 | 3,836.250 | 2,877.188 | 44.731 | 45.991 | −1.58% |
+| 8,192 synthetic | 7,672.500 | 5,754.375 | 75.601 | 77.619 | +1.08% |
+
+All 5,115 positions, 160 claims per tile, layouts, rank folds,
+rounds and terminal words matched within every shape. Key
+also matched job 2861. Release returned to the starting arena
+usage with zero unconfirmed bytes. Both device suites passed,
+as did all 226 and 227 negative controls respectively on the
+control and candidate, including the first-fold alias test
+on c2dbb56. No session or security claim. Unverified.
+
+**Reflection.** The 25% table saving was exact. Expansion through
+release cost 1.27–2.82% more, within the 10% limit. The only
+expected session gain comes from scheduling more work at once.
+Use the publication comparison in job 3114 to price concurrency
+with a new worker profile before changing admission.

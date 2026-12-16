@@ -1860,3 +1860,14 @@ Nanoda kernels, 16,889 declarations. It uses only field
 operations on the [degree-16 tower](../../../formal/M31Tower.lean).
 A machine proof still needs the range of every accumulator,
 the padding lane and the actual optimized reductions.
+
+## Measure the real scratch trade-off
+
+In [3109](../../../docs/measurements/llama31-8b-h100-indexed-storage-3109.json)
+a 5,115-position Query needed 2,877.188 MiB in the arena at
+144 B/cell and 3,836.250 MiB at 192. Two such widths can
+now save 1,918.125 MiB. The extra stripe launches and two
+sparse binds together with all remaining rounds cost 1.26 ms
+extra on Query and 2.02 ms extra at double width. The measured
+arena increments do not include context overhead or concurrent
+dense retries. Keep both in the queue limit.
