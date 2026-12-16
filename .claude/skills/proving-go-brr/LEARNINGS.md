@@ -1413,3 +1413,7 @@ both formats as well as OBRY v2, even before writing the
 cross-arm reference. Keep passing the explicit pin when
 including earlier revisions. A comparison cannot override the
 frozen reference through its command line.
+
+Updated the tracked skill because its offline-era hardware note
+predated the H100 reruns and older reports used `gates_pass`
+for the public checks alone.

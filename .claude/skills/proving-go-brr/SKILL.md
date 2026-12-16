@@ -30,9 +30,9 @@ Milestone ladder: 2x, 5x, 10x, 20x, 50x, 100x. Every rung is a full-session meas
 2. **Verification.** The independent verifier accepts every receipt. Record its wall time. A faster prover must not move cost onto a verifier the benchmark charges for.
 3. **Rejection.** The changed-model control, a byte flip in each receipt section and the full `negative_controls.rs` suite are all rejected. Every new reduction, batching or compression step adds a deterministic negative control there that forges its specific weakness.
 4. **Security budget.** 128-bit post-quantum soundness, SHA-512 for every Fiat-Shamir and Merkle hash, Policy 3 unique decoding, TV = 0 wherever the old path had it, and causal absorb-before-squeeze. When the format changes, write the soundness arithmetic down in the RFC.
-5. **Same-format changes** keep every claims frame byte-identical: a frame depends only on the weights and the captures. Openings use fresh salts, so a second pass must verify them instead.
+5. **Same-format changes** keep all 53,760 claims frames byte-identical. Use the ordered SHA-512 pin in `scripts/brr/e2e.py`. Pass it via `--expected-claims-sha512` to older revisions. Verify the fresh salted openings independently.
 
-A result that skips a gate is not a result. Record it as `unverified` and do not count it.
+Record a missing or unresolved gate as `unverified` and award no milestone. For public BF16 sessions, `public_session_checks_pass` (formerly `gates_pass`) and the conditional interactive estimate leave the [concrete PQ obligations](../../../formal/obligations.json) open.
 
 ## The loop
 
@@ -105,7 +105,7 @@ When blocked on the cluster, do local CPU work in the meantime: RFCs, kernels ag
 Cluster & portability rules:
 - `-cc` nodes take at most 4 GPU processes. Keep large files in node-local `/tmp`, which can vanish, so rebuild fixtures with a script instead of relying on them.
 - `scripts/brr/detect-env.sh` (sourced by `e2e.sh`, `job.sh`, and `gen_check.sh`) auto-detects or honors overrides for `OBORO_CUDA_ARCH`, `OBORO_NVCC_ARCH`, `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU` (`x86-64-v4` on AVX-512 Xeon, `x86-64-v3` on AVX2-only EPYC-Milan), and fixture paths (`OBORO_FIXTURE_DIR`, `OBORO_MODEL_DIR`, `OBORO_VENV_DIR`, `OBORO_SCRATCH_ROOT`, `KEEP_SAMPLE_PART`).
-- `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`, `kernels/*.cu{,h}`) supports `OBORO_CUDA_ARCH` in `{sm_90a, sm_100a, sm_120, sm_120a}` (Hopper WGMMA + Blackwell `mma.sync.aligned.m16n8k32`, `38/38` zero-spill `ptxas` entries as of `8700be5`, including the in-HBM Carry-Collapse sumcheck/GKR kernels); none has run on a GPU since the reservation. `scripts/llama31-device-generate.py` still pins Hopper `(9, 0)` until a Blackwell (`sm_100a` B300 / `sm_120` RTX Pro 6000) GPU node verifies zero-spill `ptxas` and exact capture digests on real hardware.
+- [Job 2769](../../../docs/measurements/llama31-8b-h100-obpc-2769.json) rechecked Hopper on `h100-sxm-1`. Its `/tmp` is tmpfs. Check the per-user scratch quota for durable archives and put captures in shared memory. The generator still pins Hopper `(9, 0)`. Blackwell builds require separate hardware parity and zero-spill evidence.
 
 ## Goal prompt
 
