@@ -189,7 +189,7 @@ impl<'a> ResidentIndexed<'a> {
             return Err(DeviceError::Shape);
         }
         let entries = &self.directory[self.packed..self.packed + positions.len()];
-        let mut panel = Panel::describe(
+        let mut panel = Panel::<512>::describe(
             rows,
             positions
                 .iter()

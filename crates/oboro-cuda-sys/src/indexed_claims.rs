@@ -7,8 +7,8 @@ pub(crate) const MASKS: usize = 8;
 const POSITIONS: usize = 32;
 pub(crate) const MAX_WIDTH: usize = 15;
 
-pub(crate) struct Panel {
-    pub(crate) fields: [[i32; 18]; POSITIONS],
+pub(crate) struct Panel<const LIMIT: usize = POSITIONS> {
+    pub(crate) fields: [[i32; 18]; LIMIT],
     pub(crate) count: usize,
     cells: usize,
     pub(crate) pitch: usize,
@@ -18,17 +18,19 @@ impl Panel {
     fn new(rows: usize, positions: &[(&[i32], i32, &[i32])]) -> Result<Self, DeviceError> {
         Self::describe(rows, positions.iter().map(|&(b, e, v)| (b, e, v.len())))
     }
+}
 
+impl<const LIMIT: usize> Panel<LIMIT> {
     pub(crate) fn describe<'a>(
         rows: usize,
         positions: impl ExactSizeIterator<Item = (&'a [i32], i32, usize)>,
     ) -> Result<Self, DeviceError> {
         let count = positions.len();
-        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&count) {
+        if !(1..=8192).contains(&rows) || !(1..=LIMIT).contains(&count) {
             return Err(DeviceError::Shape);
         }
         check_integer_span(2 * i128::from(BOUND)).map_err(|_| DeviceError::Shape)?;
-        let mut fields = [[0; 18]; POSITIONS];
+        let mut fields = [[0; 18]; LIMIT];
         let mut cells = 0;
         let mut widest = 0;
         for (desc, (bounds, exponent, len)) in fields.iter_mut().zip(positions) {
@@ -152,6 +154,22 @@ fn largest_frame_fits_the_indexed_issuer_scratch() {
     .sum();
     assert_eq!(bytes, 32_528_640);
     assert!(bytes <= 32 << 20);
+}
+
+#[test]
+fn resident_panel_bounds_cover_the_last_ragged_cohort() {
+    let full = [BOUND; MAX_WIDTH];
+    let row = (&full[..], -266, MAX_WIDTH * 8192);
+    let inputs = [row; 513];
+    let describe = |n| Panel::<512>::describe(8192, inputs[..n].iter().copied());
+    assert!(describe(0).is_err() && describe(513).is_err());
+    let panel = describe(512).unwrap();
+    assert_eq!(panel.fields[511][0], 511 * MAX_WIDTH as i32 * 8192);
+    assert_eq!(panel.cells, 512 * MAX_WIDTH * 8192);
+    assert!(panel.count * (panel.pitch * 2 + 104) <= 64 * 8192 * 5115);
+    let mut broken = inputs[..511].to_vec();
+    broken[510].2 -= 1;
+    assert!(Panel::<512>::describe(8192, broken.into_iter()).is_err());
 }
 
 #[test]

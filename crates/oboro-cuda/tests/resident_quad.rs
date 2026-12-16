@@ -387,6 +387,8 @@ fn indexed_contractions_survive_packing_and_both_folds() {
             products,
         })
         .collect();
+    let mut concatenated = Vec::new();
+    let mut directory = Vec::new();
     for frame in positions.chunks(32) {
         let descriptors: Vec<_> = frame.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
         let mut layout = vec![[0; 9]; frame.len()];
@@ -410,6 +412,8 @@ fn indexed_contractions_survive_packing_and_both_folds() {
             assert_eq!(meta[3..], [0; 6]);
         }
         assert!(rest.is_empty());
+        concatenated.extend_from_slice(body);
+        directory.extend(layout);
         assert_eq!(
             body,
             backend.try_pack_indexed(rows, frame).unwrap().unwrap()
@@ -420,6 +424,25 @@ fn indexed_contractions_survive_packing_and_both_folds() {
     assert!(session.fold(&alpha, k).is_err());
     let mut gpu = session.expand(&z, &scales).unwrap();
     check_pair(&mut *gpu, &mut left, &mut right);
+    assert_eq!(arena.usage().live_bytes, before.live_bytes);
+
+    // One device call must reproduce both frame boundaries and the last row.
+    let mut panel = open().unwrap().unwrap();
+    let descriptors: Vec<_> = positions
+        .iter()
+        .map(|pos| (pos.bounds, pos.exponent))
+        .collect();
+    let mut layout = vec![[0; 9]; count];
+    assert_eq!(
+        panel
+            .pack(rows, &descriptors, &mut layout)
+            .unwrap()
+            .unwrap(),
+        concatenated
+    );
+    assert_eq!(layout, directory);
+    assert_eq!(panel.fold(&alpha, k).unwrap(), expected);
+    panel.close().unwrap();
     assert_eq!(arena.usage().live_bytes, before.live_bytes);
     assert_eq!(arena.usage().reserved_bytes, before.reserved_bytes);
     assert_eq!(arena.usage().unconfirmed_bytes, before.unconfirmed_bytes);

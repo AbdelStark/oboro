@@ -57,7 +57,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         break;
     }
     case INDEX_PACK: {
-        if (!nx || nx % 72 || nx > 32u * 72u || ny || nz) goto done;
+        if (!nx || nx % 72 || nx > OBIC_RESIDENT_POSITIONS * 72u || ny || nz) goto done;
         uint32_t n = nx / 72;
         // Eight offsets per position follow the existing length directory.
         size_t offsets = 32u * n;
