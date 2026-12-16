@@ -5432,3 +5432,25 @@ reverse below a 10% difference. Require all public checks and
 the identical OBIC frame pin. The PQ gate remains independent.
 All projections use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Host probe for shared activation preparation
+
+During independent replay of the scheduling comparison, measure
+a possible replacement for its repeated preparation on the CPU.
+This diagnostic leaves the GPU comparison unchanged. Use the same
+128 public positions and 336 registered tiles as the
+[encoding probe](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json).
+Compare the existing repeated grid, biased-lane and norm work
+with preparing each of the 129 distinct inputs once, verifying
+equality on reuse. Include input validation and per-tile bounds
+in both paths. Compare computing activation norms directly from
+the BF16 words with a reduction of the biased lanes, checking
+the absolute maximum, L1 and squared L2 exactly. Include signed
+zero, subnormals, group order and non-dyadic padding in tests.
+
+Prediction on the same host, before timing the replacements:
+sharing should remove **45–60%** of this preparation. Reading
+the already split lanes may save a further **10–30%** of the
+remaining preparation. If reducing the lanes loses, keep the
+simpler independent norm pass. No time in this probe counts
+towards CO-9. Neither the wire nor the verifier changes.
