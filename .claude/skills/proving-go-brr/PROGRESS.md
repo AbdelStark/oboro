@@ -11,8 +11,13 @@
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Indexed, resident products | **27.714**, 53.44 GB for five replies | 5.31 time, PQ unverified | [2776, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2776.json) |
+| Indexed, grouped values on device | **23.838**, 53.44 GB for five replies | 6.18 time, PQ unverified | [2810, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2810.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
+
+The GPU rows compare wall clocks. Public interactive checks
+leave concrete post-quantum security open. No time ratio alone
+qualifies for a milestone.
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
 
@@ -5329,3 +5334,43 @@ full-session count of words to prepare from 10,391,715,840 to
 4,378,767,360. Inputs associated with different tile claims
 must still agree byte for byte before sharing. All weight norms,
 mask choices and transcript operations remain tile specific.
+
+### 2026-12-16 · Keep the grouped values on the device, job 2810
+
+[Same job, same H100 SXM, nine lanes](../../../docs/measurements/llama31-8b-h100-indexed-2810.json).
+Registration and receiver wall times cover the full five replies.
+The remaining columns are GPU-seconds per reply including the
+durable archive release. The new issuer ran first.
+
+| Revision | Setup s | Generation | Issue | Durability | Other | GPU-s/reply | CPU verify s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4b13072, retain groups | 172.68 | 4.482 | 19.258 | 0.068 | 0.030 | **23.838** | 308.50 |
+| b716908, decode groups | 173.77 | 4.394 | 23.108 | 0.086 | 0.030 | 27.618 | 307.48 |
+
+The 13.69% reduction landed within the 23.5–25.2 forecast.
+The independent receiver took 0.33% longer. The native clocks were
+299.90 s and 298.90 s. Across both registrations every verified
+position, token, full-vocabulary digest and block result matched.
+The 53,760-frame OBIC pins agree, 672 openings were distinct and
+all 28 mutation runs rejected with protocol errors. The hardware
+runs passed 224 and 223 negative controls respectively, device
+parity and 24 forward tests each. Both registered ledgers give
+386.16 conditional interactive bits. FO-QROM-1 and FO-PCS-3 remain
+open. Neither run counts toward a rung.
+
+| Overlapping worker seconds | Row fold | Encoding | Publication | Quadratic proof | All after waits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4b13072 | 56.77 | 200.90 | 85.49 | 41.94 | 784.39 |
+| b716908 | 270.20 | 163.35 | 57.88 | 27.92 | 953.44 |
+
+The row savings exceeded the forecast, as did the extra cost
+of encoding. CPU time spent appending stayed near 25 s while
+wall time spent appending rose. Removing the host decode changed
+the bottleneck. Start the next comparison from the new profile.
+
+After the hardware build, 95143ed added a receiver test using
+valid BF16 words and a real opening. Local CI passed all 11
+stages. The 13 host resident-quad tests and six driver and GEMM
+tests also passed with Apple Clang 21 AddressSanitizer and
+UndefinedBehaviorSanitizer. These host checks do not instrument
+GPU execution.
