@@ -664,3 +664,33 @@ with `rev1=30f378b9b59297319fa0366ec8099d9ab1550e39`
 and `rev2=4b13072635953a5b9805d299f998b056ee0f850d`. Set
 `--lanes 12` on arm C, leave D at nine and run
 `export ARMS="$c;$d;$d;$c"`.
+
+## Sharing the input preparation
+
+[Job 2955](llama31-8b-h100-indexed-2955.json) measured
+preparing grids, digit lanes and norms once per shared member.
+The [issuer](../../crates/oboro/examples/support/llama_joint_issuer.rs)
+checks the exact BF16 words, including signed zeros. Each
+tile still gets its own bounds, transcript and opening.
+The independent verifier derives its own norms as before.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 12317ab | 176.77 | 22.51 | 106.81 | 21.362 | 310.59 | 165.54 | 59,500 |
+| 1 | 30f378b | 175.07 | 22.25 | 107.42 | 21.484 | 308.16 | 171.24 | 55,634 |
+| 2 | 30f378b | 173.97 | 22.19 | 106.39 | 21.278 | 307.69 | 171.58 | 63,336 |
+| 3 | 12317ab | 177.45 | 22.42 | 104.30 | 20.860 | 311.04 | 158.10 | 64,232 |
+
+The median was **21.111 GPU-s/reply** on 12317ab and
+**21.381** on 30f378b. Setup is outside CO-9. The median
+CPU verification time rose 0.94%. The CPU-s per reply column
+measures the prove stage only. Each run reproduced the same
+5,115 positions and ordered claims, verified 336 fresh
+openings, and rejected all 14 mutations. The conditional
+interactive bound and open post-quantum gate are unchanged.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`
+and `rev2=30f378b9b59297319fa0366ec8099d9ab1550e39`. Set
+`--lanes 12` on both C and D, then
+`export ARMS="$c;$d;$d;$c"`.

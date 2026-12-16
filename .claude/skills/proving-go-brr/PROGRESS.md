@@ -13,6 +13,7 @@
 | Indexed, resident products | **27.714**, 53.44 GB for five replies | 5.31 time, PQ unverified | [2776, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2776.json) |
 | Indexed, grouped values on device | **23.838**, 53.44 GB for five replies | 6.18 time, PQ unverified | [2810, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2810.json) |
 | Indexed, twelve workers by row stride | **21.433 median**, 53.44 GB for five replies | 6.87 time, PQ unverified | [2861, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2861.json) |
+| Indexed, shared activation preparation | **21.111 median**, 53.44 GB for five replies | 6.98 time, PQ unverified | [2955, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2955.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -5753,3 +5754,30 @@ price the admission change again against the next full profile
 before selecting a session comparison. Tentative range with
 23 units and serial publication is 18.5–20.5 GPU-s/reply,
 verifier within 5%. The independent security gate remains open.
+
+### 2026-12-16 · Sharing activation preparation saved 1.26% of the session
+
+[Job 2955](../../../docs/measurements/llama31-8b-h100-indexed-2955.json)
+ran on one h100-sxm-1 with 16 CPUs allocated, 15 for proving.
+Arms 0 and 3 share exact activation words within each member
+on 12317ab. Arms 1 and 2 use 30f378b. All used twelve lanes.
+
+| Median GPU-s/reply | Generation | Issue | Durability | Other | CO-9 | CPU verify s/session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shared | 4.493 | 16.471 | 0.116 | 0.031 | 21.111 | 310.815 |
+| Per tile | 4.444 | 16.727 | 0.179 | 0.031 | 21.381 | 307.925 |
+
+Both orders favored the change, by 0.57% and 1.96%. All four
+sessions matched 5,115 positions, 163,680 block results and
+the 53,760-frame digest. All 1,344 openings were fresh. The
+receivers accepted the honest artifacts and rejected the 56
+mutations. The negative suite passed 226 tests in each changed
+arm and 225 in each control. The independent public interactive
+calculation still gives 386 whole bits conditional on binding.
+The concrete PQ gate is unverified. No milestone.
+
+**Reflection.** The 19.0–20.8 forecast missed. Claims and
+digit preparation saved 89.825 CPU-s in aggregate, while
+publication and opening took 74.68 more worker-s between them.
+Keep the CPU saving for the next overlap test. Sustained
+reductions need a shorter release path and faster generation.

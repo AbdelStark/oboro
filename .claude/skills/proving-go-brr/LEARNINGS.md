@@ -1804,3 +1804,19 @@ independent checkers accepted the 12 results with 16,875
 declarations. Fresh kernel replay passed. This is the field
 model. It does not certify intermediate bounds or any CPU
 or device implementation.
+
+## Worker savings versus complete session savings
+
+[Job 2955](../../../docs/measurements/llama31-8b-h100-indexed-2955.json)
+measured 84.505 CPU-s for encoding plus digit preparation on
+12317ab, down from 174.330. Count them together because
+preparation now includes input norms. The worker intervals for
+encoding plus contraction shrank from 307.70 to 196.60 s,
+but openings grew from 324.50 to 363.87 s and publication
+from 105.86 to 141.17 s. Worker totals after pin waits fell
+from 909.28 to 883.96 s (2.78%). Prove CPU-s per reply
+went from 171.41 to 161.82. The whole clock fell 1.26%.
+Replaying measured worker rates gave 80.16 versus 77.57 s
+for the queue, while issuance took 83.64 versus 82.36 s.
+A single-worker saving cannot fix the rates of competing
+workers or the order in which the queue drains.
