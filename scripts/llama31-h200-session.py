@@ -45,7 +45,7 @@ def read(path):
 
 
 def setup(base, session, shards, *, run_command=measured, changed_k_control=False,
-          register_workers=4, indexed=False):
+          register_workers=4, indexed=False, prepare=None):
     if indexed and changed_k_control:
         raise ValueError("the indexed registrar requires the pinned checkpoint")
     start = time.monotonic_ns()
@@ -73,6 +73,8 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         pin = read(session / "enroll.json")["registry_sha512"]
         catalog = session / "norms.bin"
         report = session / "norms.json"
+        if prepare is not None:
+            prepare.start()
         timing["catalog_seconds"] = run_command(
             [issuer, "enroll-slice-norms", catalog, registry, pin, *shards], report)
         norms = read(report)
@@ -80,6 +82,8 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
                 or not 16 <= catalog.stat().st_size == norms["catalog_bytes"] <= 2 << 20
                 or hashlib.sha512(catalog.read_bytes()).hexdigest() != norms["catalog_sha512"]):
             raise ValueError("indexed registration and independent norm catalog disagree")
+        if prepare is not None:
+            timing.update(prepare.ready())
     timing["seconds"] = (time.monotonic_ns() - start) / 1e9
     record(session / "commit-time.json", timing)
 

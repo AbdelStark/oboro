@@ -29,7 +29,7 @@ import numpy as np
 from llama31_l1_capture import HIGH, LOW, OFFSETS, SLOTS, STRIDE, VOCAB, check_feedback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "brr"))
-from prefill_schedule import DeferredPinVerifier, resolve_prefill_schedule  # noqa: E402
+from prefill_schedule import DeferredPinVerifier, parse_prompts, resolve_prefill_schedule  # noqa: E402
 
 single = importlib.import_module("llama31-l1-numeric")
 kv = single.load_kv()
@@ -1516,9 +1516,13 @@ def sleep_while_waiting():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--changed-k-control", action="store_true")
+    p.add_argument("--preload-batch", type=int, choices=range(1, 6),
+                   help="load the model first, then read this many prompts from stdin")
     for key in ("model", "rope", "prompts", "output"):
         p.add_argument(key, type=Path)
     args = p.parse_args()
+    if args.preload_batch and args.prompts != Path("-"):
+        p.error("preloading requires '-' as the prompts path")
 
     sleep_while_waiting()
     import torch
@@ -1539,23 +1543,16 @@ def main():
         raise ValueError(
             "set OBORO_BF16_FORWARD to the compiled bf16_forward.cu library"
         )
-    records_in = args.prompts.read_bytes().splitlines(keepends=True)
-    prompts = [json.loads(line) for line in records_in]
-    if not 1 <= len(prompts) <= 5 or any(
-        not isinstance(row, list)
-        or len(row) != 512
-        or any(type(t) is not int or not 0 <= t < VOCAB for t in row)
-        for row in prompts
-    ):
-        raise ValueError("expected one to five 512-token prompts")
+    batch = args.preload_batch
+    if batch is None:
+        records_in = args.prompts.read_bytes().splitlines(keepends=True)
+        prompts = parse_prompts(records_in, VOCAB)
+        batch = len(prompts)
     rope = args.rope.read_bytes()
     if hashlib.sha512(rope).hexdigest() != single.ROPE_SHA512:
         raise ValueError("unrecognized rotary coefficients")
-    if shutil.disk_usage(args.output.parent).free < len(
-        prompts
-    ) * single.STEPS * STRIDE + (1 << 28):
+    if shutil.disk_usage(args.output.parent).free < batch * single.STEPS * STRIDE + (1 << 28):
         raise ValueError("insufficient space for all captures")
-    args.output.mkdir(mode=0o700)
     started = time.monotonic()
     short = (
         single.HERE.parent
@@ -1567,12 +1564,22 @@ def main():
     model = DeviceModel(api, args.model, args.changed_k_control, defer_pin_check=True)
     try:
         model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
-        graph = Graph(model, Kernels(path), len(prompts))
+        graph = Graph(model, Kernels(path), batch)
         # All five SHA-256 pins (tokenizer + 4 shards) must verify before position 0.
         model.verify_pins()
     finally:
         model.close()
     del model
+    if args.preload_batch:
+        torch.cuda.synchronize()
+        print(json.dumps(dict(prepared=batch, ready_ns=time.monotonic_ns())), flush=True)
+        data = sys.stdin.buffer.read((1 << 20) + 1)
+        started = time.monotonic()
+        if len(data) > 1 << 20:
+            raise ValueError("oversized prompt batch")
+        records_in = data.splitlines(keepends=True)
+        prompts = parse_prompts(records_in, VOCAB, batch)
+    args.output.mkdir(mode=0o700)
 
     def publish(job):
         out, record, finalize, begun = job
