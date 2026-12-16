@@ -5845,3 +5845,48 @@ release cost 1.27–2.82% more, within the 10% limit. The only
 expected session gain comes from scheduling more work at once.
 Use the publication comparison in job 3114 to price concurrency
 with a new worker profile before changing admission.
+
+### 2026-12-16 · Admission test after the quarter-table diagnostic
+
+The two orders of 3109 met the isolated scratch and timing
+predictions. On the first 3114 overlap trace, all 66 workers
+finished by the 91.13 s sample. The last nonempty staged
+sample then held 53.44 GB. This is a timing bracket, pending
+the complete four-run comparison. The first independent
+receiver accepted and reproduced all 163,680 block results.
+The following queue replays reuse the service times of those
+workers. They omit process startup before worker timing.
+
+| Trace | Worker s | 12 / 18 units, s | 15 / 23 | 16 / 23 | 16 / 24 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2955 arm 0 | 901.50 | 78.735 | 64.678 | 60.837 | 60.547 |
+| 2955 arm 3 | 866.43 | 76.398 | 62.077 | 61.748 | 56.813 |
+| 3114 arm 0 | 742.11 | 64.810 | 53.058 | 53.424 | 49.321 |
+
+In the last trace, 168.33 worker-s went to claims encoding,
+103.92 to Ligerito, 100.75 to reconstruction, 62.52 to row
+folds and 60.52 to activation folds. Making each free in
+isolation would save 2.88, 1.63, 1.77, 1.22 and 0.90
+GPU-s/reply respectively. The 256-position diagnostic
+suggests about 0.54 from 29% off the waiting part of encoding.
+The model work could save up to 1.38 excluding the tree,
+which competes with the generator. Concurrency comes first.
+
+**Hypothesis before changing admission.** With 16 processes
+and 23 units, admit the first fitting range up to each limit. Allow the same 66 ranges and guard the exact slot
+inventory and both failure directions. Keep 23 units because
+of the two observed wide retries and because contexts and
+other device phases share the GPU. At unchanged rates the
+last trace gives up to 2.28 GPU-s/reply. With 10%, 15% and
+20% slower workers, savings fall to 1.21, 0.67 and 0.14.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+If the full publication comparison supports the overlap,
+test c2dbb56 plus the higher admission limit against 568ebe4
+in opposite orders on the same H100. Predict 16.7–18.3
+GPU-s/reply against the overlap control, verifier wall
+within 5%, sampled usage below 80,000 MiB and unchanged
+ordered claims. Keep the 227 negative controls including
+the early overwrite. Re-price against all four 3114 arms
+before selecting the test. No milestone while PQ remains open.
