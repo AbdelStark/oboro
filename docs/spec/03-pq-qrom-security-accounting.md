@@ -1,99 +1,93 @@
-# 03. Multi-session post-quantum QROM security accounting
+# 03. Security accounting
 
-Oboro targets `>= 128-bit` multi-session post-quantum soundness in the Quantum Random Oracle Model (`GR-4` World B: $Q_{\text{RO}} = 2^{100}$ quantum `SHA-512` queries across $Q_{\text{sess}} = 2^{20}$ concurrent/adaptive sessions) with zero Proofs of Work (`k = 0`) and zero execution spot-checking across both `Llama 3.1 8B` and `Llama 4 Maverick 17B-128E (400.71B)`. For extension field and Circle-Ligerito parameters see [02-field-pcs-and-zk-core.md](02-field-pcs-and-zk-core.md); for nonlinear `BDT-GKR` lookup wiring see [06-nonlinear-cqis-and-native-fp.md](06-nonlinear-cqis-and-native-fp.md).
+[Specification](../../SPEC.md)  /  Previous · [Commitments](02-field-pcs-and-zk-core.md)  /  Next · [Weight access and routing](04-single-pass-weights-and-maverick-moe.md)
 
-## 1. `GR-4` World B adversary model and RBR master soundness inequality
+The verifier can compute a probability bound from an explicit ledger. Two harder questions remain. Does the ledger include every relevant event, and does the proposed reduction apply to the actual noninteractive transcript? This chapter specifies the arithmetic and marks those proof obligations separately.
 
-### 1.1 Why non-RBR reductions and sub-`372`-bit challenge fields fail
+The public model verifier reports **interactive** estimates conditional on binding and registration. The degree-12 World B calculation below belongs to the integer design and the [public matrix fixture](../USAGE.md). The two numbers have different meanings.
 
-Non-round-by-round quantum Fiat-Shamir reductions (`DFM20`, `ePrint 2020/282`) multiply soundness error by $(2 Q_{\text{RO}} + 1)^{2k}$, exceeding $2^{8080}$ at $k = 40$ rounds and yielding vacuous bounds for GKR/sumcheck protocols. Round-by-Round (RBR) soundness (Chiesa-Manzur-Spooner `CMS19` state-restoration lifting in the QROM) replaces exponential-in-$k$ blowup with quadratic Grover amplification $(2 Q_{\text{RO}} + 1)^2$ summed across rounds.
+## 1. World B
 
-Under exact rational Chebyshev Grover amplification ($P_{\text{Grover}} \ge 4 q_r^2 \varepsilon_{\text{rbr}}$), smaller extension fields fail `128-bit` World B soundness on a single $n = 2^{20}$ LogUp round:
+### 1.1 What a round costs
 
-- `QM31` ($|K| = p^4 \approx 2^{124}$): drops to `0 bits` at $Q_{\text{RO}} \ge 2^{64}$ (`94 bits` classically in `e16-40a`).
-- `FlashProve v0.16.0` cubic Goldilocks $\mathbb{F}_{p^3}$ ($|\mathbb{E}| \approx 2^{192}$): already drops to `96.23 bits` classically without PoW (`71` PoW-propped rounds, `119.38b` / `108.32b` classical round-union bounds), and loses half of every `20 / 28 / 32`-bit PoW under Grover search ($k_{\text{eff}} = k_q / 2$), collapsing well below `64 bits` in the QROM.
-- `OM31` ($|K| = p^8 \approx 2^{248}$): drops to `99 bits` at $Q_{\text{RO}} = 2^{64}$, `67 bits` at $2^{80}$, and `27 bits` at $2^{100}$.
-- `11-M31` ($|K| = p^{11} \approx 2^{341}$): drops to `120 bits < 128 bits` at $Q_{\text{RO}} = 2^{100}$ even for $Q_{\text{sess}} = 1$.
+For each round $r$, record an upper bound $n_r/|K|$ on its error after fixing all earlier messages. Charge the sum of those numerators, $N=\sum_r n_r$. A parallel schedule does not justify replacing the sum with the largest term.
 
-### 1.2 World B RBR master bound and the `520,191` numerator cap (`12-M31`)
+The proposed round-by-round (RBR) reduction accounts for adaptive sessions and quantum queries to the random oracle. Its multiplier is an assumption to prove. The [formal registry](../../formal/obligations.json) labels this obligation `FO-QROM-1`.
 
-Fix $Q_{\text{RO}} = 2^{100}$ quantum `SHA-512` oracle queries, $Q_{\text{sess}} = 2^{20}$ concurrent/adaptive sessions, RBR state-restoration factor $C_{\text{lift}} = 8$, `12-M31` cardinality $|K| = p^{12} = (2^{31} - 1)^{12}$, and PCS RBR error $\varepsilon_{\text{PCS}} \le 2^{-360}$. Under conservative `sum_r` union accounting across all $R_{\text{rounds}}$ interactive rounds with per-round RBR error $\varepsilon_r = \text{num}_r / p^{12}$:
+### 1.2 Why the limit is 520,191
 
-$$\varepsilon_{\text{WorldB}} \le C_{\text{lift}} \cdot Q_{\text{sess}} \cdot (2 Q_{\text{RO}} + 1)^2 \cdot \left(\frac{\sum_{r=1}^{R_{\text{rounds}}} \text{num}_r}{p^{12}} + \varepsilon_{\text{PCS}}\right) \le 2^{-128}.$$
+Fix $Q_{\text{RO}} = 2^{100}$ SHA-512 oracle queries, $Q_{\text{sess}} = 2^{20}$ adaptive sessions, the proposed factor $C_{\text{lift}} = 8$ and the independent commitment budget $\varepsilon_{\text{PCS}} \le 2^{-360}$. Use $p=2^{31}-1$ and $|K|=p^{12}$.
 
-Evaluating the exact integer floor over $p^{12} = (2^{31} - 1)^{12}$ (retaining the exact field cardinality and the $+1$ in the query factor) yields the exact Zero-PoW (`k = 0`) total numerator ceiling:
+Define $A=C_{\text{lift}}Q_{\text{sess}}(2Q_{\text{RO}}+1)^2$. The numerical admission rule is
+
+$$
+A\left(\frac{N}{p^{12}}+\varepsilon_{\text{PCS}}\right) \le 2^{-128}.
+$$
+
+With the full PCS allowance, take the floor of $p^{12}(2^{-128}/A-2^{-360})$.
 
 $$N_{\text{tot}} := \sum_{r=1}^{R_{\text{rounds}}} \text{num}_r \le N_{\max,\text{tot}} = \mathbf{520{,}191}.$$
 
 With non-lookup sumcheck, RLC, and PCS rounds consuming $N_{\text{other}} = 107{,}048$ on dense `32`-layer `Llama 3.1 8B`, the remaining Zero-PoW lookup numerator budget is `413,143`.
 
-The implementation compares the conservative probability bound directly with the binary64 representation of $2^{-128}$ (`0x37f0000000000000`). The independent PCS limit $2^{-360}$ is `0x2970000000000000`. Both values are exact. A logarithm supplies the human-readable bit estimate.
+The [numerical gate](../../crates/oboro-core/src/transcript.rs) compares conservative probabilities directly against exact powers of two. It uses logarithms for reporting only. A displayed value of 128.00 bits can round away a failure. The [boundary test](../../crates/oboro/tests/spec_constants.rs) admits 520,191 and rejects 520,192.
 
-The single-session expression $C_{\text{lift}} Q_{\text{RO}} \sqrt{n/p^{16}}$ is a proposed alternative for profile `0x02`. The quoted 134-bit multi-session checkpoint requires a composition rule for adaptive sessions and the PCS error. The available expression alone cannot certify this fallback. [Implementation tracker](https://github.com/AbdelStark/oboro/issues/11)
+The degree-16 trace-distance proposal has a different expression, $C_{\text{lift}}Q_{\text{RO}}\sqrt{n/p^{16}}$ for a single session. It needs its own adaptive composition rule and PCS accounting. Changing the challenge field alone does not certify a failed configuration. [Ledger tracker](https://github.com/AbdelStark/oboro/issues/11)
 
-## 2. Four-regime lookup-splitting theorem and `Q49-1r` Zero-PoW (`k = 0`) budget
+## 2. Sharing lookup challenges
 
-Large lookup checks are partitioned into sub-instances of size $N_{\text{sub}} = 2^{13}$ ($s = 7$) using step function $B_c(N, B) = \min(B, \max(25, \lceil \log_2 \max(N, 1) \rceil - 2))$ (which exhibits a verified step non-monotonicity from `4` instances at $N = 2^{27}$ to `3` instances on $2^{27} + 1 .. 3 \cdot 2^{26}$, packing `74,202,368` `range_8` checks into `3` instances under `4.0 MB`). Four challenge-sharing regimes determine whether `k = 0` clears `520,191`:
+A lookup proves membership or multiplicity constraints by combining fractions at random points. Independent challenges cost a separate error allowance for each instance. One shared challenge is useful only if all relevant inputs are already bound.
 
-| Lookup regime | Challenge structure | Total / lookup numerator | World B `12-M31` (`k = 0`) | Disposition |
-| :--- | :--- | ---: | :---: | :--- |
-| Regime 1 (`A30` pure split) | `80 * 2^s` independent $(\beta_j, \alpha_j)$ pairs (`sum_r`) | `10,905,108,480` ($s = 10, c = 2$) | `119b -> 113b` (`FAIL`) | Rejected (`sum_r` explosion) |
-| Regime 2 (`Q49-80r` per-layer) | Per-layer shared $(\beta_\ell, \alpha_\ell)$ + RLC $\gamma_\ell$ | `> 10,485,600` table floor | `123b` (`FAIL` @ `k=0`; needs `k=10`) | Rejected for Zero-PoW |
-| Regime 3 (`Q49-1r` / `Q49-Gseg`) | Pre-committed `mu_stack` + epoch-shared $(\beta, \alpha, \gamma)$ | `264,742 .. 468,910 <= 520,191` | `128.96b .. 128.14b` (`PASS`, `k = 0`) | Canonical Oboro v1 Zero-PoW |
-| Regime 4 (`Q47` parallel `max_r`) | Unproved `max_r` parallel composition | n/a | Unproved (`conjecture`) | Excluded from soundness TCB |
+| Design | Consequence for the budget |
+| :--- | :--- |
+| A30, independent split | The $s=10,c=2$ study charges 10,905,108,480. It exceeds the limit. |
+| Q49-80r, shared within a layer | Table terms alone exceed 10,485,600. |
+| Q49-1r or Q49-Gseg | Commit to the multiplicities and pushforwards, then share the challenges across an epoch or authorized segment. |
+| Q47 | Taking the maximum round term would need a separate theorem. This rule is excluded. |
 
-### 2.1 Complete `520,191` Zero-PoW numerator ledger (`Llama 3.1 8B` and `Llama 4 Maverick 400B`)
+### 2.1 Example ledgers
 
-The following are published input totals for Q49-1r. The finite checker evaluates the World B inequality on each total and rounds the bit estimate down to two decimal places. A full-model admission decision also requires an authenticated per-round derivation. [Exact calculation](../../formal/finite_checks/budget_and_masks.py)
+These are inputs to the [exact arithmetic check](../../formal/finite_checks/budget_and_masks.py). The last column rounds the computed bits **down** to two decimal places. A full-system claim would require a derivation from the authenticated round schedule. The entries are calculations for alternative configurations, not timings or cumulative increments.
 
-| Configuration (`GR-4` World B, $Q_{\text{RO}} = 2^{100}, Q_{\text{sess}} = 2^{20}, C_{\text{lift}} = 8, k = 0$) | Exact total numerator $N_{\text{tot}}$ | Margin vs `520,191` | World B PQ-QROM bits |
-| :--- | ---: | ---: | :---: |
-| `Llama 3.1 8B` base ($s = 7, c = 1$) | `191,014` | `-329,177` (`36.72%` used) | `129.42 bits` (`129b` floor) |
-| `Llama 3.1 8B` base ($s = 7, c = 2$) | `264,742` | `-255,449` (`50.89%` used) | `128.96 bits` |
-| `Llama 3.1 8B` segmented ($G_{\text{seg}} = 2, s = 7, c = 2$) | `422,436` | `-97,755` (`81.21%` used) | `128.29 bits` |
-| `+` Private-ZK $2 \times 2^{16}$ `LogUp*` Vocab ($T = 16{,}384$, shared / 2-inst) | `346,662` / `428,581` | `-173,529` / `-91,610` | `128.57 bits` / `128.27 bits` |
-| `+` `Joint ClaimBatch + Digit-RLC` + broadcast `RoPE` (published gross / net checkpoints; respective deltas `27,630` / `19,703`) | `347,463` (`319,833` net) / `429,382` (`409,679` net) | `-172,728` / `-90,809` gross | `128.57 bits` / `128.27 bits` |
-| `+` `Regime B-Sync` $B = 64$ multi-request lockstep batch (shared cross-request challenges) | `354,339` / `436,258` | `-165,852` / `-83,933` | `128.54 bits` / `128.25 bits` |
-| `Llama 4 Maverick 17B-128E (400.71B)` (`48L`, $4 \times 2^{16}$ Vocab `LogUp*` + `24` MoE deg-`127` `LogUp*` `+3,048` + `iRoPE`/`NoPE` tiles, $B \le 64$) | `468,910` (2-inst conservative cap) | `-51,281` (`90.14%` used) | `128.14 bits` (`>= 128b`, `k = 0`) |
+| Configuration | Total numerator | Room below 520,191 | Modeled bits |
+| :--- | ---: | ---: | ---: |
+| 8B, $s=7,c=1$ | 191,014 | 329,177 | 129.42 |
+| 8B, $s=7,c=2$ | 264,742 | 255,449 | 128.96 |
+| 8B, two segments, $s=7,c=2$ | 422,436 | 97,755 | 128.29 |
+| Private vocabulary, shared / two instances | 346,662 / 428,581 | 173,529 / 91,610 | 128.57 / 128.27 |
+| Joint digit claims and broadcast RoPE, gross | 347,463 / 429,382 | 172,728 / 90,809 | 128.57 / 128.27 |
+| Synchronous batch of 64 | 354,339 / 436,258 | 165,852 / 83,933 | 128.54 / 128.25 |
+| Maverick, 48 blocks, conservative two-instance case | 468,910 | 51,281 | 128.14 |
 
-*(Negative control: running $B = 64$ with un-shared independent per-request lookup challenges inflates $N_{\text{tot}}$ to `22,186,368 > 520,191`, failing Zero-PoW World B; shared post-commit cross-request randomness in `B-Sync` is mandatory.)*
+The vocabulary study uses two tables of width $2^{16}$ at $T=16{,}384$. The joint row uses the published gross counts. The corresponding net values are 319,833 and 409,679. Maverick uses four vocabulary tables and 24 degree-127 routing terms. The latter contribute 3,048.
 
-### 2.2 Mandatory `GUARDRAIL-2` preconditions and the $\mathbb{F}_5$ pole-exhaustion boundary
+For comparison, 64 independent copies of the 346,662 ledger would cost 22,186,368. That workload fails this gate. A shared proof must enforce the message order in [chapter 04](04-single-pass-weights-and-maverick-moe.md).
 
-`Q49-1r` Zero-PoW soundness requires three structural invariants enforced at IR compilation and verification time:
+### 2.2 Checks required by Q49-1r
 
-1. Strict pre-commitment of `mu_stack` and pushforwards: every multiplicity column `mu_stack` and `LogUp*` pushforward vector must be committed into `Transcript512` before squeezing $(\beta, \alpha, \gamma)$. Allowing post-challenge `mu_stack` selection permits adaptive forgery with probability `1` (`10/10` on $\mathbb{F}_5$, `28/28` on $\mathbb{F}_7$, `88/88` on $\mathbb{F}_{11}$).
-2. Pole-free field margin $|K \setminus \text{Poles}| > \deg N_j$: for two-element table $T = \{0, 1\}$ with query $x_0 = 2$, the closed-form pre-commit collision count is $2 |K|$ out of $(|K| - 3)|K|$ pole-free $(\alpha, \gamma)$ pairs. Over toy field $\mathbb{F}_5$, $|\mathbb{F}_5 \setminus \{0, 1, 2\}| = 2 = \deg N_0$ is pole-exhausted and witness `[4, 1, 0, 1]` hits `10 / 10` pole-free pairs; over $\mathbb{F}_7$ (`14/28 <= 16`), $\mathbb{F}_{11}$ (`22/88 <= 28`), and `12-M31` ($|K| \approx 2^{372} \gg 2^{18}$), the bound holds strictly.
-3. Fraction-tree `SelectedProduct` LogUp-GKR (`NC-1342` and `F13` guards): reduces $(N_i, D_i)$ as projective fraction pairs rather than unconstrained `inv * 0 == 0` witness columns, evaluates public selector $\widetilde{\sigma}(\mathbf{r})$ at both `(orig_point, fin_point)` in $O(\sum_j 2^{|\text{read}_j|})$ time (blocking `NC-1342` `Forge::deselect` `W3` and asymmetric half-mutants `W1, W2`), and checks cut-layer product weights (`F13`).
+1. Bind `wit_root`, `mu_stack` and the phase-two pushforward commitments before drawing $(\beta,\alpha,\gamma)$. Choosing multiplicities afterward changes the residual as a function of its test point.
+2. Exclude poles and require the remaining challenge domain to exceed the residual numerator degree. In the [finite example](../../formal/README.md#assumptions-behind-the-finite-results), the table is $\{0,1\}$ and the query is 2. Over the field of size five, removing three poles leaves only two points for a quadratic. A fixed false residual can vanish on both. The maximum collision counts are 10/10, 14/28 and 22/88 in fields of sizes 5, 7 and 11 respectively.
+3. Carry numerator and denominator pairs through the fraction tree. Check the public selector at both the original and final point and verify cut-layer product weights. An inverse witness alone cannot constrain a zero denominator. See [the lookup reduction](../rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md).
 
-## 3. Non-grindable `C4` enforcement and linear `Transcript512`
+## 3. Transcript order
 
-1. Non-clonable linear transcript: `Transcript512` omits `Clone` in Rust (`0` `.clone(` calls globally), making transcript forking or state-rewind bugs a compile-time error (`T_fork = 0`).
-2. `C4` zero-grinding invariant: `grind_bits == 0` is enforced unconditionally on all `{Sumcheck, Rlc, Sz, Mask}` challenge squeezes so a malicious prover cannot bias `MaskLedger` masks or `Digit-RLC` / `B-Sync` combiners, and honest provers burn `0` PoW hashes in standard `Q49-1r` mode.
-3. Self-referential FS guard (`ir_self_fs_guard`): static IR validation rejects any circuit attempting to instantiate `Transcript512` `SHA-512` compression inside the proved relation without external stratification.
-4. Documented PoW fallback (`B_batch`): if an external profile ever disables `Q49-1r` shared `mu_stack`, `Canonical Joint-Batch PoW` (`B_batch`, `k = 20`) absorbs all $M_{\text{inst}}$ roots in canonical pre-PoW order before `1` shared PoW and merges downstream rounds (`S1a/S2/S3`, $C_{\text{lift}} \le 14$), whereas unmerged downstream rounds (`S1b`: `124b < 128b`) and post-PoW subset permutation (`S2`: `29b`/`65b`) are rejected.
+`Transcript512` has no `Clone` or `Copy` implementation. Its typed operations enforce stage order. Absorb the mask commitments before sumcheck challenges, all joined claims before batching challenges, and each PCS root before its corresponding column queries. The verifier derives the same schedule independently.
 
-## 4. Hash function selection: `SHA-512` (`208b` BHT) vs `BLAKE3` (`54b` fail) and `Poseidon2`
+C4 requires `grind_bits == 0` for `Sumcheck`, `Rlc`, `Sz` and `Mask`. The current profile has no proof-of-work fallback. A proposed relation using its own Fiat-Shamir hash would require a separate argument excluding circular dependence.
 
-Against $Q_{\text{RO}} = 2^{100}$ quantum random-oracle queries, collision-bound Merkle commitments require $w_{\text{hash}} - 3 \log_2 Q_{\text{RO}} - 4 \ge 128$ (CNS / Zhandry / BHT multi-collision floor):
+## 4. Hash accounting
 
-| Hash primitive | Digest / capacity width | Quantum collision security @ $Q_{\text{RO}} = 2^{100}$ | Prover cost per `M31` cell | Oboro v1 status |
-| :--- | :---: | :---: | :---: | :--- |
-| `BLAKE3` / `SHA-256` | `256 bits` | `54 bits` (`H*` multi-collision `FAIL < 128b`) | `~8` `M31`-eqs/cell | Rejected (`74-bit` QROM deficit) |
-| `SHA-384` | `384 bits` | `80 bits` (`84b` idealized `FAIL < 128b`) | `16` `M31`-eqs/cell | Rejected (`48-bit` QROM deficit) |
-| `Poseidon2-M31` ($w = 16 / 36$) | `248b` / `558b` cap | `< 83 bits` ($w = 16$ `FAIL`) | `53.25` / `50.33` `M31` muls/cell | Rejected (`> 3.1x` slower than `SHA-512`) |
-| `SHA-512` (`SaltedMerkleTree512`) | `512 bits` | `208 bits` (`212b` idealized `PASS >= 128b`) | `16` `M31`-eqs/cell | Mandatory Oboro v1 hash oracle |
+Use SHA-512 for the Fiat-Shamir transcript, Merkle leaves and internal nodes. The design budgets a collision term with bit margin $w-3\log_2 Q_{\text{RO}}-4$. At width 512 and $Q_{\text{RO}}=2^{100}$ this gives 208 bits for that term. It is only one part of the end-to-end bound. A shorter digest, another permutation or a faster checksum cannot be substituted without changing the protocol and its analysis.
 
-## 5. Seeded-setup Grover bound (`128b -> 64b` cliff) and CSPRNG salt sizing
+## 5. Setup and private randomness
 
-Compressing public setup randomness or prover salt commitments through a `128-bit` seed incurs a 1-step quantum Grover preimage attack in $2^{64} \ll Q_{\text{RO}} = 2^{100}$ queries (dropping `128-bit` classical seed security to `64 bits`, alongside the `13,073 / 32,768 > 1/4` seeded-setup distinguisher bound). Oboro enforces two rules:
+Derive public parameters, domain separators and static tables deterministically. Keep private masks, randomizer tails and leaf salts independent of public setup. Use fresh 64-byte salts on Merkle leaves and an approved randomness source with at least 256 bits of seed entropy for the proposed private construction.
 
-1. Public parameters (`G_Circle`, domain separators `"OBRO-v1-proof"` and `"OBRM-v1-model"`, static lookup tables) are deterministic nothing-up-my-sleeve constants (`0` setup seed).
-2. Private prover randomness (`SaltedMerkleTree512` `64 B = 512-bit` leaf salts and `>= 256-bit` CSPRNG entropy pools for `Stele-U(X)`, `PSC(Y)`, and `M_0^{reg}` odd tails) provides `>= 128-bit` post-quantum preimage security against $Q_{\text{RO}} = 2^{100}$ Grover search.
+A 128-bit seed has only about 64 bits of generic quantum search cost. Increasing a seed length addresses search cost. It does not turn computational pseudorandomness into statistical zero knowledge. The [engineering requirements](13-security-engineering.md) cover isolation and reuse.
 
-## 6. Explicit open formal and Lean 4 / EasyCrypt obligations
+## 6. Open proof obligations
 
-The machine-readable registry records the hypotheses, finite experiments, runtime checks and remaining proof work for each obligation. [Formal verification tracker](../../formal/README.md)
+The registry and both security chapters must agree. Run `python3 -B formal/check.py` from the repository root to reproduce the [finite checks](../../formal/README.md).
 
 | Obligation ID | Mathematical statement | Status | Available evidence |
 | :--- | :--- | :--- | :--- |

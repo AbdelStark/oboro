@@ -62,7 +62,7 @@ Prose equivalent of the trust-boundary flow: Zone 1 (Offline Model Certifier) in
 
 ### 3.1 Production OS CSPRNG vs test-only deterministic RNG
 
-As established in [03-pq-qrom-security-accounting.md#5-seeded-setup-grover-bound-128b---64b-cliff-and-csprng-salt-sizing](./03-pq-qrom-security-accounting.md#5-seeded-setup-grover-bound-128b---64b-cliff-and-csprng-salt-sizing), compressing prover randomness through a `128`-bit seed drops post-quantum Grover preimage security to `64` bits (`< 128` bits at $Q_{\text{RO}} = 2^{100}$). Oboro enforces strict entropy sizing and OS-backed sourcing:
+As established in [03-pq-qrom-security-accounting.md#5-setup-and-private-randomness](./03-pq-qrom-security-accounting.md#5-setup-and-private-randomness), compressing prover randomness through a `128`-bit seed drops post-quantum Grover preimage security to `64` bits (`< 128` bits at $Q_{\text{RO}} = 2^{100}$). Oboro enforces strict entropy sizing and OS-backed sourcing:
 
 1. `OsCsprng` reads 64 bytes from `/dev/urandom` at each model commitment and proof on Unix, including macOS. Its domain-separated SHA-512 counter generator rekeys every 16 MiB. Entropy acquisition failures terminate the operation with `OBR-PRVR-001`. Other operating systems require a supported entropy backend before they can prove.
 2. Each salted Merkle leaf consumes 64 bytes from this stream. Unpredictability of expanded salts and masks relies on the OS source and the cryptographic generator. The algebraic `TV = 0` analysis assumes independent uniform masks.
