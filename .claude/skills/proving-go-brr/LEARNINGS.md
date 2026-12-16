@@ -1751,3 +1751,27 @@ predicate explicit. Lean 4.33.1 and 4.37.0 passed. The two
 independent checkers accepted the nine exported results with
 2,081 declarations and fresh replay passed. These checks cover
 a piece of prefix recovery only.
+
+## Size the whole queue, including retries
+
+The registry of 2955 arm 0 has 14 distinct (rows, K, weight digits) shapes and at most
+seven weight digits. With eight activation digits, every
+upload still fits the live prefix S. Charge up to 96 positions
+per tile for three complete fallback frames, with one distinct
+mask per row in each. The largest legacy upload is 96.04%
+of 16S words. For the smaller pair in c2dbb56, a Down tile
+of 2,048 rows with padded K of 16,384 can exceed the 80S
+byte staging limit at eight activation digits. Its 192S
+byte pair still fits a narrow 4,096 × 5,115 × 144 byte unit.
+
+In the 15 sampled tiles from 2955 arm 2, a ninth rank at
+one position required a retry in each of 008-000000,
+082-008192 and 193-000000. Two have stride 8,192. At 23
+units, allowing both wide workers the full 192S allocation
+at once and 16 control blocks would take 70,012 MiB rounded
+up. The narrower retry fits a single unit. Starting with
+81,079 MiB free leaves about 692 MiB per process for other
+memory. At 24 units the allowance drops to 512 MiB. This
+models quadratic buffers only. Allocator behavior, contexts
+and other phases must still be measured. Use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.

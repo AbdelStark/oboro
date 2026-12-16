@@ -5649,3 +5649,107 @@ in prefill with unchanged logits. This would recover at most
 0.32 GPU-s/reply. The main reason to profile is to separate
 the setup, exact projection and capture costs before changing
 the generation path.
+
+### 2026-12-16 · Isolate the terminal activation calculation
+
+Job 2955 arms 0 and 1 spent 67.06 and 60.17 worker-s on
+the indexed terminal activation fold. A replay of each queue
+with this cost removed saves 1.15 and 1.06 GPU-s/reply.
+The shared inputs already contain every digit biased by
+128. Their byte rows could serve an Ext16 split GEMV after
+undoing the bias and excluding the final unit lane. For
+5,115 positions with at most eight digits the reduction has
+at most 40,920 terms, below the signed 65,793 limit. Check
+the padded columns separately.
+
+In the same isolated diagnostic allocation, use real captures
+from the fresh generation checks. Time the current CPU routine
+against the existing GPU GEMV including signed-byte preparation,
+coefficient generation, uploads and result return. Check every
+M31 coordinate, vary the deterministic challenge and include
+widths 4,096 and 14,336. Predict at least a 2× speedup for this
+operation alone, or at most about 0.6 GPU-s/reply saved at
+that ratio under fixed queue rates. The queue calculation uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The diagnostic changes no issuer or verifier.
+
+### 2026-12-16 · Separate model preparation from request-dependent work
+
+In 2955 arms 0 and 1, checkpoint reads plus BF16 weight
+plane construction took 83.28 and 74.39 worker-s. Their
+removal in the 12-worker queue would save 1.50 and 1.30
+GPU-s/reply respectively. Including all source reconstruction
+would raise those ceilings to 2.67 and 2.49. The latter would
+compete for the GPU during generation. Start with CPU work.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+After the isolated generation and terminal trials, time
+an interleaved diagnostic with 128-token prefill, with and
+without CPU preparation during fresh generation. Start 66
+nice +10 processes on the same 15 CPUs, as for the 12-worker
+queue but without a GPU context. Check the registry and
+catalog pins of 2955 arm 0, read and hash all 225 slots,
+validate each tile and hold all 336 sets of planes until the
+last worker and the generator have finished. Count the memory
+cost of retaining all 15,009,316,864 raw weight bytes and
+66,571,993,088 plane bytes. Use no other session's salts,
+witnesses or replies. Include model preparation in every
+overlap timing. Leave the issuer and full session clocks
+unchanged.
+
+Predict complete preparation before generation ends and at
+most 3.0 s additional wall per session in the median of two
+opposite-order pairs. A longer penalty could consume most of
+the benefit. Check all tokens, full-vocabulary digests and
+captures as in the other generation trials. This is a
+scheduling diagnostic without proofs or a milestone.
+
+### 2026-12-16 · Test a smaller resident pair before raising concurrency
+
+This is an isolated storage experiment. Start with the first
+three fresh service traces of 2955. In arm 0, generation takes
+4.502 GPU-s/reply and issuance takes 16.678. Within issuance
+the replay ceiling from removing all encoding is 2.526,
+reconstruction 1.844 and activation folding 1.148. More than
+one phase must change to get under 14.725. The first pair
+shows only 0.122 from sharing activation preparation.
+
+The active queue budgets 18 units of 4,096 by 5,115 cells,
+two units for the wide stride. Current resident memory per
+cell is 192 B, plus 192 B of control space per pair. With
+144 B, 24 units would use the same arena bytes before the
+controls. Replay the same ordered ranges and unchanged service
+times with a higher admission limit.
+
+| 2955 arm | 12 workers, 18 units (s) | 15, 23 | 16, 23 | 16, 24 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 78.735 | 64.678 | 60.837 | 60.547 |
+| 1 | 79.914 | 65.794 | 63.522 | 60.705 |
+| 2 | 80.414 | 65.987 | 62.470 | 61.951 |
+
+At 16 workers with 23 units the optimistic saving is
+3.28–3.59 GPU-s/reply. Shared CPU, HBM and write bandwidth,
+extra contexts and startup will cost time. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Before implementation.** Keep both live tables. Replace
+the third table with one quarter of a table. Place the raw
+products before both outputs. Expand positions from high to
+low in nonoverlapping launches with a proved byte gap above
+the remaining inputs. Compact the first two binds within
+the input groups themselves. The third bind fits in the
+quarter table. Keep the existing dense layout for shapes
+whose upload, metadata or scratch would not fit. No new
+proof, encoding, digest or changes to challenge order.
+
+Compare the exact same public inputs at strides 1,024,
+4,096 and 8,192. Predict 25% less table storage on all
+three, unchanged claims and all rounds and terminal words,
+and at most 10% slower median expansion plus sumcheck time
+in isolation. Check wipe accounting, the short tail, sources
+near the capacity boundary, corrupted rank or layout and a
+deterministic first-fold alias forgery. If those checks pass,
+price the admission change again against the next full profile
+before selecting a session comparison. Tentative range with
+23 units and serial publication is 18.5–20.5 GPU-s/reply,
+verifier within 5%. The independent security gate remains open.
