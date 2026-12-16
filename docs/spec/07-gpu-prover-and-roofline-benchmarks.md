@@ -92,14 +92,15 @@ Reduce or transfer each group of at most four products into the wider accumulato
 | Device and operation | Timed region | Result |
 | :--- | :--- | :--- |
 | [H100 NVL split GEMV](../measurements/h100-nvl-split-gemv.json) | Resident data, 2,048 reduction rows and 131,072 columns. Median of 21 samples of eight launches. | 0.863 ms per launch |
-| [H200 split GEMV](../measurements/h200-resident-split-gemv.json) | Resident synthetic operands of the same dimensions, two kernel revisions | 2.95× ratio of median elapsed times |
+| [H200 split GEMV](../measurements/h200-resident-split-gemv.json) | Resident synthetic operands of the same dimensions | 0.743 to 0.252 ms with register transposition |
+| [H200 split GEMV, second board](../measurements/h200-resident-split-gemv.json) | Same shape, staging a shared challenge once, including the packing launch | 0.252 to 0.189 ms |
 | [H200 byte GEMM](../measurements/h200-byte-gemm.json) | Host to host, 1,024 signed rows, 4,093 unsigned lanes, reduction length 4,096 | 11.05 ms to 5.48 ms with a two-dimensional tile grid |
 
-The byte GEMM reproduced all 4,191,232 integer products. Both resident GEMV records lack physical DRAM byte counters. Dividing the logical payload size by elapsed time would include any cache hits. It cannot certify the physical bandwidth target.
+The byte GEMM reproduced all 4,191,232 integer products. The resident GEMV experiments lack physical DRAM byte counters. Dividing the logical payload size by elapsed time would include any cache hits. It cannot certify the physical bandwidth target.
 
 ### Memory and time budgets
 
-The design places the level-zero weight codeword in host memory or recomputes queried columns. The proposed device cap on an 80 GB board is 40% of decimal capacity, about 29.80 GiB. One four-device planning example uses 10.78 GiB of static non-cache data per GPU, 1.25 GiB per active group and 0.3125 GiB for double buffering. Fifteen groups fit under that model. Sixteen do not. This is separate from the [observed public-session memory samples](../measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames).
+The design places the level-zero weight codeword in host memory or recomputes queried columns. The proposed device cap on an 80 GB board is 40% of decimal capacity, about 29.80 GiB. One four-device planning example uses 10.78 GiB of static non-cache data per GPU, 1.25 GiB per active group and 0.3125 GiB for double buffering. With one buffer, 15 groups fit. With two, the [largest group count](15-performance-budget.md#gpu-memory) is 14. This is separate from the [observed public-session memory samples](../measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames).
 
 For a lifecycle cost, charge registration once, updates when they happen, and witness generation, weight access, nonlinear operations, commitments, transcript work, transfer and verification for each proof. Use the maximum of two stage times only where they actually overlap. A serialized host step remains on the critical path.
 
