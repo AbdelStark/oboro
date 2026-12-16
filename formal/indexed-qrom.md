@@ -309,9 +309,21 @@ the reachable slice preserves its result. The leaf lemma
 recovers a cell payload after the 128-byte VZP header,
 including the 64-byte salt. It takes the source, height,
 index, payload size and canonical cell decoder as parameters.
-The correspondence of deduplicated branch traversal to
-individual paths and the concrete cell decoder still need
-verification.
+[Q44Paths.lean](Q44Paths.lean) handles the deduplicated
+branch traversal. A sorted permutation with adjacent repeats
+removed gives a strictly ordered list containing every query.
+For a parent, consume adjacent children together when both
+occur. Otherwise use the next sibling on the missing side.
+A layer preserves order, halves the index bound and never
+writes more parents than the number of children already read.
+This last property also holds at four-parent batch boundaries.
+After the specified depth, checking the first hash fixes the
+only root. For every original query, `authenticated` recovers
+the individual left/right path with that root. It requires the
+checked indices, decoded leaves, exact sibling consumption
+and an authentic hash call per visited parent. The concrete
+cell decoder and Rust implementation of these checks remain
+separate obligations.
 
 The grammar is deterministic once the tile and the ordered
 events are given. All the surviving history for a new challenge
@@ -782,7 +794,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
-cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.lean formal/Q44Paths.lean "$d/proof/"
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
@@ -822,6 +834,7 @@ lean -DwarningAsError=true -o IndexSampling.olean IndexSampling.lean
 lean -DwarningAsError=true -o Expansion.olean Expansion.lean
 lean -DwarningAsError=true -o ExpansionMasks.olean ExpansionMasks.lean
 lean -DwarningAsError=true -o FieldDraw.olean FieldDraw.lean
+lean -DwarningAsError=true -o Q44Paths.olean Q44Paths.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -886,6 +899,12 @@ leanexport FieldDraw -- \
   FieldDraw.succeeds FieldDraw.stable FieldDraw.first FieldDraw.draw FieldDraw.valid \
   FieldDraw.separate FieldDraw.counters FieldDraw.specification FieldDraw.parsed >field.ndjson
 leanchecker-paranoid --from-export field.ndjson
+leanexport Q44Paths -- \
+  Q44Paths.ordered Q44Paths.in_range Q44Paths.unique_root Q44Paths.order \
+  Q44Paths.lift Q44Paths.individual Q44Paths.authenticated Q44Paths.lengths \
+  Q44Paths.cut Q44Paths.batch_end Q44Paths.member Q44Paths.strict \
+  Q44Paths.plan Q44Paths.shifts >q44.ndjson
+leanchecker-paranoid --from-export q44.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -909,5 +928,6 @@ export passed with 17,313 declarations. The
 [numerator space](public-row-fold.md#which-polynomials-arise)
 export passed with 21,951 declarations. The field decoding
 and retry parser export passed with 8,484 declarations.
+The Q44 path export passed with 2,415 declarations.
 The full game reduction and implementation correspondence
 remain open.

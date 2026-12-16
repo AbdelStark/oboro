@@ -1984,3 +1984,15 @@ hashing matched. Five disposable mutations changing the boundary,
 byte order, mask, attempt number or reusing the digest all failed
 the new test. No production transcript, grind or probability
 changes. A valid probe location in the verifier is still required.
+
+### Q44 sharing preserves every individual path
+
+[Q44Paths](../../../formal/Q44Paths.lean) checks ordered indices,
+paired and missing children, the sibling order, parent counts
+through a four-way batch and the single root at the expected
+depth. Every queried index, including a duplicate, has an
+ordinary path in the recorded database. A missing sibling needs
+only its digest. Both independent export checks accepted 2,415
+declarations. Fresh replay and the Lean 4.33.1 and 4.37.0 checks
+passed. This assumes canonical leaves and authentic parent calls.
+It makes no cost or noninteractive soundness claim.
