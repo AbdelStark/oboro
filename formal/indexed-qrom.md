@@ -144,6 +144,35 @@ Here are the byte-separation checks for this shape.
   enters the extracted prefix. The four-part pin was handled in
   step 1.
 
+[Expose.lean](Expose.lean) checks that the two bounds can be
+combined in **one** quantum experiment. For a fixed predicate
+on addresses, replace the oracle on those addresses by a
+fixed table $t$. Keep the other answers from $h$. Before each
+query, exchange the response register with an auxiliary uniform
+register exactly on the exposed branch. Addition by $h(x)$
+preserves the uniform register. Undo the exchange, add $t(x)$
+on that branch and apply the original next isometry. The
+auxiliary separates in the same state after each step.
+`run` and `law` prove equality of states in the new coordinates
+and equality of all output probabilities after readout. Each
+step used one call to $h$, even for superpositions of exposed
+and unexposed addresses.
+
+The log in the simulation repeats a fixed ordinary setup
+record wherever the original log used an exposed address.
+`trim_auth` proves that this gives authentic records under
+$h$. An involution exchanges the two tables on the hidden
+addresses. Consequently patching together independent tables
+recovers the original uniform marginal. `joint512` charges
+raw collisions in the original log, splits off the noncollision
+event, and averages that second event with this marginal. It
+requires the prefix rule for each good table and a complete
+replay or effective collision only on successful outcomes
+in the support with no raw collision. It allows failure
+probability $2^{-415}$ over the table choice. It does not
+assume a success bound for an oracle conditioned to be
+collision free.
+
 ## What a partial database certifies
 
 Use all ordinary answers as raw digests. Give each ordinary query
@@ -672,7 +701,7 @@ set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
-cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
 cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
@@ -705,6 +734,7 @@ lean -DwarningAsError=true -o TranscriptHistory.olean TranscriptHistory.lean
 lean -DwarningAsError=true -o CheckpointCovers.olean CheckpointCovers.lean
 lean -DwarningAsError=true -o CheckpointReplay.olean CheckpointReplay.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
+lean -DwarningAsError=true -o Expose.olean Expose.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -740,9 +770,12 @@ leanexport M31Tower -- \
 leanchecker-paranoid --from-export tower.ndjson
 leanexport ExtProduct -- ExtProduct.inverses ExtProduct.qmul ExtProduct.product ExtProduct.dot >product.ndjson
 leanchecker-paranoid --from-export product.ndjson
+leanexport Expose -- Expose.prepare_norm Expose.run Expose.law Expose.marginal \
+  Expose.trim_auth Expose.joint512 >expose.ndjson
+leanchecker-paranoid --from-export expose.ndjson
 ```
 
-The two statements use a fixed query count of $2^{101}$.
+The recorded-query and joint bounds use a fixed query count of $2^{101}$.
 The raw collision theorem is separate from the conditional
 bound for a fixed choice of index tables. The latter reserves
 $2^{-204}$ for raw collisions and $2^{-415}$ for exceptional
@@ -753,6 +786,8 @@ The Lean kernel and Nanoda 0.4.31 both accepted the export of
 these statements and the checkpoint constructors with their
 dependencies, 24,443 declarations.
 Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
-The [table estimates](index-sampling.md) are checked separately.
+The same two kernels checked the simulation and joint bound
+with their dependencies, 22,830 declarations. The
+[table estimates](index-sampling.md) are checked separately.
 The full game reduction and implementation correspondence
 remain open.

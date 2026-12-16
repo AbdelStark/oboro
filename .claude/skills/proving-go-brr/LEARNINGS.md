@@ -1890,3 +1890,22 @@ receiver runs. Use a fresh replay only after matching all
 five full digest pins. The cheap pairing check distinguishes
 a supplied projection input from an input independently
 derived through the entire computation.
+
+## Combine the table restriction and raw collision costs in one game
+
+[Expose](../../../formal/Expose.lean) checks a one-for-one
+quantum simulation for a fixed subset of oracle addresses.
+A controlled exchange with an independent uniform register
+allows coherent calls to the remaining random oracle.
+For a fixed table, replace the exposed entries of the log by
+copies of an ordinary retained setup record. The simulation
+preserves the law of the measured output, including any
+private registers. The expectation over the two tables
+recovers the original marginal by a permutation.
+
+`joint512` applies the recorded-query results before and
+after this change. Its exceptional-table and concrete replay
+hypotheses remain to be instantiated. It also assumes a
+bounded quantum algorithm with an authentic classical log.
+Its export passed the Lean and Nanoda kernels with 22,830
+declarations. There is no change in security status.
