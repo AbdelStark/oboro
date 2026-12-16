@@ -1429,3 +1429,19 @@ The sampling-only experiment also admits a miss probability
 above 23% at every full block even when the 1,500-draw
 probability is below 2^-394. Keep FO-QROM-1 open. Neither
 calculation is a forgery or a proof of insecurity.
+
+### 2026-12-16 · Keep the signed matrix through the last consumer
+
+[Job 2776](../../../docs/measurements/llama31-8b-h100-indexed-2776.json)
+measured 138.57 against 210.90 s for five indexed replies.
+Sampled CPU time fell from 503.68 to 275.50 CPU-s per reply.
+The highest three-second memory sample rose from 48,354 to
+63,529 MiB. Do not extrapolate directly to 12 concurrent lanes.
+A maximum-size tile reserves 8,045,199,552 bytes and different
+processes do not share an arena.
+
+Slot ranges starting at 7, 77 and 189 each retried one tile.
+Each encoded 1,599 of 1,600 frames on the device. Require the
+wipe before retry and wait until the entire tile fits before
+publishing any of it. The retry changes traffic but preserves
+the all-frame pin.

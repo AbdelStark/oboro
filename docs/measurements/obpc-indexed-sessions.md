@@ -9,7 +9,8 @@ With four lanes, indexed proving took 71.54 GPU-s per reply,
 [batching uploads](#sending-several-positions-in-one-transfer)
 and [reusing device buffers](#reusing-device-buffers-across-indexed-frames)
 brought the indexed median to **42.29 GPU-s per reply** in
-the latest trial. The [complete format](llama31-8b-h100-public-session.md)
+[job 2492](#repeat-job-2492). [Keeping products on the device](#keeping-signed-products-on-the-h100)
+reduced that to **27.714** in one run. The [complete format](llama31-8b-h100-public-session.md)
 remains faster at 21.20 in the first comparison. Both formats
 publish public values.
 
@@ -489,4 +490,97 @@ d="SRC=$src2 COMMIT=$rev2 --indexed --lanes 9 --expected-claims-sha512 $claims"
 export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
 cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
 taskset -c "$cpus" bash scripts/brr/job.sh
+```
+
+## Keeping signed products on the H100
+
+In the first arm of [job 2776](llama31-8b-h100-indexed-2776.json),
+`b716908` issued the five replies
+in **138.57 s**. That is **27.714 GPU-s per reply**. The unchanged
+[complete issuer](llama31-8b-h100-obpc-2769.json) took 21.224
+in a separate run and wrote almost twice as many bytes.
+
+The [device issuer](../../crates/oboro-cuda-sys/src/resident_quad/indexed.rs)
+retains the signed diagonals and a column of row ranks in the
+alternate quadratic buffer. The CPU binds all frames, reads them
+again and computes the grouped sum from the decoded bytes. Only
+after binding can the device fold the raw products with the row
+challenges. The issuer compares their middle coefficient with
+the grouped sum before evaluation. The independent receiver and
+wire format are unchanged.
+
+The device path handled 333 whole tiles, or 53,280 frames. The
+other three tiles each exceeded the eight-rank dictionary once.
+The issuer wipes a rejected tile and retries all 160 of its frames
+before publishing any of them. Of those 480 frames, 477 still fit
+the independent device encoder. All 53,760 match the pin from
+[job 2252](llama31-8b-h100-indexed-2252.json).
+
+Both indexed builds ran once, in this order on the same H100.
+The new issuer saved **72.33 s** (34.30%) over the five replies.
+Verification took 0.22 s longer. This pair does not estimate
+run-to-run variance. CPU use comes from cgroup samples during
+proving. The memory column is the highest three-second device
+sample during proving and can miss brief peaks.
+
+| Commit | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| b716908 | 173.44 | 23.09 | 138.57 | 27.714 | 307.30 | 275.50 | 63,529 |
+| 6499482 | 176.25 | 22.22 | 210.90 | 42.180 | 307.08 | 503.68 | 48,354 |
+
+The receiver reproduced all 5,115 positions, 163,680 block
+results and 2,560 output decisions in each run. All 672 opening
+hashes were distinct. Each run rejected 14 alterations including
+a changed model and a change to the final opening. Neither run
+establishes concrete post-quantum security.
+
+To repeat, use the [job 2492 setup](#repeat-job-2492) with the
+same claims digest and only arms C then D. Set `rev1` to
+`b71690864d489e8523874ca9932f23c9fe4b1867`
+and `rev2` to `6499482eb51ca9b721451a50a67c9dc6716822d3`.
+Use the recorded one-GPU allocation with 16 CPUs, 15 for
+the workload, and Ceph for the durable parts. Both revisions
+use the earlier `gates_pass` field for public checks. The record
+uses `public_session_checks_pass` for that same condition.
+
+### Recalculate the public interactive estimate
+
+Use the enrolled tile counts in the record. The integer check
+below charges the sampling term at all four levels with
+replacement, the declared proximity bound for every row variable,
+three interlevel reductions and the indexed product. It checks
+the arithmetic under the registration and binding assumptions.
+The [concrete QROM obligations](../spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
+remain open.
+
+```sh
+python3 - <<'PY'
+from fractions import Fraction
+from pathlib import Path
+import json
+
+doc = json.loads(Path("docs/measurements/llama31-8b-h100-indexed-2776.json").read_bytes())
+budget = doc["interactive_ledger"]
+tiles = budget["tiles_by_shape"]
+assert sum(t["count"] for t in tiles) == 336
+position_bits = (doc["workload"]["verified_positions"] - 1).bit_length()
+algebraic = 0
+for t in tiles:
+    bits = (t["rows"] - 1).bit_length()
+    algebraic += t["count"] * (bits + 2 + 28 + 2 * (bits + position_bits))
+degree = dict(algebraic=algebraic, interlevel=336 * 3 * (1 + 2 * 4), proximity=0)
+error = Fraction(0)
+for level in budget["levels"]:
+    width = 1 << level["log_cols"]
+    length = width << level["blowup_bits"]
+    radius, count = level["strict_radius"], level["tiles"]
+    assert 3 * radius < length - width <= 3 * (radius + 1)
+    degree["proximity"] += 2 * level["log_rows"] * (radius + 1) * count
+    passing = max(length - radius - 1, width + radius)
+    error += count * Fraction(passing, length) ** level["queries"]
+assert degree == budget["degree_numerators"]
+error += Fraction(sum(degree.values()), ((1 << 31) - 1) ** 16)
+assert Fraction(1, 2**387) < error <= Fraction(1, 2**386)
+assert doc["gate_status"] == "unverified" and not doc["milestone_counted"]
+PY
 ```

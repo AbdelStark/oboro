@@ -56,7 +56,7 @@ The [complete](llama31-8b-h100-public-session.md#syncing-archive-parts-while-iss
 
 Of the complete receipt's 99.63 GB, **97.34 GB** are integer claims. The archive of shared openings is about 2.20 GB. An optimization that made the openings free would still leave nearly all the traffic.
 
-The indexed format reduces those claims to **51.14 GB** by proving only enough of each sum to fix the rounded output. In a separate [same-revision comparison](llama31-8b-h100-indexed-2252.json) at `dcbe77c`, it reduced total bytes by **46.37%**. That first implementation cost 71.54 GPU-s/reply against 21.20 for complete claims. [Later work](obpc-indexed-sessions.md) brought the indexed cost down to 42.29.
+The indexed format reduces those claims to **51.14 GB** by proving only enough of each sum to fix the rounded output. In a separate [same-revision comparison](llama31-8b-h100-indexed-2252.json) at `dcbe77c`, it reduced total bytes by **46.37%**. That first implementation cost 71.54 GPU-s/reply against 21.20 for complete claims. [Later work](obpc-indexed-sessions.md) brought the indexed median down to 42.29. In a newer [paired test](obpc-indexed-sessions.md#keeping-signed-products-on-the-h100), keeping the signed products on the H100 lowered that to 27.714 for a single run.
 
 The windowed format publishes BF16 outputs and proves the rounding constraints separately. Its [extra witness and weight checks](../rfcs/RFC-0017-windowed-bf16-rounding.md) explain why the smallest receipt has the longest proving time.
 

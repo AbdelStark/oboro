@@ -10,7 +10,8 @@
 | OBPC v3, eight sync workers | **21.012** in both runs, 99.63 GB for five replies | 7.01 time, 1.59 size | [2115, arms 1 and 2](../../../docs/measurements/llama31-8b-h100-obpc-2115.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
-| Target | **1.47** | 100 | |
+| Indexed, resident products | **27.714**, 53.44 GB for five replies | 5.31 time, PQ unverified | [2776, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2776.json) |
+| Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
@@ -5214,3 +5215,46 @@ Merely caching plans leaves both. Test whether the producer
 can retain the checked grouped values through the device fold.
 These are five in-process CPU repetitions per case, no openings
 and no CO-9 time. The 2776 comparison remains in progress.
+
+### 2026-12-16 · Keep the products resident, job 2776
+
+Both revisions used one H100 SXM on h100-sxm-1 with the same
+15-CPU affinity, nine lanes and fresh registrations. The resident
+issuer ran first. Exclude only the model setup and verification
+from CO-9. Durability includes the trailers and final syncs of
+all 161 parts. In the [paired record](../../../docs/measurements/llama31-8b-h100-indexed-2776.json),
+setup and CPU verification are per session. The remaining
+columns give GPU-seconds per reply.
+
+| Revision | Setup s | Generation | Issue | Durability | Other | GPU-s/reply | CPU verify s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| b716908, resident | 173.44 | 4.618 | 22.980 | 0.086 | 0.030 | **27.714** | 307.30 |
+| 6499482, control | 176.25 | 4.444 | 37.624 | 0.084 | 0.028 | 42.180 | 307.08 |
+
+The time prediction was conservative. The resident issuer cut
+work in four places at once. Keeping the same products on the
+device reduced CPU packing and the cost of the quadratic proof
+as well as the expected transfer work. Worker clocks overlap
+and include device and I/O waits.
+
+| Sum of seconds over 33 workers | Contraction | Encoding | Binding and row fold | Quadratic proof | All work after wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6499482 | 247.57 | 278.09 | 546.58 | 104.41 | 1,580.83 |
+| b716908 | 76.27 | 164.43 | 257.60 | 27.33 | 945.33 |
+
+Both runs passed all 14 mutations, device parity and independent
+replay, with 223 and 222 negative controls respectively. Every
+one of the 53,760 frames matched the pin. All 672 opening
+hashes across the two runs are distinct. Their native receivers
+took 298.87 and 298.65 s. The public interactive estimate is
+386.16 bits. Keep both observations unverified for the PQ ladder.
+
+One pair measured a 34.30% reduction in CO-9 with 0.07%
+longer verification, within the predicted 5%. The complete
+issuer is still faster. Even eliminating the entire indexed
+binding and row fold phase in a nine-lane queue replay leaves
+21.965 GPU-s/reply. Eliminate redundant decoding first, then
+reassess overlapping generation and issuance. Generation alone
+is 23.09 s against the 7.3625 s target for the entire session.
+The queue replay uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
