@@ -263,11 +263,11 @@ theorem distance [DecidableEq K] (d : Nat) (xs : List K) (uniq : xs.Nodup)
   omega
 
 -- Linearity is over the challenge field, including for stacks of rows.
-private def linear (a b : K) : (d : Nat) → Row K d → Row K d → Row K d
+def linear (a b : K) : (d : Nat) → Row K d → Row K d → Row K d
   | 0, u, v => a * (show K from u) + b * (show K from v)
   | d+1, (u,v), (w,z) => (linear a b d u w, linear a b d v z)
 
-private theorem rest_linear (a b : K) (d : Nat) (u v : Row K d) (x : K) :
+theorem rest_linear (a b : K) (d : Nat) (u v : Row K d) (x : K) :
     rest d (linear a b d u v) x = a * rest d u x + b * rest d v x := by
   induction d generalizing x with
   | zero => rfl
@@ -295,7 +295,7 @@ private theorem combination {d : Nat} {x y : K → J → K}
   simp only [h t, k t, eval, rest_linear]
   grind
 
-private theorem separate {r s : K} {x y a b : J → K} (ne : r ≠ s)
+theorem separate {r s : K} {x y a b : J → K} (ne : r ≠ s)
     (hr : fold r x y = fold r a b) (hs : fold s x y = fold s a b) :
     x = a ∧ y = b := by
   have point (j : J) : x j = a j ∧ y j = b j := by

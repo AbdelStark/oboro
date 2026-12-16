@@ -326,10 +326,21 @@ budget for each support.
    If it was far, any marked value first requires a near fold,
    giving at most $e+1$ choices by the punctured bound.
    This case needs no candidate for a far matrix.
-   `row_cover` takes separation, linearity of the code, the
-   far-to-near count and the layout of the folded product as
-   hypotheses. Applying the separate Circle and sampling
-   statements to the execution trace remains a paper step.
+   [CircleSteps.lean](CircleSteps.lean) supplies the four
+   hypotheses of `row_cover` for the dyadic Circle basis.
+   It assumes an injective list of regular parameters, the
+   required twiddle pairs and $3e<N-C$. A missing column
+   carries a proof-only marker of one on both halves. Valid
+   codewords have zero markers. The marker of a missing
+   column stays one at every slope, so the joint distance
+   counts that column once. Applying the full-domain distance
+   lemma gives the sufficient bound $e+1$ without ordering
+   the erasures or enumerating their possible fillings.
+   `unpack_injective` checks the low-bit-first coefficient
+   order, and `descent` gives the bound $\max(2,e+1)$ for
+   each step, including the sum over all remaining row and
+   coefficient coordinates. Matching the concrete points,
+   code and authentication traces remains a separate step.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -537,6 +548,7 @@ mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/RecordedOracle.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean "$d/proof/"
+cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
 cd frontier
@@ -552,6 +564,9 @@ export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
 lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
 lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
+lean -DwarningAsError=true -o Policy3.olean Policy3.lean
+lean -DwarningAsError=true -o CircleDistance.olean CircleDistance.lean
+lean -DwarningAsError=true -o CircleSteps.olean CircleSteps.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean

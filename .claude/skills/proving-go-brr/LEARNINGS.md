@@ -1691,3 +1691,17 @@ now takes a bound per parsed checkpoint. The two checkers
 accepted its 22,468 declarations. The game, Oboro parser,
 local bounds on actual states and success implication still
 need proofs. No gate changed.
+
+### 2026-12-16 · A bound for the whole partial Circle coordinate
+
+[CircleSteps.lean](../../../formal/CircleSteps.lean) instantiates
+the row-cover theorem with the recursive dyadic coefficient
+basis. A proof-only marker is one on each missing column,
+zero on every codeword. Both halves agree on that marker at
+every slope. This keeps the full domain and gives at most
+$\max(2,e+1)$ exceptional coordinates, including when a
+partial table omits more than $e$ columns. The arithmetic
+covers the complete low-bit-first coefficient vector.
+Two checkers accepted the seven theorem exports with 10,759
+declarations. The assumed domain conditions and implementation
+correspondence remain separate. No runtime or wire change.
