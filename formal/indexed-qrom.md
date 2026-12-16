@@ -221,6 +221,12 @@ already has a collision.
 ### Algebraic reduction
 
 Follow [RFC 0023](../docs/rfcs/RFC-0023-indexed-public-diagonals.md).
+[IndexedClaims.lean](IndexedClaims.lean) checks the following local
+implications over a field. In the layout theorem, an absent
+position or group selector denotes the **constant one**.
+Use all padded rows and put zero discrepancy in unused cells.
+`faithful` uses characteristic $2^{31}-1$ and the checked sum
+of magnitudes.
 
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
@@ -228,18 +234,31 @@ Follow [RFC 0023](../docs/rfcs/RFC-0023-indexed-public-diagonals.md).
    makes a wrong sum nonzero in the field. The global position
    and start variables (including their constant entries) and
    the row equality basis separate every group. The discrepancy
-   is a nonzero polynomial. Mark a coordinate making it zero
-   as a polynomial in all remaining challenges. Before the
-   first such event there is at most one exceptional value,
-   by a nonzero coefficient affine in the current variable.
+   is nonzero on some Boolean assignment by tensoring the
+   dual bases. For row bits use evaluation at 0 and 1. For
+   the pair $(1,x)$ use evaluation at 0 and the difference
+   between evaluations at 1 and 0. Mark a prefix at which
+   every completion yields zero. Before the first such
+   event, one fixed completion gives a nonzero affine
+   function of the next variable, with at most one root.
+   `first_loss` proves existence and uniqueness of this
+   killing value at the first such prefix for any full order.
 2. With the middle check satisfied, the claimed and true
    polynomials differ outside the previous event. Mark equality
-   at `indexed-point`. There are at most 28 roots.
+   at `indexed-point`. There are at most 28 roots. In `point`
+   split the mask into one term per group. For group $s$
+   use coefficient $128^{j-s}$ at $14-j$ on its range and
+   zero elsewhere. The group weight sits outside the product.
+   The degree-14 identity follows by summing the antidiagonal.
 3. At each [product round](../crates/oboro/src/public_bf16_projection/slices/opening/indexed.rs)
    mark a new running sum equal to the true partial sum. The
    submitted quadratic has the previous sum at 0 plus 1.
    If the previous sum was false it differs from the true
-   quadratic, so at most two values work.
+   quadratic, so at most two values work. The lemma
+   `coordinate` assumes the degree and sum identities.
+   `terminal` takes the factor as given. Correspondence with
+   the actual coefficient arrays, interpolation, terminal
+   factor and matrix layout remains a separate requirement.
 
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
@@ -461,6 +480,7 @@ set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/IndexedClaims.lean "$d/proof/"
 cd "$d"
 git init -q frontier
 cd frontier
@@ -474,6 +494,7 @@ lake build CslibFrontier.Crypto.Quantum.QROM.CompressedOracle \
 cd ../proof
 export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
+lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean

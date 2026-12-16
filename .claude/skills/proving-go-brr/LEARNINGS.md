@@ -1654,3 +1654,16 @@ export with 22,406 declarations and only the three standard
 axioms. The proof still assumes that this cover exists for
 all supporting subgraphs together and that every false
 acceptance supplies a certificate. No gate changed.
+
+### 2026-12-16 · Indexed mixing and polynomial escapes
+
+[IndexedClaims.lean](../../../formal/IndexedClaims.lean) checks
+the tensor basis with both fixed-one selectors, the first
+prefix killing all completions, the bound on integer aliases,
+the degree-14 matching coefficient and the 28- and two-root
+bounds. A separate export of `distinct`, `cell_weight`,
+`faithful`, `first_loss`, `point`, `coordinate` and `terminal`
+with dependencies passed Lean and Nanoda (9,834 declarations).
+The [assumptions](../../../formal/indexed-qrom.md#algebraic-reduction)
+still include the field, physical layout and transcript
+correspondence. No security gate changes.
