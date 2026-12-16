@@ -1667,3 +1667,13 @@ with dependencies passed Lean and Nanoda (9,834 declarations).
 The [assumptions](../../../formal/indexed-qrom.md#algebraic-reduction)
 still include the field, physical layout and transcript
 correspondence. No security gate changes.
+
+### 2026-12-16 · Indexed terminal and recursive local covers
+
+[IndexedSteps.lean](../../../formal/IndexedSteps.lean) checks
+both interpolation formulas, the padded diagonal and terminal
+dot identities, and local bounds across partial authenticated
+tables for seeds, mixing and quadratic row folds. A separate
+export of 11 statements with 10,103 declarations passed Lean
+and Nanoda. The trace-to-table mapping, field and code
+instantiation and global certificate extraction remain open.

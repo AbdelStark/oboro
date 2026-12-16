@@ -254,11 +254,22 @@ of magnitudes.
    mark a new running sum equal to the true partial sum. The
    submitted quadratic has the previous sum at 0 plus 1.
    If the previous sum was false it differs from the true
-   quadratic, so at most two values work. The lemma
-   `coordinate` assumes the degree and sum identities.
-   `terminal` takes the factor as given. Correspondence with
-   the actual coefficient arrays, interpolation, terminal
-   factor and matrix layout remains a separate requirement.
+   quadratic, so at most two values work.
+   [IndexedSteps.lean](IndexedSteps.lean) checks this for a
+   sum of products of affine folds in characteristic other
+   than two. `power_basis` equates the indexed and recursive
+   interpolation formulas.
+
+For the terminal factor, `mask_dot` justifies regrouping by
+rank with the original assignment. For the other factor,
+`convolution` collects the 8 by 8 padded digit grid on 15
+diagonals. `terminal_dot` shows that the inner product on
+rows (weight digit, high row) and columns (low row, input)
+equals the terminal multilinear evaluation. Its position
+coefficients are the terminal equality weights alone.
+The lemmas use logical arrays. Correct decoding, equality
+weights, permutations, padding and physical offsets in the
+executable still need separate justification.
 
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
@@ -273,6 +284,13 @@ prefix either it is far or the coefficients of its unique
 near codeword have a wrong inner product for the running claim.
 This holds initially by the previous paragraph.
 
+The local cover lemmas in [IndexedSteps.lean](IndexedSteps.lean)
+use a table with one optional value per column. `persist` and
+`unique` let us use a single candidate from the largest available
+table even if individual supports contain different subcollections
+of its columns. These are bounds across supports, not a separate
+budget for each support.
+
 1. At the seed event, if the successor matrix is near, flatten
    its decoded rows to a candidate vector $u$. At the last
    level use the committed terminal vector instead. Mark if
@@ -283,6 +301,9 @@ This holds initially by the previous paragraph.
    would be near with a correct inner product. The tables and
    candidate are fixed here. The seed fraction is at most
    $2^{-394}$. Repeated indices do not affect the event.
+   `seed_cover` uses that sampling bound as a hypothesis.
+   Its successor predicate is either near decoding followed
+   by flattening or equality to the committed vector.
 2. At a nonterminal level require that all drawn columns are
    available before continuing. For a near successor, the
    difference between the combined claim and the corresponding
@@ -292,6 +313,9 @@ This holds initially by the previous paragraph.
    otherwise the seed was marked. Mark a near witness with
    this residual identically zero in the remaining weights.
    At most one field value can do this at each step.
+   `batch` checks the transpose against the sampled generator
+   rows. `batch_loss` and `mixing_cover` give the first-loss
+   and support bounds for a fixed prefix.
 3. With the combined weights fixed, after each successor row
    coordinate mark a near folded matrix whose decoded rows
    give the current sum against the correspondingly folded
@@ -302,6 +326,10 @@ This holds initially by the previous paragraph.
    If it was far, any marked value first requires a near fold,
    giving at most $e+1$ choices by the punctured bound.
    This case needs no candidate for a far matrix.
+   `row_cover` takes separation, linearity of the code, the
+   far-to-near count and the layout of the folded product as
+   hypotheses. Applying the separate Circle and sampling
+   statements to the execution trace remains a paper step.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -480,7 +508,7 @@ set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean formal/RecordedOracle.lean "$d/proof/"
-cp formal/IndexedClaims.lean "$d/proof/"
+cp formal/IndexedClaims.lean formal/IndexedSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
 cd frontier
@@ -495,6 +523,7 @@ cd ../proof
 export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
 lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
+lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
