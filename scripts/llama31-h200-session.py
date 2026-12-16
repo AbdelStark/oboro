@@ -222,14 +222,16 @@ class Lanes:
             free = lanes
             costs = [1] * len(self.ranges)
             if self.indexed and lanes > 9:
-                # The head and gate/up need twice the row stride of the other
-                # slots. Fit nine wide tables and at most twelve H100 contexts.
+                # The head and gate/up need twice the row stride. Preserve the
+                # original queue up to 12 workers. Quarter scratch buys five
+                # more units at higher concurrency, reserving room for retries.
                 wide = [(224, 225), *((i + 4, i + 6) for i in range(0, 224, 7))]
                 narrow = [(0, 4), *((i + 6, min(i + 11, 224)) for i in range(0, 224, 7))]
                 self.ranges = [pair for both in zip(wide, narrow, strict=True) for pair in both]
                 self.running = [None] * len(self.ranges)
                 costs = [2, 1] * len(wide)
-                free, lanes = 18, min(lanes, 12)
+                free = 23 if lanes > 12 else 18
+                lanes = min(lanes, 16)
 
             pending = list(enumerate(costs))
             waiting = {}
