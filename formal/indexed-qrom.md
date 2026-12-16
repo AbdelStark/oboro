@@ -173,6 +173,30 @@ probability $2^{-415}$ over the table choice. It does not
 assume a success bound for an oracle conditioned to be
 collision free.
 
+[Expansion.lean](Expansion.lean) derives that exceptional
+probability on the same address space. Exchange a single
+table entry with a uniform answer. This is a permutation
+of the product space. Iterate over all rows. Resampling a
+row preserves both the later admissible set and the other
+rows at the same step, by injectivity and disjointness
+within this expansion. `law` identifies the average of each
+list statistic with the [independent table count](IndexSampling.lean)
+divided by the number of tables. The admissible set starts at
+the last block and is pulled back one step at a time. By
+`membership`, a surviving seed follows the forward path and
+passes every mask, in both directions.
+
+Allow up to $2^{88}$ schedules and prefixes before counting
+the at most 188 steps, every endpoint and up to $2^{524288}$
+mismatch patterns per schedule. For a miss pattern, require
+the deterministic cutoff to fit $2^{118}$. For a fixed
+destination, use $1024\cdot189^2$ as the first excluded
+count. Each union costs at most $2^{-416}$. Different schedules
+may share arbitrary addresses. `Expansion.joint` applies
+`joint512` with that uniform event. Relating the masks,
+address schedule and verifier traces to those hypotheses
+remains necessary.
+
 ## What a partial database certifies
 
 Use all ordinary answers as raw digests. Give each ordinary query
@@ -703,6 +727,7 @@ mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
 cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
+cp formal/IndexSampling.lean formal/Expansion.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -735,6 +760,8 @@ lean -DwarningAsError=true -o CheckpointCovers.olean CheckpointCovers.lean
 lean -DwarningAsError=true -o CheckpointReplay.olean CheckpointReplay.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 lean -DwarningAsError=true -o Expose.olean Expose.lean
+lean -DwarningAsError=true -o IndexSampling.olean IndexSampling.lean
+lean -DwarningAsError=true -o Expansion.olean Expansion.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -773,6 +800,9 @@ leanchecker-paranoid --from-export product.ndjson
 leanexport Expose -- Expose.prepare_norm Expose.run Expose.law Expose.marginal \
   Expose.trim_auth Expose.joint512 >expose.ndjson
 leanchecker-paranoid --from-export expose.ndjson
+leanexport Expansion -- Expansion.law Expansion.membership Expansion.point \
+  Expansion.miss Expansion.exceptional Expansion.joint >tables.ndjson
+leanchecker-paranoid --from-export tables.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -787,7 +817,8 @@ these statements and the checkpoint constructors with their
 dependencies, 24,443 declarations.
 Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
 The same two kernels checked the simulation and joint bound
-with their dependencies, 22,830 declarations. The
-[table estimates](index-sampling.md) are checked separately.
+with their dependencies, 22,830 declarations. The export
+integrating the [table estimates](index-sampling.md) passed
+both checks with 23,162 declarations.
 The full game reduction and implementation correspondence
 remain open.

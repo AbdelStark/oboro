@@ -1909,3 +1909,17 @@ hypotheses remain to be instantiated. It also assumes a
 bounded quantum algorithm with an authentic classical log.
 Its export passed the Lean and Nanoda kernels with 22,830
 declarations. There is no change in security status.
+
+## Average over a single uniform table by resampling one entry
+
+[Expansion](../../../formal/Expansion.lean) connects the
+independent-table counts to the same oracle space used by
+the quantum simulation. Disjointness is needed inside one
+expansion. Reusing an address between schedules needs no
+independence claim. Union over the schedules instead.
+
+The theorem derives the exceptional probability from the
+cutoffs, cardinality bounds and injective address maps. Its
+export passed the Lean and Nanoda kernels with 23,162
+declarations. Mapping all concrete verifier traces to
+successful replays remains open. No security gate changes.
