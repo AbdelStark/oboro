@@ -2037,3 +2037,19 @@ zero weights in both Rust builds. It caught changing the number
 of doublings, exponent mask, odd shift, binding order, initial
 beta or row equality order. The earlier real-session comparison
 is in the [five-tile replay](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json).
+
+### Row replay reaches the next seed using the actual weight update
+
+[RowBindings](../../../formal/RowBindings.lean) checks that the
+even and odd split of an authenticated column is invertible.
+The same address permutation splits the coefficient and weight
+arrays. Reading every row challenge gives the scalar symbol at
+the equality weights, with the low bit first. The proof carries
+an incorrect combined claim through the sequence and restarts
+the invariant at the next level with the reduced transpose.
+On the final level it consumes the inner product and each
+sampled equality. It needs recorded probes, supplied columns
+and a collision-free functional database. It cannot certify
+an arbitrary verifier execution by itself. Independent export
+checks covered 18,111 declarations, fresh replay passed and
+all 27 modules rebuilt in a clean directory.

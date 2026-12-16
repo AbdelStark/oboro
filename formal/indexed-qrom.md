@@ -548,6 +548,29 @@ establish the resulting sparse-to-dense algebra for every
 prefix width used here. Code correspondence still includes
 the SIMD kernels, sparse index merging and parallel writes.
 
+[RowBindings.lean](RowBindings.lean) connects the recursive
+equations across an entire successor, with an arbitrary
+number of binding rounds. The flattened candidate indexes
+row $a$, column $b$ by $a2^w+b$. Splitting each authenticated
+column into even and odd rows is invertible, so the two
+halves at a known index give precisely the single column at
+that index. The split dot product uses the same permutation
+for the coefficients and the weights. `ready` provides the
+incoming invariant for the next row checkpoint. `descend`
+uses each recorded quadratic, checks the sum of its first
+two values, and propagates the invariant to a scalar reader.
+A column known in the initial reader has the symbol given by
+the equality weights in the final reader.
+
+Starting from a wrong predecessor, `combined` applies
+the seed and interlevel checks to a near successor and
+`successor` restarts the invariant with the new weights
+calculated by the prefix transpose. `terminal` derives a
+contradiction for an accepted last seed. These are replay
+rules. They require a recorded checkpoint for each draw,
+the sampled columns, actual scalar terminal checks and a
+functional database without aliases.
+
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
 terminal level the verifier requires the inner product and
@@ -845,6 +868,7 @@ cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$
 cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/CircleGenerator.lean formal/CircleTranspose.lean "$d/proof/"
+cp formal/RowBindings.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -885,6 +909,7 @@ lean -DwarningAsError=true -o Q44Paths.olean Q44Paths.lean
 lean -DwarningAsError=true -o ColumnCells.olean ColumnCells.lean
 lean -DwarningAsError=true -o CircleGenerator.olean CircleGenerator.lean
 lean -DwarningAsError=true -o CircleTranspose.olean CircleTranspose.lean
+lean -DwarningAsError=true -o RowBindings.olean RowBindings.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -972,6 +997,13 @@ leanexport CircleTranspose -- \
   CircleTranspose.statement CircleTranspose.rev_lt CircleTranspose.rev_high CircleTranspose.bit_reversal \
   CircleTranspose.output_order >transpose.ndjson
 leanchecker-paranoid --from-export transpose.ndjson
+leanexport RowBindings -- \
+  RowBindings.address_cell RowBindings.at_cell RowBindings.rows RowBindings.join_at \
+  RowBindings.unsplit RowBindings.match_columns RowBindings.split_dot RowBindings.next_dot \
+  RowBindings.lift RowBindings.ready RowBindings.step RowBindings.equality \
+  RowBindings.last RowBindings.descend RowBindings.admitted RowBindings.restart \
+  RowBindings.combined RowBindings.successor RowBindings.terminal >rows.ndjson
+leanchecker-paranoid --from-export rows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -998,5 +1030,6 @@ and retry parser export passed with 8,484 declarations.
 The Q44 path export passed with 2,415 declarations and the
 successor column export with 8,263. Generator and transpose
 checks passed with 17,422 and 17,191 declarations respectively.
+The row binding and interlevel replay export passed with 18,111.
 The full game reduction and implementation correspondence
 remain open.
