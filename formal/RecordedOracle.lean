@@ -1,4 +1,4 @@
-import Reachable
+import CheckpointCovers
 import CslibFrontier.Crypto.Quantum.QROM.CompressedOracle
 import CslibFrontier.Foundations.Data.Finset.SumSubadd
 import Mathlib.Tactic.NormNum
@@ -226,40 +226,39 @@ theorem conditional512 (layout : Layout X Digest)
   norm_num [choices, Calls, Digest, BitString.card]
 
 set_option maxRecDepth 4096 in
-open Classical in
-/-- One budget per deterministic, resolved tile checkpoint suffices.
-The game representation and correspondence with the verifier are
-still hypotheses. The test only sees its connected records. -/
-theorem reachable512 {P : Type} (layout : Layout X Digest)
-    (program : Checkpoints X Digest P)
+open Classical CheckpointCovers in
+/-- Reduce the quantum bound to replay of incomplete and accepting
+prefixes. Local answer counts are supplied by the parsed probes. -/
+theorem reachable512 (layout : Layout X Digest) (parse : Parser layout)
     (A : QuantumOracleAlg X Digest W) (init : ‖A.init‖ ≤ 1)
     (log : Fin Calls → (X × Digest × W) → Record X Digest)
     (auth : Authentic A Calls log) (success : X × Digest × W → Prop)
     (cert : ∀ a, success a →
       let d := List.ofFn fun j => log j a
-      layout.Collides d ∨ ∃ j, check layout program (slice layout d (log j a).1)
-        (log j a).1 (log j a).2)
+      layout.Collides d ∨ Replay parse d False)
     (pointers : ∀ a, (layout.inputs a).length ≤ 2 ^ 16)
     (fibers : ∀ x v, (layout.fiber x v).length ≤ 1024 * 189 ^ 2)
-    (bound : ∀ (D : OracleDB X Digest) (x : X), D x = none →
-      ¬ layout.Bad (HashDependencies.mark layout program) (entries D) →
-      ∀ i p, Runs layout (slice layout (entries D) x) (program.parse i x) p →
-        LocalCover (program.test p (slice layout (entries D) x))) :
+    (prefixes : ∀ (D : OracleDB X Digest) (x : X), D x = none →
+      ¬ layout.Bad (HashDependencies.mark layout (program parse)) (entries D) →
+      ∀ i p, Runs layout (slice layout (entries D) x) (parse i x) p →
+        Replay parse (entries D) (p.pre (entries D))) :
     (𝔼 H : X → Digest, measureProb (A.runAt addStep H Calls) (univ.filter success))
       + 1 / 2 ^ 204 + 1 / 2 ^ 415 < 1 / 2 ^ 179 := by
-  refine conditional512 layout (HashDependencies.mark layout program) A init log auth success
+  refine conditional512 layout (HashDependencies.mark layout (program parse)) A init log auth success
     ?_ pointers fibers ?_
   · intro a ha
-    rcases cert a ha with h | ⟨j, h⟩
+    rcases cert a ha with h | trace
     · exact .inl h
-    · exact .inr ⟨log j a, List.mem_ofFn.mpr ⟨j, rfl⟩, (one_slice layout program _ _ _).mpr h⟩
+    · obtain ⟨b, hb, hit⟩ := finish trace
+      exact .inr ⟨b, hb, (one_slice layout (program parse) _ _ _).mpr hit⟩
   · intro d x hx good
     have fn : Functional (entries d) := by
       intro a ha b hb eq
       have h := mem_entries.mp ha
       rw [eq, mem_entries.mp hb] at h
       exact (Option.some.inj h).symm
-    exact reachable_cover layout program _ x fn good (bound d x hx good)
+    exact reachable_cover layout (program parse) _ x fn good
+      (fun _ _ => bounded fn good (prefixes d x hx good))
 
 private def raw (X : Type) : Layout X Digest where
   chain _ y := y

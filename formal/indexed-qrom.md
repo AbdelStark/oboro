@@ -434,10 +434,32 @@ forward implication uses persistence. For the converse use
 the full slice itself as the linked support. Consequently it
 suffices to cover one parsed state per tile. Unresolved parsers
 contribute no targets. The proof sums all 336 lists without
-assuming they are disjoint. A proof for Oboro must still give
-the actual parser, establish these local bounds on the slice
-and link every accepting false log to a positive test.
-It counts answer aliases and missing links separately.
+assuming they are disjoint.
+
+[CheckpointCovers.lean](CheckpointCovers.lean) connects the
+algebraic bounds to these parses. A `Probe` pairs a positive
+test with an incoming invariant. Only the count proof may
+rely on the invariant. For a fixed column reader, `snapshot`
+keeps every successful lookup in the database. Functionality
+and absence of aliases imply every supported partial table
+embeds into that snapshot. Each recursive fold maps the
+reader's result, so the same property holds after the fold.
+A known value or the flattened unique near witness gives a
+single candidate. The seed probe takes the uniform sampling
+bound as a hypothesis. The field probes cover mixing, the
+polynomial point, product rounds and recursive row rounds.
+
+`Replay` starts with a true invariant. Each step supplies a
+resolved earlier checkpoint on an actual record, shows that
+its evidence is visible from its own address and derives the
+next invariant if the test fails. A replay ending in a
+contradiction gives a recorded mark. For a partial parse in
+a good database, replay yields the incoming invariant and
+the local cover. This permits reasoning on the full database
+for the invariant. The positive test on a slice is covered
+by the same list. The concrete decoder, replay construction
+for every reachable prefix and reduction of accepted false
+logs to complete replays remain to be verified.
 
 Fix an unmarked database $D$. Use $q$ below as an upper
 bound on its size, without a size restriction in the final-answer
@@ -564,7 +586,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
-cp formal/IndexedClaims.lean formal/IndexedSteps.lean "$d/proof/"
+cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -588,8 +610,11 @@ lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean
 lean -DwarningAsError=true -o ReachableColumns.olean ReachableColumns.lean
+lean -DwarningAsError=true -o CheckpointCovers.olean CheckpointCovers.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
-leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 >events.ndjson
+leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
+  CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
+  CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
 leanchecker-paranoid --from-export events.ndjson
 : >terms.txt
 cat >nanoda.json <<'JSON'
@@ -615,10 +640,12 @@ The two statements use a fixed query count of $2^{101}$.
 The raw collision theorem is separate from the conditional
 bound for a fixed choice of index tables. The latter reserves
 $2^{-204}$ for raw collisions and $2^{-415}$ for exceptional
-tables. It assumes the endpoint bound and one field and seed
-cover for each completed parse of a tile's reachable slice.
+tables. It assumes the endpoint bound, an incoming replay for
+each completed parse of a tile's reachable slice in a good
+database and a collision or complete replay for each success.
 The Lean kernel and Nanoda 0.4.31 both accepted the export of
-these statements with their dependencies, 22,468 declarations.
+these statements and the checkpoint constructors with their
+dependencies, 24,443 declarations.
 Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
 The [table estimates](index-sampling.md) are checked separately.
 The full game reduction and implementation correspondence

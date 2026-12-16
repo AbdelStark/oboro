@@ -1718,3 +1718,23 @@ accepted the export with 1,163 declarations and fresh kernel
 replay passed. Mapping the deduplicated branch representation
 and canonical cells to these paths still needs proof. This
 changes no measured code or security status.
+
+## Local challenge counts now reduce to replay
+
+[CheckpointCovers.lean](../../../formal/CheckpointCovers.lean)
+constructs positive tests for mixing, the degree-28 check,
+the two kinds of product round and the sampled columns.
+A deterministic decoder supplies one maximal partial table
+for every choice of supported columns. Monotonicity then
+allows counting on that table, even when the mark has a
+smaller support. The seed bound assumes the simultaneous
+sampling estimate.
+
+[RecordedOracle.lean](../../../formal/RecordedOracle.lean)
+now derives the earlier last-answer hypothesis from replay
+of reachable prefixes. Complete replays must supply a mark
+or a collision on a successful false log. Both independent
+checkers accepted the combined export with 24,443 declarations
+and fresh kernel replay passed. Building those replays for the
+actual verifier and embedding the game remain open. No change
+to the security gate or wire.
