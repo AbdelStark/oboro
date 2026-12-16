@@ -5454,3 +5454,21 @@ the already split lanes may save a further **10–30%** of the
 remaining preparation. If reducing the lanes loses, keep the
 simpler independent norm pass. No time in this probe counts
 towards CO-9. Neither the wire nor the verifier changes.
+
+[Measured on the M4 Max](../../../docs/measurements/llama31-8b-indexed-activation-host-2776.json)
+from an instrumented export of 30f378b. The six orders of the
+three preparations each ran once in a single release process.
+
+| CPU diagnostic, 128 positions | Pass median, ms | Relative to previous |
+| --- | ---: | ---: |
+| Prepare every tile | 1,180.648 | |
+| Same bytes, once per member | 497.898 | −57.83% |
+| Also derive norms from biased lanes | 287.146 | −42.33% |
+
+Sharing landed inside the prediction. Reducing the existing
+bytes saved more than expected. Both new paths matched the
+original bytes, three norms, grids and bounds at 43,008 tile
+positions. The second method avoids another BF16 decode. The
+host probe includes per-tile prefix and bound checks. It omits
+contraction, encoding, absorption, opening and release. A
+full H100 session is still needed for a performance claim.

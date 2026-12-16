@@ -1537,3 +1537,22 @@ $C$ zeros at each of the public session sizes. Use $D=N-C$.
 The [scope](../../../formal/public-row-fold.md#distance-for-the-recursive-circle-basis)
 excludes end-to-end equivalence and QROM security. No ledger,
 wire, runtime or milestone change.
+
+### 2026-12-16 · Reduce only the live biased digits
+
+For a BF16 signed digit `d` in [−127, 127], the biased byte
+`b = 128 + d` fits in [1, 255]. Hence `b.abs_diff(128)`
+gives exactly its magnitude. Reduce the maximum, sum and sum
+of squares over **K** bytes of each plane of this position.
+The next plane starts at **padded K**. Exclude the final unit
+lane. All squares together fit a u32 in a plane since
+`16,384 × 127² = 264,257,536`. Build the lanes internally
+from checked words. Only immutable equality of the original
+BF16 rows permits sharing, even for signed zeros with equal
+digit representations.
+
+The [host probe](../../../docs/measurements/llama31-8b-indexed-activation-host-2776.json)
+replayed the four groups and compared all 43,008 positions
+across tiles. The reduction saved 42.33% of the shared
+preparation median. The measurement does not include any
+device work or waiting for it.
