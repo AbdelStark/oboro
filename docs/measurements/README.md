@@ -60,6 +60,15 @@ The indexed format reduces those claims to **51.14 GB** by proving only enough o
 
 The windowed format publishes BF16 outputs and proves the rounding constraints separately. Its [extra witness and weight checks](../rfcs/RFC-0017-windowed-bf16-rounding.md) explain why the smallest receipt has the longest proving time.
 
+### Reading the checks
+
+Older records call the public replay and mutation checks `gates_pass`.
+The current [runner](../../scripts/brr/e2e.py) reports them as
+`public_session_checks_pass`. Their interactive bound assumes binding
+commitments and authenticated registration. The [formal obligations](../../formal/README.md)
+for concrete post-quantum security remain open, so the runner emits
+`gate_status: unverified` and `milestone_counted: false`.
+
 ### Recalculate the H100 table
 
 Run this from the repository root with Python 3. It reads the checked-in observations and verifies the workload, matching position digests, acceptance and rejection controls. The records contain measurements and hashes. Replaying a receipt requires the [archive parts](../USAGE.md#replay-a-model-receipt).

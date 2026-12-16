@@ -251,6 +251,25 @@ class WindowedControlsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected slot-1 prompt"):
                     cpu.fixture(root, prompt)
 
+    def test_public_checks_never_promote_the_interactive_estimate(self):
+        from unittest.mock import patch
+        bench = load_module("brr_e2e", "scripts/brr/e2e.py")
+        with patch("builtins.print") as log:
+            bench.report({}, verified=False)
+            self.assertFalse(json.loads(log.call_args.args[0])["public_session_checks_pass"])
+            row = dict(fidelity_all_match=True, verify={"verdict": "accept"},
+                       session_interactive_soundness_bits=386.16, controls={"changed_k": {"verdict": "reject"}})
+            bench.report(row, verified=True)
+            result = json.loads(log.call_args.args[0])
+            self.assertTrue(result["public_session_checks_pass"])
+            self.assertEqual(result["gate_status"], "unverified")
+            self.assertFalse(result["milestone_counted"])
+            self.assertNotIn("gates_pass", result)
+            for bad in (dict(session_interactive_soundness_bits=359.99), dict(controls={}),
+                        dict(controls={"changed_k": {"verdict": "no_verdict"}})):
+                with self.assertRaises(RuntimeError):
+                    bench.report({**row, **bad}, verified=True)
+
     def test_pins_corpus_and_rehashes_actual_output(self):
         bench = load_module("brr_e2e", "scripts/brr/e2e.py")
         check = load_module("brr_compare", "scripts/h200/compare.py")

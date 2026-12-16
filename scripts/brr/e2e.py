@@ -8,12 +8,13 @@ Complete diagonals overlap prompt issuance with generation. Windowed and
 indexed experiments wait for all requests. The latter also requires an
 independent norm catalog enrolled before generation. Run the independent
 receiver, its rejection controls and the corpus digest checks for every
-capture. Print one JSON line.
+capture. Report public checks separately from the open PQ soundness gate.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import runpy
@@ -484,8 +485,7 @@ def run(a, base, scratch):
     for numeric in numerics:
         (numeric / "captures.bf16le").unlink()
     if a.no_verify:
-        out["gates_pass"] = False
-        print(json.dumps(out), flush=True)
+        report(out, verified=False)
         return
 
     gate(base, replies, numerics, refs, shards, pin, out,
@@ -563,12 +563,22 @@ def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, catalog_p
     for label, flip in flips:
         controls["flipped_" + label] = check("flipped-" + label, flip=flip)
     out["controls"] = controls
-    out["gates_pass"] = (out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
-                         and out["session_interactive_soundness_bits"] >= 360
-                         and all(c["verdict"] == "reject" for c in controls.values()))
-    print(json.dumps(out), flush=True)
-    if not out["gates_pass"]:
-        raise RuntimeError("session gate failure")
+    report(out, verified=True)
+
+
+def report(out, *, verified):
+    # The interactive estimate cannot discharge FO-QROM-1 or FO-PCS-3.
+    out["gate_status"] = "unverified"
+    out["milestone_counted"] = False
+    out["public_session_checks_pass"] = (
+        verified and out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
+        and math.isfinite(out["session_interactive_soundness_bits"])
+        and out["session_interactive_soundness_bits"] >= 360
+        and bool(out["controls"]) and all(c["verdict"] == "reject" for c in out["controls"].values())
+    )
+    print(json.dumps(out, allow_nan=False), flush=True)
+    if verified and not out["public_session_checks_pass"]:
+        raise RuntimeError("public session check failure")
 
 
 if __name__ == "__main__":
