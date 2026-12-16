@@ -183,8 +183,8 @@ class SessionIssue(unittest.TestCase):
             self.assertEqual(calls, ["reply-indexed"])
 
     def test_indexed_slot_coverage_and_peak_stride_under_out_of_order_completion(self):
-        for limit, fault in [(9, None), (10, None), (12, None), (33, None),
-                             (12, "worker"), (12, "range")]:
+        for limit, fault in [(9, None), (10, None), (12, None), (13, None),
+                             (16, None), (33, None), (12, "worker"), (16, "worker"), (16, "range")]:
             with self.subTest(limit=limit, fault=fault), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
                 (base / "enrolled/public").mkdir(parents=True)
@@ -210,10 +210,11 @@ class SessionIssue(unittest.TestCase):
                     self.assertEqual(return_when, driver.FIRST_COMPLETED)
                     widths = {f: max(2 if s == 224 or s % 7 in (4, 5) else 1
                                      for s in range(*jobs[f])) for f in active}
-                    self.assertLessEqual(sum(widths.values()), 18)
+                    self.assertLessEqual(sum(widths.values()), 23 if limit > 12 else 18)
                     peaks.append(len(active))
-                    # Finish narrow work first, leaving room for only one unit.
-                    done = min(widths, key=widths.get)
+                    # At 23 units, completing a wide job first admits two narrow ones.
+                    select = max if limit > 12 and not fault else min
+                    done = select(widths, key=widths.get)
                     return {done}, set(active) - {done}
 
                 lanes.start = start
@@ -225,10 +226,10 @@ class SessionIssue(unittest.TestCase):
                         self.assertTrue(lanes.flushed.is_set())
                         self.assertFalse((base / "parts").exists())
                         if fault == "worker":
-                            self.assertEqual(len(jobs), 12)
+                            self.assertEqual(len(jobs), 15 if limit == 16 else 12)
                         continue
                     rows, _ = lanes.finish(pins, limit)
-                self.assertEqual(max(peaks), min(limit, 12))
+                self.assertEqual(max(peaks), min(limit, 16))
                 self.assertEqual(len(rows), 33 if limit == 9 else 66)
                 self.assertEqual(sorted(s for pair in jobs.values() for s in range(*pair)), list(range(225)))
                 if limit == 9:
@@ -236,6 +237,8 @@ class SessionIssue(unittest.TestCase):
                 if limit == 12:
                     # Slot 39 needs two units, so slot 41 runs in the first free one.
                     self.assertEqual(list(jobs.values())[12], (41, 46))
+                if limit >= 16:
+                    self.assertEqual(list(jobs.values())[15:17], [(48, 53), (55, 60)])
 
     def test_explicit_indexed_receiver_requires_matching_catalog_success(self):
         runner = load("oboro_indexed_receiver", "brr/verify-indexed.py")
