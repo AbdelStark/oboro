@@ -1,6 +1,8 @@
 //! OBIC v1. A position has one packed rank per live output row, then
 //! one mask and one packed matrix per rank, in order of original rows.
 use super::*;
+#[cfg(feature = "proving")]
+use oboro_ir::native_fp::input_slices::GroupedInput;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -22,14 +24,23 @@ impl RegisteredTile<'_> {
     fn indexed_plans(
         &self,
         activations: &[Vec<u16>],
+        prepared: Option<&[GroupedInput<'_>]>,
         limits: &WireLimits,
     ) -> Result<(Vec<GroupedDiagonals>, usize), OboroError> {
         let a = self.anchor;
         check_cohort(activations, a.k, limits)?;
         let mut expanded = HEADER_BYTES;
         let mut plans = Vec::with_capacity(activations.len());
-        for x in activations {
-            let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
+        for (i, x) in activations.iter().enumerate() {
+            let plan = if let Some(rows) = prepared {
+                let row = rows
+                    .get(i)
+                    .filter(|r| r.matches(x))
+                    .ok_or_else(|| invalid("indexed activation changed"))?;
+                row.plan(a.weight_grid, &self.norms)?
+            } else {
+                GroupedDiagonals::new(a.weight_grid, &self.norms, x)?
+            };
             // One rank, at most one mask per row and at most d sums.
             expanded += a.rows * (6 + 4 * plan.encoding_bounds().0.len());
             plans.push(plan);
@@ -43,6 +54,7 @@ impl RegisteredTile<'_> {
         &'a self,
         mut session: oboro_cuda::IndexedSession<'d>,
         inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
+        mut prepared: &[GroupedInput<'_>],
         limits: &WireLimits,
     ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
@@ -54,7 +66,11 @@ impl RegisteredTile<'_> {
         let mut positions = Vec::new();
         let mut schedules = Schedules::default();
         for &(_, activations) in inputs {
-            let (plans, expanded) = self.indexed_plans(activations, &limits)?;
+            let (rows, rest) = prepared
+                .split_at_checked(activations.len())
+                .ok_or_else(|| invalid("missing indexed activation"))?;
+            prepared = rest;
+            let (plans, expanded) = self.indexed_plans(activations, Some(rows), &limits)?;
             if expanded > cap {
                 session.close()?;
                 return Ok(None);
@@ -72,7 +88,8 @@ impl RegisteredTile<'_> {
             let mut frame = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
             frame.extend_from_slice(payload);
             let mut remaining = payload;
-            for ((input, plan), meta) in activations.iter().zip(&plans).zip(layout) {
+            for (((input, plan), meta), row) in activations.iter().zip(&plans).zip(layout).zip(rows)
+            {
                 let (encoded, rest) = remaining
                     .split_at_checked(meta[0] as usize)
                     .ok_or_else(|| invalid("wrong resident position length"))?;
@@ -81,7 +98,7 @@ impl RegisteredTile<'_> {
                     read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
                 positions.push(Position {
                     input,
-                    grid: Bf16DigitGrid::from_words(input)?,
+                    grid: row.grid(),
                     ranks,
                     ids,
                     lambda: F::ZERO,
@@ -91,6 +108,9 @@ impl RegisteredTile<'_> {
                 return Err(invalid("trailing resident claims"));
             }
             frames.push(frame);
+        }
+        if !prepared.is_empty() {
+            return Err(invalid("extra indexed activation"));
         }
         Ok(Some(RetainedIndexed {
             tile: self,
@@ -113,7 +133,7 @@ impl RegisteredTile<'_> {
         limits: &WireLimits,
     ) -> Result<Option<Vec<u8>>, OboroError> {
         let a = self.anchor;
-        let (plans, expanded) = self.indexed_plans(activations, limits)?;
+        let (plans, expanded) = self.indexed_plans(activations, None, limits)?;
         if plans.len() != diagonals.len() {
             return Err(invalid("wrong indexed position count"));
         }

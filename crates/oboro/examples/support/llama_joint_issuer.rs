@@ -3,7 +3,7 @@ use super::*;
 use oboro::core::WireLimits;
 use oboro::prover::native_projection::Bf16ResidentSource;
 use oboro::public_bf16_model::{
-    BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
+    activation_member, BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
 use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, RetainedIndexed, TileSource};
@@ -39,6 +39,7 @@ fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
     registered: &'a RegisteredTile<'a>,
     plan: &joint_contractions::Contraction<'d>,
+    prepared: &joint_contractions::IndexedInputs<'_>,
     inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
     counts: &mut IssuanceCounts,
@@ -49,7 +50,8 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let tile = registered.try_resident_indexed_claims(session, inputs, limits)?;
+        let tile =
+            registered.try_resident_indexed_claims(session, inputs, &prepared.rows, limits)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
         if let Some(tile) = tile {
@@ -282,7 +284,7 @@ impl RegisteredSlot<'_> {
             .map(|(&i, expected)| (&cohorts[i].activations[..], &expected[..]))
             .collect();
         let start = Instant::now();
-        let plan = joint_contractions::prepare(gpu, anchor, planes, &pairs)?;
+        let plan = joint_contractions::prepare(gpu, anchor, planes, &pairs, None)?;
         let packed = plan.try_pack()?;
         let sums;
         let diagonals = if packed.is_none() {
@@ -336,6 +338,7 @@ impl RegisteredSlot<'_> {
         (slot, anchor): (u32, &Bf16ProjectionAnchor),
         tile: std::ops::Range<usize>,
         planes: Option<Vec<i8>>,
+        indexed: Option<&joint_contractions::IndexedInputs<'_>>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
@@ -391,7 +394,7 @@ impl RegisteredSlot<'_> {
                 .map(|((_, x), y)| (*x, y.as_slice()))
                 .collect();
             let start = Instant::now();
-            let plan = joint_contractions::prepare(gpu, anchor, &source.packed, &pairs)?;
+            let plan = joint_contractions::prepare(gpu, anchor, &source.packed, &pairs, indexed)?;
             counts.tile_timings.contractions += start.elapsed();
             Ok((expected, plan))
         };
@@ -403,8 +406,10 @@ impl RegisteredSlot<'_> {
                     (s, o) == (slot, row_offset)
                 })
                 .ok_or("missing registered indexed tile")?;
+            let prepared = indexed.ok_or("missing indexed inputs")?;
             let (_, plan) = prepare(counts)?;
-            let products = pack_indexed(gpu, registered, &plan, &inputs, &limits, counts)?;
+            let products =
+                pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
             let frames = match &products {
                 IndexedTile::Device(tile) => tile.frames(),
                 IndexedTile::Host(frames, _) => frames,
@@ -734,6 +739,11 @@ fn prove_reply(
         if cohorts.len() != session.parts.len() {
             return Err("expected one archive per cohort".into());
         }
+        let member = if matches!(session.format, SessionFormat::Indexed(_)) {
+            Some(activation_member(*slot as usize)?)
+        } else {
+            None
+        };
         for (t, (anchor, offset, end)) in registered.reply_tiles(cohorts)?.into_iter().enumerate() {
             let issued = issued
                 .get(i)
@@ -741,6 +751,7 @@ fn prove_reply(
                 .map_or(&[][..], Vec::as_slice);
             let cell = planes.get(i).and_then(|s| s.get(t));
             tiles.push((
+                member,
                 *slot,
                 registered,
                 *cohorts,
@@ -751,21 +762,37 @@ fn prove_reply(
             ));
         }
     }
-    each_item(&tiles, workers, counts, |tile, counts| {
-        let (slot, registered, cohorts, issued, anchor, rows, cell) = tile;
-        let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
-        let at = (*slot, *anchor);
-        registered.prove_reply_tile(
-            gpu,
-            cohorts,
-            issued,
-            session,
-            at,
-            rows.clone(),
-            planes,
-            counts,
-        )
-    })?;
+    // Keep only one activation member live, even for a lane covering the entire model.
+    for group in tiles.chunk_by(|a, b| a.0 == b.0) {
+        let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
+        let indexed = if member.is_some() {
+            let start = Instant::now();
+            let inputs = joint_contractions::IndexedInputs::new(
+                anchor,
+                cohorts.iter().map(|c| c.activations.as_slice()),
+            )?;
+            counts.tile_timings.contractions += start.elapsed();
+            Some(inputs)
+        } else {
+            None
+        };
+        each_item(group, workers, counts, |tile, counts| {
+            let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
+            let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
+            let at = (*slot, *anchor);
+            registered.prove_reply_tile(
+                gpu,
+                cohorts,
+                issued,
+                session,
+                at,
+                rows.clone(),
+                planes,
+                indexed.as_ref(),
+                counts,
+            )
+        })?;
+    }
     Ok(())
 }
 

@@ -144,7 +144,7 @@ pub(super) fn diagonal_panel(
     inputs: &[CohortInputs<'_>],
     limits: &WireLimits,
 ) -> Result<DiagonalPanel, Box<dyn std::error::Error>> {
-    let plan = joint_contractions::prepare(backend, anchor, weights, &pairs(inputs)?)?;
+    let plan = joint_contractions::prepare(backend, anchor, weights, &pairs(inputs)?, None)?;
     let blocks = plan.try_pack()?;
     let sums;
     let raw = if blocks.is_none() {

@@ -3054,6 +3054,12 @@ fn nc32_13_indexed_reissued_wire_sum_with_same_bf16_word_is_rejected() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_14_indexed_rejects_reuse_after_zero_sign_change() {
+    input_slice_opening::indexed::changed_activation();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

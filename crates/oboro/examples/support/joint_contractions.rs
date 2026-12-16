@@ -1,7 +1,8 @@
 //! Compute exact contractions for an ordered cohort sharing one authenticated weight tile.
 use oboro::cuda::GpuKernelBackend;
-use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
+use oboro::ir::native_fp::{input_slices::GroupedInput, Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor};
+use std::borrow::Cow;
 use std::error::Error;
 
 // Chunking heuristic in single-plane GEMM bytes. A whole reply has about
@@ -93,7 +94,36 @@ pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
     packed: &[i8],
     cohorts: &[Cohort<'_, O>],
 ) -> Result<PositionSums> {
-    prepare(backend, anchor, packed, cohorts)?.sums()
+    prepare(backend, anchor, packed, cohorts, None)?.sums()
+}
+
+/// One group of projections with byte-identical inputs in session order.
+pub(super) struct IndexedInputs<'a> {
+    pub(super) rows: Vec<GroupedInput<'a>>,
+    lanes: Vec<u8>,
+    digits: Vec<usize>,
+}
+
+impl<'a> IndexedInputs<'a> {
+    pub(super) fn new(
+        anchor: &Bf16ProjectionAnchor,
+        cohorts: impl IntoIterator<Item = &'a [Vec<u16>]>,
+    ) -> Result<Self> {
+        let mut inputs = Vec::new();
+        for xs in cohorts {
+            anchor.joint_receipt_prefix_bytes(xs)?;
+            inputs.extend(xs.iter().map(Vec::as_slice));
+        }
+        let started = profile::start();
+        let (rows, lanes) = GroupedInput::pack(&inputs)?;
+        let digits = rows.iter().map(|r| r.grid().len()).collect();
+        profile::add(profile::DIGIT_LANES, started);
+        Ok(Self {
+            rows,
+            lanes,
+            digits,
+        })
+    }
 }
 
 pub(super) struct Contraction<'a> {
@@ -104,8 +134,8 @@ pub(super) struct Contraction<'a> {
     rows: usize,
     chunk_rows: usize,
     padded_k: usize,
-    lanes: Vec<u8>,
-    digits: Vec<usize>,
+    lanes: Cow<'a, [u8]>,
+    digits: Cow<'a, [usize]>,
 }
 
 pub(super) fn prepare<'a, O: AsRef<[u16]>>(
@@ -113,6 +143,7 @@ pub(super) fn prepare<'a, O: AsRef<[u16]>>(
     anchor: &Bf16ProjectionAnchor,
     packed: &'a [i8],
     cohorts: &[Cohort<'_, O>],
+    indexed: Option<&'a IndexedInputs<'_>>,
 ) -> Result<Contraction<'a>> {
     for (activations, expected) in cohorts {
         // The portable statement checks the entire prefix budget, T, K, and each
@@ -122,7 +153,11 @@ pub(super) fn prepare<'a, O: AsRef<[u16]>>(
             return Err("incorrect joint projection output extent".into());
         }
     }
-    let activations: Vec<_> = cohorts.iter().flat_map(|c| c.0).collect();
+    let activations: Vec<_> = cohorts
+        .iter()
+        .flat_map(|c| c.0)
+        .map(Vec::as_slice)
+        .collect();
     let expected: Vec<&[u16]> = cohorts
         .iter()
         .flat_map(|c| c.1.iter().map(AsRef::as_ref))
@@ -134,6 +169,7 @@ pub(super) fn prepare<'a, O: AsRef<[u16]>>(
         &activations,
         &expected,
         CHUNK_TARGET_BYTES,
+        indexed,
     )
 }
 
@@ -141,9 +177,10 @@ fn check_chunks<'a>(
     backend: &'a dyn GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
     packed: &'a [i8],
-    activations: &[&Vec<u16>],
+    activations: &[&[u16]],
     expected: &[&[u16]],
     chunk_bytes: usize,
+    indexed: Option<&'a IndexedInputs<'_>>,
 ) -> Result<Contraction<'a>> {
     if expected.iter().any(|out| out.len() != anchor.rows) {
         return Err("incorrect joint projection output extent".into());
@@ -156,15 +193,32 @@ fn check_chunks<'a>(
     if plane.checked_mul(dw.next_power_of_two()) != Some(packed.len()) {
         return Err("incorrect registered weight plane extent".into());
     }
-    let grids = activations
-        .iter()
-        .map(|x| Bf16DigitGrid::from_words(x))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let started = profile::start();
-    let lanes = pack_lanes(activations, &grids, k, padded_k)?;
-    profile::add(profile::DIGIT_LANES, started);
+    let (lanes, digits) = if let Some(data) = indexed {
+        if data.rows.len() != activations.len()
+            || data
+                .rows
+                .iter()
+                .zip(activations)
+                .any(|(r, x)| !r.matches(x))
+        {
+            return Err("indexed activation changed".into());
+        }
+        (
+            Cow::Borrowed(data.lanes.as_slice()),
+            Cow::Borrowed(data.digits.as_slice()),
+        )
+    } else {
+        let grids = activations
+            .iter()
+            .map(|x| Bf16DigitGrid::from_words(x))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let started = profile::start();
+        let lanes = Bf16DigitGrid::pack_lanes(activations, &grids, k)?;
+        profile::add(profile::DIGIT_LANES, started);
+        let digits = grids.iter().map(|g| g.len()).collect();
+        (Cow::Owned(lanes), Cow::Owned(digits))
+    };
     let width = lanes.len() / padded_k;
-    let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
     // Scale by one plane and one raw product per lane. Actual per-row data
     // takes dw*padded_k weight bytes and 4*sum(dw+g-1) output bytes.
     let chunk_rows = (chunk_bytes / (padded_k + size_of::<i32>() * width)).clamp(1, rows);
@@ -232,7 +286,7 @@ impl<'a> Contraction<'a> {
 
     pub(super) fn sums(&self) -> Result<PositionSums> {
         let (rows, dw, chunk_rows) = (self.rows, self.dw, self.chunk_rows);
-        let digits = &self.digits;
+        let digits = &self.digits[..];
         if digits.is_empty() {
             return Ok(PositionSums::Joined(Vec::new()));
         }
@@ -294,84 +348,12 @@ impl<'a> Contraction<'a> {
     }
 }
 
-// One unsigned byte lane per (position, digit) plane, each `stride` bytes with
-// signed zeros past K, then one lane of ones. A signed digit travels as digit + 128.
-fn pack_lanes(
-    activations: &[&Vec<u16>],
-    grids: &[Bf16DigitGrid],
-    k: usize,
-    stride: usize,
-) -> Result<Vec<u8>> {
-    let planes: usize = grids.iter().map(|x| x.len()).sum();
-    // Keep the unit lane valid across the whole padded width. Padding
-    // contributes exactly (128 - 128 * 1) * w = 0 for every weight.
-    let mut out = vec![128u8; (planes + 1) * stride];
-    let (mut rest, ones) = out.split_at_mut(planes * stride);
-    ones.fill(1);
-    for (x, &grid) in activations.iter().zip(grids) {
-        let (block, tail) = rest.split_at_mut(grid.len() * stride);
-        rest = tail;
-        let offsets = grid.normal_digit_offsets();
-        for (i, &word) in x[..k].iter().enumerate() {
-            let Some((plane, shift)) = offsets[usize::from((word >> 7) & 255)] else {
-                let (plane, low, high) = grid.digit_pair(word)?;
-                block[plane * stride + i] = (low as u8).wrapping_add(128);
-                if high != 0 {
-                    block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
-                }
-                continue;
-            };
-            let start = usize::from(plane) * stride;
-            let bits = ((word & 127) | 128) << shift;
-            let sign = if word & 0x8000 == 0 { 1 } else { -1 };
-            let bias = |v: u16| (128 + sign * v as i16) as u8;
-            block[start + i] = bias(bits & 127);
-            block[start + stride + i] = bias(bits >> 7);
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use oboro::core::WireLimits;
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::pcs::LigeritoLevelSpec;
-
-    #[test]
-    fn digit_planes_match_checked_pairs_for_every_bf16_word() {
-        for exponent in -133..=-127 {
-            let count = (1 + (127 - exponent) / 7) as usize;
-            let grid = Bf16DigitGrid::from_descriptor(exponent, count).unwrap();
-            let words: Vec<_> = (0..=u16::MAX)
-                .filter(|&word| grid.digit_pair(word).is_ok())
-                .collect();
-            let stride = words.len() + 3;
-            let mut expected = vec![128u8; (count + 1) * stride];
-            expected[count * stride..].fill(1);
-            for (i, &word) in words.iter().enumerate() {
-                let (plane, low, high) = grid.digit_pair(word).unwrap();
-                expected[plane * stride + i] = (128 + i16::from(low)) as u8;
-                if high != 0 {
-                    expected[(plane + 1) * stride + i] = (128 + i16::from(high)) as u8;
-                }
-            }
-            let actual = pack_lanes(&[&words], &[grid], words.len(), stride).unwrap();
-            assert!(actual == expected, "grid exponent {exponent}");
-            for word in (0x7f80..=0x7fff).chain(0xff80..=0xffff) {
-                assert!(pack_lanes(&[&vec![word]], &[grid], 1, 1).is_err());
-            }
-        }
-        let top = Bf16DigitGrid::from_descriptor(127, 1).unwrap();
-        assert_eq!(
-            pack_lanes(&[&vec![0x7f00, 0xff00]], &[top], 2, 2).unwrap(),
-            [129, 127, 1, 1]
-        );
-        for word in [0x0001, 0x3f80, 0x7f01] {
-            assert!(pack_lanes(&[&vec![word]], &[top], 1, 1).is_err());
-        }
-    }
 
     #[test]
     fn ragged_digit_planes_match_independent_per_position_dots() {
@@ -428,9 +410,12 @@ mod tests {
         // Force two output chunks (2 real rows, then 1).
         let cells: usize = reference.iter().map(|c| c.input_grid.len()).sum();
         let bytes = 2 * (8 + size_of::<i32>() * (cells + 1));
-        let (x_refs, y_refs): (Vec<_>, Vec<&[u16]>) =
-            (xs.iter().collect(), ys.iter().map(Vec::as_slice).collect());
-        let chunk_plan = check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap();
+        let (x_refs, y_refs): (Vec<_>, Vec<&[u16]>) = (
+            xs.iter().map(Vec::as_slice).collect(),
+            ys.iter().map(Vec::as_slice).collect(),
+        );
+        let chunk_plan =
+            check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes, None).unwrap();
         assert!(chunk_plan.try_pack().unwrap().is_none());
         assert!(chunk_plan.try_indexed().unwrap().is_none());
         let chunks = chunk_plan.sums().unwrap();
@@ -439,6 +424,20 @@ mod tests {
         assert_eq!(chunks.into_owned(), ds);
         // Two cohorts share the chunks and come back in their own order and sizes.
         let cohorts = [(&xs[..1], &ys[..1]), (&xs[1..], &ys[1..])];
+        // The middle position spans more than the eight indexed planes.
+        assert!(IndexedInputs::new(&anchor, cohorts.iter().map(|c| c.0)).is_err());
+        let prepared = IndexedInputs::new(&anchor, [&xs[..1], &xs[2..]]).unwrap();
+        let other = xs.clone();
+        let reused = [(&other[..1], &ys[..1]), (&other[2..], &ys[2..])];
+        let plan = prepare(&backend, &anchor, &packed, &reused, Some(&prepared)).unwrap();
+        assert_eq!(plan.lanes.as_ptr(), prepared.lanes.as_ptr());
+        assert_eq!(
+            plan.sums().unwrap().slices(),
+            [ds[0].as_slice(), ds[2].as_slice()]
+        );
+        for changed in [vec![reused[1]], vec![reused[1], reused[0]]] {
+            assert!(prepare(&backend, &anchor, &packed, &changed, Some(&prepared)).is_err());
+        }
         let split = check_cohorts(&backend, &anchor, &packed, &cohorts).unwrap();
         assert_eq!(split, [ds[..1].to_vec(), ds[1..].to_vec()]);
         // A whole tile is one allocation. Borrowing its mixed-width positions

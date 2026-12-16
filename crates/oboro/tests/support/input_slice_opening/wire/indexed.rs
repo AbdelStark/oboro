@@ -1000,6 +1000,7 @@ enum Fault {
     Rank(usize),
     Claims,
     Directory(usize, u32),
+    StaleInput,
 }
 
 fn reject_resident(fault: Fault, why: &str) {
@@ -1040,7 +1041,9 @@ fn reject_resident(fault: Fault, why: &str) {
                     out[16] += F::ONE;
                     out[17] -= F::ONE;
                 }
-                Fault::Directory(..) => panic!("a bad mask directory reached the fold"),
+                Fault::Directory(..) | Fault::StaleInput => {
+                    panic!("invalid input reached the fold")
+                }
             }
             Ok(out)
         }
@@ -1061,9 +1064,16 @@ fn reject_resident(fault: Fault, why: &str) {
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
     let parts = [(c[0].context, c[0].activations)];
+    let mut previous = inputs[0][0].clone();
+    if matches!(fault, Fault::StaleInput) {
+        previous[3] = 0x8000;
+    }
+    let (prepared, _) =
+        oboro::ir::native_fp::input_slices::GroupedInput::pack(&[&previous]).unwrap();
     let err = match tile.try_resident_indexed_claims(
         Box::new(Forged(fault, mixed(1))),
         &parts,
+        &prepared,
         &WireLimits::default(),
     ) {
         Err(err) => err,
@@ -1093,6 +1103,30 @@ pub(crate) fn resident_claim_shift() {
     reject_resident(Fault::Directory(0, 14), "wrong resident position length");
     reject_resident(Fault::Directory(2, 4), "invalid resident mask directory");
     reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
+}
+
+pub(crate) fn changed_activation() {
+    // The biased lanes and all the norms coincide. The original words do not.
+    use oboro::ir::native_fp::input_slices::GroupedInput;
+    reject_resident(Fault::StaleInput, "indexed activation changed");
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let mut other = inputs.clone();
+    other[0][0][3] = 0x8000;
+    assert_eq!(
+        GroupedInput::pack(&[&inputs[0][0]]).unwrap().1,
+        GroupedInput::pack(&[&other[0][0]]).unwrap().1
+    );
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let opening = reissue(&f, &c[0], Order::Honest);
+    let verify = |x: &[Cohort<'_>]| {
+        tile.verify_indexed_opening(&[x], &opening, &WireLimits::default())
+            .is_ok()
+    };
+    assert!(verify(&c));
+    assert!(!verify(&cohorts(&f, &tile, &other, &frames)));
 }
 
 pub(crate) fn retained_sum_differs_from_wire() {
