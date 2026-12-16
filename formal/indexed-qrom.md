@@ -189,6 +189,23 @@ Require all necessary digest preimages. For a fixed tile:
   unnecessary. Without a raw collision a known column cannot
   change in an extension.
 
+[ReachableColumns.lean](ReachableColumns.lean) checks part
+of the last step. List the 64-byte windows at offsets
+$0$ through $65535$, padding out-of-range reads by zero
+for this counting argument. An ordered Merkle parent has
+the byte $1$ followed by its two children at offsets $1$
+and $65$. Recovering its selected child is a covered lookup.
+A path from the leaf to a linked root therefore supplies a
+successful top-down parse, even with no sibling preimages.
+Once the root is linked, restricting a successful parse to
+the reachable slice preserves its result. The leaf lemma
+recovers a cell payload after the 128-byte VZP header,
+including the 64-byte salt. It takes the source, height,
+index, payload size and canonical cell decoder as parameters.
+The correspondence of deduplicated branch traversal to
+individual paths and the concrete cell decoder still need
+verification.
+
 The grammar is deterministic once the tile and the ordered
 events are given. All the surviving history for a new challenge
 must be recoverable in the database, including the first field
@@ -546,7 +563,7 @@ set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
-cp formal/Reachable.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -570,6 +587,7 @@ lean -DwarningAsError=true -o CircleSteps.olean CircleSteps.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean
+lean -DwarningAsError=true -o ReachableColumns.olean ReachableColumns.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 >events.ndjson
 leanchecker-paranoid --from-export events.ndjson

@@ -1705,3 +1705,16 @@ covers the complete low-bit-first coefficient vector.
 Two checkers accepted the seven theorem exports with 10,759
 declarations. The assumed domain conditions and implementation
 correspondence remain separate. No runtime or wire change.
+
+## Merkle paths in the positive database predicate
+
+[ReachableColumns.lean](../../../formal/ReachableColumns.lean)
+counts the candidate digest windows, treats left and right
+children separately and recovers a known column along an
+authenticated path. Sibling preimages need not be present.
+It covers the 128-byte VZP leaf header with the salt and
+assumes a deterministic cell decoder. Both independent checkers
+accepted the export with 1,163 declarations and fresh kernel
+replay passed. Mapping the deduplicated branch representation
+and canonical cells to these paths still needs proof. This
+changes no measured code or security status.
