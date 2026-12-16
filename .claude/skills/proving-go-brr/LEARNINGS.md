@@ -1457,3 +1457,14 @@ and propagates the error. Count two encodings on the streamed
 path. Do not charge a full codeword as a persistent allocation
 alongside the quadratic tables. The corrected API comments match
 [`Bf16ResidentSource`](../../../crates/oboro-prover/src/native_projection/source.rs).
+
+### 2026-12-16 · Price activation work by distinct input and by tile
+
+The [graph](../../../crates/oboro/src/public_bf16_model/layout.rs)
+assigns the query, key and value projections a common input.
+Gate and up also share one. Several projections each span
+multiple registered tiles. For 128 positions the [host probe](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json)
+saw 1,162,166,272 bytes of biased input lanes across tiles
+and 510,550,016 on first use of each input. A lane width
+uses padded K. An activation norm and an integer bound use
+actual K. None of these counts include output rows.

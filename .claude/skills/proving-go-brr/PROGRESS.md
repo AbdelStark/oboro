@@ -5299,3 +5299,33 @@ Even eliminating generation and all CPU folding would leave
 most of the target gap. To approach 100×, also need faster exact
 generation and a smaller authenticated release. Preserve the
 current speed default while the indexed architecture is slower.
+
+### 2026-12-16 · Profile the new host preparation costs
+
+While the first receiver was running, replayed four groups from
+job 2776 against the matching registered source. This
+[CPU diagnostic](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json)
+uses the issuer routines at 4b13072 with mask offsets taken
+from the independent decoder. All 128 provisional winners and
+logit hashes matched before timing. These are medians of five
+single-threaded runs on an M4 Max. They do not predict GPU wall
+times.
+
+| Cost across 336 tiles for 128 positions | ms |
+| --- | ---: |
+| Input grid for contraction | 69.37 |
+| Packing the signed digit lanes with the 128 bias | 338.66 |
+| Encoding plans including activation norms | 672.03 |
+| Rank and mask layout from the issued frames | 635.92 |
+| Input grid for the terminal relation | 66.61 |
+
+An extra, isolated pass computing the activation norms took
+592.13 ms. This work is already in the 672.03 ms line.
+Do not add it again. The on-device packer time is absent.
+
+There are 129 distinct activation sources in the public graph.
+Sharing preparation across identical inputs would reduce the
+full-session count of words to prepare from 10,391,715,840 to
+4,378,767,360. Inputs associated with different tile claims
+must still agree byte for byte before sharing. All weight norms,
+mask choices and transcript operations remain tile specific.

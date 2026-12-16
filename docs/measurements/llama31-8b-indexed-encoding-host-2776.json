@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "threads": 1,
+  "source_job": 2776,
+  "source_node": "h100-sxm-1",
+  "source_arm": 0,
+  "registry_sha512": "0da21cb5d5f8b05592966b54f897fa3026c30ecad856c3f001b6377573d5c302f310834e8f7f9d8ff70ba47866ccbc9f721edd4a2fed6cb97bbd5b2a950a2351",
+  "catalog_sha512": "bd048aeb6f63933427f8527ed0a0fe074072bacd62ed6e5719c419b65a226124d7cdb0ac5c28a9d4aa5d5ce21eac15d659128fd965d8e02b68e9789bebd64598",
+  "archives_sha512": [
+    "e7acb034547fbff997df87adb5b01b26c86a4aef4cc77e213c8bee54ae9689182ceb29ae26afd37ff9cca8b0cdd2246efb9cf7df6b23a5d9bb208e534b74d376",
+    "67ddcfdfd86b912ded860cf0173efef7139ea37d05591edb7d23ef79d524c129b5c1fd6b0fa66251ec48280ecbe6ec21650d465609e926c6e31f2abecb515629",
+    "b6c6be5c7126509164db70a2b7418c260d54417e51ea9ea155a9b93967f408fd102d2252f061130d8af89c26c05154f2f5d7f24250ef91bceeb8b3464d34c8b6",
+    "61681d6ed0a26959a355005ffc91e9c9e28f50bdc6abbe84d5c735af588c2a38c0be91dc4a415328fd4ae73e83f3925f590df4103ea51c41b3a085a132dc2bfc"
+  ],
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "kind": "indexed_encoding_host_diagnostic",
+  "date_utc": "2026-12-16",
+  "source_commit": "4b13072635953a5b9805d299f998b056ee0f850d",
+  "instrumented_export": true,
+  "methodology": "Single-threaded local release test. Recover 128 activations per slot from the first four groups of request 0. Check the registry, embedding openings, indexed claims replay, all 128 winners and full-vocabulary digests. Build mask offsets separately with the decoder before timing read_layout. Process tiles in registered order. Keep the same activations for every repetition. No H100, device timing or PQ claim.",
+  "timing": "Separate timings in ns for Bf16DigitGrid::from_words before pack_lanes, pack_lanes, indexed_plans, read_layout over the issued bytes, Bf16DigitGrid::from_words for the terminal, then an extra standalone PlaneNorm::from_tile pass. The last pass is diagnostic and is already included inside indexed_plans. It must not be added to the other intervals.",
+  "census": "Words per registered tile, then per projection, then per activation_member from public_bf16_model/layout.rs. Only the first tile of each distinct member contributes to first_member. The census includes repeated K padding only in lane_bytes. Rows and weight norms remain tile-specific. Reuse must check the actual activation bytes.",
+  "slots": 225,
+  "tiles": 336,
+  "activation_members": 129,
+  "positions": 128,
+  "frames": 1344,
+  "words": {
+    "by_tile": 260046848,
+    "by_slot": 159907840,
+    "by_member": 109576192
+  },
+  "lane_bytes": {
+    "by_tile": 1162166272,
+    "first_member": 510550016
+  },
+  "reprocessed_words_fraction": 0.5786290322580645,
+  "sessions": {
+    "full_tile_input_words": 10391715840,
+    "full_member_input_words": 4378767360
+  },
+  "build": "Rust 1.95.0, oboro --release --locked --offline --features proving,simd-sha512 --lib. Five repetitions in one process. CPU surrogate only.",
+  "test_sha512": {
+    "crates/oboro/src/public_bf16_model/reply/indexed.rs": "cae5ecc2b9ead17b0e1392a445f8f021021803ffe53c1b91582f7aa5efca1892e9c6d1eb9e433a8443f76d97ae45221f23896b3e0671e3b2a38647d60313a775",
+    "crates/oboro/src/public_bf16_projection/slices/opening/indexed/codec.rs": "313a1b8b961e2653e9032f0d3bdfca69929421504fc636505deee15fc60fafaa057cdf9521067530bdd4b7f7f1432d2cd9293c5c7b1aae3b2fc286ff71e64609"
+  },
+  "all_tiles": {
+    "samples_ns": {
+      "initial_grid": [
+        69775886,
+        87237749,
+        69016286,
+        69181423,
+        69372045
+      ],
+      "pack_lanes": [
+        338658496,
+        345916966,
+        334536237,
+        333518752,
+        362407006
+      ],
+      "indexed_plans": [
+        672027635,
+        698215203,
+        670088374,
+        670292542,
+        700055254
+      ],
+      "read_layout": [
+        635919082,
+        650274202,
+        621762586,
+        621404042,
+        673824289
+      ],
+      "terminal_grid": [
+        66481825,
+        70022583,
+        66494679,
+        66612714,
+        66610754
+      ],
+      "standalone_plane_norms": [
+        592134534,
+        618200212,
+        584535908,
+        584256806,
+        634427661
+      ]
+    },
+    "median_ms": {
+      "initial_grid": 69.372,
+      "pack_lanes": 338.658,
+      "indexed_plans": 672.028,
+      "read_layout": 635.919,
+      "terminal_grid": 66.611,
+      "standalone_plane_norms": 592.135
+    }
+  },
+  "first_member": {
+    "samples_ns": {
+      "initial_grid": [
+        32112796,
+        35632505,
+        32109622,
+        32078296,
+        31676459
+      ],
+      "pack_lanes": [
+        142584330,
+        145112458,
+        139753624,
+        139976291,
+        139118338
+      ],
+      "indexed_plans": [
+        286251832,
+        299038582,
+        284482167,
+        285470297,
+        301557835
+      ],
+      "read_layout": [
+        255089334,
+        258860163,
+        249859914,
+        249130368,
+        255016212
+      ],
+      "terminal_grid": [
+        28035378,
+        29424709,
+        27638632,
+        28085750,
+        27872667
+      ],
+      "standalone_plane_norms": [
+        253908417,
+        271537418,
+        249116710,
+        248898379,
+        270373247
+      ]
+    },
+    "median_ms": {
+      "initial_grid": 32.11,
+      "pack_lanes": 139.976,
+      "indexed_plans": 286.252,
+      "read_layout": 255.016,
+      "terminal_grid": 28.035,
+      "standalone_plane_norms": 253.908
+    }
+  }
+}
