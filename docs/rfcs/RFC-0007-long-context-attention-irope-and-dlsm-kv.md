@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's long-context attention and incremental KV-cache proving subsystem across `T = 64` through `T = 1,048,576` (`1M` tokens) for both `Llama 3.1 8B` (`32` `ScaledRoPe` layers) and `Llama 4 Maverick 17B-128E` (`36` local `8,192`-chunked `iRoPE` + `12` global temperature-scaled `NoPE` layers). It eliminates all five `MAX_VARS = 30` (`2^30 = 1,073,741,824`) hypercube walls via `1024 x 1024` (`BLOCK_BITS = 10`) lower-triangular block-causal GQA tiles (`sd_tile <= 26 <= 30`, `obd_tile = 22 <= 30`), post-absorb `value/sum/0..4` `6.0x` limb-RLC, `Sound Q43` causal `j*` attained-max with full-depth `Separable-ZK` (`NC-0500..0506`), broadcast `(t, i)` `RoPE` with 1-coordinate MLE involutions and sharp `23,171` rounded Q14 L1 bounds, zero-lookup `NoPE` chunk temperature folding, and rectangular `(T_new x T_tot)` `DLSM-KV` prefix-trie Cluster-DFS rollover capped at `<= 12.345 GiB/GPU` (`NC-0124`).
+Appending a token requires the correct earlier keys and values. The design uses authenticated blocks to express that dependence and enforces local or global attention according to the layer. The [attention chapter](../spec/05-attention-irope-and-kv-cache.md) shows the boundary at position 8,192. The long-context shapes here are design cases. The [measured Llama sessions](../measurements/README.md) evaluate up to 1,023 input positions per request.
 
 ## Motivation
 
@@ -19,7 +19,7 @@ In monolithic `M31` GKR/sumcheck proving (`MAX_VARS = 30`), attention becomes th
 4. **Wall 3 (Quadratic `Ob` carry domain, `T >= 2,048`)**: Block-accumulator domain `Ob` (`obd = 2t + 2`, `4 T^2/layer x 13 cols = 1,664 T^2` across `32` layers) turns on when `kb = t - 10 >= 1`.
 5. **Wall 4 (`sd > 30` and upper-triangular waste, `T = 2,048..1M`)**: Monolithic score domain `S` hits `n + c = 32 > 30` at `4K` and `sd = 39` (`135.79T` cells) at `128K`, while evaluating `exp` on `> 49.9%` masked future (`j > i`) pairs.
 
-Furthermore, `FlashProve v0.16.0` (`docs/model.md:218-221`) omits Maverick's `iRoPE` chunking, `NoPE` temperature scaling, and KV-cache rollover altogether, hard-capping proofs at `T <= 1,024` and recomputing `O(T^2)` context on every generated token.
+The [FlashProve 0.16.0 model specification](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/model.md#L218-L221) omits local chunking and the position-dependent query scale. Neither changes the result at the lengths supported by its documented parameter generator (up to 1,024). Oboro's proposed longer contexts cross the 8,192-token boundary, where both rules matter.
 
 ## Goals
 
@@ -227,7 +227,7 @@ pub fn validate_dlsm_kv_merge(
 3. **Quadratic `maximum/hit: u1` one-hot indicators**: Rejected because `H_q * T^2` witness cells trigger Wall 1 at `T = 1,024`, whereas `Sound Q43` `j*` commits `H_q * T` cells (`16,384x`–`131,072x` smaller) with identical exactness under `2 * D_max < p`.
 4. **Top-layer-only ZK masking on row-max trees**: Rejected because intermediate tree-max parities leak (`TV = 1`); full-depth `Separable-ZK` adds negligible mask scalars while guaranteeing `TV = 0`.
 5. **Naive decoupled Q14 `RoPE` bounds (`|c|, |s| <= 16,384`)**: Rejected because `2 * 32,768 * 16,384 = 1,073,741,824 = HALF_M31 + 1` overflows `M31` by `+1`, forcing unnecessary limb splitting, whereas the sharp circular L1 bound `23,171` stays `314.47M` below `HALF_M31` in `1` `M31` identity.
-6. **Whole-window KV recomputation (`FlashProve v0.16.0`)**: Rejected because proving `T_new = 1` at `128K` via whole-window recomputation costs `131,072x` (`441,506x` with Maverick `iRoPE`) more attention work than rectangular `DLSM-KV`.
+6. **Recomputing the whole window for each append.** When a trusted prefix already authenticates the earlier keys and values, the new query requires one row of attention scores. Recomputing every earlier query would restore quadratic work. The rectangular design must authenticate the prefix and its absolute position first.
 
 ## Drawbacks
 
@@ -269,8 +269,8 @@ pub fn validate_dlsm_kv_merge(
 
 ## References
 
-- [docs/spec/05-attention-irope-and-kv-cache.md](../spec/05-attention-irope-and-kv-cache.md) (§1–§5)
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) (§3)
+- [05 · Causal attention and key/value history](../spec/05-attention-irope-and-kv-cache.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
 - [RFC-0004: MaskLedger and Zero-Materialization ZK](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0008: Exact-CQIS Waterfalls and BDT-GKR](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

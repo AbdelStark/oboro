@@ -7,11 +7,11 @@
 
 ## Summary
 
-This RFC specifies Oboro's **Succinct BF16 Single-Rounding Argument (`OBRS` v1)** using **Direct Radix-128 Carry-Collapse with Radix-`128^2` (`16,384`) Residual Limbs**, replacing per-output `OBPC` v2 diagonal publication (`C[p, o, s]`) with a succinct Circle-Ligerito + sumcheck + `BDT-GKR` (`Q49-1r`) cryptographic rounding proof.
+This proposal sends rounded BF16 outputs and proves how the exact digit sums round. It introduces the first `OBRY` and `OBRS` formats. The [windowed argument](RFC-0017-windowed-bf16-rounding.md) and [measured session](../measurements/llama31-8b-h100-public-session.md#windowed-rounding) use later encodings.
 
-At `origin/main` (`970dc15`, iteration 14), the frozen 5-reply `Llama 3.1 8B` session receipt occupies **119.44 GB**, of which **116.6 GB (`97.6%`)** consists of per-output signed convolution diagonals `C[p, o, s]` across `7,695,578,880` projection outputs (`5,115` positions × `1,504,512` outputs/position), pinning H100 proving wall time to **27.65 GPU-s/reply** (`5.33x` vs `147.25` baseline) on `~1.0 GB/s` local NVMe. `OBRS` v1 eliminates diagonal transmission and diagonal commitment completely by proving the polynomial divisibility identity `C(z) - L(z) = D_even(z) + (128 - z) Q(z)` directly against the existing single-pass registered radix-128 weight opening (`rows(r_o, z)^T A cols(r_p, r_o, z, X)`) over `Ext16M31`, paired with an exact, zero-branch BF16 rounding-cell certificate verified exhaustively across all `65,280` finite BF16 encodings.
+At commit `970dc15`, the frozen 5-reply `Llama 3.1 8B` session receipt occupies **119.44 GB**, of which **116.6 GB (`97.6%`)** consists of per-output signed convolution diagonals `C[p, o, s]` across `7,695,578,880` projection outputs (`5,115` positions × `1,504,512` outputs/position), pinning H100 proving wall time to **27.65 GPU-s/reply** (`5.33x` vs `147.25` baseline) on `~1.0 GB/s` local NVMe. `OBRS` v1 eliminates diagonal transmission and diagonal commitment completely by proving the polynomial divisibility identity `C(z) - L(z) = D_even(z) + (128 - z) Q(z)` directly against the existing single-pass registered radix-128 weight opening (`rows(r_o, z)^T A cols(r_p, r_o, z, X)`) over `Ext16M31`, paired with an exact, zero-branch BF16 rounding-cell certificate verified exhaustively across all `65,280` finite BF16 encodings.
 
-The design defines two seamlessly composable stages sharing one algebraic core (`RoundingOutputOracle<F>`):
+The proposal has two stages that use the same algebraic interface (`RoundingOutputOracle<F>`).
 
 1. **Stage A (Public Served Outputs `OBRY` v1 + Succinct Rounding `OBRS` v1)**: Deletes all `116.6 GB` of `OBPC` v2 diagonal frames, transmitting only raw served BF16 outputs `Y[p, o]` (`15.391 GB` for 5 replies) plus succinct witness openings (`0.924 GB` deterministic upper bound under the default `log_cols = 20` portable geometry matching `MAX_U1_LOG_COLS = 20`, or `0.481 GB` under the opt-in `log_cols = 22` wide-witness profile) and existing weight openings (`2.70 GB`) — projecting an **~19.12 GB** (`c20`) / **~18.68 GB** (`c22`) session receipt (**6.25x–6.39x** total receipt reduction, **~7.6x** claims reduction; `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`).
 2. **Stage B (Committed `Y` Roadmap + RFC-0008/RFC-0009 Nonlinearities)**: Moves `Y[p, o]` into the committed layer witness (`+1` `M31` cell/output) with a single static `65,280`-entry `bf16_cell_lut` (`Q49-1r`) and `MaskLedger` (`G1..G4`, `Stele-U(X)`, `PSC(Y)`, odd `r_rand`, `64 B` leaf salts) for `TV = 0` confidential inference — projecting an **~3.36 GB** session receipt (**~35.5x** reduction vs `119.44 GB`; `DerivedRoofline`).
@@ -470,7 +470,11 @@ To break past Stage A's served-output floor (`15.39 GB` raw `OBRY` v1; `10.44 GB
 2. **Batched weighted `LogUp-Star` binary fraction-tree GKR + degree-4 padded-row zero-binding**:
    - After unified sumcheck (`s*`) and `range_16` GKR (`r_lut_16_row`), the prover commits sparse weighted pushforwards `(p_r, p_rs, p_ts, p_lut)` over active finite `(grid_id, y_word)` keys and absorbs `pushforward_root = SHA-512("OBORO-rfc0015-stage-b-pushforward-v1" || grids || pushforwards)` strictly before squeezing `(lambda_w, alpha_cell)` via `Transcript512::squeeze_lookup_challenge` (`C4` Zero-PoW `grind_bits == 0`, fail-closed `reject_table_pole(alpha_cell, unique_grids.len() * 65,536)`).
    - A single depth-`n` weighted binary fraction-tree GKR (`cell_lut_gkr`) proves:
-     $$\sum_{i < N_{\text{live}}} \frac{w_i(\lambda_w)}{\alpha_{\text{cell}} - \text{key}_i} + \sum_{i = N_{\text{live}}}^{N_{\text{pad}}-1} \frac{\lambda_w^4 \, \operatorname{eq}(\tau, i)\operatorname{eq}(s^*, i)}{\alpha_{\text{cell}} - \text{key}_i} = \sum_{k \in \text{PF}} \frac{p_r[k] + \lambda_w p_{rs}[k] + \lambda_w^2 p_{ts}[k] + \lambda_w^3 p_{\text{lut}}[k]}{\alpha_{\text{cell}} - k} + \frac{\lambda_w^4 \, w_{\text{pad}}}{\alpha_{\text{cell}}}$$
+
+     ```math
+     \sum_{i < N_{\text{live}}} \frac{w_i(\lambda_w)}{\alpha_{\text{cell}} - \text{key}_i} + \sum_{i = N_{\text{live}}}^{N_{\text{pad}}-1} \frac{\lambda_w^4 \, \operatorname{eq}(\tau, i)\operatorname{eq}(s^*, i)}{\alpha_{\text{cell}} - \text{key}_i} = \sum_{k \in \text{PF}} \frac{p_r[k] + \lambda_w p_{rs}[k] + \lambda_w^2 p_{ts}[k] + \lambda_w^3 p_{\text{lut}}[k]}{\alpha_{\text{cell}} - k} + \frac{\lambda_w^4 \, w_{\text{pad}}}{\alpha_{\text{cell}}}
+     ```
+
    - Because pushforward numerators have degree `<= 3` in `lambda_w` while padded rows carry degree `4`, any nonzero `y_words[i]` on a ragged padding row `i >= N_live` creates an uncancelled `lambda_w^4` pole that fails closed — protecting downstream layer sumchecks against padded-row smuggling.
    - Verifier reconstructs all 10 `CellMleEvals` in `O(|active_keys|)` (independent of `N`) and computes `expected_w_comb` in `O(n)` via binary-decomposed `eval_prefix_eq2` / `eval_prefix_eq3`, rejecting non-finite BF16 keys (`(w & 0x7F80) == 0x7F80`), unsorted/duplicate keys, and invalid `grid_id` fail-closed.
 3. **Multi-tile `r_tile` chunk batching (`OBRC` v1 + `T` compact `OBPO` v3)**:
@@ -572,8 +576,8 @@ is no new verifier reduction, challenge or error term.
 ## References
 
 - [AGENTS.md](../../AGENTS.md)
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
 - [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
 - [RFC-0003: Coefficient-Form Circle-Ligerito Policy 3 PCS](./RFC-0003-circle-ligerito-policy3-pcs.md)
 - [RFC-0004: MaskLedger and Zero-Materialization ZK](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)

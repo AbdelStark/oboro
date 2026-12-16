@@ -7,11 +7,11 @@
 
 ## Summary
 
-This RFC specifies Oboro's complete Polynomial Commitment Scheme (PCS) in `oboro-pcs`: coefficient-form Circle-Ligerito over the pole-free stereographic Mersenne-31 Circle group $C(\mathbb{F}_p)$ ($|C(\mathbb{F}_p)| = 2^{31}$), `O(N log N)` forward Circle-FFT and inverse Circle-IFFT replacing `v0.1.0`'s naive evaluation loop, multi-level recursive Ligerito folding with `O(m)` verifier tensor-basis evaluation and `JoinedTailPlan`, unconditional `Policy 3 D/3` Unique Decoding Radius query schedules ($\varepsilon_{\text{PCS}} \le 2^{-360}$), the concrete `Q44 d_cap* = 11` (`520 B/seg`) deduplicated salted Merkle wire codec and verifier, `64 B` leaf salts with `+107 B` `r_0` VZP leaf headers, and odd-`r_rand` multi-epoch `M_0^{reg}` with `P = 64` rolling cross-commitment rotation.
+This design encodes coefficient rows on the M31 unit circle and authenticates a sequence of smaller tables. Its central constraint is the strict Policy 3 decoding radius. The [security analysis](../spec/02-field-pcs-and-zk-core.md#33-why-query-counts-alone-are-insufficient) distinguishes direct sampling error from the additional proximity term. The historical sampling counts below cannot establish the aggregate bound on their own.
 
 ## Motivation
 
-`crates/oboro-pcs` in `v0.1.0` validates `CirclePoint`, `Policy 3 D/3` query counts, odd `r_rand` tails, and naive per-leaf `SaltedMerkleTree512` openings, but four missing capabilities prevent scaling beyond tiny `v0.1.0` demo matrices to `Llama 3.1 8B` ($m_0 = 18$, $N_0 = 2^{19}..2^{20}$) and witness Level-0 ($N_0 = 2^{23}$):
+The original prototype could check Circle points, sample columns, validate tail parity and open individual salted leaves. The examples below describe the four scaling problems that motivated the design.
 
 1. **Quadratic encoding bottleneck**: `eval_circle_coeff_row` evaluates one point in $O(C \log C)$, making full-domain encoding $O(N C \log C)$ — unusable at $C_0 = 2^{18}, N_0 = 2^{19}$. Production requires an `O(N log N)` butterfly Circle-FFT.
 2. **Single-level direct opening only**: `v0.1.0` transmits full `u_1` rows of length $C_0$ directly in `.obp`. At $C_0 = 2^{18}$ (`12-M31` `48 B`/elem), one un-folded row would be `12.58 MB` on the wire. Multi-level recursive Circle-Ligerito folding shrinks the terminal polynomial to $C_L \le 2^8$ (`<= 12.3 KB`) while verifying in `O(m_i)` ops via the rank-1 Circle tensor basis.
@@ -20,15 +20,15 @@ This RFC specifies Oboro's complete Polynomial Commitment Scheme (PCS) in `oboro
 
 ## Goals
 
-1. Specify deterministic `O(N log N)` forward Circle-FFT and inverse Circle-IFFT over standard odd-coset domains $D_{\log N} \subset C(\mathbb{F}_p)$ matching the canonical basis $b_0, \dots, b_{C-1}$.
-2. Lock multi-level recursive Circle-Ligerito folding (`M_0 -> M_1 -> ... -> M_L`) with single-use `Transcript512` `NC-0630` level barriers, `JoinedTailPlan` fusion across `226` uniform-$m_0 = 18$ sources, and `O(m_i)` tensor-basis verification.
+1. Specify deterministic `O(N log N)` forward Circle-FFT and inverse Circle-IFFT over standard odd-coset domains $`D_{\log N} \subset C(\mathbb{F}_p)`$ matching the canonical basis $`b_0, \dots, b_{C-1}`$.
+2. Lock multi-level recursive Circle-Ligerito folding (`M_0 -> M_1 -> ... -> M_L`) with single-use `Transcript512` `NC-0630` level barriers, `JoinedTailPlan` fusion across `226` sources with $m_0 = 18$, and `O(m_i)` tensor-basis verification.
 3. Enforce unconditional `Policy 3 D/3` UDR ($\varepsilon_{\text{PCS}} \le 2^{-360}$) exclusively inside Oboro's TCB, rejecting Johnson MCA (`2025/2055 Thm 4.6`), disproved capacity MCA (`2025/2046`, `2026/782`), and `Q39 D/2`.
 4. Specify the exact wire-level `Q44 d_cap* = 11` (`520 B/seg`, `0 B` leaf indices) deduplicated Merkle encoder and verifier with `64 B` leaf salts, exact `128 B`-block-aligned `r_0` VZP leaf hashing, and Slack-Packed Fresh Mode (`k_top = 5`).
 5. Lock odd-`r_rand` multi-epoch `M_0^{reg}` (`step = 1` zero alignment waste, `(1 + P) * D` row blinding) and the `P = 64` rolling cross-commitment equivalence relation over $|K| \ge 4$.
 
 ## Non-Goals
 
-1. Implementing post-v1.0 `W-shield` inner-opening recursion or homomorphic lattice re-randomization for unbounded $P \to \infty$ closed-weight lifetimes (explicitly deferred post-v1.0 per [docs/spec/02](../spec/02-field-pcs-and-zk-core.md) §5.2).
+1. Implementing post-v1.0 `W-shield` inner-opening recursion or homomorphic lattice re-randomization for unbounded $P \to \infty$ closed-weight lifetimes (see the [finite rotation schedule](../spec/02-field-pcs-and-zk-core.md#52-rotation-across-epochs)).
 2. GPU CUDA/PTX Circle-FFT or batched GPU Merkle hashing kernels (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md); this RFC defines the bit-exact CPU reference algorithms and traits that GPU kernels must match).
 3. Defining `Stele-U(X) + PSC(Y)` `MaskLedger` ownership or coupled `u_1 + PSC` row blinding math (covered by [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
 
@@ -36,20 +36,20 @@ This RFC specifies Oboro's complete Polynomial Commitment Scheme (PCS) in `oboro
 
 ### 1. Stereographic Circle domain and `O(N log N)` Circle-FFT / IFFT
 
-Over $p = 2^{31} - 1 \equiv 3 \pmod 4$, $1 + t^2 \neq 0$ for all $t \in \mathbb{F}_p$, and the unit circle $C(\mathbb{F}_p) = \{(x, y) : x^2 + y^2 \equiv 1 \pmod p\}$ has smooth cyclic order $2^{31}$ generated by $G_{\text{Circle}} = (1{,}717{,}986{,}917,\; 1{,}288{,}490{,}189)$ (stereographic $t = 2$).
+Over $p = 2^{31} - 1 \equiv 3 \pmod 4$, $1 + t^2 \neq 0$ for all $t \in \mathbb{F}_p$, and the unit circle $`C(\mathbb{F}_p) = \{(x, y) : x^2 + y^2 \equiv 1 \pmod p\}`$ has smooth cyclic order $`2^{31}`$ generated by $`G_{\text{Circle}} = (1{,}717{,}986{,}917,\; 1{,}288{,}490{,}189)`$ (stereographic $t = 2$).
 
 #### 1.1 Standard twin-coset domain ordering
 
-For any $\log N \in [1, 30]$, the standard odd-coset domain $D_{\log N}$ of size $N = 2^{\log N}$ is disjoint from $\{(1, 0), (-1, 0)\}$ and generated as $P_j = G_{\log N + 1}^{2j + 1}$ for $j \in [0, N)$. To enable in-place radix-2 Circle butterflies, `CircleDomain` indexes evaluation slots in canonical twin-coset butterfly order where:
+For any $\log N \in [1, 30]$, the standard odd-coset domain $D_{\log N}$ of size $N = 2^{\log N}$ is disjoint from $`\{(1, 0), (-1, 0)\}`$ and generated as $P_j = G_{\log N + 1}^{2j + 1}$ for $j \in [0, N)$. To enable in-place radix-2 Circle butterflies, `CircleDomain` indexes evaluation slots in canonical twin-coset butterfly order where:
 
 - Level `0` pairs conjugate points $(x, y)$ and $(x, -y)$ via the involution $J(x, y) = (x, -y)$ (eliminating the $y$-coordinate in the first butterfly pass).
-- Levels $h = 1, \dots, \log N - 1$ project along the $2$-to-$1$ squaring map $\pi(x, y) = (2x^2 - 1, 2xy)$, pairing $(v_h, -v_h)$ using precomputed $x$-twiddles $v_1(x) = x$, $v_{h+1}(x) = 2 v_h(x)^2 - 1$.
+- Levels $h = 1, \dots, \log N - 1$ project along the $2$-to-$`1`$ squaring map $\pi(x, y) = (2x^2 - 1, 2xy)$, pairing $(v_h, -v_h)$ using precomputed $x$-twiddles $v_1(x) = x$, $v_{h+1}(x) = 2 v_h(x)^2 - 1$.
 
-Clearing $(1 + t^2)^{C/2}$ maps the Circle basis $\{b_0, \dots, b_{C-1}\}$ onto the exact codimension-1 Generalized Reed-Solomon subcode with minimum distance $D_{\min} = N - C$ for $C \ge 2$ (`FO-PCS-3`).
+Clearing $(1 + t^2)^{C/2}$ maps the Circle basis $`\{b_0, \dots, b_{C-1}\}`$ onto the exact codimension-1 Generalized Reed-Solomon subcode with minimum distance $D_{\min} = N - C$ for $C \ge 2$ (`FO-PCS-3`).
 
 #### 1.2 Single-FFT coefficient-form commitment and `O(N log N)` API
 
-Because rows of $M_i \in \mathbb{F}_p^{R_i \times C_i}$ ($C_i = 2^{m_i}$) are interpreted directly as coefficients in $\{b_0, \dots, b_{C_i - 1}\}$, encoding zero-pads each active row to $N_i = 2^{m_i + b_i}$ and executes **one** forward `CircleFft::forward_eval_m31` (`2x` fewer transforms than evaluation-form interpolate-then-evaluate).
+Because rows of $`M_i \in \mathbb{F}_p^{R_i \times C_i}`$ ($`C_i = 2^{m_i}`$) are interpreted directly as coefficients in $`\{b_0, \dots, b_{C_i - 1}\}`$, encoding zero-pads each active row to $N_i = 2^{m_i + b_i}$ and executes **one** forward `CircleFft::forward_eval_m31` (`2x` fewer transforms than evaluation-form interpolate-then-evaluate).
 
 ```rust
 /// Precomputed twiddle tables for O(N log N) forward Circle-FFT and inverse Circle-IFFT.
@@ -160,7 +160,7 @@ For $p=2^{31}-1$ the stated proximity term alone is $2\ell_0(e_0+1)/p^{12}$. At 
 
 #### 4.1 Exact `128 B`-aligned `r_0` VZP leaf hashing (`+107 B` accounting)
 
-Every leaf commits only active rows $R_{\text{act}} = R_{\text{data}} + R_{\text{mask}}$ (`0` FFTs and `0` leaf hashes on trailing rows $[R_{\text{act}}, 2^\ell)$). To align the leaf metadata and `64 B` salt cleanly with FIPS 180-4 `SHA-512`'s `128 B` compression block while keeping domain separation exact, `v0.2` locks the canonical leaf preimage layout:
+Every leaf commits only active rows $R_{\text{act}} = R_{\text{data}} + R_{\text{mask}}$ (`0` FFTs and `0` leaf hashes on trailing rows $`[R_{\text{act}}, 2^\ell)`$). To align the leaf metadata and `64 B` salt cleanly with FIPS 180-4 `SHA-512`'s `128 B` compression block while keeping domain separation exact, `v0.2` locks the canonical leaf preimage layout:
 
 ```text
 Block 0 (exact 128-byte fixed VZP prefix block):
@@ -183,9 +183,9 @@ Internal nodes hash `0x01 || left[64] || right[64]` (`129 B`). Explicit `64 B` l
 
 #### 4.2 `Q44 d_cap* = 11` wire encoder and verifier
 
-Given sorted, deduplicated queried leaf indices $Q = \{idx_0 < idx_1 < \dots < idx_{q_{\text{uniq}} - 1}\}$ derived solely from `Transcript512` (`0 B` leaf indices on the wire):
+Given sorted, deduplicated queried leaf indices $`Q = \{idx_0 < idx_1 < \dots < idx_{q_{\text{uniq}} - 1}\}`$ derived solely from `Transcript512` (`0 B` leaf indices on the wire):
 
-1. **Frontier bitmap (`512 B` at $d = 23, d_{\text{cap}}^* = 11$)**: Each bit $b \in [0, 2^{d - d_{\text{cap}}})$ is `1` iff the subtree rooted at node `(level = d_cap, index = b)` contains at least one index in $Q$. `frontier_root_count` (`u64` LE, `8 B`) equals the bitmap popcount (forming the exact `520 B/segment` `Q44` header).
+1. **Frontier bitmap (`512 B` at $`d = 23, d_{\text{cap}}^* = 11`$)**: Each bit $b \in [0, 2^{d - d_{\text{cap}}})$ is `1` iff the subtree rooted at node `(level = d_cap, index = b)` contains at least one index in $Q$. `frontier_root_count` (`u64` LE, `8 B`) equals the bitmap popcount (forming the exact `520 B/segment` `Q44` header).
 2. **Bottom-up deduplicated sibling stream**: Walking levels $\lambda = d, d - 1, \dots, 1$:
    - Group active nodes at level $\lambda$ by parent `node >> 1`.
    - If both children `(2p, 2p + 1)` are active, **0** sibling digests are serialized; compute `hash_internal_node(h_left, h_right)`.
@@ -229,9 +229,13 @@ impl SaltedMerkleTree512 {
 
 1. **Row blinding**: Offline certification appends `(1 + P) * D` random `M31` mask rows ($D = 12$ for `12-M31`, $D = 16$ for `16-M31`), reserving $D$ rows for registration certification (`q_cert`) and $D$ fresh rows per online epoch $e \in [0, P)$.
 2. **Column mask capacity.** V1 places the message before its tail and requires a positive odd tail width. `checked_odd_r_rand(q_cert, epochs_p, q_open)` checks the cumulative query count and returns the smallest positive odd width covering it. The provisional mask-prefix layout places that many masks before the message. Its first $r$ basis functions have full rank on every set of at most $r$ distinct Circle points, for every message length fitting the remaining capacity. Applying this rank bound to a V1 suffix requires a proof for its coefficient offset. [Source-opening distribution and rank proof](../spec/02-field-pcs-and-zk-core.md#provisional-mask-prefix-layout)
-3. **`P = 64` rolling cross-commitment equivalence rotation**: To serve $E_{\text{life}} = 4{,}096 \implies 262{,}144$ epochs without repeating offline `range_8` weight certification, every $P = 64$ epochs the prover generates fresh hiding working commitments $M_0^{(k)}$ (fresh odd tails, fresh `(1 + 64) * D` mask rows, fresh `64 B` leaf salts) and proves equivalence against the immutable registered commitment $M_0^{\text{reg}}$ via a single random row-fold over $|K| \ge 4$:
-   $$(1 - w_{\text{bind}})\,\widetilde{\text{eq}}(r_{\text{row}})^\top \big(W^{(k)} - W^{\text{reg}}\big) + w_{\text{bind}}\big(S_k^{(\text{bind})} - S_{\text{reg},k}\big) = 0,$$
-   where $w_{\text{bind}} \in K \setminus \{0, 1\}$ is squeezed after committing both $M_0^{(k)}$ and binding mask rows $S_k^{(\text{bind})}$. Cost is `+6.80B` host-streamed ops per 64-epoch rotation (`0.31%` overhead on 4-GPU). Monotonic epoch consumption preventing VM snapshot rollback is enforced by `EpochStore` ([RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md)).
+3. **Proposed rotation every 64 epochs.** The prover would generate fresh working commitments $M_0^{(k)}$ with new odd tails, $(1+64)D$ mask rows and 64-byte leaf salts. For 4,096 windows the intended lifetime is 262,144 epochs. A random fold would check equivalence against the registered commitment $M_0^{\text{reg}}$ in a field $K$ with at least four elements.
+
+```math
+(1 - w_{\text{bind}})\,\widetilde{\text{eq}}(r_{\text{row}})^\top \big(W^{(k)} - W^{\text{reg}}\big) + w_{\text{bind}}\big(S_k^{(\text{bind})} - S_{\text{reg},k}\big) = 0.
+```
+
+Sample $`w_{\text{bind}} \in K \setminus \{0,1\}`$ after binding the working root and its mask rows. The design estimates 6.80 billion host operations per rotation. It requires a monotonic authority outside the snapshot boundary. [The local epoch store](../spec/13-security-engineering.md#snapshot-rollback) provides crash recovery only.
 
 ## Alternatives Considered
 
@@ -260,10 +264,10 @@ impl SaltedMerkleTree512 {
 ## Testing Strategy
 
 1. **Circle-FFT differential and invertibility tests**:
-   - For $\log N \in \{2, 4, 8, 12, 16\}$, assert `CircleFftPlan::forward_eval_m31` equals `eval_circle_coeff_row` at every point in `D_{log_n}`, and `inverse_coeff_m31(forward_eval_m31(c)) == c`.
+   - For $`\log N \in \{2, 4, 8, 12, 16\}`$, assert `CircleFftPlan::forward_eval_m31` equals `eval_circle_coeff_row` at every point in `D_{log_n}`, and `inverse_coeff_m31(forward_eval_m31(c)) == c`.
    - Assert `forward_eval_ext::<Ext12M31>` and `forward_eval_ext::<Ext16M31>` match coordinate-wise `forward_eval_m31` and satisfy the `O(m)` tensor-basis identity $\langle u, g_j \rangle = \text{FFT}(u)[j]$.
 2. **Multi-level recursive Circle-Ligerito tests**:
-   - End-to-end 2-level and 3-level recursive prove/verify on `Ext12M31` and `Ext16M31`, plus `JoinedTailPlan` over `16` uniform-$m_0$ sources.
+   - End-to-end 2-level and 3-level recursive prove/verify on `Ext12M31` and `Ext16M31`, plus `JoinedTailPlan` over `16` sources with the same $m_0$.
    - Negative controls: corrupt `1` cell in a Level-`0` or Level-`1` column, flip `1` coefficient in terminal $u_L$, attempt Johnson MCA (`ConditionalJohnsonMcaSeparated`) or `target_bits = 353`, or squeeze Level-`1` indices before absorbing `PcsLevelRoot[1]` (`NC-0630`) — all must reject.
 3. **`Q44` deduplicated Merkle codec tests**:
    - Round-trip `open_q44` / `verify_q44` at `d = 4..16` with random, duplicate, adjacent-pair, and boundary (`0`, `2^d - 1`) query indices; verify exact sibling count matches `Q44SubtreeCap::analyze_queries`.
@@ -278,7 +282,7 @@ impl SaltedMerkleTree512 {
 
 ## References
 
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) §1.2, §3–§5
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) §2 (`JoinedTailPlan`, `226` uniform-$m_0 = 18$ sources)
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
+- [Weight access and commitment layout](../spec/04-single-pass-weights-and-maverick-moe.md#2-what-a-cached-codeword-saves)
 - [crates/oboro-pcs/src/circle.rs](../../crates/oboro-pcs/src/circle.rs), [udr.rs](../../crates/oboro-pcs/src/udr.rs), [odd_tail.rs](../../crates/oboro-pcs/src/odd_tail.rs), [merkle_q44.rs](../../crates/oboro-pcs/src/merkle_q44.rs)
 - [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md), [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md), [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md)

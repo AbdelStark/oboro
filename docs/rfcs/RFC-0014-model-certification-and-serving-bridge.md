@@ -7,14 +7,14 @@
 
 ## Summary
 
-This RFC specifies the end-to-end integration boundary between real LLM checkpoints/serving engines and the Oboro prover/verifier stack: (1) offline model certification (`oboro commit-model`) ingesting sharded `SafeTensors` checkpoints plus deterministic quantization/profile metadata into a lightweight public `.obm` (`OBRM`) manifest (`< 256 KB` for Llama 3.1 8B, `< 512 KB` for Llama 4 Maverick) and host DRAM/NVMe `M_0^{reg}` L0 codeword shards with a one-shot ZK `range_8` + `Policy 3 q_c` registration proof; (2) the deterministic serving-engine step-trace capture bridge (`ServingTraceBridge` Rust trait plus an optional `v0.4` C-ABI / thin Python adapter for PyTorch/vLLM) enforcing `0.00%` drift on `Exact-CQIS` and exact single-rounding alignment on `Native-FP`; and (3) normative `P-Pub` (public token/argmax or canonical inverse-CDF) vs `P-ZK` (client-authenticated hiding token source) prompt/completion IO binding.
+This design ties the checkpoint, captured execution and authorized I/O to one statement. The [public registrar](../architecture.md#registration) fixes a model before a prompt arrives. The separate [Python bridge](../../python/oboro_bridge/README.md) checks one public projection. General confidential certification and a full serving-engine bridge remain design goals.
 
 ## Motivation
 
 In `v0.1.0`, `commit_model_cached` accepts only an in-memory synthetic `Vec<i8>` single matrix (`16x32` in `oboro demo`), and the explicit public single-matrix fixture uses a hand-constructed witness and application IO digest. Production verifiable inference on `Llama 3.1 8B Instruct` (`226` tensors, `8.03B` params) and `Llama 4 Maverick 17B-128E Instruct` (`48` layers, `400.71B` params) requires three concrete bridges:
 
 1. **Deterministic checkpoint-to-`M_0^{reg}` certification**: Converting standard `SafeTensors` weight files into uniform `m_0 = 18` `JoinedTailPlan` sources (`226` sources for 8B with transposed `Emb`; dense + `24 x 128` expert-indexed `M_0^{reg}[l, e]` shards for Maverick), proving once offline that every weight lies in `s8` (`range_8`) or its declared `Native-FP` format and that `M_0^{reg}` is within `Policy 3 D/3` UDR (`q_c`), and persisting verified `SHA-512` shard manifests.
-2. **Zero-drift serving-engine trace capture**: Prior systems suffered `6.81%–9.41%` greedy token mismatch (`FlashProve v0.16.0`) because the prover re-implemented an approximate surrogate disconnected from the serving runtime. Oboro must capture exact per-step activation, router, KV-cache, and Ziv witnesses directly from the serving engine while validating profile invariants fail-closed.
+2. **Trace capture.** A proof of one graph cannot establish what a different serving engine computed. The bridge design requires checking the actual activations, routing choices, cache state and rounding decisions against the declared profile. The [fidelity study](../measurements/llama31-8b-fidelity/RESULTS.md) measures the separate question of agreement between engines.
 3. **Explicit `P-Pub` vs `P-ZK` IO semantics**: Auditors verifying public completions need unambiguous binding of prompt tokens and deterministic argmax/sampling outputs (`P-Pub`), whereas confidential API providers require proving inference against the hiding token source authorized by the client without placing a single prompt or output token on the `.obp` wire (`P-ZK`).
 
 ## Goals
@@ -28,7 +28,7 @@ In `v0.1.0`, `commit_model_cached` accepts only an in-memory synthetic `Vec<i8>`
 
 - Implementing an LLM inference scheduler or CUDA serving runtime inside `oboro`; Oboro attaches to external engines (`Exact-CQIS` reference engine, vLLM, or PyTorch) via `ServingTraceBridge`.
 - Supporting `pickle`/`.pt` arbitrary-code-execution checkpoint formats (only zero-code-execution `SafeTensors` binary files are accepted).
-- Supporting Maverick multimodal/vision towers in `v0.4`/`v1.0` (text-only `llama4_text` scope per [01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §1.3).
+- Vision encoders and multimodal inputs are outside the [text-only scope](../spec/00-overview.md#what-the-confidential-design-requires).
 
 ## Proposed Design
 
@@ -161,8 +161,8 @@ oboro demo --trace capture.obtr --format json
 
 **Optional `v0.4` C-ABI and thin Python adapter (`crates/oboro-bridge-ffi`)**:
 - The workspace-excluded `oboro-bridge-ffi` cdylib exposes an opaque session handle, checked layer submission, public artifact copying, proof generation and strict or explicit public-fixture verification. The current backend admits one 16×32 host matrix per session. Rust owns copied inputs until erasure. The caller retains its original buffers and the independently trusted public statement.
-- The Python adapter has no Rust or CPython extension dependencies. Its PyTorch forward hook and worker callback submit a complete projection capture through the same ABI. Applications control any device-to-host copies. Full-model admission follows the registered serving relation. [C and Python interfaces](../spec/09-public-api.md#5-optional-c-abi-and-python-ml-serving-bridge-v04)
-- **Fail-closed drift gate**: On `Exact-CQIS`, the bridge verifies bitwise identity between captured serving logits/argmax and `oboro-ir`'s deterministic fixed-point step evaluator before invoking the prover; on `Native-FP`, it verifies `|y_served - f_real(x)| <= kappa * ULP` on every captured unary op. Any discrepancy aborts with `ProverError::ServingDriftDetected` (`OBR-PRVR-004`) rather than emitting an invalid or relaxed proof (explicitly banning `clipped-gap` tolerances).
+- The Python adapter has no Rust or CPython extension dependencies. Its PyTorch forward hook and worker callback submit a complete projection capture through the same ABI. Applications control any device-to-host copies. Full-model admission follows the registered serving relation. [C and Python interfaces](../spec/09-public-api.md#c-and-python-bridge)
+- **Capture checks.** The [working adapter](../../python/oboro_bridge/README.md) checks one public integer projection. A full bridge would need to compare each captured Exact-CQIS result with the fixed-point evaluator and each Native-FP result with the specified rounding or enclosure rule. Reject a mismatch before proving. The existing public projection check does not attest to an entire serving trace.
 
 ### 3. `P-Pub` and `P-ZK` Prompt/Completion IO Commitment Binding
 
@@ -225,7 +225,7 @@ V1 escrow checks and structural decoding are implemented. The confidential prove
 1. **Direct PyTorch `.pt`/`.bin` pickle checkpoint loading**: Rejected due to arbitrary code execution security risk during offline certification and non-deterministic tensor serialization layouts.
 2. **Prover-side re-execution from raw prompt text without capturing serving traces**: Rejected for `Native-FP` because GPU Tensor Core accumulation orders vary across serving batch schedules, and rejected for production latency because duplicating full LLM forward passes doubles HBM weight reads and risks silent quantization drift.
 3. **Baking PyO3 directly into `oboro-prover`**: Rejected because coupling CPython ABI headers and `pyo3` crates into the core Rust workspace violates the zero-external-dependency offline build invariant (`AGENTS.md` §7) and complicates pure-Rust static linking.
-4. **Using `clipped-gap` logit tolerance to bridge stock float serving to `Exact-CQIS`**: Rejected because [01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §5.1 proves `clipped-gap` accepts `28/32` second-choice token tampers and `7/96` wrong-model replies.
+4. **Using a logit gap as a substitute for equality.** A gap policy can accept a token below the maximum. That is a different output rule. The [comparison](../comparison.md#which-tokens-count-as-correct) distinguishes such policy tests from proof verification.
 
 ## Drawbacks
 
@@ -253,11 +253,11 @@ V1 escrow checks and structural decoding are implemented. The confidential prove
 
 ## References
 
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) (§1, §3, §5)
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) (§2, §4)
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§3)
-- [docs/spec/09-public-api.md](../spec/09-public-api.md)
-- [docs/spec/10-data-model.md](../spec/10-data-model.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [04 · Weight access, batching and expert routing](../spec/04-single-pass-weights-and-maverick-moe.md)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [09 · Public API](../spec/09-public-api.md)
+- [10 · File formats and decoding limits](../spec/10-data-model.md)
 - [docs/rfcs/RFC-0001-wire-formats-obro-obrm.md](./RFC-0001-wire-formats-obro-obrm.md)
 - [docs/rfcs/RFC-0003-circle-ligerito-policy3-pcs.md](./RFC-0003-circle-ligerito-policy3-pcs.md)
 - [docs/rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

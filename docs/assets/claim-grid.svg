@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="912" height="328" viewBox="0 0 912 328" role="img" aria-labelledby="title description">
+  <title id="title">Two ways to read the same 53,760 claim frames</title>
+  <desc id="description">Rows are 160 groups of consecutive positions. Columns are 336 weight tiles. First replay each group across the network. Then verify one opening per column across all five requests. One cell contains the claims for one tile in one group. The grid is schematic.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", sans-serif; fill: #e9f1fb; font-size: 16px }
+      .axis { fill: #b6c4d6; font-size: 15px }
+      .h { font-size: 19px; font-weight: 600 }
+      .arrow { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+    </style>
+    <pattern id="cells" patternUnits="userSpaceOnUse" x="146" y="58" width="28" height="20">
+      <rect x="1" y="1" width="25" height="17" rx="3" fill="#33475f"/>
+    </pattern>
+    <pattern id="row" patternUnits="userSpaceOnUse" x="146" y="58" width="28" height="20">
+      <rect x="1" y="1" width="25" height="17" rx="3" fill="#91bdf3"/>
+    </pattern>
+    <pattern id="column" patternUnits="userSpaceOnUse" x="146" y="58" width="28" height="20">
+      <rect x="1" y="1" width="25" height="17" rx="3" fill="#78d3c4"/>
+    </pattern>
+  </defs>
+  <rect x=".5" y=".5" width="911" height="327" rx="14" fill="#101b2b" stroke="#304058"/>
+  <text class="axis" x="146" y="38">336 weight tiles in model order</text>
+  <path class="arrow" stroke="#b6c4d6" d="M383 33H533m-6 -5 6 5-6 5"/>
+  <text class="axis" x="26" y="157">160 groups</text>
+  <text class="axis" x="26" y="177">of positions</text>
+  <path class="arrow" stroke="#b6c4d6" d="M118 59V275m-5 -6 5 6 5-6"/>
+  <rect x="146" y="58" width="392" height="220" fill="url(#cells)"/>
+  <rect x="146" y="98" width="392" height="20" fill="url(#row)"/>
+  <rect x="370" y="58" width="28" height="220" fill="url(#column)"/>
+  <rect x="371" y="99" width="25" height="17" rx="3" fill="#f3d298"/>
+  <path class="arrow" stroke="#101b2b" d="M154 107.5H358m-5 -4 5 4-5 4M383.5 124V269m-4 -5 4 5 4-5"/>
+  <text x="146" y="306" class="axis">One cell = one frame. Grid shown in part.</text>
+  <path d="M566 28V300" stroke="#354860"/>
+  <text class="h" x="596" y="62" style="fill:#98c5ff">1   Read across a group</text>
+  <text x="596" y="94">Derive the next layer’s inputs.</text>
+  <text x="596" y="117">Save each frame’s SHA-512 digest.</text>
+  <path d="M596 153h283" stroke="#354860"/>
+  <text class="h" x="596" y="191" style="fill:#83ded1">2   Read down a tile</text>
+  <text x="596" y="223">Match the digests. Check one</text>
+  <text x="596" y="246">opening for this tile across</text>
+  <text x="596" y="269">all 5,115 positions.</text>
+</svg>

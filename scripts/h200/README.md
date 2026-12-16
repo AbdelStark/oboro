@@ -1,13 +1,13 @@
 # Reproduce the H200 numerical inputs
 
-The frozen InferenceProofs workload has fifteen 512-token prompts in three ordered sessions. Each generation emits 512 sequential greedy tokens and captures every projection at 1,023 positions. The model directory uses 16.1 GB and each capture uses 5.6 GB. These commands create the inputs used by the public BF16 issuer.
+The frozen Inference Proofs workload has fifteen 512-token prompts in three ordered sessions. Each generation emits 512 sequential greedy tokens and captures every projection at 1,023 positions. The model directory uses 16.1 GB and each capture uses 5.6 GB. These commands prepare inputs for the public BF16 issuer. See the [hosted results](../../docs/measurements/llama31-8b-h200-hosted-rfc0018.md) for timings and the [CPU replay recipe](verify/README.md) for verification.
 
 ## Prepare the bundle
 
-Run these commands from the Oboro checkout. Python 3.12 and curl are required. The checkout of InferenceProofs supplies its pinned prompt generator, workload checksums, beacon, corpus and reference replies. `prepare.py` derives the prompts using its tokenizer and checks their ordered digest. It fetches the public tokenizer if it is missing. The RoPE table comes from the registered Oboro constants.
+Run these commands from the Oboro checkout. Python 3.12 and curl are required. The checkout of Inference Proofs supplies its pinned prompt generator, workload checksums, beacon, corpus and reference replies. `prepare.py` derives the prompts using its tokenizer and checks their ordered digest. It fetches the public tokenizer if it is missing. The RoPE table comes from the registered Oboro constants.
 
 ```sh
-git clone https://github.com/ai-verification-observatory/inference-proofs.git /tmp/frozen-iproofs
+git clone https://github.com/OpenLabAIVerification/inference-proofs.git /tmp/frozen-iproofs
 git -C /tmp/frozen-iproofs checkout --detach 89fc6bc9e7c869f08e277cbd8cb3d6080568010d
 uv sync --project /tmp/frozen-iproofs --locked --extra prompts --no-dev
 root=/workspace/oboro-l1

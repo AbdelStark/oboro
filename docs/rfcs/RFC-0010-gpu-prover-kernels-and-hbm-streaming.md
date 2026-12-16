@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's production GPU proving backend for NVIDIA Hopper (`H100 SXM5`, `sm_90`) and Blackwell (`B200`, `sm_100`). It isolates all `unsafe` CUDA driver/runtime FFI and compiled PTX/cubin loading inside a dedicated crate (`oboro-cuda-sys`) behind the safe `oboro-cuda::GpuKernelBackend` trait, preserving `#![forbid(unsafe_code)]` across `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-prover`, `oboro-verifier`, `oboro`, and `oboro-cli`. It defines the exact `s8 x u8 -> i32` split-accumulator Tensor Core GEMV (`K <= MAX_SAFE_INT32_K = 65,793`), the deferred-reduction `acc96` + `4`-product `u64` fused `BDT-GKR` kernel with a deterministic shared-memory (SMEM) fallback if `12-M31` register pressure saturates (`RISK-4`), GPU Circle-FFT and `SHA-512` Merkle kernels, async host-DRAM/NVMe RAID `Q_col` scatter-gather and multi-GPU sharding under the `<= 40%` (`29.802 GiB`) HBM cap (`RISK-2`), and the hardware promotion harness gating `EvidenceClass::DerivedRoofline` to `EvidenceClass::MeasuredHardware`.
+The GPU design specifies reductions, accumulator bounds, host storage and a measurement contract. [Kernel results](../spec/07-gpu-prover-and-roofline-benchmarks.md#3-what-the-hardware-records-measure) cover individual operations. The [qualification checks](../spec/15-performance-budget.md#which-claims-can-a-hardware-run-support) also require physical counters and strict CPU replay for the target workload.
 
 ## Motivation
 
@@ -111,7 +111,7 @@ pub trait GpuKernelBackend: Send + Sync {
 
 ### 4. `acc96` + `4`-Product `u64` Fused `BDT-GKR` and `RISK-4` SMEM Fallback
 
-Per [07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) §2, GKR proving is bound by the `INT32` ALU pipe (`IADD3 + VIADDMNMX`). Kernels enforce:
+The design models integer throughput as a possible limit on GKR work. The [accumulator bounds](../spec/07-gpu-prover-and-roofline-benchmarks.md#2-deferred-m31-reduction) apply regardless of the bottleneck.
 - At most `MAX_U64_UNREDUCED_PRODUCTS = 4` canonical products per `u64` chunk (`4 * (p - 1) * p < 4p^2 = 2^64 - 2^34 + 4 < 2^64`).
 - Intra-term `fold32` seeding (`<= 2p + 3`, satisfying `2p + 3 + 4(p - 1)p < 2^64`).
 - Inter-term `Acc96` `(lo_mid: u64, hi: u32)` via inline PTX `add.cc.u32` / `addc.cc.u32` / `addc.u32` (`IADD3 + 2x IADD3.X`), reducing once per thread via `l + 2m + 4h mod p`.
@@ -141,7 +141,7 @@ Build-time `ptxas` metadata inspection (`oboro-cuda-sys/build.rs`) enforces a ha
 
 ### 6. Async Host-DRAM / NVMe RAID `Q_col` Streaming and Multi-GPU Sharding (`RISK-2`)
 
-Per [07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) §3, GPU HBM residency is enforced by a runtime `HbmBudgetGuard` initialized with `RFC0014_STRICT_80GB_40PCT_CAP_BYTES = 32_000_000_000` (`29.802 GiB`, targeting `12.345 GiB/GPU` on 4-GPU async double-buffering). All device allocations route through `HbmArena`: any allocation pushing peak reserved bytes over `cap_bytes` returns `CudaError::HbmBudgetExceeded` before calling `cuMemAlloc`.
+The [HBM plan](../spec/15-performance-budget.md#gpu-memory) limits each GPU to at most 32,000,000,000 bytes and 40% of its physical capacity. The [Hopper arena](../../crates/oboro-cuda-sys/src/hbm.rs) accounts for reservations across handles on a physical device. A reservation that would exceed the limit must fail before allocation.
 
 To resolve `RISK-2` (Llama 3.1 8B `70.87 GB` `b = 1` codeword fits in host DDR5, whereas Maverick `~3.21 TB` exceeds `1–2 TB` single-node DDR5), `oboro-cuda` defines a two-tier `HostShardStore` and `MultiGpuShardPlan`:
 
@@ -174,7 +174,7 @@ pub struct MultiGpuShardPlan {
 
 ### 7. `DerivedRoofline` -> `MeasuredHardware` Promotion Harness
 
-Per `AGENTS.md` §6 and [07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) §5, `EvidenceClass::MeasuredHardware` is sealed behind a structured verification harness (`oboro bench --hardware-promote`):
+The schema below is a design target. For the available assessment command, the five checks and the meaning of a refusal, see [hardware qualification](../spec/15-performance-budget.md#which-claims-can-a-hardware-run-support).
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -209,7 +209,7 @@ Promotion fails closed unless all five gates pass simultaneously:
 1. **Embedding `unsafe` CUDA FFI directly inside `oboro-cuda` or `oboro-prover`**: Rejected because it breaks `#![forbid(unsafe_code)]` across the proving logic crate, expanding the memory-safety audit surface from ~800 LOC of FFI wrappers to tens of thousands of lines of protocol code.
 2. **Using vendor `cuBLASLt` INT8 GEMM (`IMMA`) with float epilogues**: Rejected because `cuBLASLt` does not enforce `K <= 65,793` wrap-free `i32` bounds, lacks native `M31` Mersenne recombination (`VIADDMNMX`), and introduces undocumented split-K accumulation reordering or hidden workspace allocations that violate `HbmBudgetGuard`.
 3. **Residing `M_0^{reg}` codewords in GPU HBM (`192 GB` B200)**: Rejected because even on B200, Maverick's `~3.21 TB` `b = 1` codeword exceeds single-GPU HBM by `16.7x`, and `Llama 3.1 8B`'s `70.87 GB` codeword leaves insufficient HBM on `80 GB` H100s for co-located LLM weights and KV caches (`<= 40%` HBM cap).
-4. **GPU `Poseidon2-M31` or `BLAKE3` Merkle trees**: Rejected because `AGENTS.md` §2.2 forbids both on security-critical Fiat-Shamir and Merkle paths (`BLAKE3` fails BHT quantum collision security at `54b`; `Poseidon2-M31` introduces algebraic hash assumptions outside `SHA-512` `208b` BHT).
+4. GPU hashing must preserve the [SHA-512 transcript and Merkle commitments](../spec/03-pq-qrom-security-accounting.md#4-hash-accounting). A shorter BLAKE3 digest fails the collision budget. Poseidon2-M31 would require a separate security analysis.
 
 ## Drawbacks
 
@@ -239,9 +239,9 @@ Promotion fails closed unless all five gates pass simultaneously:
 
 ## References
 
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md)
-- [docs/spec/08-architecture.md](../spec/08-architecture.md)
-- [docs/spec/15-performance-budget.md](../spec/15-performance-budget.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
+- [08 · Software architecture](../spec/08-architecture.md)
+- [15 · Performance budgets](../spec/15-performance-budget.md)
 - [docs/rfcs/RFC-0005-single-pass-weights-and-batch-regimes.md](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [docs/rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)
 - [docs/rfcs/RFC-0013-constructive-negative-control-harness.md](./RFC-0013-constructive-negative-control-harness.md)

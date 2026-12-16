@@ -7,14 +7,14 @@
 
 ## Summary
 
-This RFC specifies two operational pillars required to run Oboro safely in production without silently degrading `TV = 0` zero-knowledge: (1) a structured observability contract (logging, metrics, tracing, and audit events) enforced by `Redacted<T>`, custom non-leaking `Debug` implementations, and static telemetry allowlists that prohibit leaking masks, leaf salts, private witnesses, closed weights, `P-ZK` tokens, `MoE-Private-ZK` active-expert routing, or `BF16` Ziv tie-zone counts; and (2) a crash-safe and VM-rollback-hardened monotonic epoch ledger (`EpochStore` trait) governing `M_0^{reg}` `(1 + P) * D` mask row consumption and `P = 64` rolling commitment rotation (`E_life = 4,096 -> 262,144` epochs), explicitly bounding `RISK-6`.
+The design limits what operators can observe and requires an epoch reservation to survive a prover crash. The [public audit example](../spec/12-observability.md#inspect-a-public-audit-log) shows what the journal records. Restoring an old machine snapshot creates a different problem that requires [an external authority](../spec/13-security-engineering.md#snapshot-rollback).
 
 ## Motivation
 
-Cryptographic `TV = 0` on the `.obp` wire is defeated instantly by two operational side channels identified in the `v0.1.0` audit (`#6` `RISK-6` and `#7` §4.9):
+The original audit identified two operational risks. They remain design constraints even for a protocol with a proof of transcript privacy.
 
-1. **Secret exfiltration through `Debug` and naive telemetry**: In `v0.1.0`, `MaskLedger`, `SaltedMerkleTree512`, `PrivateStepWitness`, `MoeStepWitness`, and `CertifiedModelArtifact` all `#[derive(Debug)]`. Formatting any of these values in panic hooks, error logs, or trace spans prints raw `Ext12M31` `Stele-U`/`PSC` masks, `64 B` Merkle leaf salts, private `i16` activations, router logits/winner expert IDs, and systematic `s8` model weights. Similarly, emitting naive per-request metrics such as `active_experts_touched` under `MoE-Private-ZK` or `ziv_tie_zone_hits` under `NativeBf16Ziv` creates a side channel leaking private routing or activation distributions.
-2. **Epoch counter rollback (`RISK-6`)**: `M_0^{reg}` binds `(1 + P) * 12` epoch mask rows (`P = 64` per rolling commitment). Reusing an epoch index `e_epoch` across two distinct proofs exposes linear combinations of the same `c_W` mask row against different challenge vectors (`TV = 1` weight leakage). While Oboro avoids `FlashProve v0.16.0`'s unmonitored disk counter depletion (`688,127` runs), a local filesystem counter alone cannot survive hypervisor VM snapshot rollback without a hardware root of monotonicity (TPM/HSM) or an external append-only log.
+1. **Observable output.** A debug formatter, log or metric can expose information that the proof was meant to hide. The [current formatting rules](../spec/12-observability.md#debug-output) describe what the public API can disclose.
+2. **Epoch rollback (RISK-6).** The proposed 64-epoch window allocates `(1 + P) × 12` mask rows. Reusing the same row for distinct openings can reveal linear combinations of hidden values. A local journal alone cannot survive the restoration of an older machine image. The [security chapter](../spec/13-security-engineering.md#snapshot-rollback) identifies the external state needed for that threat model.
 
 ## Goals
 
@@ -59,7 +59,7 @@ impl<T: ZeroizeOnDrop> Drop for Redacted<T> {
 }
 ```
 
-Both `Debug` and `Display` produce the type marker. The six SDK types that own private buffers expose only their approved public metadata. The current allowlist is in [the observability specification](../spec/12-observability.md#22-remediation-of-v010-derivedebug-leaks).
+Both `Debug` and `Display` produce the type marker. The six SDK types that own private buffers expose only their approved public metadata. The current allowlist is in [the observability specification](../spec/12-observability.md#debug-output).
 
 The OS generator and deterministic test generator share a redacted 64-byte key and output buffer. The `oboro-zeroize` workspace crate owns the volatile writes and compiler fence used by `ZeroizeOnDrop`. All protocol crate interfaces remain safe Rust.
 
@@ -108,7 +108,7 @@ The snapshot exposes the canonical session ID in hex, the eight-byte model-root 
 | :--- | :--- | :--- |
 | Raw masks (`Stele-U`, `PSC`, `c_W`), `64 B` leaf salts, `csprng_seed` | Direct witness/weight recovery | Wrapped in `Redacted<T>`; zero trace/metric fields |
 | Private prompt/completion tokens or sequence digests under `P-ZK` | Violates `P-ZK` confidentiality | Emit `batch_size` and padded bucket `T_bucket` only |
-| Active expert IDs `e*(t)`, `|S_touch|`, or per-expert timing under `MoE-Private-ZK` | Violates `NC-MoE-1` (`7b/layer` routing leak) | Constant-shape `MoE-Private-ZK` stage spans; active counts allowed **only** when `MoE-Active-Touch` is explicitly declared |
+| Active expert IDs `e*(t)`, `size(S_touch)`, or per-expert timing under `MoE-Private-ZK` | Violates `NC-MoE-1` (`7b/layer` routing leak) | Constant-shape `MoE-Private-ZK` stage spans; active counts allowed **only** when `MoE-Active-Touch` is explicitly declared |
 | `BF16` Ziv tie-zone hit count, Kulisch fallback count, or tie-branch latency | Leaks activation magnitude/outlier profile (`RISK-3`) | Always execute fixed uniform-padded Kulisch envelope; emit zero tie-zone hit counters |
 | Exact unpadded activation sparsity or non-zero counts | Leaks input distribution | Emit only public geometry `(B, T_new, T_ctx)` |
 
@@ -194,7 +194,7 @@ For public generation-zero journals, `reservation_progress` replays the locked j
 
 ## Alternatives Considered
 
-1. **Relying solely on local disk files (as in `FlashProve v0.16.0`)**: Rejected because hypervisor VM snapshot rollback silently resets local disk counters, causing `c_W` mask reuse (`TV = 1`) without any error signal (`RISK-6`).
+1. **A local journal as the only authority for a rollback-resistant deployment.** Restoring the journal together with the machine restores the counter. The local backend is appropriate only within the stated crash-recovery boundary.
 2. **Deriving per-proof `c_W` masks deterministically from `(seed, public_io_digest)` without an epoch counter**: Rejected because reusing the same committed `c_W` row with two different challenges still leaks linear combinations of `W` unless `c_W` itself is a distinct committed mask row per epoch (`(1 + P) * 12` rows in `M_0^{reg}`).
 3. **Emitting standard `tracing` macros everywhere with runtime regex scrubbing**: Rejected because regex scrubbing is brittle against structured fields, hex-encoded field elements, and `Debug` panics. Compile-time `Redacted<T>` + custom `Debug` + typed `ProverMetricsSnapshot` allowlists enforce `TV = 0` by construction.
 
@@ -225,10 +225,10 @@ For public generation-zero journals, `reservation_progress` replays the locked j
 
 ## References
 
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md)
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md)
-- [docs/spec/12-observability.md](../spec/12-observability.md)
-- [docs/spec/13-security-engineering.md](../spec/13-security-engineering.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
+- [12 · Observability and audit records](../spec/12-observability.md)
+- [13 · Security engineering](../spec/13-security-engineering.md)
 - [docs/rfcs/RFC-0004-mask-ledger-and-zero-materialization-zk.md](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 - [docs/rfcs/RFC-0011-rust-public-api-and-error-taxonomy.md](./RFC-0011-rust-public-api-and-error-taxonomy.md)
 - [docs/rfcs/RFC-0013-constructive-negative-control-harness.md](./RFC-0013-constructive-negative-control-harness.md)

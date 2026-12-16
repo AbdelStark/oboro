@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's native IEEE-754 floating-point proving profile (`Profile Native-FP`: `ArithmeticProfile::NativeFp8Ziv = 0x03`, `NativeBf16Ziv = 0x04`, and `NativeMxfp4Ziv = 0x05`) over `M31` + `12-M31` (`16-M31` automatic fallback when World B numerator exceeds `520,191`). Adapting IEEE-754 single-rounding dot products `y_{t,j} = R_CR(sum_{k=0}^{d-1} a_{t,k} b_{k,j})` (*Ziv Meets Sumcheck*, `arXiv:2611.29188`) onto Oboro's `1.000x` `JointClaimBatch + Digit-RLC` and `BDT-GKR` stack, the target relation covers `100%` of tokens, layers, and neurons and requires unconditional `>= 128-bit` PQ-QROM soundness with `0` execution spot-checking. It locks: (1) `MXFP4` 1-limb wrap-free `32`-element `M31` micro-blocks, (2) `FP8 E4M3` `2^9`-scaled `2`-limb `128`-element block-scaled `Digit-RLC`, (3) `BF16` `32`-bit anchored Ziv truncation paired with a deterministic, proof-complete, zero-abort uniform-masked Kulisch tie-zone fallback (`NC-ZivFP-5`, resolving `RISK-3`), (4) `<= 1 ULP` local nonlinearity enclosures across `100%` of positions, and (5) explicit ML numerical parity contracts.
+This RFC proposes a single rounding rule for native floating-point projections and local error bounds for non-linear operators. The tags `NativeFp8Ziv`, `NativeBf16Ziv` and `NativeMxfp4Ziv` identify three arithmetic profiles. The [arithmetic reference](../spec/06-nonlinear-cqis-and-native-fp.md) distinguishes the public implementation from the confidential design.
 
 The current CPU reference evaluates clear operand rows up to 16,384 terms. `bf16_dot`, `fp8_dot_bf16` and `mx_dot_bf16` return the result of one final BF16 rounding. E4M3FN accepts explicitly supplied signed, finite binary32 dequantization multipliers per 128 lanes. MXFP4 accepts E8M0 per 32 unpacked E2M1 nibbles (`0x00` means `2^-127`, `0xFF` is invalid). The model registrar must specify the scale coordinates and output format. For example, the exactly representable tile sums 25,690,112, 1 and −25,690,112 yield 1. Rounding each successive sum to binary32 yields 0. [OCP MX v1.0](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf) · [OCP OFP8 rev. 1.0](https://www.opencompute.org/documents/ocp-8-bit-floating-point-specification-ofp8-revision-1-0-2023-12-01-pdf-1)
 
@@ -15,17 +15,17 @@ The strict inference verifier still requires authenticated operand and scale ope
 
 ## Motivation
 
-Production LLM inference engines serve `MXFP4`, block-scaled `FP8 E4M3`, and `BF16` weights on GPU Tensor Cores (`wgmma`, `tcgen05`, split-`K`), whose FMA reduction trees depend on batch size and kernel scheduling. Prior verifiable-inference designs fail when bridging native floating-point serving:
+Floating-point reductions can depend on the order in which the kernel accumulates partial sums. The [worked BF16 example](../verification.md#why-rounding-once-matters) shows why even a tiny dot product needs an explicit rule.
 
-1. **Integer surrogate drift (`FlashProve v0.16.0`)**: Proving a mismatched `UD-Q4_K_XL` surrogate yields `6.81%–9.41%` greedy token divergence against stock `FP16`/`FP8` serving (`0 / 96` exact-match passes), while its loosened `clipped-gap` tolerance accepts `28 / 32` tampered second-choice replies and `7 / 96` wrong-model replies.
-2. **Spot-checking soundness collapse (`FlashProve-Next`, `arXiv:2611.33741`)**: Proving only sampled sub-blocks drops soundness to `NI-315` (`eps <= 2^-40`, `88`-bit classical deficit; `63.2%` offline Fiat-Shamir grinding forgery at `2^40` hashes, `2^20` quantum Grover) or `ExtSeed-153` (`eps <= 2^-20`, `1`-in-`1,048,576` unground forgery, interactive delayed seed, `450.2 s` on `0.6B`), while `Relation 6` opens public weight tiles (breaking closed-weight secrecy) and leaves folded ZK unproved.
-3. **Full Kulisch blowup vs tie-zone abort/leakage (`RISK-3`)**: A full BF16 dot of 16,384 terms needs up to 536 magnitude bits (23 radix-`2^24` limbs and a sign) per output across `100%` of dot products, whereas a naive Ziv truncation window capped at `< 0.05%` tie-zone capacity either aborts on adversarial/sparse midpoint-heavy prompts (breaking completeness and leaking a `1`-bit `TV = 1` abort side channel) or leaks variable tie-table length (`TV = 1`).
+1. **Which token is being checked?** FlashProve 0.16.0 offers exact agreement with an integer model and a separate clipped-gap policy. Its [results](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/results.md) distinguish scoring edited replies from generating proofs. For the native profile a greedy token has to win under the stated arithmetic.
+2. **How much execution is covered?** The [FlashProve-Next v1 analysis](https://arxiv.org/html/2611.33741v1) studies conditional sampling bounds for selected parts of an execution. The proposed native relation requires every relevant projection and unary result to satisfy its arithmetic rule. [Comparison of the claims](../comparison.md#a-different-question-in-flashprove-next)
+3. **How should the prover round near a midpoint?** At 16,384 terms a full finite BF16 dot can need 536 magnitude bits. A narrow interval is often enough to determine the rounded value. Always provide a complete fallback and account for its public shape. An observable abort or variable table length can reveal which inputs were hard to round.
 
 ## Goals
 
 1. Prove `100%` of linear projections and nonlinearities for `MXFP4` (`0x05`), `FP8 E4M3` (`0x03`), and `BF16` (`0x04`) at `>= 128-bit` PQ-QROM (`GR-4` World B, `k = 0`, `0` spot-checking) with hardware-order-invariant IEEE-754 single-rounding (`R_CR`) semantics.
 2. Keep `MXFP4` (`1` `M31` scalar) and `FP8 E4M3` (`2` narrow `10`-bit digits) on Oboro's `1.000x` single-pass `JointClaimBatch + Digit-RLC` weight pipeline strictly within `HALF_M31 = 1,073,741,823`.
-3. Resolve `RISK-3` for `BF16` with **zero data-dependent aborts** via a deterministic, proof-complete, uniform-masked Kulisch sticky-tail fallback (`NC-ZivFP-5`), explicitly separating unconditional `TV = 0` (`FixedComplete`) from tiered uniform-padded capacity (`UniformTiered`) with automatic `16-M31` escalation if `GR-4` World B numerator exceeds `520,191` (`RISK-1`).
+3. Cover BF16 midpoint cases without data-dependent aborts using a fixed-capacity Kulisch sticky-tail argument (`NC-ZivFP-5`). Compare the privacy requirements of `FixedComplete` and `UniformTiered`. Each needs its own round ledger and analysis of the observable transcript.
 4. Certify every floating-point unary and normalization operator (`RMSNorm`, `iRoPE`, `Softmax`, `SiLU`, `Sigmoid`) within `|y_served - f_real(x)| <= kappa * ULP(y_served)` (`kappa in {1/2, 1}`) across `100%` of positions via piecewise minimax polynomials and `BDT-GKR` `range_16` enclosures.
 5. Lock exact ML numerical parity contracts between serving engines and `Profile Native-FP` proofs so silent serving-vs-prover semantic relaxation is impossible.
 
@@ -81,7 +81,7 @@ A finite operand is `±m × 2^(max(E,1)−134)`, where `E` is the encoded expone
    | `UniformTiered` | Deterministic 3-tier power-of-2 ladder: `Tier1Compact` (`C1 = min(N_out, max(64, ceil(N_out / 128)))`) -> `Tier2Dense` (`max(C1, ceil(N_out / 16))`) -> `Tier3Complete` (`N_out` = `100%`) | `100%` complete for admitted finite outputs (**zero aborts**: exceeding `Tier1Compact` deterministically promotes the projection proof to `Tier2Dense` or `Tier3Complete`) | Private target: `TV = 0` conditioned on the public tier via `VZP` + `MaskLedger` dummy zero-tail padding; tier selection (`<= 1.59` bits worst-case bucket index) is declared explicitly in `.obp` Section 0 (never hidden) |
 
    - The private proof must bind each normalized carry to the corresponding operand products, bound its integer residual and authenticate both the retained sum and the full tail recombination. It must also mask real and dummy slots. Fixed capacity alone establishes the public shape. The CPU planner clamps compact capacity to the output count and makes dense capacity at least compact, preserving a monotone ladder for small projections.
-   - **Automatic `16-M31` escalation (`RISK-1` link)**: Before proving, `oboro-ir` sums exact `Native-FP` Ziv/Kulisch algebraic rounds into the `GR-4` World B numerator ledger; if any `Native-FP` Maverick configuration would exceed `520,191` on `12-M31`, the prover fails closed unless escalated to `16-M31` trace-distance mode ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)).
+   - Count each Ziv and Kulisch check in the proposed ledger, including its degree and multiplicity. Reject a World B numerator above 520,191. The [original fallback proposal](https://github.com/AbdelStark/oboro/blob/7ad766a1d9d6740edd5a5c86e53032641ad4c76f/docs/rfcs/RFC-0009-native-fp-ziv-single-rounding.md#L84) would have changed fields automatically. The [degree-16 analysis](../spec/03-pq-qrom-security-accounting.md#1-world-b) still needs an independent adaptive composition argument.
 
 ### 4. `<= 1 ULP` Certified Local Nonlinearity Enclosures (`0` Spot-Checking)
 
@@ -103,8 +103,8 @@ The 29,961-byte table enumerates the admissible output magnitudes for all 195,84
 
 To prevent silent semantic drift between serving engines and `Profile Native-FP` proofs ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)):
 
-1. **Linear projections**: The serving engine and prover agree on exact `R_CR` single-rounding (`0` ULP difference between certified `y_{t,j}` and true real inner product rounded to nearest-even). When bridging an existing Tensor Core serving kernel that uses cascaded FP32 FMA accumulation, the serving bridge MUST run Oboro's deterministic `Native-FP` reference/fused-accumulator kernel (or verify exact output equality prior to emitting tokens); `Profile Native-FP` NEVER introduces an ad-hoc `clipped-gap` tolerance to mask FMA divergence.
-2. **Nonlinearities**: Every served activation `y_served` MUST lie inside the certified `<= kappa * ULP(y_served)` interval around `f_real(x)`; deterministic greedy argmax (or committed inverse-CDF sampling) is proved directly on the certified logits `y_served` with lowest-index tie-break.
+1. **Linear projections.** Round each exact real dot product once to nearest, ties to even. A serving kernel with intermediate FP32 rounding must produce the same BF16 word on the captured input. The bridge must check that equality or use the reference rule directly.
+2. **Nonlinearities.** Every served activation must satisfy its specified error bound in units of local spacing. The output rule applies to the certified logits themselves, including the lowest-index tie rule in greedy mode.
 3. **NaN / Inf fail-closed rule**: Non-finite floating-point bit patterns (`NaN`, `+/-Inf`, and `E4M3` `0x7F`/`0xFF`) are rejected fail-closed before transcript absorption; no proof can be generated for diverged/overflowed activations.
 
 ### 6. Normative Rust Interfaces (`crates/oboro-ir`, `crates/oboro-prover`, `crates/oboro-verifier`)
@@ -200,8 +200,8 @@ pub fn verify_native_fp_projection(
 
 ## Alternatives Considered
 
-1. **Probabilistic execution spot-checking (`FlashProve-Next` `NI-315` `2^-40` / `ExtSeed-153` `2^-20`)**: Rejected because `NI-315` breaks classically under `2^40` offline Fiat-Shamir grinding hashes (and `2^20` quantum Grover) and `Relation 6` exposes public weight tiles, violating `AGENTS.md §1`.
-2. **Loosened `clipped-gap` logit tolerance (`FlashProve v0.16.0`)**: Rejected because tolerating float drift via output-gap slack accepts `28 / 32` tampered second-choice replies and `7 / 96` wrong-model outputs.
+1. **Sampling only part of an execution.** The conditional error targets for `NI-315` and `ExtSeed-153` in [the v1 study](https://arxiv.org/html/2611.33741v1) are `2^-40` and `2^-20` respectively. Neither supplies Oboro's proposed end-to-end guarantee.
+2. **Relaxing the output rule.** Allowing a lower-scoring token changes the relation. In [FlashProve's scoring experiments](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/results.md), 28 of 32 edited replies and 7 of 96 smaller-model replies satisfied particular limits. These counts involved no proof generation. They give no evidence of a forged proof passing verification.
 3. **Full exact accumulation on every output.** A full accumulator supports the finite arithmetic directly. A masked prover can provision FixedComplete slots while using the bounded discarded-tail representation in §3. Its performance and masking still require validation on the registered circuit.
 4. **Fixed `0.05%` tie-zone table that aborts on overflow (`RISK-3` naive design)**: Rejected because adversarial or sparse prompts exceeding `0.05%` midpoints trigger completeness failures and leak a `1`-bit `TV = 1` abort side channel. The deterministic 3-tier ladder (`UniformTiered`) and `FixedComplete` eliminate all data-dependent aborts.
 5. **Variable-length unpadded tie-zone table**: Rejected because exact midpoint counts depend on private weights and prompts, leaking `TV = 1` per projection.
@@ -211,11 +211,11 @@ pub fn verify_native_fp_projection(
 
 1. **Tier-index metadata under `UniformTiered`**: While `UniformTiered` guarantees zero aborts and exact `TV = 0` inside every tier (`1/128`, `1/16`, `1/1`), a prompt causing escalation from `Tier1Compact` to `Tier2Dense` or `Tier3Complete` reveals at most `log2(3) < 1.59` bits of coarse worst-case midpoint density. Closed-weight deployments requiring strict `0`-bit leakage against chosen-input adversaries must select `Bf16TieZonePolicy::FixedComplete`.
 2. **Serving kernel alignment for strict `R_CR`**: Because standard GPU Tensor Core kernels accumulate in cascaded FP32 FMAs rather than exact single-rounding `R_CR`, deployments requiring `0.00%` serving-to-prover parity under `Native-FP` must run Oboro's deterministic `R_CR`-verified serving bridge ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)) rather than unverified stock FMA kernels.
-3. **Additional World B round accounting on Maverick**: Adding `BF16` Ziv/Kulisch and `<= 1 ULP` minimax polynomial checks eats into Maverick's `51,281` World B numerator headroom (`468,910 / 520,191` under `Exact-CQIS`), potentially triggering automatic `16-M31` (`+35%` extension muls) on `NativeBf16Ziv` Maverick until exact round fusion is profiled.
+3. The [integer Maverick example](../spec/03-pq-qrom-security-accounting.md#21-example-ledgers) has 51,281 numerator units left. A native BF16 graph needs a fresh ledger for all rounding and unary checks. The integer example alone cannot establish that the native configuration fits.
 
 ## Migration / Rollout
 
-- **Phase 1 (`v0.2`–`v0.3` prerequisite)**: Complete `16-M31` automatic fallback in `oboro-core` ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), `JointClaimBatch + Digit-RLC` ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)), and `BDT-GKR` ([RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
+- **Phase 1 (`v0.2`–`v0.3` prerequisite)**: Account for the selected field and its reduction ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), `JointClaimBatch + Digit-RLC` ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)), and `BDT-GKR` ([RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
 - **Phase 2 (`v0.4`)**: Implement `MXFP4`, `FP8 E4M3`, and `BF16` Ziv + `Bf16TieZonePolicy` (`FixedComplete` + `UniformTiered`) provers and verifiers in `oboro-ir`, `oboro-prover`, and `oboro-verifier`, plus `<= 1 ULP` minimax nonlinearity enclosures and exact World B numerator accounting for `ArithmeticProfile` `0x03..=0x05` (resolving the `v0.1.0` gap where `0x03..=0x05` header bytes were accepted without distinct execution).
 - **Phase 3 (`v1.0`)**: Profile empirical `BF16` midpoint rates on real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (including sparse/adversarial prompts) and optimize `sm_90`/`sm_100` GPU kernels for `FP8 E4M3` and `MXFP4` ([RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 
@@ -233,7 +233,7 @@ pub fn verify_native_fp_projection(
      - Rejects `FP8 E4M3` `NaN` (`0x7F`) and `BF16` `Inf`/`NaN` witness encodings.
 3. **Adversarial midpoint-rate & World B tests**:
    - Synthetic `0%`, `0.05%`, `1%`, `10%`, and `100%` midpoint-density prompts verifying `UniformTiered` escalates deterministically (`Tier1Compact -> Tier2Dense -> Tier3Complete`) with `0` aborts and constant transcript byte length within each tier, while `FixedComplete` maintains identical transcript byte length across all five densities (`TV = 0`).
-   - World B numerator verifier test confirming `Native-FP` automatically enforces `16-M31` whenever `N_tot > 520,191`.
+   - Check that the verifier rejects a World B ledger above 520,191 and rejects an unauthorized change of arithmetic profile.
 
 #### Offline public BF16 projection profiling
 
@@ -322,9 +322,9 @@ Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, al
 
 ## References
 
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§3)
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) (§3.2, §5)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§1.2, §2.1)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
 - [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0008: Exact-CQIS Waterfalls and BDT-GKR](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

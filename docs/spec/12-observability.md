@@ -1,43 +1,34 @@
-# 12. Observability, structured telemetry, and zero-knowledge redaction
+# 12. Observability and audit records
 
-Oboro produces structured logs, operational metrics, pipeline spans, and tamper-evident audit records without weakening its exact `TV = 0` zero-knowledge guarantee ([01-statement-and-threat-model.md](./01-statement-and-threat-model.md)). Every telemetry emission path treats prover secrets—model weights, activation traces, `Stele-U(X)` and `PSC(Y)` masks, `SaltedMerkleTree512` leaf salts, `P-ZK` tokens, `MoE-Private-ZK` active expert routing, and `NativeBf16Ziv` midpoint tie-zone frequencies—as non-loggable by type and by policy.
+[Specification](../../SPEC.md)  /  Previous · [Errors](11-error-model.md)  /  Next · [Security engineering](13-security-engineering.md)
 
-This document specifies the normative `v1.0` observability contract and tracks the remediation of `v0.1.0` observability and `Debug`-leakage gaps. Implementation milestones map to `v0.2` (redaction wrappers, custom `Debug`, zero-dependency sink) and `v1.0` (GPU/DMA metrics, distributed stage spans, chained audit log), elaborated operationally in [RFC-0012](../rfcs/RFC-0012-zk-safe-observability-and-epoch-state.md).
+A receipt, a performance measurement and an audit log answer different questions. Replay checks the computation. A timer measures a particular run. A log records what a process says it did. Keep those conclusions separate when investigating a run.
 
-## 1. Design principles and zero-knowledge telemetry invariant
+## What the public example records
 
-Four non-negotiable invariants govern all Oboro telemetry:
+The [metrics snapshot](../../crates/oboro-core/src/observability.rs) takes an explicit set of fields from the statement, header and registered metadata.
 
-1. **Zero-knowledge preservation (`TV = 0` non-interference)**: Observing any combination of logs, metrics, tracing spans, error messages, and audit records emitted during proof generation must reveal zero additional bits about private witness $\mathsf{w}$ beyond the public statement $\mathsf{x}$ ([01-statement-and-threat-model.md](./01-statement-and-threat-model.md)).
-2. **Zero-dependency core TCB**: `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, and `oboro-verifier` never depend on external logging frameworks, exporters, or network clients. They emit events exclusively through a zero-dependency `TelemetrySink` trait. Optional adapters (such as a `tracing` subscriber bridge or JSONL writer) live behind feature flags in `oboro-prover` and `oboro-cli`.
-3. **Epistemic separation of evidence classes**: Every throughput, latency, HBM, or DMA metric carries an explicit `EvidenceClass` tag (`DerivedRoofline` vs `MeasuredHardware`). Analytical roofline counters or CPU-emulated runs (`CpuReferenceGpuBackend`) must never be emitted under `MeasuredHardware` ([07-gpu-prover-and-roofline-benchmarks.md](./07-gpu-prover-and-roofline-benchmarks.md), [15-performance-budget.md](./15-performance-budget.md)).
-4. **Fail-closed redaction by default**: Secret-bearing types wrap sensitive buffers in `Redacted<T>` and implement custom redacted `core::fmt::Debug`. Any secret field added to a prover or commitment struct fails CI unless covered by the automated `Debug` and telemetry redaction control ([14-testing-strategy.md#5-layer-4-constructive-negative-control-registry-nc1nc16](./14-testing-strategy.md#5-layer-4-constructive-negative-control-registry-nc1nc16)).
+| Available | How to read it |
+| :--- | :--- |
+| Eight-byte model root prefix, profile and flags | Labels for grouping reports. Use the full trusted digest for authentication. |
+| Batch size, epoch and remaining slots | Position within the registered window, independent of whether the store has spent other slots |
+| World B numerator and optional margin | Declared budget and distance from the cap when applicable |
+| Proof bytes | Header plus payload. The [matrix constructor](../../crates/oboro-core/src/observability/public_matrix.rs) checks the actual file length. |
+| Session ID, when present | Public statement metadata. A single-matrix fixture has none. |
 
-### 1.1 Implementation status (`v0.1.0` vs `v0.2` / `v1.0`)
+The snapshot returns `None` for peak device memory, host transfer bytes and stage durations. Preserve that as missing data. Writing zero would claim a measurement. The [public experiment reports](../measurements/README.md) collect their own clocks and describe which phases they cover.
 
-| Capability | `v0.1.0` Current State | Target Milestone |
-| :--- | :--- | :--- |
-| Structured logging sink | Absent (`0` log hooks across workspace) | `v0.2` (`TelemetrySink` in `oboro-core`, JSONL sink in `oboro-cli`) |
-| Secret `Debug` redaction | **Broken**: raw `#[derive(Debug)]` on `MaskLedger`, `SaltedMerkleTree512`, `SteleUMask`, `PrivateStepWitness`, `MoeStepWitness`, `CertifiedModelArtifact` | `v0.2` (custom `Debug` + `Redacted<T>` + `nc16`) |
-| Operational metrics snapshot | Absent (`VerificationReport` only) | `v0.3` (CPU/algebraic), `v1.0` (GPU HBM + PCIe/NVMe DMA) |
-| Stage tracing spans | Absent | `v0.4` (full pipeline), `v1.0` (constant-envelope `MoE`/`BF16` spans) |
-| Hash-chained audit log | Absent | `v1.0` (`AuditEvent` JSONL + `EpochStore` integration) |
+The [fixture prover](../../crates/oboro-prover/src/observed.rs) reports ten stage dispositions together on success. A stage is `Executed` or `NotApplicable`. This lets a reader distinguish a matrix product from a full inference pipeline without inferring cost from the stage names. A sink can accept a duration only when the interval is public and independent of private data.
 
-## 2. Mandatory TV=0 redaction policy and custom Debug contract
+## Redaction
 
-### 2.1 Data classification matrix
+A sequence of log entries can disclose a private route even if each entry omits the expert ID. For example, emitting an event only when a particular expert is evaluated discloses a routing decision through the event count. A confidential design must control **which events occur, how often and when**, as well as their fields.
 
-Every value handled by Oboro belongs to one of three sensitivity classes. Only `Public` fields may appear in logs, metrics, spans, or error displays; `SecretNeverLog` fields are forbidden across every observability channel.
+Keep prompts, I/O descriptors, logits, activation buffers, router selections, mask rows, unused salts and entropy out of operational logs. Avoid paths and free-form error details. Use a [stable error code](11-error-model.md) and a public operation label. The public BF16 receipt itself exposes intermediate values. Redacting the logs cannot make that receipt private.
 
-| Sensitivity class | Concrete Oboro fields and artifacts | Telemetry disposition |
-| :--- | :--- | :--- |
-| `Public` | `ObroHeader` / `ObrmHeader` (`version`, `profile`, `flags`, `payload_len`), `session_id`, `trie_edge_id`, `e_epoch`, batch count `B`, blueprint name, `rows_j`, `cols_k`, `q_open`, `world_b_numerator`, `pq_qrom_bits`, `EvidenceClass`, `OBR-*` error codes, `SHA-512` public Merkle roots (`model_root`, `wit_root`, `kv_*_root`), public `P-Pub` token counts, constant-envelope stage latencies | Permitted in structured logs, metrics, spans, and audit records |
-| `RestrictedPublic` | `P-Pub` plaintext prompt/completion token IDs; `MoE-Active-Touch` touched expert count `|S_touch|` (only when `ZK_TV0` is paired with explicit open-weight `MoeActiveTouch` profile) | Permitted only in opt-in audit records when the exact public mode is active; omitted from default info logs and metric labels to prevent cardinality blowup and accidental cross-mode reuse |
-| `SecretNeverLog` | Model weights (`weights_s8`, `coeff_rows`, `codeword_columns`), `PrivateStepWitness` (`activations_i16`, `M_wit`), OS generator keys and buffered output, `MaskLedger` masks (`SlotRecord.mask`), `SteleUMask` `round_polys`, `PSC(Y)` mask rows, `SaltedMerkleTree512` `salts: Vec<[u8; 64]>`, private prompt/completion tokens and exact unpadded lengths under `P-ZK`, router logits (`clamped_logits`), active expert IDs `e*(t)` and `|S_touch|` under `MoE-Private-ZK`, `NativeBf16Ziv` midpoint tie-zone hit counts, Kulisch fallback branch counts, and unpadded per-tier timings | **Strictly prohibited** in `Debug`, `Display`, logs, metrics, trace attributes, panic messages, and audit records |
+### Debug output
 
-### 2.2 Remediation of `v0.1.0` `#[derive(Debug)]` leaks
-
-Six SDK types hold private buffers. Their compact and pretty debug output use the same public fields. Raw witness length, router presence, mask polynomial shape and slot consumption can depend on private inputs. The formatter omits them unless a public statement independently establishes the shape.
+[`Redacted<T>`](../../crates/oboro-core/src/redact.rs) prints a type marker and clears its owned value on drop. A caller that copies a value through an explicit accessor owns the copy's lifetime. Compact and pretty debug output should reveal the same fields.
 
 | Type | Public debug information |
 | --- | --- |
@@ -48,333 +39,52 @@ Six SDK types hold private buffers. Their compact and pretty debug output use th
 | `MoeStepWitness` | Fixed router width |
 | `CertifiedModelArtifact` | Public certificate geometry |
 
-### 2.3 Typed Rust redaction contracts (`oboro-core`)
+The [redaction control](../../crates/oboro/tests/negative_controls.rs) checks formatted output for known secret values. The [snapshot test](../../crates/oboro/tests/observability.rs) changes private I/O commitments and compares the resulting public metrics. These checks cover specific projections of the data. A proof of transcript privacy would need the [joint distribution of all observations](13-security-engineering.md).
 
-`oboro_core::redact::Redacted<T>` owns a value implementing `ZeroizeOnDrop`. Both formatting traits emit the same type marker. Explicit access borrows the underlying value. Dropping the wrapper calls its in-place erasure routine. The storage guarantees are described in [the secret memory lifecycle](./13-security-engineering.md#4-secret-memory-lifecycle-and-zeroization).
+## Inspect a public audit log
 
-```rust
-use oboro_core::redact::Redacted;
+On Linux or macOS, use a fresh directory for this local demonstration. The explicit local write-ahead log option accepts the [snapshot rollback limitation](13-security-engineering.md).
 
-let salt = Redacted::new([0xA5_u8; 64]);
-assert_eq!(format!("{salt:#?}"), "<redacted:[u8; 64]>");
-assert_eq!(format!("{salt}"), "<redacted:[u8; 64]>");
+```sh
+work=$(mktemp -d)
+cargo run --locked --offline -p oboro-cli --bin oboro -- demo \
+  --init-epoch-store "$work/epochs" --allow-local-epoch-wal \
+  --audit-log "$work/audit.jsonl" --out-obp "$work/proof.obp" \
+  --format json > "$work/report.json"
 ```
 
-## 3. Structured logging and zero-dependency sink contract
+A successful run produces two records. The durable reservation comes first (`EpochAllocated`). The store then acknowledges the SHA-512 digest of the proof (`EpochCommitted`). The CLI verifies and writes the public artifacts after that acknowledgement. A failed operation can therefore consume an epoch without publishing a proof.
 
-SDK clients implement `oboro_core::observability::ObservabilitySink`. Existing stage-span, snapshot and audit methods are joined by default callbacks for fixed stage dispositions and fallible synchronous audit records. `ProverMetricsSnapshot::from_public_statement` projects an RFC-0001 statement and header. The observed public matrix prover uses its independently supplied manifest, statement and actual emitted bytes; the snapshot checks profile, flags and exact frame length. Use `session_id_hex_opt` to preserve the absent session ID. Proof verification supplies the separate relation and opening checks.
+This short check compares the stored digest with the file and the log tip with the CLI report.
 
-A successful public run emits ten stage dispositions in canonical order. The five applicable stages are transcript initialization, phase-one commitment, weight contraction, coupled openings, and serialization with epoch completion. Forward trace capture, phase-two lookup commit, vocabulary/MoE sumcheck, attention/KV rollover and nonlinear BDT-GKR are outside this proving call. The sink receives no elapsed times or invented GPU counters. A protected full-model pipeline needs its own instrumentation and privacy evidence.
+```sh
+python3 - "$work" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
 
-### 3.1 Core sink interface (`oboro-core`)
-
-RFC-0012 defines the current typed sink. The structured logging, span and exporter interfaces below describe the deployment design.
-
-```rust
-use crate::wire::{ArithmeticProfile, RegimeFlags};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[repr(u8)]
-pub enum LogLevel {
-    Error = 1,
-    Warn = 2,
-    Info = 3,
-    Debug = 4,
-    Trace = 5,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum LogValue<'a> {
-    Str(&'a str),
-    U64(u64),
-    I64(i64),
-    F64(f64),
-    Bool(bool),
-    HexPrefix8([u8; 8]),
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct LogField<'a> {
-    pub key: &'static str,
-    pub value: LogValue<'a>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct LogRecord<'a> {
-    pub ts_unix_ns: u64,
-    pub level: LogLevel,
-    pub target: &'static str,
-    pub event_code: &'static str,
-    pub session_id_prefix: [u8; 8],
-    pub epoch_index: Option<u64>,
-    pub profile: Option<ArithmeticProfile>,
-    pub regime_flags: Option<RegimeFlags>,
-    pub fields: &'a [LogField<'a>],
-}
-
-/// Zero-dependency structured telemetry sink implemented by `NoopSink`,
-/// JSONL writers in `oboro-cli`, or an optional `tracing` bridge.
-pub trait TelemetrySink: Send + Sync {
-    fn enabled(&self, level: LogLevel, target: &'static str) -> bool;
-    fn emit_log(&self, record: &LogRecord<'_>);
-    fn on_span_enter(&self, span: &StageSpanMeta<'_>);
-    fn on_span_exit(&self, span_id: u64, duration_ns: u64, ok: bool);
-    fn emit_audit(&self, event: &AuditEvent);
-}
-
-/// Default zero-overhead sink when observability is disabled.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoopSink;
+root = Path(sys.argv[1])
+rows = [json.loads(line) for line in (root / "audit.jsonl").read_text().splitlines()]
+report = json.loads((root / "report.json").read_text())
+assert report["verified"]
+assert [row["kind"] for row in rows] == ["EpochAllocated", "EpochCommitted"]
+assert rows[-1]["artifact_sha512"] == hashlib.sha512((root / "proof.obp").read_bytes()).hexdigest()
+assert report["audit_checkpoint"] == {"records": len(rows), "event_hash": rows[-1]["event_hash"]}
+print("The proof digest and log tip match the report.")
+PY
 ```
 
-### 3.2 Mandatory structured log fields and event codes
+### What a checkpoint protects
 
-Every structured log record emitted by `oboro-cli` JSONL output or the optional `feature = "tracing-bridge"` adapter conforms to the following canonical schema:
+For a complete check, [`verify_audit_chain`](../../crates/oboro-core/src/observability/audit_chain.rs) reads the canonical JSON lines from sequence 1. Each event binds the ordered fields and the previous 64-byte digest. The first predecessor is all zeros.
 
-| Key | Type | Required | Semantics |
-| :--- | :--- | :---: | :--- |
-| `ts_unix_ns` | `u64` | Yes | Monotonic-anchored UTC timestamp in nanoseconds |
-| `level` | `string` | Yes | `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"` |
-| `target` | `string` | Yes | Static module path (`oboro_prover::pcs`, `oboro_core::wire`, etc.) |
-| `event_code` | `string` | Yes | Stable event identifier (`OBR-LOG-INTAKE`, `OBR-LOG-ROTATE`, `OBR-LOG-VERIFY-OK`, or matching `OBR-*` error code from [11-error-model.md](./11-error-model.md)) |
-| `session_id_prefix` | `hex(16)` | When bound | First `8 B` of public `session_id` (correlation key; never secret) |
-| `epoch_index` | `u64` | When bound | Active monotonic `M_0^{reg}` epoch index |
-| `profile` | `string` | When bound | `ArithmeticProfile` variant name (`ExactCqis12M31WorldB`, etc.) |
-| `regime_flags` | `hex(2)` | When bound | `RegimeFlags` raw byte (`0x00..=0x0F`) |
-| `error_code` | `string` | On error | Canonical machine code from [11-error-model.md](./11-error-model.md) (`OBR-WIRE-*`, `OBR-MASK-*`, etc.) |
-
-Logging raw `Vec<u8>` proof payloads, witness slices, or unredacted `Display` strings containing user prompt text is forbidden. `LogValue` deliberately excludes raw arbitrary byte slices (`&[u8]`) so callers can emit only fixed `8 B` public digest prefixes (`HexPrefix8`).
-
-## 4. Metrics catalog and `ProverMetricsSnapshot`
-
-Metrics are collected per proof, per verification, and per model certification into immutable typed snapshots (`ProverMetricsSnapshot` and `VerifierMetricsSnapshot`). Exporters (JSONL, CLI summary, or optional Prometheus/OTLP adapters in `oboro-cli`) project directly from these snapshots.
-
-### 4.1 Normative metrics catalog
-
-| Metric name | Type | Unit | Required labels | Bound / alert threshold |
-| :--- | :--- | :--- | :--- | :--- |
-| `oboro_prover_throughput_tok_per_sec` | Gauge | `tok/s` | `model`, `profile`, `batch_regime`, `evidence` | Tracks SLA in [15-performance-budget.md](./15-performance-budget.md) |
-| `oboro_prover_stage_duration_ms` | Histogram | `ms` | `model`, `profile`, `stage`, `evidence` | Constant-envelope stages only (see §5) |
-| `oboro_prover_weight_passes_per_req` | Gauge | `passes` | `model`, `storage_regime`, `batch_regime`, `moe_profile` | `1.000` (`M-Cached` $B=1$), `0.015625` (`B-Sync` $B=64$), `2.000` (`M-Stream`) |
-| `oboro_gpu_hbm_peak_bytes` | Gauge | `bytes` | `model`, `gpu_arch`, `evidence` | Warn `> 12.345 GiB`; **hard fail** `> 29.80 GiB` (`RFC-0014` `<= 40%` of `80 GB`) |
-| `oboro_host_rss_peak_bytes` | Gauge | `bytes` | `model`, `storage_regime`, `evidence` | Tracks DDR5 residency (`70.87 GB` 8B vs NVMe-backed Maverick `~3.21 TB`) |
-| `oboro_dma_qcol_bytes_total` | Counter | `bytes` | `model`, `storage_tier`, `evidence` | Expected `0.235%` of L0 codeword (`Q_col` DMA); monitors `RISK-2` |
-| `oboro_dma_qcol_iops` | Gauge | `ops/s` | `model`, `storage_tier`, `evidence` | Monitors NVMe RAID random-column scatter-gather saturation (`RISK-2`) |
-| `oboro_dma_weight_stream_gbps` | Gauge | `GB/s` | `model`, `interconnect`, `evidence` | PCIe5 / NVLink-C2C transfer bandwidth vs `T_xfer` budget |
-| `oboro_verifier_algebraic_ms` | Histogram | `ms` | `model`, `profile`, `cpu_isa` | Target `< 10 ms` algebraic core |
-| `oboro_verifier_merkle_ms` | Histogram | `ms` | `model`, `profile`, `cpu_isa` | Target `<= 2,000 ms` total CPU gate |
-| `oboro_verifier_proof_bytes` | Histogram | `bytes` | `model`, `profile`, `context_bucket` | `<= 4.0 MB` compact / `~11.19 MB` Q44 / `<= 12.0 MB` Maverick tier |
-| `oboro_verifier_rejections_total` | Counter | `count` | `error_code`, `profile` | Any `OBR-MASK-*` or `OBR-TRAN-*` in production triggers severity-1 alert |
-| `oboro_epoch_current` | Gauge | `epoch` | `model_root_prefix`, `rotation_k` | Must strictly increase monotonically (`RISK-6`) |
-| `oboro_epoch_rotation_remaining` | Gauge | `epochs` | `model_root_prefix` | Warn `<= 8` epochs before `P = 64` rotation deadline; fail at `0` |
-| `oboro_epoch_aborted_charges_total` | Counter | `count` | `model_root_prefix`, `reason` | Every failed/aborted proof must increment saturating epoch counter |
-| `oboro_mask_ledger_slots_consumed` | Counter | `slots` | `profile` | Structural slot count only (never slot values or data-dependent counts) |
-| `oboro_qrom_world_b_numerator` | Gauge | `num` | `model`, `profile` | Warn `> 480,000`; **hard fail** `> 520,191` (`12-M31` `k = 0`, `RISK-1`) |
-| `oboro_qrom_world_b_headroom` | Gauge | `num` | `model`, `profile` | `520,191 - total_numerator` (Maverick baseline `51,281`) |
-| `oboro_qrom_security_bits` | Gauge | `bits` | `model`, `profile` | **Hard fail** `< 128.0` under `VerifyPolicy::strict_v1()` |
-
-### 4.2 Typed Rust metric snapshot contracts (`oboro-core` / `oboro-prover` / `oboro-verifier`)
-
-The deployment projection below includes throughput and device measurements. The implemented SDK snapshot derives its fields from the public statement and manifest metadata as described in Section 3.
-
-```rust
-use crate::wire::{ArithmeticProfile, RegimeFlags};
-
-/// Mirrors `oboro_cuda::EvidenceClass` for metrics labeling (`AGENTS.md §6`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MetricEvidenceClass {
-    /// Analytical roofline or CPU emulator; `measured_hardware_claims_permitted = false`.
-    DerivedRoofline,
-    /// Pinned hardware execution meeting all promotion gates (`14-testing-strategy.md §7`).
-    MeasuredHardware,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StorageTier {
-    HostDramDdr5,
-    NvmeRaid,
-    GpuHbmStream,
-}
-
-/// Immutable, TV=0-safe operational snapshot emitted once per completed proving batch.
-///
-/// By construction contains zero secret witness, mask, salt, active-expert, or
-/// BF16 Ziv tie-zone fields.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProverMetricsSnapshot {
-    pub evidence: MetricEvidenceClass,
-    pub model_id: &'static str,
-    pub profile: ArithmeticProfile,
-    pub regime_flags: RegimeFlags,
-    pub batch_size: u16,
-    pub context_tokens_bucket: u32,
-    pub epoch_index: u64,
-    pub rotation_remaining_epochs: u32,
-    pub weight_passes_per_req: f64,
-    pub tokens_per_sec: f64,
-    pub total_prove_ms: f64,
-    pub stage_intake_ms: f64,
-    pub stage_witness_ms: f64,
-    pub stage_vocab_moe_ms: f64,
-    pub stage_attn_kv_ms: f64,
-    pub stage_lin_pass_ms: f64,
-    pub stage_nonlin_gkr_ms: f64,
-    pub stage_pcs_open_ms: f64,
-    pub gpu_hbm_peak_bytes: u64,
-    pub host_rss_peak_bytes: u64,
-    pub dma_storage_tier: StorageTier,
-    pub dma_qcol_bytes: u64,
-    pub dma_qcol_iops: u64,
-    pub dma_weight_stream_gbps: f64,
-    pub proof_bytes: u64,
-    pub world_b_numerator: u64,
-    pub world_b_headroom: i64,
-    pub pq_qrom_bits: f64,
-    pub mask_ledger_slots_consumed: u32,
-}
-
-/// Immutable verifier telemetry snapshot emitted per `verify_obp_bytes` invocation.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VerifierMetricsSnapshot {
-    pub model_id: &'static str,
-    pub profile: ArithmeticProfile,
-    pub regime_flags: RegimeFlags,
-    pub proof_bytes: u64,
-    pub algebraic_verify_ms: f64,
-    pub merkle_verify_ms: f64,
-    pub total_verify_ms: f64,
-    pub q_open_checked: u32,
-    pub world_b_numerator: u64,
-    pub pq_qrom_bits: f64,
-    pub accepted: bool,
-    pub rejection_code: Option<&'static str>,
-}
+```text
+event_hash = SHA-512("OBORO-AUDIT-V1:" || canonical_fields || previous_hash_bytes)
 ```
 
-## 5. Distributed and pipeline stage tracing spans
+Here `canonical_fields` is the compact UTF-8 JSON object before its two chain fields. The writer appends the previous and current digests in lowercase hex and ends the record with a single line feed. A durable sink must finish its required writes before acknowledging the record.
 
-Distributed tracing spans map one-to-one onto Oboro's fixed pipeline stages ([SPEC.md](../../SPEC.md)) so performance regressions localize immediately to weight DMA, Tensor-Core GEMV, `BDT-GKR`, Circle-FFT, or `SHA-512` Merkle verification without exposing inner secret control flow.
+Retain the record count and final digest **independently of the log**. With a trusted checkpoint the verifier detects a deleted suffix. Without one even an empty log is a consistent prefix. A consistent chain alone cannot vouch for a timestamp or for the truth of an event.
 
-```mermaid
-flowchart TD
-  Root["oboro.request (trace_id, session_id_prefix, profile, regime_flags)"]
-  Root --> Cert["oboro.offline.certify (offline only)"]
-  Root --> Prove["oboro.prover.batch (B, epoch_index)"]
-  Prove --> S1["1. oboro.stage.intake"]
-  Prove --> S2["2. oboro.stage.exec_witness"]
-  Prove --> S3["3. oboro.stage.vocab_moe (constant envelope)"]
-  Prove --> S4["4. oboro.stage.attn_kv"]
-  Prove --> S5["5. oboro.stage.lin_pass (1.000x / B-Sync)"]
-  Prove --> S6["6. oboro.stage.nonlin_bdt_gkr (constant envelope)"]
-  Prove --> S7["7. oboro.stage.pcs_open (u1 + Q44 DMA)"]
-  Root --> Verify["oboro.verifier.verify (weight-free CPU)"]
-  Verify --> V1["oboro.verifier.header_transcript"]
-  Verify --> V2["oboro.verifier.algebraic_core"]
-  Verify --> V3["oboro.verifier.merkle_q44"]
-```
-
-Prose equivalent of the span tree: a root request span (`oboro.request`) carries public correlation metadata (`trace_id`, `session_id_prefix`, `profile`, `regime_flags`) across process boundaries from the serving bridge to the prover (`oboro.prover.batch`) and stateless verifier (`oboro.verifier.verify`). Offline model certification runs in its own disconnected root span (`oboro.offline.certify`). The prover opens exactly seven ordered child spans (`intake`, `exec_witness`, `vocab_moe`, `attn_kv`, `lin_pass`, `nonlin_bdt_gkr`, `pcs_open`), and the verifier opens three ordered child spans (`header_transcript`, `algebraic_core`, `merkle_q44`).
-
-### 5.1 Constant-envelope span rules
-
-1. **No secret-indexed child spans**: `oboro.stage.vocab_moe` MUST NOT spawn child spans keyed by active expert ID `e*(t)` or emit active-set cardinality when `MoePrivateZk` is enabled.
-2. **No tie-zone child spans**: `oboro.stage.nonlin_bdt_gkr` and `oboro.stage.exec_witness` MUST NOT open a separate child span for the `NativeBf16Ziv` Kulisch sticky-carry tie zone; tie-zone resolution runs inside the uniform padded step schedule so span durations remain independent of midpoint frequency.
-3. **Zero-allocation span metadata**:
-
-```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PipelineStage {
-    OfflineCertify,
-    Intake,
-    ExecWitness,
-    VocabMoe,
-    AttnKv,
-    LinPass,
-    NonlinBdtGkr,
-    PcsOpen,
-    VerifyHeaderTranscript,
-    VerifyAlgebraicCore,
-    VerifyMerkleQ44,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct StageSpanMeta<'a> {
-    pub span_id: u64,
-    pub parent_span_id: Option<u64>,
-    pub trace_id: [u8; 16],
-    pub stage: PipelineStage,
-    pub session_id_prefix: [u8; 8],
-    pub attributes: &'a [LogField<'a>],
-}
-```
-
-## 6. Tamper-evident audit log schema
-
-Security-critical lifecycle transitions—model certification, monotonic epoch allocation, aborted epoch burns, `P = 64` working-commitment rotation, proof emission, proof verification/rejection, and security invariant aborts (`G1..G4`, `C4`, `NC-0630`, `EpochRollbackDetected`)—emit immutable `AuditEvent` records.
-
-### 6.1 Typed Rust contract (`AuditEvent`)
-
-```rust
-use crate::wire::{ArithmeticProfile, RegimeFlags};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuditEventKind {
-    ModelCertified,
-    EpochAllocated,
-    EpochAbortedAndBurned,
-    EpochRotationCompleted,
-    ProofEmitted,
-    ProofVerified,
-    ProofRejected,
-    SecurityInvariantAborted,
-    EpochRollbackDetected,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuditOutcome {
-    Success,
-    Rejected,
-    AbortedFailClosed,
-}
-
-/// Canonical tamper-evident audit record. All digests are 64-byte `SHA-512` hashes.
-/// Contains strictly public metadata (`RedactionClass::Public`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuditEvent {
-    /// Monotonically increasing audit sequence number per node/service.
-    pub audit_seq: u64,
-    pub ts_unix_ns: u64,
-    pub kind: AuditEventKind,
-    pub outcome: AuditOutcome,
-    pub model_root: [u8; 64],
-    pub session_id: [u8; 32],
-    pub epoch_index: u64,
-    pub profile: ArithmeticProfile,
-    pub regime_flags: RegimeFlags,
-    /// `SHA-512` hash of the `.obp` or `.obm` wire bytes when applicable.
-    pub artifact_sha512: Option<[u8; 64]>,
-    /// Stable error code (`OBR-*`) on `Rejected` or `AbortedFailClosed`.
-    pub error_code: Option<&'static str>,
-    /// `SHA-512` of the previous `AuditEvent` canonical record (`[0u8; 64]` at genesis).
-    pub prev_event_hash: [u8; 64],
-    /// `SHA-512("OBORO-AUDIT-V1:" || canonical_fields || prev_event_hash)`.
-    pub event_hash: [u8; 64],
-}
-```
-
-### 6.2 Canonical JSONL wire projection and chaining
-
-When persisted to disk by `oboro-cli` or a production daemon, each `AuditEvent` serializes as one canonical newline-delimited JSON object with lowercase hex digests and no secret fields. Because `event_hash` chains `prev_event_hash` over `SHA-512`, changing an interior `EpochAllocated` or `EpochAbortedAndBurned` record invalidates subsequent links. Detecting removal of a valid suffix or replacement of the whole chain requires an independent terminal checkpoint ([13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model](./13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model)).
-
-### Public fixture audit records
-
-The tracked public-matrix SDK and `oboro demo --init-epoch-store NEW --allow-local-epoch-wal --audit-log NEW` can record actual epoch lifecycle transitions. A reservation is durable before the allocation event. A proof failure after a known reservation burns the slot. A successful `EpochCommitted` record contains the SHA-512 digest acknowledged by the epoch store. It describes completion in that store. The CLI subsequently verifies and publishes its artifacts. The public matrix statement has no session ID, so the record uses JSON `null` for that field.
-
-The canonical line includes the sequence, caller-supplied timestamp, event kind and outcome, registered model root, optional session, epoch index, profile, regime flags, optional artifact digest, backend, error code and stage. The first sequence is one. Compute `SHA-512("OBORO-AUDIT-V1:" || canonical_fields || previous_hash_bytes)`, where `canonical_fields` is the compact UTF-8 JSON object before its two chain fields and the previous digest consists of 64 raw bytes. The genesis digest is all zeros. The final JSON object includes the two lowercase hex digests and ends with a single LF. The offline reader rejects a noncanonical encoding or invalid chain. [Audit encoder and verifier](../../crates/oboro-core/src/observability/audit_chain.rs)
-
-Retain the reported record count and terminal digest independently of the JSONL file. Checking this trusted checkpoint detects a lost suffix, including an empty log after a successful run. Given only a local file, a valid prefix still passes a chain-consistency check. The audit file and its wall-clock timestamps belong to the explicit public fixture demonstration. Confidential stage timing and multi-epoch privacy remain separate proof obligations.
-
-## 7. Open questions
-
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0012)**: Should `oboro_prover_stage_duration_ms` quantize reported durations into fixed millisecond buckets (e.g., `10 ms` quanta) when `P-ZK` and `MoE-Private-ZK` are both active to eliminate residual microsecond host-scheduling side channels in exported metrics?
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0012)**: Should `oboro-cli` ship a built-in Prometheus text-exposition endpoint behind an opt-in feature flag, or keep `oboro-cli` strictly zero-network JSONL-only and delegate scraping to an external sidecar?
+[RFC-0012](../rfcs/RFC-0012-zk-safe-observability-and-epoch-state.md) gives the proposed monitoring and epoch interfaces.
