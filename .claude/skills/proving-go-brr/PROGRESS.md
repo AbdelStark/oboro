@@ -5781,3 +5781,39 @@ digit preparation saved 89.825 CPU-s in aggregate, while
 publication and opening took 74.68 more worker-s between them.
 Keep the CPU saving for the next overlap test. Sustained
 reductions need a shorter release path and faster generation.
+
+### 2026-12-16 · Isolated H100 diagnostics before changing the queue
+
+[Job 3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+on 5f7a9c1 used one H100 on h100-sxm-1 with 15 of 16 CPUs.
+The times below exclude issuance and verification. They supply
+no CO-9 result. The public security gate remains unverified.
+
+| Test | Control | Candidate | Outcome |
+| --- | ---: | ---: | --- |
+| Key packing, 1,024 rows, ms | 55.383 | 30.577 | −44.79% |
+| Query packing, 4,096 rows, ms | 165.926 | 116.142 | −30.00% |
+| Doubled Query, 8,192 rows, ms | 305.342 | 228.176 | −25.27% |
+| Fresh generation, 128 vs 256 tokens, s | 22.225 | 23.091 | +0.866 s |
+| Fresh generation, 128 vs 512 tokens, s | 22.225 | 23.709 | +1.484 s |
+| Terminal activation Q, Gate, Down, head, ms | 84, 83, 283, 83 | 66, 51, 223, 41 | 1.27–2.04× |
+| Generation with CPU model preparation, s | 22.254 | 26.817 | +4.563 s |
+
+Ten rotations per packing size, including reverse orders.
+At 256 positions per call, the full contraction, pack,
+rank fold and wipe saved 28.38%, 21.95% and 19.29%.
+The synthetic doubled Query tests geometry only. All 160
+frames, mask offsets and folds matched the 32-position
+path at every size and the Key matched the archived digest.
+All 23 generations reproduced the five captures, every
+winner and all full-vocabulary digests. All terminal vectors
+matched over ten alternating trials per slot after warmup.
+The preparation trials used opposite orders. No proof
+changed or issued. The 226 negative controls passed.
+
+**Reflection.** Only wider resident packing met the general
+prediction. Keep 128-token prefill. The signed conversion
+kept three terminal cases below 2×. CPU preparation completed
+early, but exceeded the 3 s overhead forecast by 1.56 s.
+Test starting after the checkpoint pins before selecting it.
+Do not add the independent savings to the 2955 clock.

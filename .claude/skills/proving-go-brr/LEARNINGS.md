@@ -1820,3 +1820,31 @@ Replaying measured worker rates gave 80.16 versus 77.57 s
 for the queue, while issuance took 83.64 versus 82.36 s.
 A single-worker saving cannot fix the rates of competing
 workers or the order in which the queue drains.
+
+## Measure contention at process startup and inside terminal preparation
+
+[3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+kept 32-position wire boundaries. Increasing the resident call
+to 256 positions reduced 160 submissions to 20 across all five
+replies. 512 was best for Key alone. For Query and its doubled
+copy it lost to 256. The older nonresident sweep cannot predict
+this result. A session must still pay per-frame SHA-512 and
+append costs.
+
+The terminal split GEMV transmits 69–419 MB of signed digits
+per tile. Scalar expansion and converting the existing biased
+bytes took 68–71% of candidate time. Test consuming biased
+lanes on the device before adding another host copy at high
+concurrency.
+
+The two preparations held 15,009,316,864 weight bytes and
+66,571,993,088 plane bytes. The summed RSS was about 78.3 GiB.
+Setup rose from 6.53–6.59 to 10.37–10.40 s when 66 low-priority
+workers started immediately. CPU priority does not isolate
+memory bandwidth. In a separate instrumented run, loading
+the checkpoint took 6.55 of 6.68 s through pin verification.
+The four prefill profiles spent 1,774 of 2,542 self CUDA ms
+in `resolve_listed_bounded`. At step 700 the two projection
+entries used 6.142 of 12.954 self CUDA ms. Do not sum parent
+operations and their kernels or extrapolate a single step
+into an end-to-end clock.
