@@ -1775,3 +1775,20 @@ memory. At 24 units the allowance drops to 512 MiB. This
 models quadratic buffers only. Allocator behavior, contexts
 and other phases must still be measured. Use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+## Replay rules for the two uses of mixing
+
+[CheckpointReplay.lean](../../../formal/CheckpointReplay.lean)
+starts from any wrong padded cell. It propagates the discrepancy
+through every recorded prefix of mixing, the point evaluation,
+a product round and the terminal factor. Sampled constraints
+can share a column when indices repeat. A generator row must
+evaluate the encoding at that index. Recursive mixing and row
+folds then propagate the invariant to the next seed. A final
+accepted equation with all requested equalities closes the
+replay. Mapped column readers preserve visibility from an
+earlier event. The two checkers accepted the 17 exported
+results with 11,317 declarations. Fresh replay passed. These
+are rules for composing recorded steps. A concrete witness
+that every possible accepting false execution follows those
+steps is still needed.

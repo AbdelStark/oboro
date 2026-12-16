@@ -479,6 +479,30 @@ by the same list. The concrete decoder, replay construction
 for every reachable prefix and reduction of accepted false
 logs to complete replays remain to be verified.
 
+[CheckpointReplay.lean](CheckpointReplay.lean) gives step
+rules for this construction. Starting with a wrong group it
+propagates a live discrepancy through any prefix of recorded
+mixing draws. With the middle check satisfied, the value at
+the polynomial point must be wrong unless there was a mark.
+The product and terminal steps carry the discrepancy to the
+opening. A recursive seed followed by mixing gives a wrong
+combined equation for every available near candidate. Here
+every draw must be represented by a known sampled value and
+the generator row must evaluate the code at its index.
+Repeated draws may use the same value. A recursive row step
+maintains the invariant on the folded reader. A final recorded
+seed with successful terminal checks yields a contradiction
+in an unmarked database.
+
+The visibility lemmas route these tests back to each event.
+Every successful path to a root referenced by the recovered
+log can be recovered in its own slice. Mapping its output
+to folded symbols preserves visibility, as do the near
+candidate, seed, mixing and row tests. The rules assume the
+specific events were parsed and checked, including the first
+block of each draw. They do not prove the verifier implements
+a particular sequence of those events.
+
 Fix an unmarked database $D$. Use $q$ below as an upper
 bound on its size, without a size restriction in the final-answer
 argument. Add an
@@ -604,7 +628,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
-cp formal/TranscriptHistory.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -631,6 +655,7 @@ lean -DwarningAsError=true -o Reachable.olean Reachable.lean
 lean -DwarningAsError=true -o ReachableColumns.olean ReachableColumns.lean
 lean -DwarningAsError=true -o TranscriptHistory.olean TranscriptHistory.lean
 lean -DwarningAsError=true -o CheckpointCovers.olean CheckpointCovers.lean
+lean -DwarningAsError=true -o CheckpointReplay.olean CheckpointReplay.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -654,6 +679,13 @@ cat >nanoda.json <<'JSON'
 JSON
 nanoda_bin nanoda.json
 grep -E '^(theorem|axiom)' terms.txt
+leanexport CheckpointReplay -- \
+  CheckpointCovers.liveAfter CheckpointCovers.mixed CheckpointCovers.evaluation CheckpointCovers.productStep \
+  CheckpointCovers.terminalStep CheckpointCovers.rowStep CheckpointCovers.sampled CheckpointCovers.interlevel \
+  CheckpointCovers.lastSeed CheckpointCovers.linked CheckpointCovers.merkle CheckpointCovers.Visible.map \
+  CheckpointCovers.Visible.support CheckpointCovers.visibleDecoded CheckpointCovers.visibleSeed \
+  CheckpointCovers.visibleMix CheckpointCovers.visibleRow >replay.ndjson
+leanchecker-paranoid --from-export replay.ndjson
 ```
 
 The two statements use a fixed query count of $2^{101}$.
