@@ -59,7 +59,7 @@ impl<T: ZeroizeOnDrop> Drop for Redacted<T> {
 }
 ```
 
-Both `Debug` and `Display` produce the type marker. The six SDK types that own private buffers expose only their approved public metadata. The current allowlist is in [the observability specification](../spec/12-observability.md#22-remediation-of-v010-derivedebug-leaks).
+Both `Debug` and `Display` produce the type marker. The six SDK types that own private buffers expose only their approved public metadata. The current allowlist is in [the observability specification](../spec/12-observability.md#debug-output).
 
 The OS generator and deterministic test generator share a redacted 64-byte key and output buffer. The `oboro-zeroize` workspace crate owns the volatile writes and compiler fence used by `ZeroizeOnDrop`. All protocol crate interfaces remain safe Rust.
 

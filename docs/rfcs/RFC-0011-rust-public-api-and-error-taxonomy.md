@@ -182,7 +182,7 @@ Normative subcommands for `oboro` (with standalone `oboro-prove` aliasing `oboro
 | `oboro compare-flashprove` | `[--format text\|json]` | Print evidence-separated roofline vs external measured baseline comparison |
 | `oboro bench` | `--suite <cpu\|gpu> [--hardware-promote --out-json <file>]` | Run profiling or `RFC-0010` hardware promotion harness |
 
-Locked exit codes across all three binaries (matching [09-public-api.md](../spec/09-public-api.md#42-standardized-cli-exit-codes) and [11-error-model.md](../spec/11-error-model.md)):
+Locked exit codes across all three binaries (matching [09-public-api.md](../spec/09-public-api.md#commands-and-exit-codes) and [11-error-model.md](../spec/11-error-model.md)):
 - `0` (`EX_OK`): Success (valid proof verified, artifact generated, `--help`, `--version`, or report printed).
 - `1` (`EX_CRYPTO_REJECT`): Cryptographic, algebraic, soundness, or `TV = 0` verification failure (sumcheck, Merkle, `Policy 3`, `< 128b` QROM, `MaskLedger`, `R1`/`R2`/`MF-3`, `NC-*`, epoch rollback).
 - `2` (`EX_USAGE`): Invalid CLI arguments, unknown flag, or missing required parameter.
