@@ -299,15 +299,14 @@ impl Driver {
             .unwrap_or(0)
     }
 
-    pub(super) fn gemv(
+    pub(super) fn gemv<Byte, const BIASED: bool>(
         &self,
         a: &[u32],
-        b: &[i8],
+        b: &[Byte],
         out: &mut [u32],
-        k: u32,
-        cols: u32,
-        degree: u32,
+        [k, cols, degree]: [u32; 3],
     ) -> Result<(), DeviceError> {
+        let encoding = u64::from(BIASED) << 9;
         let split_k = super::choose_split_k(self.sm_count, k, cols);
         let use_packed = k >= 512 && cols >= 16_384;
         if split_k > 1 || use_packed {
@@ -328,7 +327,7 @@ impl Driver {
             let scratch = pack_bytes
                 .checked_add(partials_bytes)
                 .ok_or(DeviceError::Shape)?;
-            let flags = u64::from(split_k) | (u64::from(use_packed) << 8);
+            let flags = u64::from(split_k) | (u64::from(use_packed) << 8) | encoding;
             let launch = (Kernel::Gemv, [k, cols, degree], flags);
             match self.run_with(a, b, out, launch, valid_words, &[] as &[u8], scratch) {
                 // Both allocation failures leave the original scratch-free path available.
@@ -336,7 +335,7 @@ impl Driver {
                 result => return result,
             }
         }
-        let launch = (Kernel::Gemv, [k, cols, degree], 1);
+        let launch = (Kernel::Gemv, [k, cols, degree], 1 | encoding);
         self.run(a, b, out, launch, valid_words)
     }
 

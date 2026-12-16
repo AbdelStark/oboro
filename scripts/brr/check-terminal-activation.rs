@@ -47,32 +47,53 @@ mod terminal_probe {
                 padded.resize(stride, F::ZERO);
                 (start.elapsed(), padded)
             };
-            let trial = || {
+            let trial = |mode: usize| {
+                if mode == 0 {
+                    let (t, values) = original();
+                    return (t, Duration::ZERO, values);
+                }
                 let start = Instant::now();
                 let mut scalars = Vec::with_capacity(digits);
                 for &(r, _, g) in &rows {
                     scalars.extend(z[..g.len()].iter().map(|&v| r * v));
                 }
-                let signed: Vec<i8> = data.iter().map(|&b| (b ^ 128) as i8).collect();
-                let prepared = start.elapsed();
-                let out = backend
-                    .tensor_core_split_gemv_ext16(&scalars, &signed, stride)
-                    .unwrap();
-                drop((scalars, signed));
+                let (prepared, out) = if mode == 1 {
+                    let signed: Vec<i8> = data.iter().map(|&b| (b ^ 128) as i8).collect();
+                    let prepared = start.elapsed();
+                    let out = backend
+                        .tensor_core_split_gemv_ext16(&scalars, &signed, stride)
+                        .unwrap();
+                    (prepared, out)
+                } else {
+                    let prepared = start.elapsed();
+                    let out = backend
+                        .tensor_core_split_gemv_ext16_biased(&scalars, data, stride)
+                        .unwrap();
+                    (prepared, out)
+                };
+                drop(scalars);
                 (start.elapsed(), prepared, out)
             };
-            let ((cpu, a), (gpu, packing, b)) = if i % 2 == 1 {
-                (original(), trial())
-            } else {
-                let y = trial();
-                (original(), y)
-            };
+            let order = [
+                [0, 1, 2],
+                [1, 2, 0],
+                [2, 0, 1],
+                [2, 1, 0],
+                [1, 0, 2],
+                [0, 2, 1],
+            ][i % 6];
+            let mut observed = [None, None, None];
+            for mode in order {
+                observed[mode] = Some(trial(mode));
+            }
+            let [(cpu, _, a), (gpu, packing, b), (direct, prep, c)] = observed.map(Option::unwrap);
             assert_eq!(a, b);
+            assert_eq!(a, c);
             assert!(b[k..].iter().all(|&x| x == F::ZERO));
             let digest = sha512(&b.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>());
             let pin: String = digest.iter().map(|v| format!("{v:02x}")).collect();
             let us = |t: Duration| t.as_micros();
-            println!("terminal slot={slot} k={k} stride={stride} trial={i} positions={} digits={digits} bytes={} cpu_us={} candidate_us={} prepare_us={} sha512={pin}",words.len(),data.len(),us(cpu),us(gpu),us(packing));
+            println!("terminal slot={slot} k={k} stride={stride} trial={i} positions={} digits={digits} bytes={} cpu_us={} candidate_us={} prepare_us={} direct_us={} scalar_us={} order={order:?} sha512={pin}",words.len(),data.len(),us(cpu),us(gpu),us(packing),us(direct),us(prep));
         }
     }
 
@@ -97,7 +118,7 @@ mod terminal_probe {
                 .collect();
             drop(bytes);
             let idle = gpu.hbm_arena().usage().live_bytes;
-            compare(&gpu, &x, k, slot, 10);
+            compare(&gpu, &x, k, slot, 12);
             let end = gpu.hbm_arena().usage();
             assert_eq!((end.live_bytes, end.unconfirmed_bytes), (idle, 0));
         }

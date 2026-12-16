@@ -621,12 +621,14 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return gemm(s, b[0], b[1], b[2], x, y, z, first_index);
     case GEMV: {
         // first_index bits [0..7] = split_k (0 or 1 => unsplit; 2..=32 => Split-K),
-        // bit 8 = use_packed challenge tiles.
+        // bit 8 = packed challenge tiles, bit 9 = weights encoded as signed digit + 128.
         // Scratch layout in b[4]: [packed_challenge (256B-aligned)] || [split_k partials].
         uint32_t split_k = (uint32_t)(first_index & 0xffu);
         if (split_k == 0u) split_k = 1u;
         if (split_k > 32u) return CUDA_ERROR_INVALID_VALUE;
         const int use_packed = (int)((first_index >> 8) & 1u);
+        if (first_index >> 10) return CUDA_ERROR_INVALID_VALUE;
+        uint32_t biased = (uint32_t)(first_index >> 9);
         const size_t pack_bytes = use_packed
             ? ((((size_t)((x + 31u) / 32u) * 2048u) + 255u) & ~(size_t)255u)
             : 0u;
@@ -653,7 +655,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         const unsigned col_blocks = 1u + (y - 1u) / 64u;
         if (split_k > 1u) {
             CUdeviceptr partials = b[4] + pack_bytes;
-            void *args[] = { &ch_ptr, &b[1], &partials, &x, &y, &z };
+            void *args[] = { &ch_ptr, &b[1], &partials, &x, &y, &z, &biased };
             CUfunction fn = use_packed ? s->gemv_splitk_packed : s->gemv_splitk;
             CUresult rc = s->launch(fn, col_blocks, split_k, 1, 128, 1, 1, 0, NULL, args, NULL);
             if (rc != CUDA_SUCCESS) return rc;
@@ -661,7 +663,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
             void *red[] = { &partials, &b[2], &count, &split_k };
             return launch(s, s->gemv_splitk_reduce, grid((elems + 255ull) / 256ull), 256, red);
         }
-        void *args[] = { &ch_ptr, &b[1], &b[2], &x, &y, &z };
+        void *args[] = { &ch_ptr, &b[1], &b[2], &x, &y, &z, &biased };
         return launch(s, use_packed ? s->gemv_packed : s->gemv, col_blocks, 128, args);
     }
     case DOT: {

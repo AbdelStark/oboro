@@ -53,6 +53,21 @@ pub enum DeviceError {
     ContextStateUncertain,
 }
 
+/// Signed GEMV entries or the same digits stored with a bias of 128.
+pub enum GemvRows<'a> {
+    Signed(&'a [i8]),
+    Biased(&'a [u8]),
+}
+
+impl GemvRows<'_> {
+    pub fn byte_len(&self) -> usize {
+        match self {
+            Self::Signed(w) => w.len(),
+            Self::Biased(w) => w.len(),
+        }
+    }
+}
+
 /// Owns a private driver context and serializes calls on that context. The
 /// shared physical-device arena admits all explicit buffer payloads allocated
 /// through this crate in this process. Driver/context overhead and external
@@ -162,9 +177,20 @@ impl CudaDevice {
         cols: usize,
         degree: usize,
     ) -> Result<Vec<u32>, DeviceError> {
-        let (k, out_len) = gemv_shape(challenge.len(), weights.len(), cols, degree)?;
+        self.gemv_rows(challenge, GemvRows::Signed(weights), cols, degree)
+    }
+
+    /// Like [`Self::gemv`] with an explicit row encoding.
+    pub fn gemv_rows(
+        &self,
+        challenge: &[u32],
+        weights: GemvRows<'_>,
+        cols: usize,
+        degree: usize,
+    ) -> Result<Vec<u32>, DeviceError> {
+        let (k, out_len) = gemv_shape(challenge.len(), weights.byte_len(), cols, degree)?;
         check_bytes(
-            [challenge.len(), weights.len(), out_len],
+            [challenge.len(), weights.byte_len(), out_len],
             [4, 1, 4],
             self.arena.cap_bytes(),
         )?;
@@ -179,14 +205,17 @@ impl CudaDevice {
         }
         #[cfg(oboro_hopper_image)]
         {
-            self.driver.gemv(
-                challenge,
-                weights,
-                &mut output,
-                k as u32,
-                cols as u32,
-                degree as u32,
-            )?;
+            let shape = [k as u32, cols as u32, degree as u32];
+            match weights {
+                GemvRows::Signed(w) => {
+                    self.driver
+                        .gemv::<i8, false>(challenge, w, &mut output, shape)
+                }
+                GemvRows::Biased(w) => {
+                    self.driver
+                        .gemv::<u8, true>(challenge, w, &mut output, shape)
+                }
+            }?;
             Ok(output)
         }
         #[cfg(not(oboro_hopper_image))]
