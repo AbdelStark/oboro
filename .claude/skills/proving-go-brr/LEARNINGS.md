@@ -1940,3 +1940,17 @@ seed probe, all endpoint fibers and the exceptional event
 averaged in the joint theorem. Both exported proof checkers
 accepted 23,976 declarations. The concrete verifier reduction
 and trusted setup correspondence still remain open.
+
+### The M31 coset attains the distance used in the public ledger
+
+[PublicCircle](../../../formal/PublicCircle.lean) checks the fixed
+generator order, paired regular parameters and actual strict radii
+over the degree-16 field. For every dyadic width between 2 and half
+the domain size up to $N=2^{30}$, the recurrence has exact distance
+$N-C$. The proof constructs the last-basis witness used by the
+[Rust test](../../../crates/oboro-pcs/tests/circle_geometry.rs).
+The Lean and Nanoda export checks passed for 17,313 declarations.
+This closes domain hypotheses in the mathematical row-fold lemma.
+The verifier implementation, adaptive multi-session reduction and
+binding of every interlevel opening still need their own arguments.
+No probability term or benchmark status changes.

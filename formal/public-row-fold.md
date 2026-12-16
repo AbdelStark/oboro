@@ -21,10 +21,12 @@ the repository root with an installed Lean 4.33.1 or 4.37.0.
 CARGO_TARGET_DIR=/tmp/oboro-target cargo test --offline --locked -p oboro-pcs --test circle_geometry
 ```
 
-The formal statements leave the odd-coset construction, field and
-FFT implementation, the complete recursive argument, commitment
-binding and quantum Fiat-Shamir security open. The registry status
-and all numerical charges stay unchanged.
+[PublicCircle.lean](PublicCircle.lean) checks the odd-coset construction
+and tightness over M31 and its degree-16 extension. It uses the
+[separate Mathlib build](indexed-qrom.md#optional-quantum-transfer-check).
+The implementation correspondence, full recursive reduction, commitment
+binding and quantum Fiat-Shamir security remain open. The registry
+status and numerical charges stay unchanged.
 
 ## What the proof checks
 
@@ -126,10 +128,29 @@ and subtracts its value at the first point as a constant.
 | 4,096 | 1,024 | 3,072 |
 | 256 | 64 | 192 |
 
-These are finite checks of the base-field implementation.
-Extending the points into the challenge field presumes a faithful
-field embedding. The [general tightness argument](README.md#assumptions-behind-the-finite-results)
-remains a paper argument.
+## The actual M31 domain and exact distance
+
+[PublicCircle.lean](PublicCircle.lean) proves that the fixed generator
+$(1717986917,1288490189)$ has norm one and exact order $2^{31}$.
+Take its $2^{30-n}$-th power, then take consecutive odd powers
+for $N=2^n$. Reflection of the array negates the imaginary coordinate.
+A half-period shift negates the point. Repeated squaring carries each
+prefix to the next smaller domain. These identities prove injectivity,
+regularity and all the twiddle pairs required by `domain`.
+The proof works across any field embedding of M31.
+`levels` specializes it to the [degree-16 field](M31Tower.lean) and
+the four strict radii 87,381, 16,383, 1,023 and 63.
+
+For $C=2^{d+1}<N$, `lower` and `tight` prove minimum distance
+$N-C$ for every such dyadic pair with $N\le 2^{30}$.
+After multiplication by $2^d$, the last basis product is the
+imaginary coordinate of the point raised to $2^d$. On the smaller
+domain of size $L=N/2^d$, offsets $0$ and $L/2-1$ have equal
+imaginary coordinates. The proof injects two offsets from each of
+the $2^d$ periods into distinct zero columns of the test vector.
+The distance lower bound excludes further zeros. This argument
+applies to the coefficient recurrence. The FFT comparison above
+remains a finite implementation check.
 
 ## Where it applies in the interactive argument
 

@@ -474,8 +474,10 @@ budget for each support.
    This case needs no candidate for a far matrix.
    [CircleSteps.lean](CircleSteps.lean) supplies the four
    hypotheses of `row_cover` for the dyadic Circle basis.
-   It assumes an injective list of regular parameters, the
-   required twiddle pairs and $3e<N-C$. A missing column
+   [PublicCircle.levels](PublicCircle.lean) supplies its domain
+   hypotheses for the four public M31 cosets embedded in the
+   challenge field. The hypotheses include distinct regular
+   parameters, the required twiddle pairs and $3e<N-C$. A missing column
    carries a proof-only marker of one on both halves. Valid
    codewords have zero markers. The marker of a missing
    column stays one at every slope, so the joint distance
@@ -485,8 +487,8 @@ budget for each support.
    `unpack_injective` checks the low-bit-first coefficient
    order, and `descent` gives the bound $\max(2,e+1)$ for
    each step, including the sum over all remaining row and
-   coefficient coordinates. Matching the concrete points,
-   code and authentication traces remains a separate step.
+   coefficient coordinates. Matching the implemented FFT and
+   authentication traces remains a separate step.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -764,7 +766,7 @@ cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
 cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
-cp formal/M31Tower.lean formal/ExtProduct.lean "$d/proof/"
+cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -787,6 +789,7 @@ lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
 lean -DwarningAsError=true -o Policy3.olean Policy3.lean
 lean -DwarningAsError=true -o CircleDistance.olean CircleDistance.lean
 lean -DwarningAsError=true -o CircleSteps.olean CircleSteps.lean
+lean -DwarningAsError=true -o PublicCircle.olean PublicCircle.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
 lean -DwarningAsError=true -o Reachable.olean Reachable.lean
@@ -828,6 +831,12 @@ leanexport CheckpointReplay -- \
   CheckpointCovers.Visible.support CheckpointCovers.visibleDecoded CheckpointCovers.visibleSeed \
   CheckpointCovers.visibleMix CheckpointCovers.visibleRow >replay.ndjson
 leanchecker-paranoid --from-export replay.ndjson
+leanexport PublicCircle -- \
+  PublicCircle.unit PublicCircle.product PublicCircle.antipode PublicCircle.primitive PublicCircle.shift \
+  PublicCircle.next PublicCircle.square PublicCircle.faithful PublicCircle.mirror \
+  PublicCircle.opposite PublicCircle.coordinates PublicCircle.recover PublicCircle.distinct \
+  PublicCircle.pairs PublicCircle.domain PublicCircle.levels PublicCircle.lower PublicCircle.tight >geometry.ndjson
+leanchecker-paranoid --from-export geometry.ndjson
 leanexport M31Tower -- \
   M31Tower.prime M31Tower.five M31Tower.normFive M31Tower.iSquared M31Tower.characteristic M31Tower.cardinality \
   M31Tower.two M31Tower.injective M31Tower.mul M31Tower.power M31Tower.finite M31Tower.isField >tower.ndjson
@@ -865,6 +874,7 @@ with their dependencies, 22,830 declarations. The export
 integrating the [table estimates](index-sampling.md) passed
 both checks with 23,162 declarations. The four schedules,
 little-endian masks, counter bounds and joint theorem passed
-with 23,976 declarations.
+with 23,976 declarations. The M31 domain and exact-distance
+export passed with 17,313 declarations.
 The full game reduction and implementation correspondence
 remain open.
