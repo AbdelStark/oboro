@@ -515,8 +515,38 @@ budget for each support.
    `unpack_injective` checks the low-bit-first coefficient
    order, and `descent` gives the bound $\max(2,e+1)$ for
    each step, including the sum over all remaining row and
-   coefficient coordinates. Matching the implemented FFT and
-   authentication traces remains a separate step.
+   coefficient coordinates.
+
+The [Circle generator](CircleGenerator.lean) supplies the
+linearity assumption of `interlevel`. Splitting alternately
+into even and odd coefficients evaluates the same dot product
+as a row of the dyadic generator. The factors from low to
+high are $y,x,2x^2-1,\ldots$. The multilinear extension
+against the equality vector in that order is the product
+of $1+r(f-1)$ over matching coordinates and factors $f$.
+With $2^w$ columns, cell $(a,b)$ has index $a2^w+b$.
+The low product depends only on $b$. For $w=k+1$, the
+high product starts at the real coordinate after $k$
+doublings. The point being exponentiated has order
+$2^{n+1-k}$, so the mask in the fast branch applies to the
+odd exponent $2j+1$. The row reduction commutes with adding
+the transpose if each coefficient $\beta_j$ first absorbs
+this high product. `eq_next`, `reduce_step` and `finish` check
+the order of the successive row bindings.
+
+[CircleTranspose.lean](CircleTranspose.lean) checks the
+mathematical butterfly used for this prefix transpose. On an
+odd coset the first mirror pair has opposite $y$ and equal
+$x$. After projection, the two real coordinates are opposite
+and have equal next coordinates. Thus an input pair $(u,v)$
+contributes $u+v$ to the even child and $(u-v)f$ to the odd
+child. After all requested low bits, sum each remaining
+block. The output block for coefficient $b$ is its bit
+reversal. Scattering by addition handles duplicate indices
+and cancellation. `output_order` and `reduced_weights`
+establish the resulting sparse-to-dense algebra for every
+prefix width used here. Code correspondence still includes
+the SIMD kernels, sparse index merging and parallel writes.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -814,6 +844,7 @@ cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/FieldDraw.l
 cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/CircleSpace.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
+cp formal/CircleGenerator.lean formal/CircleTranspose.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -852,6 +883,8 @@ lean -DwarningAsError=true -o ExpansionMasks.olean ExpansionMasks.lean
 lean -DwarningAsError=true -o FieldDraw.olean FieldDraw.lean
 lean -DwarningAsError=true -o Q44Paths.olean Q44Paths.lean
 lean -DwarningAsError=true -o ColumnCells.olean ColumnCells.lean
+lean -DwarningAsError=true -o CircleGenerator.olean CircleGenerator.lean
+lean -DwarningAsError=true -o CircleTranspose.olean CircleTranspose.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -927,6 +960,18 @@ leanexport ColumnCells -- \
   ColumnCells.salted_leaf ColumnCells.individual ColumnCells.known ColumnCells.symbol \
   ColumnCells.ordered_bundle ColumnCells.visible ColumnCells.earlier >cells.ndjson
 leanchecker-paranoid --from-export cells.ndjson
+leanexport CircleGenerator -- \
+  CircleGenerator.stride CircleGenerator.at_parameter CircleGenerator.linear CircleGenerator.book \
+  CircleGenerator.tensor_basis CircleGenerator.at_cell CircleGenerator.reduce_generator CircleGenerator.high_generator \
+  CircleGenerator.high CircleGenerator.dual CircleGenerator.reduced CircleGenerator.fast \
+  CircleGenerator.eq_next CircleGenerator.reduce_step CircleGenerator.finish >generator.ndjson
+leanchecker-paranoid --from-export generator.ndjson
+leanexport CircleTranspose -- \
+  CircleTranspose.decompose CircleTranspose.butterfly CircleTranspose.conjugate CircleTranspose.projected \
+  CircleTranspose.tail CircleTranspose.full CircleTranspose.prefix_sum CircleTranspose.reduced_weights \
+  CircleTranspose.statement CircleTranspose.rev_lt CircleTranspose.rev_high CircleTranspose.bit_reversal \
+  CircleTranspose.output_order >transpose.ndjson
+leanchecker-paranoid --from-export transpose.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -951,6 +996,7 @@ export passed with 17,313 declarations. The
 export passed with 21,951 declarations. The field decoding
 and retry parser export passed with 8,484 declarations.
 The Q44 path export passed with 2,415 declarations and the
-successor column export with 8,263.
+successor column export with 8,263. Generator and transpose
+checks passed with 17,422 and 17,191 declarations respectively.
 The full game reduction and implementation correspondence
 remain open.

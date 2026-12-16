@@ -2014,3 +2014,26 @@ the sibling list from individual paths. Each of the 734 single
 sibling mutations across the subsets gave a root mismatch in
 both builds. This tests the correspondence on a small tree.
 It does not establish a verifier reduction.
+
+### Circle folding and prefix transpose agree on the coefficient order
+
+[CircleGenerator](../../../formal/CircleGenerator.lean) checks
+the low-bit generator, row equality, tensor evaluation and
+odd-exponent mask in `reduced_weights`.
+[CircleTranspose](../../../formal/CircleTranspose.lean) checks
+the reverse-order mirror pairs, butterflies, prefix grouping
+and bit reversal on the public cosets. Both export checks
+passed for 17,422 and 17,191 declarations respectively, plus
+fresh replay and a clean build. These checks cover mathematical
+operations. SIMD, parallel execution and the correspondence of
+sparse indices to the initial scatter remain separate.
+
+In an isolated export of 3629e9a, scalar generator expansion,
+the optimized verifier and the prover transpose followed by four
+row bindings agreed at the three public transitions. A fourth
+test split the terminal 64 coefficients artificially into 16
+rows. The test included repeated indices, cancellation and
+zero weights in both Rust builds. It caught changing the number
+of doublings, exponent mask, odd shift, binding order, initial
+beta or row equality order. The earlier real-session comparison
+is in the [five-tile replay](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json).
