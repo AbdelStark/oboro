@@ -1570,3 +1570,26 @@ checked the single-table counting lemmas. The [finite check](../../../formal/fin
 verifies the thresholds and enumerates 65,536 pairs of tiny
 tables. This leaves adaptive quantum choice of commitments
 and the rest of FO-QROM-1 open. No change to a gate or ledger.
+
+### 2026-12-16 · Trace missing Merkle paths as unavailable columns
+
+For a fixed public tile, a known column has a complete path
+to a bound root. Charge every other column as an error even
+if its value might later be supplied. With $h$ unavailable
+columns the known part has distance at least $D-h$ at radius
+$e-h$. The [partial fold](../../../formal/CircleDistance.lean)
+counts the exceptional slopes. Record a near witness as a
+positive event. Recording absence of a witness would let
+deletion of entries create a mark.
+
+The [candidate reduction](../../../formal/indexed-qrom.md)
+separates the initial field block from retries and counts
+all preimages of a seed expansion endpoint. Its [dependency
+lemma](../../../formal/HashDependencies.lean) bounds delayed
+links even if the missing answer completes a whole path.
+Lean 4.33.1 and 4.37.0 both checked these parts. The
+[one-tile replay](../../../docs/measurements/llama31-8b-indexed-transcript-host-2861.json)
+found all 35,856 ordinary records through those pointers.
+Treat the arithmetic as conditional pending review of the
+database predicate and verifier correspondence. No gate
+change.

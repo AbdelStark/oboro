@@ -316,22 +316,48 @@ private theorem interpolate {r s : K} {x y : K → J → K} {d : Nat}
   refine ⟨_, _, combination (s*v) ((-r)*v) hx hy, combination ((s-1)*v) ((1-r)*v) hx hy,
     ?_, ?_⟩ <;> funext t j <;> unfold Policy3.mix fold <;> grind
 
-/-- A row of symbols may have any number of components. A column error
-counts once, independently of the number of incorrect components. -/
-theorem column_fold [DecidableEq K] [DecidableEq (J → K)]
-    (d e : Nat) (cols : List K) (uniq : cols.Nodup)
-    (regular : ∀ t ∈ cols, den t ≠ 0) (pairs : Paired d (YPair cols))
-    (radius : 3 * e < cols.length - 2^(d+1))
+/-- An unavailable column counts as a disagreement with every word.
+The complete domain retains its twiddle pairs even if the known part does not. -/
+theorem partial_column_fold [DecidableEq K] [DecidableEq (J → K)]
+    (d e : Nat) (known missing : List K) (uniq : (known ++ missing).Nodup)
+    (regular : ∀ t ∈ known ++ missing, den t ≠ 0)
+    (pairs : Paired d (YPair (known ++ missing)))
+    (radius : 3 * e < (known ++ missing).length - 2^(d+1))
     (x y : K → J → K)
-    (far : ∀ a b, Code d a → Code d b → e < (Policy3.errors cols x y a b).length)
+    (far : ∀ a b, Code d a → Code d b →
+      e < (Policy3.errors known x y a b).length + missing.length)
     (good : List K) (distinct : good.Nodup)
     (near : ∀ r ∈ good, ∃ z, Code d z ∧
-      Policy3.distance cols (Policy3.mix fold r x y) z ≤ e) :
-    good.length ≤ e + 1 := by
-  refine Policy3.affine_fold cols e (Code d) fold separate
+      Policy3.distance known (Policy3.mix fold r x y) z + missing.length ≤ e) :
+    good.length ≤ e - missing.length + 1 := by
+  have avail : good = [] ∨ missing.length ≤ e := by
+    cases good with
+    | nil => exact .inl rfl
+    | cons r rs =>
+      obtain ⟨_, _, h⟩ := near r (by simp)
+      exact .inr (by omega)
+  rcases avail with rfl|h
+  · simp
+  refine Policy3.affine_fold known (e - missing.length) (Code d) fold separate
     (fun r _ _ hx hy => combination (1-r) r hx hy)
-    interpolate ?_ x y far good distinct near
+    interpolate ?_ x y ?hfar good distinct ?hnear
+  case hfar =>
+    intro a b ca cb
+    have := far a b ca cb
+    omega
+  case hnear =>
+    intro r hr
+    obtain ⟨z, cz, hz⟩ := near r hr
+    exact ⟨z, cz, by omega⟩
   intro a b ca cb close
+  let cols := known ++ missing
+  change 3 * e < cols.length - 2^(d+1) at radius
+  have closeAll : Policy3.distance cols a b ≤ 3 * e := by
+    unfold cols Policy3.distance
+    rw [List.filter_append, List.length_append]
+    have := List.length_filter_le (fun t => decide (a t ≠ b t)) missing
+    unfold Policy3.distance at close
+    omega
   funext t j
   obtain ⟨u, hu⟩ := ca j
   obtain ⟨v, hv⟩ := cb j
@@ -348,5 +374,19 @@ theorem column_fold [DecidableEq K] [DecidableEq (J → K)]
     refine List.mem_filter.mpr ⟨mem, decide_eq_true (fun same => ?_)⟩
     exact (_root_.of_decide_eq_true h) (by rw [← hu s, ← hv s, same])
   omega
+
+/-- A column error counts once regardless of the number of components. -/
+theorem column_fold [DecidableEq K] [DecidableEq (J → K)]
+    (d e : Nat) (cols : List K) (uniq : cols.Nodup)
+    (regular : ∀ t ∈ cols, den t ≠ 0) (pairs : Paired d (YPair cols))
+    (radius : 3 * e < cols.length - 2^(d+1))
+    (x y : K → J → K)
+    (far : ∀ a b, Code d a → Code d b → e < (Policy3.errors cols x y a b).length)
+    (good : List K) (distinct : good.Nodup)
+    (near : ∀ r ∈ good, ∃ z, Code d z ∧
+      Policy3.distance cols (Policy3.mix fold r x y) z ≤ e) :
+    good.length ≤ e + 1 := by
+  exact partial_column_fold d e cols [] (by simpa) (by simpa)
+    (by simpa) (by simpa) x y far good distinct near
 
 end CircleDistance

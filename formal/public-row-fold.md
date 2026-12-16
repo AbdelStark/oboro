@@ -102,6 +102,15 @@ coefficients and applies `Policy3.affine_fold` at $3e<N-C$.
 The resulting bound is $e+1$ exceptional challenges for one
 jointly far pair of stacks.
 
+When only a subset of columns has authenticated paths,
+count each unavailable column as an error. For $h$ unavailable
+columns, $h>e$ rules out every near fold. Otherwise the known
+columns have distance at least $D-h>3(e-h)$. The theorem
+`partial_column_fold` applies the same argument to that list
+at radius $e-h$. Its hypotheses on the paired domain refer
+to the complete list. This is the form used in the
+[candidate database argument](indexed-qrom.md).
+
 The [Rust geometry test](../crates/oboro-pcs/tests/circle_geometry.rs)
 checks the hypotheses directly on the four domains in the
 [public layout](../crates/oboro/src/public_bf16_model/layout.rs).

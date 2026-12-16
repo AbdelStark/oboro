@@ -8,6 +8,7 @@ from finite_checks import (
     circle_distance,
     coupled_view,
     index_sampling,
+    indexed_qrom,
     paired_line_udr,
     poles_and_circle,
 )
@@ -27,6 +28,7 @@ EXPERIMENTS = (
     circle_distance,
     coupled_view,
     index_sampling,
+    indexed_qrom,
     paired_line_udr,
     poles_and_circle,
 )

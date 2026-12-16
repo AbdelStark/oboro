@@ -14,7 +14,7 @@
         "Instantiate the adaptive multi-session reduction, derive the constant and account for salted Merkle binding and quantum oracle programming, including any additional error terms.",
         "Verify the compiled round schedule and its numerators, the PCS reductions and their composition. A declared total or a larger field alone cannot supply these premises."
       ],
-      "finite_checks": ["formal/finite_checks/budget_and_masks.py", "formal/finite_checks/index_sampling.py"],
+      "finite_checks": ["formal/finite_checks/budget_and_masks.py", "formal/finite_checks/index_sampling.py", "formal/finite_checks/indexed_qrom.py"],
       "runtime": [
         {"path": "crates/oboro-core/src/transcript.rs", "symbol": "evaluate_zero_pow_with_pcs", "scope": "Checks the conditional World B probability inequality with conservative rounding."},
         {"path": "crates/oboro/tests/negative_controls.rs", "symbol": "nc10_zero_pow_and_world_b_numerator_limits", "scope": "Exercises zero grinding and the 520191/520192 boundary."}

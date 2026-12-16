@@ -94,6 +94,10 @@ For a fixed family of expansion tables, count the seeds that miss a set of at le
 
 The fraction of seeds alone does not bound adaptive quantum selection or give an inverse for the earlier transcript history. FO-QROM-1 remains open.
 
+### 4.3 Candidate argument for the public indexed profile
+
+The [database argument](../../formal/indexed-qrom.md) treats the hash of a field block and the seed for a whole vector of indices separately. It accounts for incomplete Merkle paths by counting each unavailable column against the error radius. It is specific to one honestly registered public model and the five 512+512 requests. The [toy checks](../../formal/finite_checks/indexed_qrom.py) test the arithmetic and small examples. The predicate, single-query analysis and correspondence to the actual verifier require review. The calculation does not establish the World B lift or change a security status.
+
 ## 5. Setup and private randomness
 
 Derive public parameters, domain separators and static tables deterministically. Keep private masks, randomizer tails and leaf salts independent of public setup. Use fresh 64-byte salts on Merkle leaves and an approved randomness source with at least 256 bits of seed entropy for the proposed private construction.
