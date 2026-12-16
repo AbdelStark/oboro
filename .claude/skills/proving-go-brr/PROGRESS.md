@@ -5744,3 +5744,37 @@ within 5%, sampled usage below 80,000 MiB and unchanged
 ordered claims. Keep the 227 negative controls including
 the early overwrite. Re-price against all four 3114 arms
 before selecting the test. No milestone while PQ remains open.
+
+### 2026-12-17 · Test model loading during independent enrollment
+
+In 2955 each indexed catalog took 85.71–88.00 s. After this,
+the generator took another 22.19–22.51 s including 6.43–6.54 s
+of setup. Even zero-cost generation would save only 4.44–4.50
+GPU-s/reply. Removing only its timed setup saves 1.29–1.31
+plus any overlap of process startup. This is worth testing
+separately from issuance. The 3107 diagnostic ran CPU preparation
+alongside this setup and slowed both. The catalog is one
+independent model scan with no request data.
+
+**Hypothesis before implementation.** During indexed enrollment
+start the single five-request graph with the pinned model,
+tokenizer, RoPE table and batch shape alone. Keep it alive for
+all five replies. Require successful pin checks and CUDA
+synchronization before ending setup. Send no prompts, schedule
+no request work and generate no captures until the prove clock
+is running. Keep the usual independent authenticators, corpus
+comparison and mutation checks. Record the full overlapping
+interval and its wait in the one-time clock under the
+[frozen rule](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
+No cross-session retention.
+
+In opposite orders on one H100, predict 14.0–15.5 s generation
+including process shutdown, 1.35–1.65 GPU-s/reply off CO-9
+at unchanged issuance, setup at most 3 s longer and at least
+4 s lower median setup-through-release time per five replies.
+Report the latter alongside CO-9. A pure clock transfer fails
+the hypothesis. Require verifier wall within 5%. An isolated
+catalog and generation check, if needed, has no proof result.
+The forecast is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The open PQ condition still bars every milestone.
