@@ -2,17 +2,21 @@
 // in all windows by T. Round zero has A = [eq:T, W:T], B = [scratch:T].
 // The first fold writes both tables into B. Every later write to A fits
 // in its first T/2 fields, leaving W intact for the post-gamma opening.
+// A resident indexed pair can bind twice within its own source groups.
+// Its third binding needs just two tables of T/8 cells each.
+#define QUAD_QUARTER (1u << 31)
 enum quad_op { QUAD_BUILD, QUAD_ROUND, QUAD_TERMINALS, QUAD_COMBINE, QUAD_EXPAND };
 
 struct quad_layout {
-    uint32_t rows, stored, low, high;
-    size_t controls, table;
+    uint32_t rows, stored, low, high, quarter;
+    size_t controls, table, scratch;
 };
 
 static size_t quad_plan(const uint32_t shape[4], struct quad_layout *p) {
     if (!shape) return 0;
     uint32_t d = shape[0], windows = shape[1], cols = shape[2];
-    const uint32_t prefix = shape[3];
+    p->quarter = shape[3] & QUAD_QUARTER;
+    const uint32_t prefix = shape[3] & ~QUAD_QUARTER;
     // A dense pair has no source columns. Reserve m(0), m(2) and the binding.
     if (!cols && windows == 1u && d >= 12u && d <= 26u) {
         p->rows = 1u << d;
@@ -23,9 +27,10 @@ static size_t quad_plan(const uint32_t shape[4], struct quad_layout *p) {
                        prefix % 128u)) return 0;
         p->stored = prefix ? prefix : p->rows;
         p->table = 64ull * p->stored;
-        return p->controls + 3u * p->table;
+        p->scratch = p->quarter ? p->table / 4u : p->table;
+        return p->controls + 2u * p->table + p->scratch;
     }
-    if (prefix || !d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
+    if (shape[3] || !d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
     p->rows = 1u << d;
     uint32_t low = (d + 1u) / 2u;
     if (low < 7u) low = d < 7u ? d : 7u;
@@ -145,7 +150,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     }
     case QUAD_EXPAND:
         // For expansion, layout is one actual length per borrowed column.
-        if (cols || round || out_fields || window_count != col_count) return LAUNCH;
+        if (p.quarter || cols || round || out_fields || window_count != col_count) return LAUNCH;
         expanded = quad_index_words(input, input_count, &p, layout, columns, col_count);
         if (!expanded) return LAUNCH;
         break;
@@ -172,11 +177,13 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
         if (result != OK) goto done;
     }
     result = LAUNCH;
-    CUdeviceptr controls = *base, a = controls + p.controls;
-    CUdeviceptr original = a + p.table, b = original + p.table;
+    CUdeviceptr controls = *base, arena = controls + p.controls;
+    CUdeviceptr a = p.quarter ? arena + p.scratch : arena;
+    CUdeviceptr original = a + p.table, b = p.quarter ? arena : original + p.table;
     if (op == QUAD_EXPAND) {
         uint32_t words = (uint32_t)expanded;
-        void *args[] = { &b, &a, &p.stored, &words };
+        uint32_t first = 0;
+        void *args[] = { &b, &a, &p.stored, &words, &first };
         result = quad_index_upload(s, b, input, expanded, layout, columns, col_count);
         if (result == OK &&
             s->launch(s->cc_quad_indexed, input[0] / 8u, p.stored / input[0], 1,
@@ -232,11 +239,16 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
             CUdeviceptr eq = round ? src : dst;
             CUdeviceptr batched = eq + (round ? 128ull : 64ull) * windows * active;
             CUdeviceptr bind = round ? upload : 0, folded = round ? dst : 0;
+            uint32_t sparse = p.quarter && round <= 3u ? round : 0;
+            if (sparse) {
+                eq = a;
+                batched = original;
+                folded = round < 3u ? a : b;
+            }
             uint32_t pitch = compact && round ? (round == 6u ? p.rows / 128u : half) : 0;
-            // Each folded table occupies 2 * pitch fields. The alternate
-            // buffer holds at least N/2 fields, versus N/32 at restoration.
+            // Restoring both tables takes N/32 fields, below even T/4.
             if (pitch > half && s->clear(dst, 0, 256ull * pitch) != CUDA_SUCCESS) goto done;
-            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded, &pitch };
+            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded, &pitch, &sparse };
             if (s->clear(controls, 0, 64u * out_fields) != CUDA_SUCCESS ||
                 s->launch(s->cc_quad_round, blocks, windows, 1, 64, 1, 1, 0, NULL, args, NULL)
                 != CUDA_SUCCESS) goto done;

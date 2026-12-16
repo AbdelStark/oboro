@@ -946,7 +946,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         unsigned bx = x < 1024u ? x : 1024u;
         CUdeviceptr no_bind = 0;
         uint32_t pitch = 0;
-        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind, &pitch };
+        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind, &pitch, &pitch };
         return launch(s, s->cc_quad_round, bx, 64, args);
     }
     default:

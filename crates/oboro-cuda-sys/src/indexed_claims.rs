@@ -4,7 +4,7 @@ use oboro_core::check_integer_span;
 
 const BOUND: i32 = 2 * 16384 * 127 * 127;
 pub(crate) const MASKS: usize = 8;
-const POSITIONS: usize = 32;
+pub(crate) const POSITIONS: usize = 32;
 pub(crate) const MAX_WIDTH: usize = 15;
 
 pub(crate) struct Panel {
@@ -45,17 +45,20 @@ impl Panel {
             cells += len;
             widest = widest.max(d);
         }
-        // Raw32 always fits. Each rank boundary adds at most one block
-        // per column. Include the length word, tags, masks and alignment.
-        let blocks = rows.div_ceil(256);
-        let tags = blocks + (blocks + MASKS - 1) * widest;
-        let pitch = (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4);
         Ok(Self {
             fields,
             count,
             cells,
-            pitch,
+            pitch: Self::pitch(rows, widest),
         })
+    }
+
+    pub(crate) fn pitch(rows: usize, widest: usize) -> usize {
+        // Raw32 always fits. Each rank boundary adds at most one block
+        // per column. Include the length word, tags, masks and alignment.
+        let blocks = rows.div_ceil(256);
+        let tags = blocks + (blocks + MASKS - 1) * widest;
+        (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4)
     }
 
     fn output_size(&self, limit: u64) -> Result<usize, DeviceError> {

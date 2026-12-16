@@ -1,9 +1,12 @@
 //! Signed products stay in the alternate quadratic buffer until expansion.
 //! Only public frames with mask offsets and the small folds cross the bus.
 use super::{field, indexed_prefix, CudaDevice, DeviceError, QuadOp, ResidentQuad, F};
-use crate::indexed_claims::{payload_len, Panel, MASKS, MAX_WIDTH};
+use crate::indexed_claims::{payload_len, Panel, MASKS, MAX_WIDTH, POSITIONS};
 use crate::DiagonalPlan;
 use oboro_core::check_integer_span;
+
+// Private driver shape flag, never serialized. See QUAD_QUARTER in resident_quad.h.
+const QUARTER: u32 = 1 << 31;
 
 #[repr(C)]
 pub(crate) struct IndexedShape {
@@ -61,6 +64,15 @@ impl IndexedShape {
         if stage > 128 * stored || (MASKS + 1) * width * digits.len() > stored {
             return None;
         }
+        // The raw table shares its final three quarters with the expanded pair.
+        // Leave room for one reverse stripe above all read-only metadata.
+        let scratch = 16 * stored;
+        let pack =
+            (72 + 4 * MASKS + 2 * Panel::pitch(rows as usize, width)) * POSITIONS.min(digits.len());
+        let quarter = stage <= 64 * stored + scratch
+            && 4 * start + 64 * stride as usize <= scratch
+            && pack <= scratch
+            && 64 * (MASKS + 1) * width * digits.len() <= scratch;
         let mut directory = Vec::with_capacity(digits.len());
         let mut lane = 0;
         for (i, &g) in digits.iter().enumerate() {
@@ -73,7 +85,7 @@ impl IndexedShape {
             lane += g;
         }
         let layout = Self {
-            quad: [dims, 1, 0, prefix],
+            quad: [dims, 1, 0, prefix | if quarter { QUARTER } else { 0 }],
             header: [stride, rows, count, width as u32],
             words: words as u32,
             k,
@@ -201,9 +213,11 @@ impl<'a> ResidentIndexed<'a> {
         }
         let slots = panel.pitch * panel.count;
         let bytes = slots + 4 * MASKS * panel.count;
-        let [dims, _, _, prefix] = self.layout.quad;
+        let [dims, _, _, shape] = self.layout.quad;
+        let prefix = shape & !QUARTER;
         let stored = if prefix == 0 { 1 << dims } else { prefix } as usize;
-        if slots + bytes + 72 * panel.count > 64 * stored {
+        let scratch = if shape & QUARTER == 0 { 64 } else { 16 };
+        if slots + bytes + 72 * panel.count > scratch * stored {
             return Ok(None);
         }
         let buf = &mut self.scratch;
@@ -317,4 +331,24 @@ fn product_and_rank_ranges_partition_the_alternate_buffer() {
     assert!(offsets.next().is_none());
     assert_eq!(next, layout.words);
     assert!(next <= 16 * layout.quad[3]);
+}
+
+#[test]
+fn quarter_scratch_requires_room_for_both_upload_and_rank_output() {
+    fn shape(k: u32, g: usize) -> [u32; 4] {
+        let lanes = 128 * g;
+        let mut plan = DiagonalPlan {
+            shape: [k, 127, 1 + lanes as u32],
+            packed: 0,
+            table: vec![0; 2 * lanes],
+            work: 0,
+            cells: 127 * 128 * (1 + g),
+        };
+        IndexedShape::plan(&mut plan, 2, &[g; 128]).unwrap().0.quad
+    }
+    // With three diagonals, 513*K + 4096 bytes must fit 80*16384.
+    assert_eq!(shape(2544, 2), [14, 1, 0, QUARTER]);
+    assert_eq!(shape(2560, 2), [14, 1, 0, 0]);
+    // The fourth diagonal crosses the 16*16384-byte rank scratch cap.
+    assert_eq!(shape(32, 3), [14, 1, 0, 0]);
 }
