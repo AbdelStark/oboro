@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's sparse Mixture-of-Experts (MoE) and large-vocabulary proving architecture for `Llama 4 Maverick 17B-128E Instruct` (`400,711,352,320` matrix parameters, `17,184,194,560` active per token) and `Llama 3.1 8B Instruct` (`V = 128,256`). It locks five mechanisms: (1) a bijective top-1 sigmoid router gadget with monotone `[-16,384, 16,383]` clamping (`64x` router witness cut, `NC-MoE-3`), (2) `(k, j)`-first, `e`-last active-expert sumcheck contraction (`400.71B -> 17.18B` online matmul work), (3) exact dual-regime `TV = 0` `Shout` vs weighted `LogUp*` crossovers (`T <= 69` vs `T >= 70` for MoE; `T_max = 10,147` for 8B vocab and `T_max = 16,822` for Maverick vocab) plus selective pre-`G/head` gather and `MAX_VARS = 30` argmax tournaments, (4) pushforward tamper defense (`NC-MoE-2`, `< 2^-365` soundness error), and (5) strict `NC-MoE-1` separation of `MoeActiveTouch` vs `MoePrivateZk` (`TV = 0` constant transcript binding all `128` expert commitments).
+Maverick selects one of 128 routed experts in each mixture layer. This design checks the winner, lower-index ties and the count assigned to each expert. The [routing analysis](../spec/04-single-pass-weights-and-maverick-moe.md#4-maverick-routing-and-vocabulary) distinguishes visible expert access from a private transcript. The [measured Maverick run](../measurements/README.md#one-maverick-token) covers one public text position.
 
 ## Motivation
 
@@ -15,8 +15,8 @@ This RFC specifies Oboro's sparse Mixture-of-Experts (MoE) and large-vocabulary 
 
 Existing verifiable-inference systems fail on four independent fronts when proving sparse MoE and `200K`-vocabulary models:
 
-1. **Dense execution of inactive experts**: Proving all `128` experts per layer wastes `23.32x` (`24.81x` excluding `Emb`) online sumcheck work at `T = 1`, while `FlashProve v0.16.0` (`lin.h`) reads `1,202.13B` weights (`3` full scans) at `B = 1` and `81.39B/req` (`13` scans, HBM OOM) at `B = 64`.
-2. **Broken router clamping and bloated one-hot witnesses**: Committing `128 * T` boolean one-hot cells per MoE layer (`3,072 T` cells across `24` layers) bloats witness PCS tables, and `FlashProve v0.16.0`'s router clamp `8 * clamp(floor(lw/8), 2047) + (lw mod 8)` (`docs/model.md:249-253`) is non-monotone outside `[-16,376, 16,383]`, breaking ties by `lw mod 8`.
+1. **Inactive experts.** The full 400,711,352,320 matrix cells are 23.32 times the 17,184,194,560 cells active at a single position. Exploiting this sparsity requires a decision about which routes may be public.
+2. **Router order and witness size.** A one-hot witness needs 128 Boolean entries per token per routed layer, or `3,072 T` across 24 layers. The [FlashProve 0.16.0 integer model](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/model.md#L244-L256) clamps the high part of a logit and preserves its low three bits. Outside the unsaturated range this can reverse the order. The proposed Oboro router clamps the whole logit.
 3. **Uncontracted vocabulary scans and `MAX_VARS = 30` overflow**: Scanning `Emb` per token costs `35` passes at `T = 64` and `8,195` passes at `T = 16,384`; direct row-opening (`A1`) leaks token collision cardinality (`TV = 1`) in `P-ZK`; and dense `T_chk >= 16,384` overflows `MAX_VARS = 30` (`14 + 17 = 31` on 8B, `14 + 18 = 32` on Maverick).
 4. **Silent `TV = 1` expert-cardinality leaks**: In a hash-based Merkle PCS without PIR, omitting untouched expert sub-commitments from the transcript at `B = 1` leaks `|S_touch|` (`NC-MoE-1`).
 
@@ -111,14 +111,14 @@ The standalone public role checker hashes the ordered clear token rows, their de
 
 ### 4. Strict `NC-MoE-1` Separation: `MoeActiveTouch` vs `MoePrivateZk`
 
-Omitting `127 / 128` untouched expert Merkle roots from the proof transcript at `B = 1` reveals `|S_touch|` (`TV = 1`). Oboro isolates two explicit PCS opening profiles (`oboro_moe::MoePcsProfile`), enforced by `validate_moe_pcs_profile` and bound into `RegimeFlags`:
+In the single-token case every active route picks one expert, so the count alone need not vary. Naming the selected expert's root discloses its identity. The [statement](../../crates/oboro-core/src/wire/statement.rs) binds the submode explicitly. Both routed submodes set `ACTIVE_MOE`.
 
-| Profile | Wire Flags (`RegimeFlags`) | Transcript Expert Commitments | `B = 1, T = 1` Online Reads | `B = 24` (`B-Sync`) Reads/Req | `B = 64` (`B-Sync`) Reads/Req | Privacy Guarantee |
+| Profile | Wire requirements | Expert commitments | Batch 1, one token | Batch 24 per request | Batch 64 per request | Information exposed |
 |---|---|---|---|---|---|---|
-| `MoeActiveTouch` | `ACTIVE_MOE = 1`, `ZK_TV0 = 0` (or declared open-weight audit) | Only `e in S_touch` (`<= 7b/layer` declared touch parity) | `17.18B` (`16.15B` w/o `Emb`, `69.96x` < FlashProve) | `<= 16.70B` | `<= 6.26B` | Open-weight audit or declared touch set (`TV = 0` on public `W`, leaks `S_touch` if closed) |
-| `MoePrivateZk` | `ACTIVE_MOE = 1`, `ZK_TV0 = 1` (mandatory closed-weight default) | **All `128` expert commitments** per MoE layer (`24 * 128 * 3` sources) | `17.18B` sumcheck + `400.71B` (`1.000x`) host L0 fold (`3.000x` < FlashProve) | `16.70B` (`0.0417x`, below `17.18B` active) | `6.26B` (`0.015625x`, `2.74x` below active) | Strict `TV = 0` (`0` routing or cardinality leakage; `0 B` HBM codeword) |
+| `MoeActiveTouch` | Submode 2, public route | Only the touched experts | 17.18B cells (16.15B excluding embeddings) | At most 16.70B | At most 6.26B | The set of experts touched |
+| `MoePrivateZk` | Submode 1, `ZK_TV0` required | All 128 experts per routed layer | 400.71B cells in the model fold | 16.70B | 6.26B | Target of no route or cardinality disclosure |
 
-In `MoePrivateZk`, the prover NEVER branches transcript structure, commitment count, or wire byte length on `S_touch`. At `B >= 24`, batch amortization (`16.70B/req` at `B = 24`; `6.26B/req` at `B = 64`) makes the constant-transcript `1.000x` host L0 fold smaller per request than single-token active weights (`17.18B`).
+These are modeled cells in one cached, synchronized weight pass. The private design still has active arithmetic to check. It requires the transcript structure, commitment count and wire length to be independent of the touched set. The mode must be bound explicitly in the statement. A header flag alone cannot certify privacy. See the [regime definitions](../spec/01-statement-and-threat-model.md#4-independent-regime-choices).
 
 #### Executable router and commitment checks
 
@@ -235,11 +235,11 @@ pub fn verify_subvocab_argmax_tournament(
 3. **Unconditional `Shout` or unconditional `LogUp*` across all `T`**: Rejected because `Shout` scales as `O(T)` and explodes above `T = 69` (MoE) or `T = 10,147 / 16,822` (Vocab), whereas `LogUp*` pays a fixed `1,536` / `1,572,864` / `3,145,728` cell floor that dominates short decode windows (`T = 1..64`). The exact crossover minimizes committed cells across `[1, 1M]`.
 4. **Direct `Emb` row-opening (`A1`) for private tokens**: Rejected because opening `T` rows reveals exact duplicate-token collision cardinality (`[0, 0]` vs `[0, 1]`) even after applying a uniform random vocabulary permutation (`TV = 1`).
 5. **Silent sparse-tree PCS opening in `MoePrivateZk`**: Rejected by `Lemma NC-MoE-1` because omitting untouched expert sub-trees leaks `|S_touch|` (`TV = 1`). Instead, Oboro isolates `MoeActiveTouch` explicitly for open-weight audits and relies on `B-Sync` amortization (`16.70B/req` at `B = 24`, `6.26B/req` at `B = 64`) in `MoePrivateZk`.
-6. **`FlashProve v0.16.0` non-monotone `lw mod 8` router saturation**: Rejected because saturation outside `[-16,376, 16,383]` reverses expert order by `lw mod 8`.
+6. **Clamping only the high bits.** Retaining the low three bits after saturation can reverse expert order. For example, 16,383 maps to 16,383 and 16,384 maps to 16,376 under the [comparison rule](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/model.md#L248-L254).
 
 ## Drawbacks
 
-1. **Single-request (`B = 1`) closed-weight `MoePrivateZk` host L0 fold**: While online matmul sumchecks touch only `17.18B` parameters, binding all `128` expert commitments at `B = 1` still requires folding the host-cached `400.71B` L0 codeword once (`1.000x`, `3.000x` below FlashProve's `3` scans). Batch sizes `B >= 24` amortize this below the `17.18B` active floor.
+1. **Single-request private model fold.** The active arithmetic touches 17.18B matrix cells. Folding the complete registered model adds a pass over 400.71B cells in the proposed design. At `B = 24`, that pass costs about 16.70B cells per request.
 2. **Tight Maverick World B numerator margin (`RISK-1`)**: Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), leaving `51,281` numerator headroom. Any future profile adding `> 51,281` algebraic rounds must automatically escalate to `16-M31` (`ArithmeticProfile::ExactCqis16M31Td = 0x02`) per [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md).
 3. **Dual prover/verifier codepaths at crossover boundaries**: Supporting both `Shout` and `LogUp*` requires maintaining two sound circuit lowerings and testing both sides of `T = 69/70`, `10,147/10,148`, and `16,822/16,823`.
 

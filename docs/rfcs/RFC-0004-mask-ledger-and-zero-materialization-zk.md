@@ -7,11 +7,11 @@
 
 ## Summary
 
-This RFC specifies Oboro's zero-materialization exact zero-knowledge (`TV = 0`) layer across `oboro-pcs`, `oboro-prover`, and `oboro-verifier`: arbitrary-degree separable `Stele-U(X)` sumcheck masking and `PSC(Y)` virtual-claim endpoint blinding (`0` re-materialized virtual columns), coupled Ligerito `u_1 + PSC` partial-row folding (`MF-2`), an upgraded fail-closed single-read `MaskLedger` that owns and moves full mask rows and polynomials (`G1..G4`), production OS CSPRNG entropy with unbiased `M31` rejection sampling and domain-separated non-zero challenge resampling, `Zeroize` memory scrubbing and redacted `Debug` implementations, and `P-ZK` private prompt/completion IO shielding.
+The design uses masks to hide sumcheck messages and terminal evaluations while keeping virtual columns out of the committed table. The [ledger](../../crates/oboro-pcs/src/mask_ledger.rs) enforces one use per obligation. The [privacy analysis](../spec/02-field-pcs-and-zk-core.md#5-repeated-openings-and-privacy) states which observations the current algebraic argument covers. Joint transcript privacy across epochs remains open.
 
 ## Motivation
 
-`v0.1.0` proves the mathematical feasibility of zero-materialization `TV = 0` masking in `oboro-pcs/src/mask_ledger.rs` and `oboro-prover/src/lib.rs`, but six security-engineering weaknesses audited in `#7` prevent production deployment:
+The original prototype exercised masking without committing the virtual columns. The following six observations motivated the design. For the evidence available today see [the repeated-opening analysis](../spec/02-field-pcs-and-zk-core.md#5-repeated-openings-and-privacy).
 
 1. **Scalar-proxy `MaskLedger` bypass**: `v0.1.0` `MaskLedger` stores only a single `Ext12M31` scalar (`c_d0[0]`, `u_row[0]`) as a bookkeeping token while the actual secret `Vec<Ext12M31>` rows remain live in local prover variables outside the ledger. A caller can accidentally reuse `c_d0` or `u_row` twice while calling `consume_once` only once, collapsing `TV = 0` to `TV = 1`.
 2. **Degree-2 `Plain`-only `Stele-U(X)`**: `v0.1.0` `SteleUMask` hardcodes `plain(d)` with degree-2 round evaluation in `oboro-prover`/`oboro-verifier`, lacking arbitrary degree $d_j \ge 2$ support (`RMSNorm deg = 3`, `SwiGLU`, `BDT-GKR` `SelectedProduct`), `equality(z, d)` / `at_zero(d)` functionals, and the `mask_log_n >= 7` rate guard.
@@ -354,8 +354,8 @@ The issuer initializes the V2 private prefix with `begin_private_inference_v2`. 
 
 ## References
 
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §1.1 (`P-Pub`/`P-ZK`), §2.2 (`TV = 0` invariants)
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) §6 (`Stele-U(X) + PSC(Y)`, `MaskLedger`, coupled `u_1` `5^11`-tape proof)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) §5 (Seeded-setup Grover bound)
+- [Private I/O and the verifier's view](../spec/01-statement-and-threat-model.md#22-a-curious-or-adaptive-verifier)
+- [Stele-U, PSC and coupled folds](../spec/02-field-pcs-and-zk-core.md#6-hiding-virtual-evaluations)
+- [Setup and private randomness](../spec/03-pq-qrom-security-accounting.md#5-setup-and-private-randomness)
 - [crates/oboro-pcs/src/mask_ledger.rs](../../crates/oboro-pcs/src/mask_ledger.rs), [crates/oboro-prover/src/lib.rs](../../crates/oboro-prover/src/lib.rs)
 - [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md), [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md), [RFC-0013](./RFC-0013-constructive-negative-control-harness.md)

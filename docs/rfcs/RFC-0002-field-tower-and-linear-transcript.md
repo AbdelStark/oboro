@@ -7,11 +7,11 @@
 
 ## Summary
 
-This RFC specifies the foundational algebraic and cryptographic primitives in `oboro-core`: the base prime field `M31` ($p = 2^{31} - 1$) with centered integer-faithfulness span enforcement (`HALF_M31`), the complete extension tower `CM31 -> QM31 -> 12-M31` (`K2xT3`, $w^6 = 2 + i$) and `16-M31` (`Toom-4`, $z^4 = u$), pure-Rust FIPS 180-4 `SHA-512` with an isolated optional SIMD acceleration boundary, an upgraded non-`Clone`/`Copy` causal-phase `Transcript512` state machine fixing the `v0.1.0` sticky `pcs_root_absorbed` gap, domain-separated non-zero challenge resampling, `C4` zero-grinding enforcement, fail-closed `>= 128.0-bit` PQ-QROM verification, and `GR-4` World B numerator accounting (`<= 520,191`) with automatic `16-M31` fallback (`RISK-1`).
+The [field tower](../spec/02-field-pcs-and-zk-core.md#2-challenge-fields) supplies the base arithmetic and extension fields. The [transcript](../../crates/oboro-core/src/transcript.rs) fixes when the verifier may draw each challenge. The security estimate depends on both this ordering and the [open reduction assumptions](../spec/03-pq-qrom-security-accounting.md#6-open-proof-obligations).
 
 ## Motivation
 
-`crates/oboro-core` in `v0.1.0` implements `M31`, `CM31`, `QM31`, `Ext12M31`, `GaussianW6`, scalar `Sha512`, `Transcript512`, and `QromWorldBBudget`, but five audit gaps block `v0.2` soundness and completeness:
+The original prototype supplied base fields, scalar SHA-512, a linear transcript and a budget calculator. The following five observations describe that prototype. Check the [current requirements](../spec/03-pq-qrom-security-accounting.md) before relying on the examples.
 
 1. **Missing `Ext16M31` (`16-M31 Toom-4`)**: `ArithmeticProfile::ExactCqis16M31Td = 0x02` exists on the wire, and `RISK-1` requires automatic fallback to `16-M31` whenever `N_tot > 520,191` or `C_lift > 8`, yet `oboro-core/src/field.rs` lacks `Ext16M31` and a shared `ExtensionField` trait.
 2. **Sticky `pcs_root_absorbed` weakens `NC-0630`**: `Transcript512` sets `pcs_root_absorbed = true` once on `model_root` and never resets it across subsequent PCS levels (`wit_root`, `u1_pcs_barrier`, recursive fold roots). A buggy prover or verifier squeezing Level-`i` queries before absorbing Level-`i`'s root is not caught by `Transcript512`.
@@ -29,7 +29,7 @@ This RFC specifies the foundational algebraic and cryptographic primitives in `o
 
 ## Non-Goals
 
-1. Supporting sub-`12-M31` challenge fields (`QM31`, `OM31`, `11-M31`) for Oboro v1 proving or verification (all fail World B QROM `>= 128-bit` soundness per [docs/spec/03](../spec/03-pq-qrom-security-accounting.md) §1.1).
+1. Smaller challenge fields such as QM31, OM31 and 11-M31 fall outside the proposed [World B budget](../spec/03-pq-qrom-security-accounting.md#1-world-b).
 2. Supporting `BLAKE3` (`54b` BHT fail), `SHA-256`, `SHA-384` (`80b` fail), or `Poseidon2-M31` (`> 3.1x` slower, `< 83b` at $w = 16$) on Fiat-Shamir transcripts or Merkle commitments.
 3. Implementing GPU SASS/PTX `12-M31` kernels or `acc96` deferred-reduction chains (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 4. Mechanizing `FO-QROM-1` or `FO-QROM-2` in Lean 4 / EasyCrypt inside this RFC (tracked explicitly as open formal obligations).
@@ -74,7 +74,11 @@ All extension fields build over $p = 2^{31} - 1 \equiv 3 \pmod 4$:
   - `INV12_M31 = 894_784_853` ($12 \cdot 894{,}784{,}853 = 5p + 1 \equiv 1 \pmod p$).
   - `INV45_M31 = 811_271_600` ($45 \cdot 811{,}271{,}600 = 17p + 1 \equiv 1 \pmod p$).
 - **`Toom-4` multiplication (`mul_toom4`)**: Evaluates $A(Z)$ and $B(Z)$ at the 7 points $\{0, +1, -1, +2, -2, 1/2, \infty\}$ (using `halve()` for $1/2$ and `double()` for $\pm 2$, `0` base muls for evaluation), computes $7$ `QM31` products (`7 * 9 = 63` base `M31` multiplications vs `144` `QM31`-schoolbook / `256` `M31`-schoolbook), interpolates degree-6 product coefficients $c_0..c_6$ using `INV3_M31`, `INV5_M31`, `INV12_M31` and halvings, and folds $Z^{4+k} \mapsto u Z^k$ via `mul_by_u`:
-  $$r_0 = c_0 + u c_4, \quad r_1 = c_1 + u c_5, \quad r_2 = c_2 + u c_6, \quad r_3 = c_3.$$
+
+  $
+  r_0 = c_0 + u c_4, \quad r_1 = c_1 + u c_5, \quad r_2 = c_2 + u c_6, \quad r_3 = c_3.
+  $
+
 - **Inversion (`inv`)**: Exploits the quadratic sub-tower $\text{Ext16M31} \cong \text{OM31}[z]/(z^2 - v)$ ($v^2 = u$): write $A = P + Q z$ with $P = a_0 + a_2 v,\; Q = a_1 + a_3 v \in \text{OM31}$, compute norm $N = P^2 - v Q^2 \in \text{OM31}$, invert $N$ down to `QM31` via $N = n_0 + n_1 v \implies N^{-1} = (n_0 - n_1 v)(n_0^2 - u n_1^2)^{-1}$, and return $(P - Q z) N^{-1}$.
 
 #### 2.3 Unified `ExtensionField` trait (`oboro-core::field`)

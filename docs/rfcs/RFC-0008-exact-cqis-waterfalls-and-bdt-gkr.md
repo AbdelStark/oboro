@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's deterministic integer arithmetic profile (`Profile Exact-CQIS`: `ArithmeticProfile::ExactCqis12M31WorldB = 0x01` and `ExactCqis16M31Td = 0x02`, `0.00%` serving-vs-prover drift) and its lookup engine. It locks four algebraic witness/lookup waterfalls (`Escapes E1..E4`), exact `SiLU`/`SwiGLU` and `Softmax` nonlinear pipelines, Stacked Virtual `BDT-GKR` (`G = inf` interior PCS stride, `k_skip = 3` base-`M31` bottom layers, `169.50` M31-equivalents/lookup), `Q49-1r` pre-committed `mu_stack` Zero-PoW (`k = 0`) lookup batching (`<= 520,191` World B cap), `Q51` point-claim multiplicity compression (`99.8731%` certificate cut), `SelectedProduct` `NC-1342` dual-point selector verification (`W1/W2/W3` kills), `F13` deterministic cut-weight accounting, and `E18-11` narrow virtual columns.
+This design reduces the integer model's nonlinear operators to range checks, lookups and polynomial identities. The [arithmetic chapter](../spec/06-nonlinear-cqis-and-native-fp.md) gives the checked bounds. The [lookup analysis](../spec/03-pq-qrom-security-accounting.md#2-sharing-lookup-challenges) states the prerequisites for sharing challenges. Cost reductions below are analytical unless attached to a run record.
 
 ## Motivation
 
@@ -16,7 +16,7 @@ Once linear weight projections hit the `1.000x` floor ([RFC-0005](./RFC-0005-sin
 1. **Lookup arithmetic overhead**: Standard LogUp-GKR either materializes interior fraction-tree layers (`98.40%` PCS limb overhead at `G = 1`) or promotes base-`M31` leaves into full extension multiplications (`3,626.43` M31-eqs/lookup in legacy `A2+A7`; `971.43` in `E16-40a`, consuming `52.89%` of wall time).
 2. **QROM numerator explosion**: Splitting large lookup windows with independent per-instance `(beta_j, alpha_j)` challenges (`Regime 1`) inflates World B numerators to `10,905,108,480`, dropping `12-M31` Zero-PoW soundness to `113 bits < 128 bits`; per-layer sharing (`Regime 2`) still exceeds `10,485,600` (`123 bits`, requiring `k = 10` PoW).
 3. **Subtle algebraic soundness and completeness bugs**: `RmsNorm` `OUT_RADIX = 14` wraps `HALF_M31`; omitting the `+256` `E5-03` carry bias fails on 591 mantissa–chain pairs across 401 of the 49,152 `rsqrt_q` mantissas; summing `3 x 12b` blocks past `g = 512` wraps `M31`; checking only one split selector endpoint lets `NC-1342` half-mutants (`W1/W2`) or `Forge::deselect` (`W3`) pass; and aggregating split lookup totals by check name string drops cut-weight blocks (`F13`).
-4. **Serving-vs-prover divergence**: Surrogate integer provers that differ from the serving engine (`FlashProve v0.16.0` `UD-Q4_K_XL`) exhibit `6.81%–9.41%` greedy token mismatch.
+4. **Arithmetic agreement.** A model name does not specify the arithmetic used at each step. [FlashProve's figures](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/figures.tsv) report 6.81% top-token disagreement overall and 9.41% on WikiText-2 in a Python comparison of integer and 16-bit models. Those are two selections from that comparison. For engine measurements see [Oboro's held-out study](../measurements/llama31-8b-fidelity/RESULTS.md).
 
 ## Goals
 
@@ -47,9 +47,9 @@ Proving exact integer reciprocal-root scaling `P = X * g * J` over `M31` locks `
 
 | `OUT_RADIX` | `carry_max = 3 * 2^{26 - r} - 2` | `range_15` (`< 32,768`) | `Z_k` Identity Span | `HALF_M31` (`1,073,741,823`) | Verdict |
 |---:|---:|:---:|---:|:---:|---|
-| `12` | `49,150` | FAIL (`>= 32,768`) | Over-split | PASS | Rejected (`range_15` carry overflow) |
+| `12` | `49,150` | Fails | Not evaluated | — | Rejected on carry range |
 | **`13`** | **`24,574`** | **PASS** | **`469,778,431`** (`7 * 2^26 + 16,383`) | **PASS (`2.29x` headroom)** | **Unique verified optimum** |
-| `14` | `12,286` (base) / `34,815` (signed carry) | FAIL (`> 32,767`) | `1,644,185,599` (`49 * 2^25 + 18,431`) | FAIL (`+570.4M` wrap) | Constructively refuted (`nc6`) |
+| `14` | `12,286` | Passes | `1,644,185,599` (`49 * 2^25 + 18,431`) | Fails | Rejected on integer span ([implementation](../../crates/oboro-ir/src/rmsnorm.rs)) |
 
 Paired `Escape E2` invariants:
 - **`+256` `E5-03` carry bias**: Adding `+256` (`two56_mz_kz` on `c_gl, c_gh`) removes all 591 affected mantissa–chain pairs (`401` on `gh` + `190` on `gl`), achieving `49,152 / 49,152` (`100%`) exhaustive `rsqrt_q` mantissa completeness.

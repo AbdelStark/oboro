@@ -7,16 +7,16 @@
 
 ## Summary
 
-This RFC specifies the canonical binary wire formats for Oboro proof artifacts (`.obp`, magic `"OBRO"`) and certified model manifests (`.obm`, magic `"OBRM"`). It locks the shared 16-byte fixed wire header (`ObroHeader` and `ObrmHeader`), the full Section `0..5` `.obp` payload layout and Section `0..2` `.obm` container layout, canonical `M31` (`< 2^31 - 1`) and extension-field little-endian serialization, fail-closed parsing with explicit untrusted allocation limits (`WireLimits`), and the migration path from the `v0.1.0` prototype payload in `oboro-verifier` to shared zero-dependency codecs split cleanly across `oboro-core::wire` and `oboro-pcs::wire`.
+The proof and manifest share a 16-byte header. Each section has its own bounds and one canonical order. The [format guide](../spec/10-data-model.md) shows a real header, the public matrix layout and the separate framing used in model sessions.
 
 ## Motivation
 
-In `v0.1.0`, `crates/oboro-core/src/wire.rs` implements the 16-byte `ObroHeader` and `ObrmHeader` prefixes, while `crates/oboro-verifier/src/lib.rs` defines flat prototype `ObpProof` and `ObmCertificate` codecs that diverge from [SPEC.md](../../SPEC.md) §5.2–§5.3 in four ways:
+The original prototype used the current 16-byte prefixes with flat proof and certificate payloads. Four differences motivated the sectioned design. The [current codecs](../../crates/oboro-pcs/src/wire/) implement the shared framing.
 
-1. **Missing canonical section framing**: `ObpProof` omits Section `0` public statement anchors (`session_id`, `trie_edge_id`, `e_epoch`, `B`, static/KV digests, MoE and IO sub-modes), Section `2` `Q49-1r` pre-committed `mu_stack` and pushforward roots, `BDT-GKR` / `NC-1342` transcripts, multi-level Circle-Ligerito fold roots, and Section `5` `Q44` deduplicated openings. `ObmCertificate` encodes a single toy matrix rather than the `ModelBlueprintDescriptor`, `SourceRootTable`, and prover-local `CodewordShardMap`.
-2. **Inverted crate layering**: Because `ObpProof`, `ObmCertificate`, and `PublicStatement` live inside `oboro-verifier`, `oboro-prover` currently depends on `oboro-verifier`, violating clean prover/verifier separation (`RFC-0011`).
-3. **Unbounded allocation hazard on untrusted inputs**: `Cursor::read_ext12_vec` and `Cursor::read_m31_vec` in `crates/oboro-verifier/src/lib.rs` cap `Vec::with_capacity` at `4096` but still loop `0..len` for any `u32` `len`, allowing crafted proofs with huge `len` headers to burn CPU before hitting EOF and lacking explicit per-section and total-artifact bounds.
-4. **Unenforced profile and regime bindings**: `v0.1.0` deserializes `ArithmeticProfile` (`0x01..=0x05`) and `RegimeFlags` without enforcing profile-dependent extension element width (`48 B` `Ext12M31` vs `64 B` `Ext16M31`) or regime-dependent section invariants at the wire boundary.
+1. The proof lacked dedicated sections for public inputs, commitments, proof messages and deduplicated openings.
+2. Locating the shared proof types in the verifier made the prover depend on it. The [workspace graph](../../CONTRIBUTING.md#crates-and-dependency-direction) now places shared types in the lower layers.
+3. Limiting an initial allocation still left loops controlled by untrusted counts. Decoders need to validate counts against the remaining bytes before reading any elements.
+4. Profiles and regime flags needed to constrain scalar widths, batch layout, routing and the statement type.
 
 Locking the canonical `PROTOCOL_VERSION_V1` wire framing in `v0.2` provides a single, self-delimited, fail-closed binary contract shared by `oboro-prover`, `oboro-verifier`, `oboro-cli`, and downstream auditors.
 
@@ -57,7 +57,7 @@ All multi-byte integers are encoded in **little-endian** byte order with no alig
 
 ### 2. Fixed 16-byte wire header (`ObroHeader` / `ObrmHeader`)
 
-Both `.obp` and `.obm` files begin with the exact 16-byte prefix defined in `crates/oboro-core/src/wire.rs` and [SPEC.md](../../SPEC.md) §5.1:
+Both files begin with the [16-byte header](../spec/10-data-model.md#matrix-proof-and-manifest) defined in [the core codec](../../crates/oboro-core/src/wire.rs).
 
 ```text
  0                   1                   2                   3
@@ -507,8 +507,8 @@ pub enum WireError {
 
 ## References
 
-- [SPEC.md](../../SPEC.md) §5 (`OBRO` `.obp` and `OBRM` `.obm` wire headers and section framing)
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §1, §3, §4
+- [Matrix wire headers and section framing](../spec/10-data-model.md#matrix-proof-and-manifest)
+- [Statement, arithmetic and regime choices](../spec/01-statement-and-threat-model.md)
 - [docs/spec/10-data-model.md](../spec/10-data-model.md) (System data model and full byte schemas)
 - [crates/oboro-core/src/wire.rs](../../crates/oboro-core/src/wire.rs) (`v0.1.0` header codec)
 - [crates/oboro-verifier/src/lib.rs](../../crates/oboro-verifier/src/lib.rs) (`v0.1.0` prototype payload codec)

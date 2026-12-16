@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's single-pass linear projection proving architecture (`JointClaimBatch + Digit-RLC`), uniform-`m_0 = 18` `JoinedTailPlan` weight commitment geometry across all `226` `Llama 3.1 8B` (`9,578` `Llama 4 Maverick`) `CertifiedModelSource`s, and the explicit separation of storage (`Regime M-Cached` vs `Regime M-Stream`) and batching (`Regime B-Sync` vs `Regime B-Async`) regimes. Every linear projection executes in `1.000x` systematic weight scan per batch under `Regime M-Cached` (`0 B` GPU HBM codeword residency, `0.235%` host `Q_col` DMA at `b = 1`) and `0.015625x` weight passes per request at `B = 64` under `Regime B-Sync` with `0` extra vector commitments, while enforcing exact `M31` integer faithfulness (`<= HALF_M31 = 1,073,741,823`), `GR-4` World B Zero-PoW soundness (`<= 520,191`), and exact `TV = 0` zero-knowledge via coupled Ligerito `u_1 + PSC` folding (`MF-2`).
+A wide activation needs several digits to keep each product within the integer range of M31. This design binds the digit claims before combining them so they can share a weight scan. The [weight chapter](../spec/04-single-pass-weights-and-maverick-moe.md) explains when that scan count applies. The [public BF16 session](../architecture.md) uses a separate grouping of positions and tiles.
 
 ## Motivation
 
@@ -15,9 +15,9 @@ Linear matrix projections dominate memory bandwidth and prover wall-clock time o
 
 1. **Multi-pass digit contractions**: Splitting wide quantized activations into `G in {2, 4}` narrow `M31`-faithful digits (`Grouped2` `[u8, s9]` on `q, k, v, o, gate, up, head`; `Grouped4` `[u8, u8, u8, s8]` on `down`) prevents modular wraparound, but evaluating each digit contraction at independent points scans every weight tensor `G` separate times (`7.303x` total reads in the legacy Stele `e22-04` baseline; `3.364x` even after contraction-first `Emb`).
 2. **Unsound shortcuts**: Naively recombining digit claims modulo `p = 2^31 - 1` admits probability-`1` `+p` modular aliasing (`R1`); combining extension-field claims with a fixed `K`-basis generator admits a probability-`1` linear-kernel forgery (`R2`); pre-folding stacked layer rows across a bilinear `d_g(l, t, k) * W(l, j, k)` contraction fails algebraically (`MF-1`); and squeezing batch combiners before absorbing all batch claims breaks soundness (`MF-3`).
-3. **Unamortized multi-request batching**: Systems such as `FlashProve v0.16.0` (`blocks/iop/lin.h`) merge `B` requests by committing `B` per-request vector oracles `W_c = g_c^T M` (`in_step = 6`) plus `1` shared oracle `Omega` and `G_u`, consuming `ceil(B / 6) + 2` full-model weight scans (`3, 4, 6, 13` scans at `B = 1, 8, 24, 64`) and `B + 1` extra vector commitments (`2, 9, 25, 65`).
+3. **Batching several linear claims.** [FlashProve 0.16.0's linear protocol](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/blocks/iop/lin.h#L6-L19) sends one vector oracle `W_c` for each request and shares `G_u` and `Omega` across the batch. We want to fold the ordered claims before the weight scan. The number of oracle messages alone cannot determine physical memory traffic.
 
-Oboro resolves all three bottlenecks simultaneously while keeping `M-Cached` vs `M-Stream` and `B-Sync` vs `B-Async` explicitly isolated in wire flags (`RegimeFlags`) and static types.
+This design separates the storage choice (`M-Cached` or `M-Stream`) from the batch schedule (`B-Sync` or `B-Async`). The scan counts below are analytical. For hardware runs see the [measurement guide](../measurements/README.md).
 
 ## Goals
 
@@ -43,16 +43,16 @@ Oboro resolves all three bottlenecks simultaneously while keeping `M-Cached` vs 
 Every linear projection `W in [-128, 127]^{d_out x d_in}` (`s8`) decomposes its quantized input activation `x_{t,k} = sum_{g=0}^{G-1} 256^g * d_g(t, k)` into `G = 2` (`Grouped2`: `[u8, s9]` on `q, k, v, o, gate, up, head`) or `G = 4` (`Grouped4`: `[u8, u8, u8, s8]` on `down`) narrow radix-256 digits. Unsplit dot products overflow `HALF_M31 = 1,073,741,823`:
 
 - `Grouped2` (`DYNAMIC_SCALE = 259`, `|x| <= 32,893` or `33,152`) across `d_in = 4,096` with `|w| <= 127` reaches `17,110,675,456` (`17,245,405,184` at `|x| <= 33,152`), exceeding `HALF_M31` by `15.9x`.
-- `Grouped4` (`GATED_SCALE = 8,454,661`) overflows on a single lane (`8,454,661 * 127 = 1,073,741,947 = HALF_M31 + 124`, negative control `NC-0134`), and across `d_ff = 16,384` reaches `2,234,207,883,575,296` (`~2^50.99`).
+- A single gated value of 8,454,661 times a weight of 127 already gives 1,073,741,947, or `HALF_M31 + 124` (NC-0134). At 16,384 identical lanes the sum is 17,592,188,059,648. `Grouped4` splits the signed input into four digits.
 
-Virtual per-digit contractions `C_g(t, j) = sum_{k=0}^{d_in - 1} d_g(t, k) * W(j, k)` under `Width::signed(9) = [-256, 255]` (`|d_g| <= 256`) and `s8` weights (`|w| <= 128`) satisfy `check_integer_span(max_abs)` unconditionally at every target model site:
+The table bounds the per-digit sum `C_g(t, j) = sum_k d_g(t, k) * W(j, k)` under three choices of per-lane magnitude. The last product uses the full signed ranges. An integer equality also needs a bound on the recombination residual. See the [derivation](../spec/04-single-pass-weights-and-maverick-moe.md) and [implementation](../../crates/oboro-ir/src/grouped_digits.rs).
 
-| Contraction Width `d_in` | Model Projection Site | Honest Bound (`129 x 128`) | Enforced `255 x 127` | Enforced Worst-Case `256 x 128` | Margin vs `HALF_M31` (`1,073,741,823`) |
+| Width `d_in` | Projection site | At `129 × 128` | At `255 × 127` | At `256 × 128` | Ratio of `HALF_M31` to largest sum |
 |---:|---|---:|---:|---:|---:|
-| `4,096` | Llama 3.1 8B `q, k, v, o, gate, up, head` | `67,633,152` | `133,693,440` | `134,217,728` (`2^27`) | `8.00x` headroom |
-| `5,120` | Maverick `q, k, v, o, gate, up, Wr, Wh` | `84,541,440` | `167,116,800` | `167,772,160` (`5 * 2^25`) | `6.40x` headroom |
-| `8,192` | Maverick MoE shared & routed `Wds, Wdr` | `135,266,304` | `267,386,880` | `268,435,456` (`2^28`) | `4.00x` headroom |
-| `14,336` | Llama 3.1 8B dyadic `down` (`Escape E4`) | `236,716,032` | `467,927,040` | `469,762,048` (`7 * 2^26`) | `2.29x` headroom |
+| `4,096` | Llama 3.1 8B `q, k, v, o, gate, up, head` | `67,633,152` | `132,648,960` | `134,217,728` (`2^27`) | `8.00x` headroom |
+| `5,120` | Maverick `q, k, v, o, gate, up, Wr, Wh` | `84,541,440` | `165,811,200` | `167,772,160` (`5 * 2^25`) | `6.40x` headroom |
+| `8,192` | Maverick MoE shared & routed `Wds, Wdr` | `135,266,304` | `265,297,920` | `268,435,456` (`2^28`) | `4.00x` headroom |
+| `14,336` | Llama 3.1 8B dyadic `down` (`Escape E4`) | `236,716,032` | `464,271,360` | `469,762,048` (`7 * 2^26`) | `2.29x` headroom |
 | `16,384` | Llama 3.1 8B padded `down` & Maverick dense `Wd` | `270,532,608` | `530,595,840` (`532,676,608` @ `256x127`) | `536,870,912` (`2^29`) | `2.00x` headroom |
 
 The narrow range `c = lo + 256*hi` with `lo ∈ [0,255]` and `hi ∈ [-257,256]` covers only `[-65,792,65,791]`. A legal projection with 4,096 digits of value 32 and weights of value 1 has `C_g = 131,072`. Its high quotient in radix 256 is 512. The i16 fixture's input quotient and a requantization carry each have their own bounds.
@@ -122,7 +122,7 @@ The `OBRO` header `RegimeFlags::B_SYNC` bit (bit 1) strictly separates batching 
    ```
    and run `1` sumcheck over `k` against a single streaming scan of `W`.
 6. **Independent per-request `TV = 0` masks**: Every request `b in 0..B` MUST register disjoint `VZP`, `Stele-U(X)`, and `PSC(Y)` slots in `MaskLedger` (reusing masks across requests sharing `r_j` leaks activation differences `TV = 1`).
-7. **Amortization & World B Zero-PoW accounting**: At `B = 64`, weight scans drop to `0.015625x/req` (`138,412,032` reads/req on 8B; `6,261,114,880` = `6.26B` reads/req on Maverick `400.71B`, `13.000x` fewer scans than `FlashProve lin.h`'s `13` scans and `0` vs `65` extra commitments). Adding `log2 B = 6` shared `eq` coordinates adds `+6,876` RBR numerator, holding World B totals at `354,339` (shared `LogUp*`, `128.54b`) and `436,258` (`2`-inst `LogUp*`, `128.24b`) `<= 520,191` (`k = 0`), compared to `22,186,368 > 520,191` if `64` requests used un-shared independent lookup challenges.
+7. **Amortization.** At `B = 64`, one scan costs 0.015625 passes per request, or 138,412,032 padded weight cells for 8B and 6,261,114,880 for all Maverick matrices. In this example ledger, the six shared equality coordinates add 6,876 numerator units. The resulting totals of 354,339 and 436,258 are below the 520,191 cap. Replicating the 346,662 ledger independently 64 times would cost 22,186,368. [Assumptions behind these estimates](../spec/03-pq-qrom-security-accounting.md)
 
 #### 5.2 `Regime B-Async` (`B_SYNC = 0`, distinct pre-fixed `r_j^{(b)}`, `2` HBM scans)
 
@@ -134,7 +134,7 @@ When `B <= 64` asynchronous requests arrive with distinct pre-fixed output chall
    64 * 64 * 48 B = 196,608 B = 196.6 KB <= 233,472 B (H100 SMEM) / 256 KB (B200 SMEM/TMEM)
    ```
 3. **Scan 1 (`k -> r_k*`)**: Stream `W` once to collapse `A_RLC^{(b)}[k] -> alpha_b = A~_RLC^{(b)}(r_k*)`, leaving `sum_{b=0}^{B-1} eta_b * alpha_b * W~(r_j^{(b)}, r_k*)`.
-4. **Scan 2 (`j -> r_j**`)**: Fold `E_out[j] = sum_{b=0}^{B-1} eta_b * alpha_b * eq~(r_j^{(b)}, j)` in SRAM and stream `W` a second time to collapse `j -> r_j**` into `1` Ligerito opening `W~(r_j**, r_k*)` (`2` total HBM scans = `6.500x` fewer than `FlashProve`'s `13` scans at `B = 64`, `0` extra vector commitments).
+4. **Second scan.** Fold `E_out[j] = sum_b eta_b * alpha_b * eq~(r_j^{(b)}, j)` in SRAM. Stream `W` a second time to collapse the output dimension into one Ligerito opening `W~(r_j**, r_k*)`. The proposed schedule uses two HBM scans and no extra vector commitments.
 
 #### Public CPU reference
 
@@ -249,7 +249,7 @@ Wire-flag consistency rule: `verify_obp_bytes` MUST reject any `.obp` proof whos
 2. **Unsplit wide `M31` dot products or `mod p`-only digit recombination (`R1`)**: Rejected because `Grouped2` (`17.11B`) and `Grouped4` (`1.07374B + 124` single-lane, `2.234e15` full) wrap `HALF_M31`, and omitting narrow quotient bounds admits probability-`1` `+p` forgeries (`255 + 256 * 8,388,607 == p`).
 3. **Deterministic `K`-basis digit combiner (`y_0 + w * y_1`)**: Rejected because `y_0, y_1 in K` admit the deterministic kernel forgery `(y_0 + w, y_1 - 1)` with probability `1` (`R2`).
 4. **Layer-stacked `row = (layer, j_hi)` weight matrices (`MF-1`)**: Rejected because `sum_l eq~(r_l*, l) d_g(l, t, k) W(l, j, k)` is bilinear in `l` and cannot pre-fold `W` across layers in one pass. Placing `layer` inside `col = (layer, k)` works only with a joint `(l, k)` sumcheck that increases SRAM fold width; per-tensor uniform-`m_0 = 18` sources with `JoinedTailPlan` achieve `1.000x` cleanly and integrate directly with `INT8` Tensor Core GEMV (`R_tau <= 2,048 << 65,793`).
-5. **`FlashProve v0.16.0` `lin.h` vector-oracle batching (`ceil(B/6) + 2` scans, `B + 1` commits)**: Rejected because `B = 64` requires `13` full-model weight scans and `65` auxiliary commitments (causing `72.9-81.6 GiB` HBM pressure), whereas Oboro's `B-Sync` requires `1` scan and `0` extra commitments (`13.000x` scan reduction) and `B-Async` requires `2` scans and `0` extra commitments (`6.500x` reduction).
+5. **Separate vector oracles per request.** This would let a verifier check one request without the other requests' messages. We chose the shared schedule for `B-Sync` and a two-scan schedule for independently fixed challenges in `B-Async`. Neither scan model establishes a wall-clock advantage over a different implementation.
 6. **Un-shared per-request lookup challenges in `B = 64` batching**: Rejected because `64` independent lookup challenge sets inflate World B numerator to `22,186,368 > 520,191`, breaking `128-bit` Zero-PoW PQ-QROM soundness.
 
 ## Drawbacks

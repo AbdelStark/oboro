@@ -7,15 +7,15 @@
 
 ## Summary
 
-This RFC formalizes Oboro's adversarial verification harness in `crates/oboro/tests/negative_controls.rs` and the surrounding property-testing, finite-field exhaustive sweep, and fuzzing CI gates. It upgrades the existing `nc1..nc8` negative controls from isolated validator-helper calls to full end-to-end forged `.obp` binary proofs rejected by `oboro_verifier::verify_obp_bytes`, expands the mandatory registry with `nc10..nc16` covering every algebraic, transcript, hardware-wrap, MoE, `BDT-GKR`, `Native-FP`, QROM-128, and `TV = 0` redaction invariant, and specifies deterministic finite-field sweeps, seeded algebraic suites, and `cargo-fuzz` decoder targets enforced in CI.
+A negative control constructs a false claim and shows where the verifier rejects it. This proposal sets the testing goals for each subsystem. The [test index](../spec/14-testing-strategy.md) lists the implemented controls and distinguishes clear arithmetic tests, public proof replay and private subprotocol checks.
 
 ## Motivation
 
-In `v0.1.0`, `crates/oboro/tests/negative_controls.rs` contains nine tests (`nc1..nc9`), but audit `#7` (§3) identified three structural gaps:
+The original suite began with nine controls. The following gaps motivated a wider test plan. The [current test guide](../spec/14-testing-strategy.md) lists the controls and jobs in this checkout.
 
-1. **Isolated helper coverage (`nc1..nc8`)**: Only `nc9` exercises the full `.obm`/`.obp` wire serializer and `verify_obp_bytes`. Tests `nc1..nc8` call standalone validators (`verify_narrow_digit_pair`, `JointClaimBatch`, `BSyncBatchTranscript`, `MaskLedger`, `validate_circle_randomizer_tail`, `validate_rmsnorm_out_radix`, `verify_top1_router_tiebreak`, `verify_causal_attained_max`). A bug that omits wiring a validator into `oboro-prover` or `oboro-verifier` (such as `#7`'s finding that `moe_router` is checked only locally by the prover and never bound into `.obp`) passes `nc1..nc8` undetected.
-2. **Missing registry entries for critical invariants**: `C4` grinding (`grind_bits > 0`), per-level `NC-0630` root barriers (currently weakened by sticky `pcs_root_absorbed`), `MAX_SAFE_INT32_K + 1` (`65,794`) Tensor Core `i32` wrap, non-TCB `Johnson MCA` / `RefutedCapacityMca` rejection, `SelectedProduct NC-1342` (`W1/W2/W3`) and `F13` cut-weight accounting, `Native-FP NC-ZivFP-5`, fail-closed sub-128-bit PQ-QROM rejection, and `TV = 0` `Debug` redaction are either absent from `negative_controls.rs` or unimplemented.
-3. **Zero fuzzing, property testing, or DoS-cap tests**: `oboro-verifier` has `0` crate-local unit tests and `0` fuzz targets, leaving `Cursor::read_ext12_vec` and `Cursor::read_m31_vec` untested against crafted length-prefix OOM payloads.
+1. **Coverage at the verifier boundary.** Many original controls exercised isolated helpers. A decoder, transcript or opening defect can be visible only through the assembled verification path.
+2. **Missing rejection cases.** The plan added checks for grinding, per-level commitments, device arithmetic, the proximity policy, selector binding, midpoint handling and secret formatting.
+3. **Untrusted inputs.** Decoders need adversarial lengths, replayable property cases and bounded fuzzing. The [workers](../../fuzz/fuzz_targets/) are separate from the workspace.
 
 ## Goals
 

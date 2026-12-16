@@ -7,16 +7,16 @@
 
 ## Summary
 
-This RFC establishes Oboro's normative Rust crate architecture, public API stability boundaries, unified `#[non_exhaustive]` error taxonomy, and strict CLI contract starting in `v0.2`. It resolves four concrete structural defects identified in the `v0.1.0` codebase audit: (1) the inverted `oboro-prover -> oboro-verifier` dependency and four unused workspace dependencies, (2) default acceptance of sub-128-bit PQ-QROM proofs by `verify_obp_bytes`, (3) thirteen ad-hoc error enums lacking `#[non_exhaustive]`, `Error::source()` chaining, and stable machine error codes, and (4) manual CLI argument parsing that silently ignores unknown flags and hardcodes demo statements.
+This design separates the verifier's dependencies from the prover and defines machine-readable failures. Its signatures and command list describe the target interface. For a build from this checkout use the [workspace map](../spec/08-architecture.md), [API guide](../spec/09-public-api.md) and [error registry](../spec/11-error-model.md).
 
 ## Motivation
 
-The `v0.1.0` 9-crate workspace compiles cleanly with zero external dependencies, but carries prototype coupling that blocks library stabilization and downstream verifier embedding:
+The original nine-crate workspace motivated four changes. The [current dependency graph](../../CONTRIBUTING.md#crates-and-dependency-direction) includes four more support crates.
 
-1. **Inverted prover-to-verifier dependency & unused edges**: `oboro-prover` currently depends on `oboro-verifier` solely to import `ObmCertificate`, `ObpProof`, `PublicStatement`, `OpenedColumnPair`, and algebraic helpers (`build_eq_table`, `hash_u1_rows`). Simultaneously, `oboro-ir -> oboro-pcs`, `oboro-moe -> {oboro-pcs, oboro-ir}`, and `oboro-verifier -> {oboro-ir, oboro-moe}` are declared in `Cargo.toml` but unused.
-2. **Non-fail-closed default verifier**: `QromWorldBBudget::evaluate_zero_pow_with_pcs` checks only `total_numerator <= 520_191` and returns `Ok` even when small `q_open` yields `pq_qrom_bits < 128.0` (e.g., `q_open = 6` in `nc9`). Only `oboro-verify --strict-qrom-128` rejects it, inverting `AGENTS.md` §1.1 fail-closed discipline.
-3. **Fragmented errors without `Error::source()` or codes**: All 13 error types (`SpanError`, `WireError`, `TranscriptError`, `CircleError`, `UdrError`, `TailError`, `MerkleError`, `MaskLedgerError`, `IrError`, `MoeError`, `CudaError`, `ProverError`, `VerifyError`) lack `#[non_exhaustive]`, omit `std::error::Error::source()`, and provide no machine-readable code for automated monitoring or CLI exit classification.
-4. **Permissive demo CLI**: `oboro`, `oboro-prove`, and `oboro-verify` silently skip unrecognized flags (`_ => i += 1`) and hardcode `epoch_index = 0`, `world_b_numerator = 347_463`, and `sha512(b"oboro-demo-session-io-v1")`.
+1. The prover imported proof types and helpers from the verifier. Shared data types needed a lower layer to avoid that dependency.
+2. A CLI-only soundness threshold would leave library callers with a different default. The current [matrix policy](../spec/09-public-api.md#one-public-matrix-product) checks the selected policy in the verifier.
+3. Callers needed to classify failures without parsing strings. The [error registry](../spec/11-error-model.md) now defines names, C values, exit statuses and retry flags.
+4. The prototype command parser skipped unknown flags. The shared parser now rejects unknown arguments.
 
 ## Goals
 
@@ -154,7 +154,7 @@ Stable machine error-code namespaces (immutable once assigned in `v0.2`):
 | :--- | :--- | :--- |---:|
 | `OBR-WIRE-001..099` | `oboro-core` | Bad magic, version != 1, unknown profile, `reserved != 0` (`OBR-WIRE-006`), missing `ZK_TV0`, payload length mismatch, DoS cap exceeded (`OBR-WIRE-011`), non-canonical `M31 >= p` | `3` |
 | `OBR-TRAN-001..099` | `oboro-core` | `C4` non-zero `grind_bits`, `NC-0630` premature opening before per-level root, World B numerator `> 520,191`, concrete `pq_qrom_bits < 128.0` | `1` |
-| `OBR-SPAN-001..099` | `oboro-core` | `|expr| > HALF_M31` (`2^30 - 1`) integer faithfulness violation | `1` |
+| `OBR-SPAN-001..099` | `oboro-core` | `abs(expr) > HALF_M31` (`2^30 - 1`) integer faithfulness violation | `1` |
 | `OBR-PCS-001..099` | `oboro-pcs` | Non-TCB Johnson/Capacity MCA regime, `q_open == 0`, even `r_rand`, Merkle root mismatch, invalid `Q44` frontier | `1` |
 | `OBR-MASK-001..099` | `oboro-pcs` | `MaskLedger` `G1` double-read (`TV = 1`), `G2` unregistered slot, `G3` unconsumed obligation, `G4` cross-epoch reuse, non-zero interior `Stele-U` constant | `1` |
 | `OBR-IR-001..099` | `oboro-ir` | `R1` `+p` alias quotient out of narrow range, `R2`/`MF-3` pre-absorb challenge ordering, `OUT_RADIX != 13`, non-causal `j* > i` | `1` |
@@ -169,7 +169,7 @@ Stable machine error-code namespaces (immutable once assigned in `v0.2`):
 
 `oboro-cli` replaces ad-hoc `while` loops with a strict pure-`std` deterministic flag parser that **rejects any unknown flag, missing flag value, duplicate conflicting flag, or unexpected positional argument** with exit code `2` and diagnostic output on `stderr`.
 
-Normative subcommands for `oboro` (with standalone `oboro-prove` aliasing `oboro prove` and `oboro-verify` aliasing `oboro verify`):
+The table describes the proposed command grammar. For implemented commands and their actual arguments, use the [runnable examples](../USAGE.md) and the [dispatcher](../../crates/oboro-cli/src/command.rs). The `commit-model` command and general confidential proving path remain unavailable.
 
 | Subcommand | Required / Key Flags | Purpose |
 | :--- | :--- | :--- |
@@ -193,7 +193,7 @@ Locked exit codes across all three binaries (matching [09-public-api.md](../spec
 
 ## Alternatives Considered
 
-1. **Adding a dedicated 10th crate `oboro-wire` in `v0.2`**: Rejected to preserve the concise 9-crate workspace structure documented in `SPEC.md` §6 while still cleanly eliminating the `oboro-prover -> oboro-verifier` edge by homing header/statement codecs in `oboro-core::wire` and PCS proof codecs in `oboro-pcs::wire`.
+1. **A separate wire crate.** Shared header and statement types live in `oboro-core` and proof codecs in `oboro-pcs`. This keeps the verifier out of the prover's dependency graph. See the [complete package inventory](../../CONTRIBUTING.md#crates-and-dependency-direction).
 2. **Adopting `thiserror` and `clap` external dependencies**: Rejected for `v0.2` because Oboro currently maintains zero external dependencies (`Cargo.lock` has 0 third-party crates, `AGENTS.md` §7), keeping offline builds hermetic and verifier TCB minimal. Hand-written `Display`/`Error::source()` impls and a ~250-line strict `std` CLI parser incur negligible maintenance overhead.
 3. **Keeping `verify_obp_bytes` permissive on `< 128b` proofs and relying on `--strict-qrom-128`**: Rejected because library callers embedding `oboro-verifier` directly would silently accept weak `q_open = 6` proofs, violating `AGENTS.md` §1.1.
 
