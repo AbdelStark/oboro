@@ -4,6 +4,19 @@ use super::*;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+/// Freshly encoded public frames. Only the issuer can use their retained
+/// values. Untrusted frames always go through the full independent decoder.
+#[cfg(feature = "proving")]
+pub struct RetainedIndexed<'a, 'd> {
+    pub(super) tile: &'a RegisteredTile<'a>,
+    pub(super) inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
+    pub(super) session: oboro_cuda::IndexedSession<'d>,
+    pub(super) frames: Vec<Vec<u8>>,
+    pub(super) positions: Vec<Position<'a>>,
+    pub(super) schedules: Schedules,
+    pub(super) limits: WireLimits,
+}
+
 #[cfg(feature = "proving")]
 impl RegisteredTile<'_> {
     fn indexed_plans(
@@ -24,29 +37,70 @@ impl RegisteredTile<'_> {
         Ok((plans, expanded))
     }
 
-    /// Pack the next cohort from the same resident tile. Nothing may be
-    /// published until every cohort fits this route.
-    pub fn try_resident_indexed_claims(
-        &self,
-        session: &mut dyn oboro_cuda::IndexedProducts<'_>,
-        activations: &[Vec<u16>],
+    /// Keep the exact, immutable issuer buffers together with their row
+    /// assignments. Do not publish a partial tile if a cohort needs a retry.
+    pub fn try_resident_indexed_claims<'a, 'd>(
+        &'a self,
+        mut session: oboro_cuda::IndexedSession<'d>,
+        inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
         limits: &WireLimits,
-    ) -> Result<Option<Vec<u8>>, OboroError> {
-        let (plans, expanded) = self.indexed_plans(activations, limits)?;
-        let cap = cap(limits);
-        if expanded > cap {
-            return Ok(None);
+    ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
+            return Err(invalid("wrong indexed group count"));
         }
-        let positions: Vec<_> = plans
-            .iter()
-            .map(GroupedDiagonals::encoding_bounds)
-            .collect();
-        let Some(payload) = session.pack(self.anchor.rows, &positions)? else {
-            return Ok(None);
-        };
-        let mut out = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
-        out.extend_from_slice(payload);
-        Ok(Some(out))
+        let limits = opening_limits(limits)?;
+        let cap = cap(&limits);
+        let mut frames = Vec::with_capacity(inputs.len());
+        let mut positions = Vec::new();
+        let mut schedules = Schedules::default();
+        for &(_, activations) in inputs {
+            let (plans, expanded) = self.indexed_plans(activations, &limits)?;
+            if expanded > cap {
+                session.close()?;
+                return Ok(None);
+            }
+            let bounds: Vec<_> = plans
+                .iter()
+                .map(GroupedDiagonals::encoding_bounds)
+                .collect();
+            let mut layout = [[0; 9]; MAX_POSITIONS];
+            let layout = &mut layout[..plans.len()];
+            let Some(payload) = session.pack(self.anchor.rows, &bounds, layout)? else {
+                session.close()?;
+                return Ok(None);
+            };
+            let mut frame = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
+            frame.extend_from_slice(payload);
+            let mut remaining = payload;
+            for ((input, plan), meta) in activations.iter().zip(&plans).zip(layout) {
+                let (encoded, rest) = remaining
+                    .split_at_checked(meta[0] as usize)
+                    .ok_or_else(|| invalid("wrong resident position length"))?;
+                remaining = rest;
+                let (ranks, ids) =
+                    read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
+                positions.push(Position {
+                    input,
+                    grid: Bf16DigitGrid::from_words(input)?,
+                    ranks,
+                    ids,
+                    lambda: F::ZERO,
+                });
+            }
+            if !remaining.is_empty() {
+                return Err(invalid("trailing resident claims"));
+            }
+            frames.push(frame);
+        }
+        Ok(Some(RetainedIndexed {
+            tile: self,
+            inputs,
+            session,
+            frames,
+            positions,
+            schedules,
+            limits,
+        }))
     }
 
     /// Try the device encoder. On an unsupported layout or a tight
@@ -145,6 +199,56 @@ impl RegisteredTile<'_> {
         out[8..16].copy_from_slice(&size.to_le_bytes());
         Ok(out)
     }
+}
+
+// Only for device-issued bytes. Read the actual rank prefix and masks
+// for the terminal relation, without reconstructing the signed sums.
+#[cfg(feature = "proving")]
+fn read_layout(
+    encoded: &[u8],
+    offsets: &[u32],
+    rows: usize,
+    plan: &GroupedDiagonals,
+    schedules: &mut Schedules,
+) -> Result<(Vec<u16>, Vec<u16>), OboroError> {
+    let bad = || invalid("invalid resident mask directory");
+    let prefix = encoded.get(..offsets[0] as usize).ok_or_else(bad)?;
+    let mut r = WireCursor::new(prefix);
+    let mut ranks = Vec::with_capacity(rows);
+    let mut counts = [0usize; 8];
+    let mut used = 0;
+    for v in packed::read(&mut r, rows, 1)? {
+        let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;
+        *counts.get_mut(rank).ok_or_else(bad)? += 1;
+        used = used.max(rank + 1);
+        ranks.push(rank as u16);
+    }
+    if r.remaining() != 0 || offsets[used..].iter().any(|&v| v != 0) {
+        return Err(bad());
+    }
+    let mut ids = Vec::with_capacity(used);
+    let mut previous = None;
+    for (rank, &n) in counts[..used].iter().enumerate() {
+        let end = if rank + 1 < used {
+            offsets[rank + 1] as usize
+        } else {
+            encoded.len()
+        };
+        let group = encoded.get(offsets[rank] as usize..end).ok_or_else(bad)?;
+        let mask = WireCursor::new(group).read_u16()?;
+        let key = (Reverse(n), mask);
+        let id = schedules.intern(plan.schedule(mask)?)?;
+        if n == 0
+            || previous.is_some_and(|p| p >= key)
+            || ids.contains(&id)
+            || group.len() < 2 + n.div_ceil(packed::BLOCK_ROWS) * mask.count_ones() as usize
+        {
+            return Err(bad());
+        }
+        previous = Some(key);
+        ids.push(id);
+    }
+    Ok((ranks, ids))
 }
 
 fn charge_ranks(remaining: &mut usize, rows: usize) -> Result<(), OboroError> {

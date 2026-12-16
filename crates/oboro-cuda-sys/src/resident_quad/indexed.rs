@@ -1,5 +1,5 @@
 //! Signed products stay in the alternate quadratic buffer until expansion.
-//! Only the encoded public frames and the rank folds cross the bus.
+//! Only public frames with mask offsets and the small folds cross the bus.
 use super::{field, indexed_prefix, CudaDevice, DeviceError, QuadOp, ResidentQuad, F};
 use crate::indexed_claims::{payload_len, Panel, MASKS, MAX_WIDTH};
 use crate::DiagonalPlan;
@@ -58,7 +58,7 @@ impl IndexedShape {
         let prefix = indexed_prefix(dims, stride, count, words).ok()?;
         let stored = if prefix == 0 { n } else { prefix } as usize;
         let stage = (lanes as usize + stride as usize * planes) * k as usize + 8 * plan.table.len();
-        if stage > 128 * stored || 8 * width * digits.len() > 2 * stored {
+        if stage > 128 * stored || (MASKS + 1) * width * digits.len() > stored {
             return None;
         }
         let mut directory = Vec::with_capacity(digits.len());
@@ -174,13 +174,16 @@ impl ResidentQuad<'_> {
 impl<'a> ResidentIndexed<'a> {
     /// Pack the next contiguous positions. A ninth distinct mask requires
     /// discarding this whole session before the existing exact retry.
+    /// Each layout holds the length, then up to eight relative mask offsets.
     pub fn pack(
         &mut self,
         rows: usize,
         positions: &[(&[i32], i32)],
+        layout: &mut [[u32; MASKS + 1]],
     ) -> Result<Option<&[u8]>, DeviceError> {
         if self.folded
             || rows != self.layout.header[1] as usize
+            || positions.len() != layout.len()
             || positions.len() > self.directory.len() - self.packed
         {
             return Err(DeviceError::Shape);
@@ -196,10 +199,11 @@ impl<'a> ResidentIndexed<'a> {
         for (desc, entry) in panel.fields.iter_mut().zip(entries) {
             desc[0] = (entry[0] + rows as u32) as i32;
         }
-        let bytes = panel.pitch * panel.count;
+        let slots = panel.pitch * panel.count;
+        let bytes = slots + 4 * MASKS * panel.count;
         let [dims, _, _, prefix] = self.layout.quad;
         let stored = if prefix == 0 { 1 << dims } else { prefix } as usize;
-        if 2 * bytes + 72 * panel.count > 128 * stored {
+        if slots + bytes + 72 * panel.count > 64 * stored {
             return Ok(None);
         }
         let buf = &mut self.scratch;
@@ -208,15 +212,22 @@ impl<'a> ResidentIndexed<'a> {
         buf.resize(bytes, 0);
         let op = IndexedStep::Pack(&panel.fields[..panel.count], buf);
         self.quad.index_step(&self.layout, op, &mut [])?;
-        let Some(len) = payload_len(buf, panel.pitch)? else {
+        let Some(len) = payload_len(&buf[..slots], panel.pitch)? else {
             return Ok(None);
         };
+        let word = |at| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
+        for (i, dst) in layout.iter_mut().enumerate() {
+            dst[0] = word(slots - 4 * (panel.count - i));
+            for (r, offset) in dst[1..].iter_mut().enumerate() {
+                *offset = word(slots + 4 * (i * MASKS + r));
+            }
+        }
         self.packed += panel.count;
         Ok(Some(&buf[..len]))
     }
 
-    /// Download `[position][rank 0..8][diagonal]`, zero padded to the
-    /// largest diagonal width of the tile. K here is the true dot length.
+    /// Per position return eight raw rank folds, then the grouped
+    /// fold by start column. All rows are zero padded to the widest grid.
     pub fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, DeviceError> {
         let [stride, _, count, width] = self.layout.header;
         if self.folded
@@ -229,7 +240,9 @@ impl<'a> ResidentIndexed<'a> {
         }
         let bound = 2 * k as u32 * 127 * 127;
         check_integer_span(2 * i128::from(bound)).map_err(|_| DeviceError::Shape)?;
-        let n = MASKS * (count * width) as usize;
+        // The schedule checks span + |claim| <= HALF_M31 and span >= |claim|.
+        check_integer_span(2 * ((1 << 29) - 1)).map_err(|_| DeviceError::Shape)?;
+        let n = (MASKS + 1) * (count * width) as usize;
         let mut raw = Vec::new();
         raw.try_reserve_exact(n)
             .map_err(|_| DeviceError::Allocation)?;

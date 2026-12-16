@@ -6,6 +6,8 @@ use oboro_pcs::{interlevel::row_equality, wire::eval_deg2_from_012};
 use std::collections::BTreeMap;
 
 mod codec;
+#[cfg(feature = "proving")]
+pub use codec::RetainedIndexed;
 #[cfg(all(test, feature = "cuda"))]
 mod device_tests;
 #[cfg(feature = "proving")]
@@ -160,13 +162,11 @@ impl RegisteredTile<'_> {
         })
     }
 
-    fn indexed_batch<'a, D: Default + Send>(
+    fn indexed_challenges<'a>(
         &self,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
-        visit: impl Fn(&mut D, usize, F, DiagonalGroups, &[usize], &[[u32; 16]]) -> Result<(), OboroError>
-            + Sync,
-    ) -> Result<(Batch<'a>, TileOutputs, Vec<D>), OboroError> {
+    ) -> Result<(Batch<'a>, Vec<BoundCohort<'a>>), OboroError> {
         let a = self.anchor;
         let (mut transcript, mut bound) = self.absorb(Protocol::Indexed, replies, limits)?;
         let count = bound
@@ -177,16 +177,40 @@ impl RegisteredTile<'_> {
         require_composed_recursive_budget::<F>(&a.levels, degree)?;
         let (lo, hi) = row_challenges(a, &mut transcript)?;
         let alpha = F::outer_product(&hi, &lo);
-        let limbs: Vec<_> = alpha
-            .iter()
-            .map(|v| v.to_m31_limbs().map(M31::value))
-            .collect();
         draw_positions(&mut transcript, &mut bound)?;
         let mut gamma = [F::ONE; MAX_GROUPS];
         for g in &mut gamma[1..] {
             *g = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"group-start")?;
         }
 
+        Ok((
+            Batch {
+                transcript,
+                alpha,
+                gamma,
+                schedules: Vec::new(),
+                positions: Vec::new(),
+                middle: F::ZERO,
+                rounds: rounds as usize,
+            },
+            bound,
+        ))
+    }
+
+    fn indexed_batch<'a, D: Default + Send>(
+        &self,
+        replies: &[&'a [Cohort<'a>]],
+        limits: &WireLimits,
+        visit: impl Fn(&mut D, usize, F, DiagonalGroups, &[usize], &[[u32; 16]]) -> Result<(), OboroError>
+            + Sync,
+    ) -> Result<(Batch<'a>, TileOutputs, Vec<D>), OboroError> {
+        let a = self.anchor;
+        let (mut batch, bound) = self.indexed_challenges(replies, limits)?;
+        let limbs: Vec<_> = batch
+            .alpha
+            .iter()
+            .map(|v| v.to_m31_limbs().map(M31::value))
+            .collect();
         // Challenges are global. A cohort may contain several positions.
         let mut start = 0;
         let work: Vec<_> = bound
@@ -197,6 +221,7 @@ impl RegisteredTile<'_> {
                 (at, b)
             })
             .collect();
+        batch.positions.reserve_exact(start);
         let parts = joint::ordered_chunks(&work, cohort_workers(work.len()), |chunk| {
             let mut local = D::default();
             let mut schedules = Schedules::default();
@@ -240,7 +265,7 @@ impl RegisteredTile<'_> {
                             visit(&mut local, base + i, lambda, s, members, &limbs)
                         },
                     )?);
-                    middle += lambda * F::dot(&gamma, &weighted);
+                    middle += lambda * F::dot(&batch.gamma, &weighted);
                     positions.push(Position {
                         lambda,
                         input,
@@ -261,12 +286,10 @@ impl RegisteredTile<'_> {
         // Remap only the small directory of schedule IDs. Ranks stay local
         // to each position and never expand into a schedule per output.
         let mut schedules = Schedules::default();
-        let mut positions = Vec::with_capacity(count);
-        let mut middle = F::ZERO;
         let mut outputs = Vec::with_capacity(work.len());
         let mut partials = Vec::with_capacity(parts.len());
         for (local, value, entries, mut chunk, words) in parts {
-            middle += value;
+            batch.middle += value;
             outputs.extend(words);
             partials.push(local);
             let remap = entries
@@ -278,26 +301,15 @@ impl RegisteredTile<'_> {
                     *id = remap[*id as usize];
                 }
             }
-            positions.append(&mut chunk);
+            batch.positions.append(&mut chunk);
         }
         let mut outputs = outputs.into_iter();
         let words = replies
             .iter()
             .map(|r| outputs.by_ref().take(r.len()).collect())
             .collect();
-        Ok((
-            Batch {
-                transcript,
-                alpha,
-                gamma,
-                schedules: schedules.entries,
-                positions,
-                middle,
-                rounds: rounds as usize,
-            },
-            words,
-            partials,
-        ))
+        batch.schedules = schedules.entries;
+        Ok((batch, words, partials))
     }
 
     /// Check the entire public batch, including the original row assignment,

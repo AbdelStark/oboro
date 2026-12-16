@@ -315,6 +315,7 @@ fn indexed_contractions_survive_packing_and_both_folds() {
     for i in 0..rows {
         if i % 3 == 0 {
             weights[i * k] = 2;
+            weights[(stride + i) * k] = 1;
         } else {
             weights[(stride + i) * k] = 8;
         }
@@ -322,7 +323,7 @@ fn indexed_contractions_survive_packing_and_both_folds() {
     let digits: Vec<_> = (0..count).map(|p| 1 + p % 2).collect();
     let mut lanes = Vec::new();
     let mut raw = Vec::new();
-    let mut expected = vec![F::ZERO; count * 8 * 3];
+    let mut expected = vec![F::ZERO; count * 9 * 3];
     let alpha: Vec<_> = (0..stride).map(scalar).collect();
     let z: Vec<_> = (90..105).map(scalar).collect();
     let scales: Vec<[F; 8]> = (0..count)
@@ -343,9 +344,18 @@ fn indexed_contractions_survive_packing_and_both_folds() {
             let value = sign * if rank == 0 { 8 } else { 2 };
             cells[i * (g + 1) + j] = value;
             let digit = F::from_i64(i64::from(value));
-            expected[(p * 8 + rank) * 3 + j] += alpha[i] * digit;
+            expected[(p * 9 + rank) * 3 + j] += alpha[i] * digit;
             left[p * stride + i] = alpha[i] * scales[p][rank];
             right[p * stride + i] = z[j] * digit;
+            let mut group = digit;
+            if rank == 1 {
+                cells[i * (g + 1) + g] = sign;
+                let top = F::from_i64(i64::from(sign));
+                expected[(p * 9 + rank) * 3 + g] += alpha[i] * top;
+                right[p * stride + i] += z[g] * top;
+                group += F::from_i64(128) * top;
+            }
+            expected[(p * 9 + 8) * 3 + j] += alpha[i] * group;
         }
         raw.push(cells);
     }
@@ -357,7 +367,7 @@ fn indexed_contractions_survive_packing_and_both_folds() {
     assert!(open().unwrap().is_none());
     drop(held);
     let mut bad = open().unwrap().unwrap();
-    assert!(bad.pack(rows, &[(&[2, 7], 0)]).is_err());
+    assert!(bad.pack(rows, &[(&[2, 7], 0)], &mut [[0; 9]]).is_err());
     bad.close().unwrap();
     assert_eq!(arena.usage().live_bytes, before.live_bytes);
 
@@ -367,7 +377,7 @@ fn indexed_contractions_survive_packing_and_both_folds() {
         192 * (1 + 4224)
     );
     assert!(session.fold(&alpha, k).is_err());
-    assert!(session.pack(rows, &[(&[2], 0)]).is_err());
+    assert!(session.pack(rows, &[(&[2], 0)], &mut [[0; 9]]).is_err());
     let positions: Vec<_> = digits
         .iter()
         .zip(&raw)
@@ -379,13 +389,33 @@ fn indexed_contractions_survive_packing_and_both_folds() {
         .collect();
     for frame in positions.chunks(32) {
         let descriptors: Vec<_> = frame.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
-        let body = session.pack(rows, &descriptors).unwrap().unwrap();
+        let mut layout = vec![[0; 9]; frame.len()];
+        assert!(session.pack(rows, &descriptors, &mut []).is_err());
+        let body = session
+            .pack(rows, &descriptors, &mut layout)
+            .unwrap()
+            .unwrap();
+        let mut rest = body;
+        for (meta, position) in layout.iter().zip(frame) {
+            let (encoded, tail) = rest.split_at(meta[0] as usize);
+            rest = tail;
+            assert!(0 < meta[1] && meta[1] < meta[2]);
+            for rank in 0..2 {
+                let at = meta[rank + 1] as usize;
+                assert_eq!(
+                    &encoded[at..at + 2],
+                    &[1 << (position.bounds.len() - 1 - rank), 0]
+                );
+            }
+            assert_eq!(meta[3..], [0; 6]);
+        }
+        assert!(rest.is_empty());
         assert_eq!(
             body,
             backend.try_pack_indexed(rows, frame).unwrap().unwrap()
         );
     }
-    assert!(session.pack(rows, &[(&[2, 8], 0)]).is_err());
+    assert!(session.pack(rows, &[(&[2, 8], 0)], &mut [[0; 9]]).is_err());
     assert_eq!(session.fold(&alpha, k).unwrap(), expected);
     assert!(session.fold(&alpha, k).is_err());
     let mut gpu = session.expand(&z, &scales).unwrap();

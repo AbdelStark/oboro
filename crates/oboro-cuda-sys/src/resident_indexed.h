@@ -1,5 +1,5 @@
-// RFC 0023. Before QUAD_ROUND, use A and W for scratch and B for the
-// signed products. Expansion consumes B exactly once and installs A and W.
+// RFC 0023. After contraction A holds packing scratch, W the checked
+// grouped values and B the raw products. Expansion consumes B exactly once.
 struct indexed_shape {
     uint32_t quad[4], header[4], words, k, planes, lanes;
 };
@@ -35,7 +35,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         if (result != OK) goto done;
     }
     result = LAUNCH;
-    CUdeviceptr a = *base + p.controls, b = a + 2u * p.table;
+    CUdeviceptr a = *base + p.controls, w = a + p.table, b = w + p.table;
     switch (op) {
     case INDEX_CONTRACT: {
         const uint32_t k = q->k, planes = q->planes, lanes = q->lanes;
@@ -52,26 +52,31 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
             if (s->h2d(buffers[1] + d * plane, (const uint8_t *)y + (size_t)d * k * stride,
                        plane) != CUDA_SUCCESS) goto done;
         if (dispatch(s, DIAGONALS, buffers, sizes, k, rows, lanes,
-                     k | ((uint64_t)planes << 32)) != CUDA_SUCCESS) goto done;
+                     k | ((uint64_t)planes << 32)) != CUDA_SUCCESS ||
+            s->clear(w, 0, 4ull * words) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_PACK: {
-        if (!nx || nx % 72 || nx > 32u * 72u || ny || nz ||
-            !bytes || nx > 2u * p.table || bytes > (2u * p.table - nx) / 2u) goto done;
+        if (!nx || nx % 72 || nx > 32u * 72u || ny || nz) goto done;
         uint32_t n = nx / 72;
-        if (bytes % n || bytes / n > (1u << 20)) goto done;
-        uint32_t pitch = bytes / n;
-        CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, 0 };
-        size_t sizes[5] = { 4ull * words, nx, bytes, bytes, 0 };
+        // Eight offsets per position follow the existing length directory.
+        size_t offsets = 32u * n;
+        if (bytes <= offsets || bytes % n || bytes / n > (1u << 20) + 32u) goto done;
+        size_t slots = bytes - offsets;
+        if (nx + bytes + slots > p.table) goto done;
+        uint32_t pitch = slots / n;
+        CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, w };
+        size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
         if (s->h2d(a, x, nx) != CUDA_SUCCESS ||
             dispatch(s, INDEXED_CLAIMS, buffers, sizes, rows, n, pitch, 0) != CUDA_SUCCESS ||
-            download_obic(s, buffers[2], buffers[3], bytes, n, pitch, out) != CUDA_SUCCESS) goto done;
+            download_obic(s, buffers[2], buffers[3], slots, n, pitch, out) != CUDA_SUCCESS ||
+            s->d2h((uint8_t *)out + slots, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_FOLD: {
         if (nx != 64ull * stride || ny != 12ull * count || nz != 4 ||
-            bytes != 512ull * count * powers || bytes > 2u * p.table) goto done;
-        void *args[] = { &b, &a, &words, (void *)z };
+            bytes != 9ull * 64 * count * powers || bytes > p.table) goto done;
+        void *args[] = { &b, &w, &a, &words, (void *)z };
         if (s->h2d(b, q->header, 16u) != CUDA_SUCCESS ||
             s->h2d(b + 16u, x, nx) != CUDA_SUCCESS ||
             s->h2d(b + directory, y, ny) != CUDA_SUCCESS ||

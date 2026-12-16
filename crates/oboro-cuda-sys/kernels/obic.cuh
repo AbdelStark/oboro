@@ -73,6 +73,7 @@ struct Column {
     const uint16_t *index;
     const unsigned *ranks;
     const int32_t *products;
+    int32_t *grouped;
     unsigned width, begin, end;
     __device__ int32_t operator[](unsigned i) const {
         if (ranks) {
@@ -82,6 +83,8 @@ struct Column {
         const int32_t *row = products + index[i] * width;
         int64_t sum = 0;
         for (unsigned j = end; j > begin; --j) sum = sum * 128 + row[j - 1];
+        // Save the actual input to the bit packer at its group start.
+        if (grouped) grouped[index[i] * width + begin] = int32_t(sum);
         return int32_t(sum);
     }
 };
@@ -114,7 +117,7 @@ __device__ __forceinline__ void select_rows(const uint16_t *labels, unsigned row
 // Stripes of eight consecutive blocks, each in (row block, column) order.
 __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsigned at,
                                            const uint16_t *index, const unsigned *ranks,
-                                           const int32_t *products, unsigned rows,
+                                           const int32_t *products, int32_t *grouped, unsigned rows,
                                            unsigned width, unsigned mask) {
     const unsigned warp = threadIdx.x / 32, lane = threadIdx.x & 31;
     __shared__ unsigned scratch[8][257], lengths[8];
@@ -130,7 +133,7 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
             unsigned begin = obpc::bits(bits & -bits) - 1;
             bits &= bits - 1;
             unsigned end = obpc::bits(bits & -bits) - 1;
-            Column column{index + base, ranks, products, width, begin, end};
+            Column column{index + base, ranks, products, grouped, width, begin, end};
             for (unsigned i = lane; i < 257; i += 32) scratch[warp][i] = 0;
             __syncwarp();
             bytes = obpc::encode(column, min(rows - base, 256u), scratch[warp]);
@@ -157,7 +160,7 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
 // A zero length requests the exact CPU retry. INVALID is a fatal error.
 extern "C" __global__ __launch_bounds__(256)
 void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
-                         unsigned rows, unsigned pitch, unsigned save_ranks) {
+                         unsigned rows, unsigned pitch, int32_t *grouped) {
     using namespace obic;
     const unsigned t = threadIdx.x;
     const int32_t *plan = plans + 18 * blockIdx.x;
@@ -207,20 +210,23 @@ void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
     }
     __syncthreads();
     // The resident planner leaves a disjoint rank column before each matrix.
-    if (save_ranks) {
+    if (grouped) {
+        grouped += plan[0];
         for (unsigned i = t; i < rows; i += 256)
             cells[plan[0] - rows + i] = ranks[labels[i]];
     }
-    unsigned at = encode(dst, pitch - 4, 0, labels, ranks, products, rows, width, 1);
+    unsigned at = encode(dst, pitch - 4, 0, labels, ranks, products, nullptr, rows, width, 1);
     for (unsigned r = 0; r < LIMIT && keys[r]; ++r) {
         if (at > pitch - 6) { at = INVALID; break; }
         unsigned slot = order[r], mask = keys[slot];
         if (!t) {
+            if (grouped) out[gridDim.x * (pitch / 4) + blockIdx.x * LIMIT + r] = at;
             dst[at] = uint8_t(mask);
             dst[at + 1] = uint8_t(mask >> 8);
         }
         select_rows(labels, rows, slot, members);
-        at = encode(dst, pitch - 4, at + 2, members, nullptr, products, counts[slot], width, mask);
+        at = encode(dst, pitch - 4, at + 2, members, nullptr, products, grouped,
+                    counts[slot], width, mask);
     }
     if (!t) *length = at;
 }

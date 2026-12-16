@@ -1427,8 +1427,8 @@ struct ProductPair {
 // together after the directory, then disjoint [ranks, signed products]
 // per position. The host-uploaded layout interleaves all three.
 extern "C" __global__ __launch_bounds__(128)
-void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, uint32_t* dst,
-                                  uint32_t words, uint32_t bound) {
+void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
+                                  uint32_t* dst, uint32_t words, uint32_t bound) {
     using namespace oboro_cc_sc_detail;
     if (words < 4u || words > (16u << 26) || blockDim.x != 128u ||
         blockDim.y != 1u || blockDim.z != 1u || gridDim.z != 1u ||
@@ -1457,31 +1457,39 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, uint32_t* dst,
     const uint32_t* cells = ranks + rows;
     // Each half-warp owns one row at a time. Rank zero is the modal
     // case and accumulates in a register. No atomics or wide lazy sums.
-    __shared__ uint32_t bins[8][128];
+    __shared__ uint32_t bins[9][128];
     for (unsigned r = 1; r < 8; ++r) bins[r][t] = 0;
-    uint32_t first = 0;
+    uint32_t first = 0, claimed = 0;
     if (j < width) {
         for (unsigned row = local; row < rows; row += 8u) {
             const unsigned rank = ranks[row], raw = cells[row * width + j];
+            const unsigned g = grouped[base + rows + row * width + j];
             const unsigned x = src[4u + 16u * row + limb];
             check_canonical(x);
-            if (rank >= 8u || raw + bound > 2u * bound) {
+            // |g| <= span and span + |g| <= HALF_M31 by construction.
+            constexpr unsigned max_group = (1u << 29) - 1;
+            if (rank >= 8u || raw + bound > 2u * bound || g + max_group > 2u * max_group) {
                 asm volatile("trap;");
                 continue;
             }
             const unsigned low = raw & prime;
             const unsigned v = mul(x, sub(low == prime ? 0u : low, raw >> 31));
+            const unsigned gl = g & prime;
+            claimed = add(claimed, mul(x, sub(gl == prime ? 0u : gl, g >> 31)));
             if (!rank) first = add(first, v);
             else bins[rank][t] = add(bins[rank][t], v);
         }
     }
     bins[0][t] = first;
+    bins[8][t] = claimed;
     __syncthreads();
-    uint32_t sum = 0;
-    for (unsigned r = 0; r < 8; ++r) sum = add(sum, bins[local][16u * r + limb]);
-    dst[((pos * 8u + local) * powers + j) * 16u + limb] = sum;
+    for (unsigned rank = local; rank < 9u; rank += 8u) {
+        uint32_t sum = 0;
+        for (unsigned r = 0; r < 8; ++r) sum = add(sum, bins[rank][16u * r + limb]);
+        dst[((pos * 9u + rank) * powers + j) * 16u + limb] = sum;
+    }
     __syncthreads();
-    cc_volatile_zero_u32<8u * 128u>(bins);
+    cc_volatile_zero_u32<9u * 128u>(bins);
 }
 
 // RFC 0023. Each half-warp builds one product row from the rank-selected

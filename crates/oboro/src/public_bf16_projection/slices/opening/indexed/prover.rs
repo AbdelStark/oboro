@@ -26,59 +26,13 @@ impl RegisteredTile<'_> {
         }
         // Both folds must read the same slices, even for a custom AsRef.
         let products: Vec<_> = products.iter().map(AsRef::as_ref).collect();
-        self.open_products(
-            replies,
-            Products::Host(&products),
-            backend,
-            source,
-            successor_salts,
-            limits,
-        )
-    }
-
-    /// Open the exact same public frames while the raw products stay in HBM.
-    pub fn prove_resident_indexed_opening(
-        &self,
-        replies: &[&[Cohort<'_>]],
-        products: oboro_cuda::IndexedSession<'_>,
-        backend: &dyn GpuKernelBackend,
-        source: TileSource<'_>,
-        successor_salts: Vec<Vec<[u8; 64]>>,
-        limits: &WireLimits,
-    ) -> Result<Vec<u8>, OboroError> {
-        self.open_products(
-            replies,
-            Products::Device(products),
-            backend,
-            source,
-            successor_salts,
-            limits,
-        )
-    }
-
-    fn open_products(
-        &self,
-        replies: &[&[Cohort<'_>]],
-        mut products: Products<'_, '_>,
-        backend: &dyn GpuKernelBackend,
-        source: TileSource<'_>,
-        successor_salts: Vec<Vec<[u8; 64]>>,
-        limits: &WireLimits,
-    ) -> Result<Vec<u8>, OboroError> {
         let limits = opening_limits(limits)?;
         let a = self.anchor;
         let started = profile::start();
-        let host = match &products {
-            Products::Host(slices) => Some(*slices),
-            Products::Device(_) => None,
-        };
-        // Both paths decode the canonical frames and independently compute
-        // their grouped middle coefficient after absorbing the entire batch.
         let (batch, _, partials) = self.indexed_batch(
             replies,
             &limits,
             |fold: &mut RowFold, p, lambda, s, members, limbs| {
-                let Some(products) = host else { return Ok(()) };
                 let d = s.width();
                 let full = products
                     .get(p)
@@ -95,7 +49,7 @@ impl RegisteredTile<'_> {
                 Ok(())
             },
         )?;
-        if host.is_some_and(|p| batch.positions.len() != p.len()) {
+        if batch.positions.len() != products.len() {
             return Err(invalid("extra indexed products"));
         }
         let mut parts = partials.into_iter();
@@ -108,10 +62,27 @@ impl RegisteredTile<'_> {
                 }
             }
         }
-        if let Products::Device(session) = &mut products {
-            let folded = session.fold(&batch.alpha, a.k)?;
-            totals = batch.merge_ranks(a, &folded)?;
-        }
+        profile::add(profile::ROW_FOLD, started);
+        self.open_products(
+            (batch, totals),
+            Products::Host(&products),
+            backend,
+            source,
+            successor_salts,
+            &limits,
+        )
+    }
+
+    fn open_products(
+        &self,
+        (batch, totals): (Batch<'_>, RowFold),
+        products: Products<'_, '_>,
+        backend: &dyn GpuKernelBackend,
+        source: TileSource<'_>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        let started = profile::start();
         let mut q = [F::ZERO; COEFFICIENTS];
         for (s, sum) in totals {
             let mask = batch.mask(s);
@@ -123,12 +94,66 @@ impl RegisteredTile<'_> {
         }
         profile::add(profile::ROW_FOLD, started);
         source.open(
-            a,
+            self.anchor,
             backend,
             successor_salts,
-            &limits,
+            limits,
             (OPENING, batch.word_count()),
-            |_| batch.prove(a, products, q, backend),
+            |_| batch.prove(self.anchor, products, q, backend),
+        )
+    }
+}
+
+impl RetainedIndexed<'_, '_> {
+    /// Canonical OBIC frames in the supplied cohort order.
+    pub fn frames(&self) -> &[Vec<u8>] {
+        &self.frames
+    }
+
+    /// Bind exactly these owned frames and open their retained products.
+    pub fn prove(
+        mut self,
+        groups: &[usize],
+        backend: &dyn GpuKernelBackend,
+        source: TileSource<'_>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<Vec<u8>, OboroError> {
+        let started = profile::start();
+        let cohorts = self
+            .inputs
+            .iter()
+            .zip(&self.frames)
+            .map(|(&(context, activations), frame)| Cohort {
+                context,
+                activations,
+                frame,
+            })
+            .collect::<Vec<_>>();
+        let replies = Cohort::split_replies(&cohorts, groups)?;
+        // No frames or positions can be supplied between absorption and folding.
+        let (mut batch, bound) = self.tile.indexed_challenges(&replies, &self.limits)?;
+        let mut lambdas = bound.into_iter().flat_map(|b| b.positions);
+        for p in &mut self.positions {
+            p.lambda = lambdas
+                .next()
+                .ok_or_else(|| invalid("missing indexed coefficient"))?;
+        }
+        if lambdas.next().is_some() {
+            return Err(invalid("extra indexed coefficient"));
+        }
+        batch.positions = self.positions;
+        batch.schedules = self.schedules.entries;
+        let a = self.tile.anchor;
+        let folded = self.session.fold(&batch.alpha, a.k)?;
+        let totals = batch.merge_ranks(a, &folded)?;
+        profile::add(profile::ROW_FOLD, started);
+        self.tile.open_products(
+            (batch, totals),
+            Products::Device(self.session),
+            backend,
+            source,
+            successor_salts,
+            &self.limits,
         )
     }
 }
@@ -142,18 +167,28 @@ fn table(n: usize) -> Result<Vec<F>, OboroError> {
 }
 
 impl Batch<'_> {
-    fn merge_ranks(&self, a: &Bf16ProjectionAnchor, folded: &[F]) -> Result<RowFold, OboroError> {
+    fn merge_ranks(
+        &mut self,
+        a: &Bf16ProjectionAnchor,
+        folded: &[F],
+    ) -> Result<RowFold, OboroError> {
         let width = self
             .positions
             .iter()
             .map(|p| p.grid.len() + a.weight_grid.len() - 1)
             .max()
             .ok_or_else(|| invalid("missing indexed positions"))?;
-        if folded.len() != self.positions.len() * 8 * width {
+        if folded.len() != self.positions.len() * 9 * width {
             return Err(invalid("wrong indexed rank fold size"));
         }
         let mut totals = RowFold::new();
-        for (p, values) in self.positions.iter().zip(folded.chunks_exact(8 * width)) {
+        for (p, values) in self.positions.iter().zip(folded.chunks_exact(9 * width)) {
+            let (values, claims) = values.split_at(8 * width);
+            let d = p.grid.len() + a.weight_grid.len() - 1;
+            if claims[d..].iter().any(|&x| x != F::ZERO) {
+                return Err(invalid("nonzero indexed claim padding"));
+            }
+            self.middle += p.lambda * F::dot(&self.gamma[..d], &claims[..d]);
             if p.ids.len() > 8 || values[p.ids.len() * width..].iter().any(|&v| v != F::ZERO) {
                 return Err(invalid("wrong indexed rank count"));
             }

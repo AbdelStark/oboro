@@ -8,13 +8,16 @@ use oboro_core::Ext16M31 as F;
 pub type IndexedSession<'a> = Box<dyn IndexedProducts<'a> + 'a>;
 
 pub trait IndexedProducts<'a> {
-    /// Returns None only when the caller must retry the tile on the host.
+    /// Set each position's byte length and eight relative mask offsets (zero
+    /// when absent). Return None only when the caller must retry the tile.
     fn pack(
         &mut self,
         rows: usize,
         positions: &[(&[i32], i32)],
+        layout: &mut [[u32; 9]],
     ) -> Result<Option<&[u8]>, CudaError>;
-    /// `[position][rank][diagonal]`, padded to the largest width.
+    /// Per position, eight raw rank folds followed by the grouped claims
+    /// fold by start column. Each vector is padded to the largest width.
     fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, CudaError>;
     /// Consume the products after the middle coefficient has been checked.
     fn expand(

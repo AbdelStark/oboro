@@ -1650,8 +1650,9 @@ impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
         &mut self,
         rows: usize,
         positions: &[(&[i32], i32)],
+        layout: &mut [[u32; 9]],
     ) -> Result<Option<&[u8]>, CudaError> {
-        self.pack(rows, positions).map_err(quad_error)
+        self.pack(rows, positions, layout).map_err(quad_error)
     }
 
     fn fold(&mut self, alpha: &[Ext16M31], k: usize) -> Result<Vec<Ext16M31>, CudaError> {

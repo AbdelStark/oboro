@@ -3042,6 +3042,12 @@ fn nc32_11_indexed_resident_rank_shift_rejected_before_expansion() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_12_indexed_resident_group_shift_and_directory_rejected() {
+    input_slice_opening::indexed::resident_claim_shift();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

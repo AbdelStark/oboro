@@ -538,14 +538,15 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     case INDEXED_CLAIMS: {
         // x rows, y positions, z bytes per output position. Rust validates
         // every cell extent and integer bound before this synchronous call.
+        int save = sizes[3] != 0;
         if (!x || x > 8192 || !y || y > 32 || z < 8 || z > (1u << 20) || z % 4 ||
-            !sizes[0] || sizes[0] > UINT32_MAX || sizes[2] > UINT32_MAX ||
-            sizes[1] != 18ull * y * 4 || sizes[2] != (uint64_t)y * z)
+            !sizes[0] || sizes[0] > UINT32_MAX || sizes[1] != 18ull * y * 4 ||
+            sizes[2] != (uint64_t)y * (z + (save ? 32u : 0u)) ||
+            (save && (sizes[3] != (uint64_t)y * z || !b[4] || sizes[4] < sizes[0])))
             return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);
-        uint32_t save = sizes[3] != 0;
-        if (save && sizes[3] != sizes[2]) return CUDA_ERROR_INVALID_VALUE;
-        void *args[] = { &b[0], &b[1], &b[2], &x, &z, &save };
+        CUdeviceptr grouped = save ? b[4] : 0;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &z, &grouped };
         if (rc == CUDA_SUCCESS) rc = launch(s, s->pack_obic, y, 256, args);
         uint32_t capacity = (uint32_t)sizes[save ? 3 : 0];
         void *gather[] = { &b[2], &z, &b[save ? 3 : 0], &capacity };

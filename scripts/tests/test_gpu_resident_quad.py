@@ -56,7 +56,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2),
                     reinterpret_cast<unsigned long long*>(ptr(3)), u(4),
                     ptr(5), ptr(6), ptr(7))
-                RUN(oboro_cc_quad_rank_fold_sm90, ptr(0), ptr(1), u(2), u(3))
+                RUN(oboro_cc_quad_rank_fold_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
@@ -134,9 +134,9 @@ int direct_round(uint32_t *eq, uint32_t *w, uint32_t *out, unsigned half,
     void *args[] = {&x, &y, &acc, &half, &r, &dst, &pitch};
     return run_quad("oboro_cc_quad_round_sm90", gx, windows, 64, args);
 }
-int rank_fold(uint32_t *src, uint32_t *dst, uint32_t n, uint32_t bound) {
-    CUdeviceptr x = (uintptr_t)src, y = (uintptr_t)dst;
-    void *args[] = {&x, &y, &n, &bound};
+int rank_fold(uint32_t *src, uint32_t *grouped, uint32_t *dst, uint32_t n, uint32_t bound) {
+    CUdeviceptr x = (uintptr_t)src, g = (uintptr_t)grouped, y = (uintptr_t)dst;
+    void *args[] = {&x, &g, &y, &n, &bound};
     return run_quad("oboro_cc_quad_rank_fold_sm90", src[3], src[2], 128, args);
 }
 int step(uint32_t *shape, uint32_t op, uint32_t round,
@@ -209,7 +209,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.lib = ct.CDLL(str(compile_surrogate(Path(tmp.name))))
         p, size = ct.POINTER(ct.c_uint32), ct.c_size_t
-        cls.lib.rank_fold.argtypes = [p, p, ct.c_uint32, ct.c_uint32]
+        cls.lib.rank_fold.argtypes = [p, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.direct_round.argtypes = [p, p, p, ct.c_uint32, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.step.argtypes = [p, ct.c_uint32, ct.c_uint32, p, size, ct.POINTER(p), size, p, size, p, size]
         cls.lib.evaluate_columns.argtypes = [ct.c_uint32] * 4 + [ct.POINTER(p), p, size, p]
@@ -303,20 +303,27 @@ class ResidentQuadTests(unittest.TestCase):
         directory = len(data)
         data += [0] * ((3 + 128) * count)
         first = len(data)
-        expected = [zero] * (count * 8 * width)
+        expected = [zero] * (count * 9 * width)
+        grouped = [0] * first
+        limit = (1 << 29) - 1
         for pos, d in enumerate((width, 1)):
             at = directory + 3 * pos
             data[at:at + 3] = [len(data), d, 0]
             ranks = [(5 * i + pos) % 8 for i in range(rows)]
             data.extend(ranks)
+            grouped.extend([0] * rows)
             for i, rank in enumerate(ranks):
                 for j in range(d):
                     v = [-bound, bound, -1, 0, 1][(i + j) % 5]
                     data.append(v)
-                    k = (8 * pos + rank) * width + j
+                    g = [-limit, 0, limit, -127, 128][(2*i + j) % 5]
+                    grouped.append(g)
+                    k = (9 * pos + 8) * width + j
+                    expected[k] = add(expected[k], sc.ext_scale(alpha[i], g % sc.P))
+                    k = (9 * pos + rank) * width + j
                     expected[k] = add(expected[k], sc.ext_scale(alpha[i], v % sc.P))
         out = words([sc.P] * (16 * len(expected)))
-        run = lambda: self.lib.rank_fold(words(data), out, len(data), bound)
+        run = lambda: self.lib.rank_fold(words(data), words(grouped), out, len(data), bound)
         self.assertEqual(run(), 0)
         self.assertEqual(list(out), sc.flatten_exts(expected))
         for index, value in [(first, 8), (first + rows, -bound - 1), (first + rows, bound + 1),
@@ -324,6 +331,9 @@ class ResidentQuadTests(unittest.TestCase):
             old, data[index] = data[index], value
             self.assertNotEqual(run(), 0)
             data[index] = old
+        for g in (-limit-1, limit+1):
+            grouped[first + rows] = g
+            self.assertNotEqual(run(), 0)
 
     def test_indexed_pair_expands_exactly_into_both_padded_tables(self):
         self.check_indexed_pair(12, 33, 0)

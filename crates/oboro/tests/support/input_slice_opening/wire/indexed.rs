@@ -996,25 +996,52 @@ pub(crate) fn session_tail() {
     assert!(verify(&c, &changed).is_err());
 }
 
-pub(crate) fn resident_rank_shift() {
+enum Fault {
+    Rank(usize),
+    Claims,
+    Directory(usize, u32),
+}
+
+fn reject_resident(fault: Fault, why: &str) {
     use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
     use oboro::{OboroError, VerifyError};
 
-    struct Forged(usize);
+    struct Forged(Fault, Vec<u8>);
     impl<'a> IndexedProducts<'a> for Forged {
-        fn pack(&mut self, _: usize, _: &[(&[i32], i32)]) -> Result<Option<&[u8]>, CudaError> {
-            unreachable!()
+        fn pack(
+            &mut self,
+            rows: usize,
+            positions: &[(&[i32], i32)],
+            layout: &mut [[u32; 9]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            assert_eq!((rows, positions.len(), layout.len()), (ROWS, 1, 1));
+            layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0];
+            if let Fault::Directory(i, v) = self.0 {
+                layout[0][i] = v;
+            }
+            Ok(Some(&self.1[16..]))
         }
         fn fold(&mut self, alpha: &[F], _: usize) -> Result<Vec<F>, CudaError> {
-            // The high digit is eight on all five rows. Only row 1
-            // retains the low digit. Keep both column totals unchanged.
-            let mut out = vec![F::ZERO; 16];
+            let mut out = vec![F::ZERO; 18];
             for (row, &weight) in alpha[..ROWS].iter().enumerate() {
                 let rank = usize::from(row == 1);
                 out[2 * rank + 1] += weight * F::from_i64(8);
             }
-            out[2] = alpha[1] * F::from_i64(2) - F::ONE;
-            out[2 * self.0] += F::ONE;
+            out[2] = alpha[1] * F::from_i64(2);
+            out[16] = alpha[1] * F::from_i64(1026);
+            out[17] = out[1];
+            // Keep each raw column total or the total of both grouped claims.
+            match self.0 {
+                Fault::Rank(rank) => {
+                    out[2] -= F::ONE;
+                    out[2 * rank] += F::ONE;
+                }
+                Fault::Claims => {
+                    out[16] += F::ONE;
+                    out[17] -= F::ONE;
+                }
+                Fault::Directory(..) => panic!("a bad mask directory reached the fold"),
+            }
             Ok(out)
         }
         fn expand(
@@ -1022,7 +1049,7 @@ pub(crate) fn resident_rank_shift() {
             _: &[F],
             _: &[[F; 8]],
         ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
-            panic!("a forged rank fold reached the post-coefficient challenge")
+            panic!("a forged fold reached the post-coefficient challenge")
         }
         fn close(self: Box<Self>) -> Result<(), CudaError> {
             Ok(())
@@ -1033,22 +1060,37 @@ pub(crate) fn resident_rank_shift() {
     let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
-    for (rank, why) in [
-        (0, "indexed middle coefficient mismatch"),
-        (2, "wrong indexed rank count"),
-    ] {
-        let err = tile
-            .prove_resident_indexed_opening(
-                &[&c],
-                Box::new(Forged(rank)),
+    let parts = [(c[0].context, c[0].activations)];
+    let err = match tile.try_resident_indexed_claims(
+        Box::new(Forged(fault, mixed(1))),
+        &parts,
+        &WireLimits::default(),
+    ) {
+        Err(err) => err,
+        Ok(retained) => retained
+            .unwrap()
+            .prove(
+                &[1],
                 &CpuReferenceGpuBackend,
                 TileSource::Materialized(&f.source),
                 salts(),
-                &WireLimits::default(),
             )
-            .unwrap_err();
-        assert!(
-            matches!(err, OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why)
-        );
-    }
+            .unwrap_err(),
+    };
+    assert!(
+        matches!(err, OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why),
+        "{err:?}"
+    );
+}
+
+pub(crate) fn resident_rank_shift() {
+    reject_resident(Fault::Rank(0), "indexed middle coefficient mismatch");
+    reject_resident(Fault::Rank(2), "wrong indexed rank count");
+}
+
+pub(crate) fn resident_claim_shift() {
+    reject_resident(Fault::Claims, "indexed middle coefficient mismatch");
+    reject_resident(Fault::Directory(0, 14), "wrong resident position length");
+    reject_resident(Fault::Directory(2, 4), "invalid resident mask directory");
+    reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
 }

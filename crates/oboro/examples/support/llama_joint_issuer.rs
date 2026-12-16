@@ -6,7 +6,7 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, TileSource};
+use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, RetainedIndexed, TileSource};
 use oboro::public_bf16_projection::{
     profile, Bf16ProjectionAnchor, PublicProjectionContext, MAX_SESSION_REPLIES,
 };
@@ -30,45 +30,35 @@ impl JointCohort<'_> {
     }
 }
 
-enum IndexedTile<'a> {
-    Host(joint_contractions::PositionSums),
-    Device(oboro::cuda::IndexedSession<'a>),
+enum IndexedTile<'a, 'd> {
+    Host(Vec<Vec<u8>>, joint_contractions::PositionSums),
+    Device(RetainedIndexed<'a, 'd>),
 }
 
-fn pack_indexed<'a>(
+fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
-    registered: &RegisteredTile<'_>,
-    plan: &joint_contractions::Contraction<'a>,
-    inputs: &[(PublicProjectionContext, &[Vec<u16>])],
+    registered: &'a RegisteredTile<'a>,
+    plan: &joint_contractions::Contraction<'d>,
+    inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
     counts: &mut IssuanceCounts,
-) -> Result<(Vec<Vec<u8>>, IndexedTile<'a>)> {
+) -> Result<IndexedTile<'a, 'd>> {
     let start = Instant::now();
     let resident = plan.try_indexed()?;
     counts.tile_timings.contractions += start.elapsed();
-    let mut frames = Vec::with_capacity(inputs.len());
-    if let Some(mut session) = resident {
+    if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        for (_, activations) in inputs {
-            let Some(frame) =
-                registered.try_resident_indexed_claims(&mut *session, activations, limits)?
-            else {
-                break;
-            };
-            frames.push(frame);
-        }
+        let tile = registered.try_resident_indexed_claims(session, inputs, limits)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
-        if frames.len() == inputs.len() {
-            counts.indexed_device_frames += frames.len();
-            counts.indexed_resident_frames += frames.len();
-            return Ok((frames, IndexedTile::Device(session)));
+        if let Some(tile) = tile {
+            counts.indexed_device_frames += tile.frames().len();
+            counts.indexed_resident_frames += tile.frames().len();
+            return Ok(IndexedTile::Device(tile));
         }
-        // A position needed a larger dictionary. No partial tile was published.
-        session.close()?;
-        frames.clear();
     }
+    let mut frames = Vec::with_capacity(inputs.len());
     let start = Instant::now();
     let products = plan.sums()?;
     counts.tile_timings.contractions += start.elapsed();
@@ -95,7 +85,7 @@ fn pack_indexed<'a>(
     }
     profile::add(profile::CLAIMS_ENCODE, started);
     counts.tile_timings.encoding += start.elapsed();
-    Ok((frames, IndexedTile::Host(products)))
+    Ok(IndexedTile::Host(frames, products))
 }
 
 impl RegisteredSlot<'_> {
@@ -414,8 +404,11 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let (_, plan) = prepare(counts)?;
-            let (frames, products) =
-                pack_indexed(gpu, registered, &plan, &inputs, &limits, counts)?;
+            let products = pack_indexed(gpu, registered, &plan, &inputs, &limits, counts)?;
+            let frames = match &products {
+                IndexedTile::Device(tile) => tile.frames(),
+                IndexedTile::Host(frames, _) => frames,
+            };
             if frames.len() != session.parts.len() {
                 return Err("wrong indexed frame count".into());
             }
@@ -425,29 +418,30 @@ impl RegisteredSlot<'_> {
             }
             counts.publish += start.elapsed();
             let start = Instant::now();
-            let cohorts: Vec<_> = inputs
-                .iter()
-                .zip(&frames)
-                .map(|(&(context, activations), frame)| Cohort {
-                    context,
-                    activations,
-                    frame,
-                })
-                .collect();
-            let replies = Cohort::split_replies(&cohorts, &session.groups)?;
             let salts = singleton_tiles::successor_salts(anchor)?;
             let tree = TileSource::Streamed(&source);
             let opening = match products {
-                IndexedTile::Device(session) => registered
-                    .prove_resident_indexed_opening(&replies, session, gpu, tree, salts, &limits)?,
-                IndexedTile::Host(sums) => registered.prove_indexed_opening(
-                    &replies,
-                    &sums.slices(),
-                    gpu,
-                    tree,
-                    salts,
-                    &limits,
-                )?,
+                IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
+                IndexedTile::Host(frames, sums) => {
+                    let cohorts: Vec<_> = inputs
+                        .iter()
+                        .zip(&frames)
+                        .map(|(&(context, activations), frame)| Cohort {
+                            context,
+                            activations,
+                            frame,
+                        })
+                        .collect();
+                    let replies = Cohort::split_replies(&cohorts, &session.groups)?;
+                    registered.prove_indexed_opening(
+                        &replies,
+                        &sums.slices(),
+                        gpu,
+                        tree,
+                        salts,
+                        &limits,
+                    )?
+                }
             };
             counts.tile_timings.openings += start.elapsed();
             opening
