@@ -5547,3 +5547,50 @@ is still above the earlier OBPC 21.012. Encoding remains the
 largest issuer interval. Use 30f378b as the control for the
 shared activation prediction above. Job 2955 compares 12317ab
 and 30f378b twice, using twelve workers in both.
+
+### 2026-12-16 · Candidate to overlap the indexed archive writes
+
+Preliminary profile from job 2955 arm 0 at 12317ab. The
+first staged bytes appeared roughly 22 s into the prove
+stage, the last nonempty sample at 105.5 s. This places
+generation near 4.4 GPU-s/reply and the rest of the prove
+stage near 17. These samples bracket work only approximately.
+Wait for the independent checks and both controls before
+reporting a CO-9 comparison.
+
+| Phase | Worker s summed | Saving in GPU-s/reply at zero cost |
+| --- | ---: | ---: |
+| Publication | 151.33 | 2.54 |
+| Claims encoding | 142.32 | 2.53 |
+| Source reconstruction | 101.97 | 1.84 |
+| Ligerito | 103.25 | 1.71 |
+| Row fold | 79.96 | 1.32 |
+| Activation fold | 67.06 | 1.15 |
+| Weight read | 50.42 | 0.91 |
+| Contractions | 53.20 | 0.84 |
+| Capture read | 25.73 | 0.43 |
+
+These are separate queue replays with 12 workers, 18 stride
+units and 78.735 s of scheduled time before any omission.
+Only 29.76 of 150.6 s in the actual append calls ran on CPU.
+Zeroing just the waiting portion of encoding saves 1.33
+GPU-s/reply. Publication comes first. The exact generator
+still has to get faster for the 100× target.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+**Hypothesis.** Let one scoped thread per active indexed
+worker append this tile's immutable frames while the current
+thread proves the opening of those same frames. Join before
+appending the opening or starting another tile. Keep all
+writes, syncs, digest checks and full-stage atomic publication.
+A failed writer must prevent release, even if the opening is
+valid. Exercise both error directions. Count the entire
+append duration separately from exposed publication time.
+
+Hiding 50–75% of publication in this replay saves 1.32–1.97
+GPU-s/reply. Predict **19.0–20.6 GPU-s/reply** against the
+serial writer on 12317ab, unchanged OBIC digest, receiver
+wall within 5%. Compare twice in opposite orders after 2955
+passes the public checks. Determine the effect of activation
+sharing from 2955 separately. No wire or security change.
