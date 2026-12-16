@@ -1468,3 +1468,15 @@ saw 1,162,166,272 bytes of biased input lanes across tiles
 and 510,550,016 on first use of each input. A lane width
 uses padded K. An activation norm and an integer bound use
 actual K. None of these counts include output rows.
+
+### 2026-12-16 · Check the strict radius separately from the Fiat-Shamir lift
+
+[Policy3.lean](../../../formal/Policy3.lean) checks a single
+far-to-near row fold under code separation and two-point
+interpolation, the repeated-draw count, the near-case distance
+and a counterexample at $3e=D$. Both Lean 4.33.1 and 4.37.0
+passed with warnings as errors. The theorem dependencies
+contain only `propext`, `Quot.sound` and `Classical.choice`.
+Keep the [paper argument for recursive replay](../../../formal/public-row-fold.md)
+separate. No numerical credit, implementation equivalence or
+QROM statement follows from these lemmas alone.
