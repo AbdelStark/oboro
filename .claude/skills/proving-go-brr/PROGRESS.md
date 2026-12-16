@@ -5649,3 +5649,53 @@ in prefill with unchanged logits. This would recover at most
 0.32 GPU-s/reply. The main reason to profile is to separate
 the setup, exact projection and capture costs before changing
 the generation path.
+
+### 2026-12-16 · Test a smaller resident pair before raising concurrency
+
+This is an isolated storage experiment. Start with the first
+three fresh service traces of 2955. In arm 0, generation takes
+4.502 GPU-s/reply and issuance takes 16.678. Within issuance
+the replay ceiling from removing all encoding is 2.526,
+reconstruction 1.844 and activation folding 1.148. More than
+one phase must change to get under 14.725. The first pair
+shows only 0.122 from sharing activation preparation.
+
+The active queue budgets 18 units of 4,096 by 5,115 cells,
+two units for the wide stride. Current resident memory per
+cell is 192 B, plus 192 B of control space per pair. With
+144 B, 24 units would use the same arena bytes before the
+controls. Replay the same ordered ranges and unchanged service
+times with a higher admission limit.
+
+| 2955 arm | 12 workers, 18 units (s) | 15, 23 | 16, 23 | 16, 24 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 78.735 | 64.678 | 60.837 | 60.547 |
+| 1 | 79.914 | 65.794 | 63.522 | 60.705 |
+| 2 | 80.414 | 65.987 | 62.470 | 61.951 |
+
+At 16 workers with 23 units the optimistic saving is
+3.28–3.59 GPU-s/reply. Shared CPU, HBM and write bandwidth,
+extra contexts and startup will cost time. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Before implementation.** Keep both live tables. Replace
+the third table with one quarter of a table. Place the raw
+products before both outputs. Expand positions from high to
+low in nonoverlapping launches with a proved byte gap above
+the remaining inputs. Compact the first two binds within
+the input groups themselves. The third bind fits in the
+quarter table. Keep the existing dense layout for shapes
+whose upload, metadata or scratch would not fit. No new
+proof, encoding, digest or changes to challenge order.
+
+Compare the exact same public inputs at strides 1,024,
+4,096 and 8,192. Predict 25% less table storage on all
+three, unchanged claims and all rounds and terminal words,
+and at most 10% slower median expansion plus sumcheck time
+in isolation. Check wipe accounting, the short tail, sources
+near the capacity boundary, corrupted rank or layout and a
+deterministic first-fold alias forgery. If those checks pass,
+price the admission change again against the next full profile
+before selecting a session comparison. Tentative range with
+23 units and serial publication is 18.5–20.5 GPU-s/reply,
+verifier within 5%. The independent security gate remains open.
