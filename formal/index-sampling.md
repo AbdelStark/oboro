@@ -139,9 +139,11 @@ lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/IndexSampling.lean
 
 The [finite check](finite_checks/index_sampling.py) uses exact
 rational bounds and exhaustively checks 65,536 pairs of small
-tables. Lean checks the full backward recurrence. Its application to the
-transcript encoding, the mask sizes and the final union over
-parameter choices, sets and endpoints are paper arguments. A concrete
-Fiat–Shamir reduction still has to handle adaptive oracle
-queries, commitment binding, challenge histories and the
-[remaining proof obligations](README.md).
+tables. Lean checks the full backward recurrence. The optional
+[oracle-space average](Expansion.lean) and [concrete schedules](ExpansionMasks.lean)
+also check the mask sizes, framed counters and the simultaneous
+union over parameter choices, sets and endpoints. See the
+[separate build](indexed-qrom.md#optional-quantum-transfer-check).
+The controlled query experiment still needs an authentic log
+and a proof that every false success in the actual game has
+the required replay. See the [open obligations](README.md).

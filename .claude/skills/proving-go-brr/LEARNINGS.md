@@ -1923,3 +1923,20 @@ cutoffs, cardinality bounds and injective address maps. Its
 export passed the Lean and Nanoda kernels with 23,162
 declarations. Mapping all concrete verifier traces to
 successful replays remains open. No security gate changes.
+
+## Check the column masks in the same model as the oracle
+
+The [four shapes](../../../formal/ExpansionMasks.lean) use
+nonoverlapping low bits of little-endian 64-bit words. Exchange
+those bits with a separate vector of indices to count the
+digest preimages of any allowed set. The largest set suffices
+by inclusion. The scheduled columns determine the level from
+the domain alone. This is profile-specific. Do not apply it to
+an arbitrary sequence of equal-sized domains without proving
+that each seed has a unique interpretation.
+
+The check now covers the exact sampling hypothesis of the
+seed probe, all endpoint fibers and the exceptional event
+averaged in the joint theorem. Both exported proof checkers
+accepted 23,976 declarations. The concrete verifier reduction
+and trusted setup correspondence still remain open.

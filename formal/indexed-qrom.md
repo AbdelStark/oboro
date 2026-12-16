@@ -197,6 +197,42 @@ may share arbitrary addresses. `Expansion.joint` applies
 address schedule and verifier traces to those hypotheses
 remains necessary.
 
+[ExpansionMasks.lean](ExpansionMasks.lean) instantiates the
+four shapes. For each 64-bit little-endian word, masking by
+$2^l-1$ selects exactly the $l$ bits beginning at bit $64i$.
+The selected addresses do not overlap. Exchange the bits in
+these positions with a separate vector of $d$ column indices.
+This bijection gives
+$2^{512}|G|^d/(2^l)^d$ passing digests for every allowed
+column set $G$. No assumption about the spatial distribution
+of the errors enters the count. If fewer columns are good,
+enlarge $G$ to the maximum passing size before applying the
+bound. `miss` supplies the exact finite-set premise of
+[`CheckpointCovers.seed`](CheckpointCovers.lean).
+
+A key has a 64-bit starting counter, one of the four labels,
+a level byte and a number of blocks from 0 to 188. Keep
+only keys with no counter overflow. `distinct` proves
+disjointness using the wire encoding of `indices`. The
+`pcs-queries` input includes the domain and draw count.
+For this profile the domain identifies the level, so
+`single` gives a unique interpretation of a seed input.
+The wire encoding and counter convention are those of
+[`squeeze_query_indices`](../crates/oboro-core/src/transcript.rs).
+The exposed set contains the `indices` addresses. The
+ordinary setup record still needs a disjointness proof.
+`same_draws` and `same_endpoint` allow complete paths,
+including merged trajectories, to use the exposed table.
+
+`ExpansionMasks.joint` fixes the raw pointers, expansion,
+fiber and table bounds. It assumes an encoding of the index
+events into the finite address type, an authentic log and
+a concrete interpreter with proofs about both parsed
+prefixes and false successes. The latter must justify
+treating the four schedules as exhaustive for the actual
+session. No machine-checked reduction from the Rust verifier
+or the complete cryptographic game is claimed.
+
 ## What a partial database certifies
 
 Use all ordinary answers as raw digests. Give each ordinary query
@@ -727,7 +763,7 @@ mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean formal/Expose.lean "$d/proof/"
 cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
-cp formal/IndexSampling.lean formal/Expansion.lean "$d/proof/"
+cp formal/IndexSampling.lean formal/Expansion.lean formal/ExpansionMasks.lean "$d/proof/"
 cp formal/M31Tower.lean formal/ExtProduct.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -762,6 +798,7 @@ lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
 lean -DwarningAsError=true -o Expose.olean Expose.lean
 lean -DwarningAsError=true -o IndexSampling.olean IndexSampling.lean
 lean -DwarningAsError=true -o Expansion.olean Expansion.lean
+lean -DwarningAsError=true -o ExpansionMasks.olean ExpansionMasks.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -803,6 +840,13 @@ leanchecker-paranoid --from-export expose.ndjson
 leanexport Expansion -- Expansion.law Expansion.membership Expansion.point \
   Expansion.miss Expansion.exceptional Expansion.joint >tables.ndjson
 leanchecker-paranoid --from-export tables.ndjson
+leanexport ExpansionMasks -- \
+  ExpansionMasks.masked ExpansionMasks.count ExpansionMasks.sizes ExpansionMasks.distinct \
+  ExpansionMasks.exceptional ExpansionMasks.ends ExpansionMasks.length ExpansionMasks.survives \
+  ExpansionMasks.miss ExpansionMasks.fibers ExpansionMasks.single ExpansionMasks.found \
+  ExpansionMasks.ordinary ExpansionMasks.chained ExpansionMasks.same_endpoint ExpansionMasks.same_draws \
+  ExpansionMasks.joint >masks.ndjson
+leanchecker-paranoid --from-export masks.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -819,6 +863,8 @@ Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
 The same two kernels checked the simulation and joint bound
 with their dependencies, 22,830 declarations. The export
 integrating the [table estimates](index-sampling.md) passed
-both checks with 23,162 declarations.
+both checks with 23,162 declarations. The four schedules,
+little-endian masks, counter bounds and joint theorem passed
+with 23,976 declarations.
 The full game reduction and implementation correspondence
 remain open.
