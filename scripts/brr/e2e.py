@@ -5,13 +5,15 @@ BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Time one-time registration separately. CO-9 covers device generation of all
 five requests, one opening per tile and durable publication of the archives.
 Complete diagonals overlap prompt issuance with generation. Windowed and
-indexed experiments wait for all requests. The latter also requires an
-independent norm catalog enrolled before generation. Run the independent
+indexed experiments wait for all requests. Indexed setup loads the pinned
+graph concurrently with the independent norm catalog, before any prompt
+is sent to the generator. Run the independent
 receiver, its rejection controls and the corpus digest checks for every
 capture. Report public checks separately from the open PQ soundness gate.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -170,31 +172,82 @@ def payload(path, name):
 GENERATORS = ((0, 1, 2, 3, 4),)
 
 
-def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
-    """Generate the five requests fresh, each by greedy decoding, in concurrent
-    processes working in `scratch`. `gen/NN` receives request NN whichever process
-    produced it."""
+def launch_generator(base, src, work, chunk, chunks, *, batch=None):
+    env = dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+               OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
+               CUBLAS_WORKSPACE_CONFIG=":4096:8", OBORO_PREFILL_CHUNK=str(chunk))
+    if chunks is not None:
+        env["OBORO_PREFILL_SCHEDULE"] = ",".join(str(size) for size in chunks)
+    args = [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
+            base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin"]
+    if batch is not None:
+        return subprocess.Popen([*args, "-", work / "out", "--preload-batch", str(batch)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    with (work / "log").open("xb") as log:
+        return subprocess.Popen([*args, work / "prompts.jsonl", work / "out"], stdout=log, env=env)
+
+
+class PreparedGenerator:
+    """Hold only model state across the indexed enrollment boundary."""
+
+    def __init__(self, base, src, scratch, chunk, chunks):
+        if GENERATORS != ((0, 1, 2, 3, 4),):
+            raise ValueError("model preload requires a single ordered batch")
+        self.base, self.src, self.work = base, src, scratch / "gen-0"
+        self.chunk, self.chunks = chunk, chunks
+        self.process = None
+        self.accepting = False
+
+    def start(self):
+        self.started = time.monotonic_ns()
+        self.work.mkdir()
+        self.process = launch_generator(self.base, self.src, self.work, self.chunk, self.chunks,
+                                        batch=len(GENERATORS[0]))
+
+    def ready(self):
+        before = time.monotonic_ns()
+        line = self.process.stdout.readline(1024)
+        after = time.monotonic_ns()
+        if not line:
+            raise RuntimeError("model preparation failed")
+        state = json.loads(line)
+        if state["prepared"] != len(GENERATORS[0]) or not self.started <= state["ready_ns"] <= after:
+            raise RuntimeError("unexpected prepared model")
+        self.accepting = True
+        return {"graph_seconds": (state["ready_ns"] - self.started) / 1e9,
+                "graph_wait_seconds": (after - before) / 1e9}
+
+    def finish(self, data):
+        if not self.accepting:
+            raise RuntimeError("the prepared generator is not ready")
+        self.accepting = False
+        out, _ = self.process.communicate(input=data)
+        (self.work / "log").write_bytes(out)
+        if self.process.returncode:
+            raise RuntimeError("the prepared generator failed")
+
+    def close(self):
+        if self.process is not None and self.process.returncode is None:
+            self.process.kill()
+            self.process.communicate()
+
+
+def generate(base, src, prompts, gen, scratch, chunk, chunks=None, *, prepared=None):
+    """Generate the five requests fresh. Link each output at its original index."""
     lines = prompts.read_bytes().splitlines()
     if len(lines) != 5:
         raise ValueError("expected five prompts")
-    extra_prefill = {"OBORO_PREFILL_CHUNK": str(chunk)}
-    if chunks is not None:
-        extra_prefill["OBORO_PREFILL_SCHEDULE"] = ",".join(str(size) for size in chunks)
-    running = []
-    for n, requests in enumerate(GENERATORS):
-        work = scratch / f"gen-{n}"
-        work.mkdir()
-        (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
-        with (work / "log").open("xb") as log:
-            running.append(subprocess.Popen(
-                [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
-                 base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
-                 work / "prompts.jsonl", work / "out"], stdout=log,
-                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
-                         OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
-                         CUBLAS_WORKSPACE_CONFIG=":4096:8", **extra_prefill)))
-    if any([process.wait() for process in running]):  # wait for all before failing
-        raise RuntimeError("a generator process failed")
+    if prepared is not None:
+        prepared.finish(b"".join(line + b"\n" for line in lines))
+    else:
+        running = []
+        for n, requests in enumerate(GENERATORS):
+            work = scratch / f"gen-{n}"
+            work.mkdir()
+            (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
+            running.append(launch_generator(base, src, work, chunk, chunks))
+        if any([process.wait() for process in running]):  # wait for all before failing
+            raise RuntimeError("a generator process failed")
     gen.mkdir(exist_ok=True)  # it links to /dev/shm
     for n, requests in enumerate(GENERATORS):  # links, so the lanes' capture paths stay valid
         for j, i in enumerate(requests):
@@ -365,6 +418,11 @@ def main():
 
 
 def run(a, base, scratch):
+    with ExitStack() as stack:
+        session_run(a, base, scratch, stack)
+
+
+def session_run(a, base, scratch, stack):
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
     corpus_path = Path(
@@ -404,18 +462,25 @@ def run(a, base, scratch):
     }
     sampler = Sampler(base)
 
-    t = now()
-    driver["setup"](base, session, shards, indexed=a.indexed)
+    prepare = None
+    if a.indexed:
+        prepare = PreparedGenerator(base, src, scratch, a.prefill_chunk, chunks)
+        stack.callback(prepare.close)
+    registration_start = now()
+    driver["setup"](base, session, shards, indexed=a.indexed, prepare=prepare)
     catalog_pin = None
     if a.indexed:
         norms = json.loads((session / "norms.json").read_bytes())
         catalog_pin = norms["catalog_sha512"]
         out["catalog"] = norms
-    out["commit_s"] = round(now() - t, 2)
+        setup = json.loads((session / "commit-time.json").read_bytes())
+        out["graph_seconds"] = setup["graph_seconds"]
+        out["graph_wait_seconds"] = setup["graph_wait_seconds"]
+    out["commit_s"] = round(now() - registration_start, 2)
     pin = json.loads((session / "enroll.json").read_bytes())["registry_sha512"]
-    prompts = [json.loads(x) for x in a.prompts.read_bytes().splitlines()]
 
     t = now()
+    prompts = [json.loads(x) for x in a.prompts.read_bytes().splitlines()]
     gen = base / "gen"
     (scratch / "gen").mkdir(parents=True)
     gen.symlink_to(scratch / "gen")
@@ -438,7 +503,7 @@ def run(a, base, scratch):
         indexed_pin=catalog_pin,
     )
     try:
-        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
+        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks, prepared=prepare)
         generated = now()
         out["generation_s"] = round(generated - t, 2)
         batch = json.loads((gen / "00" / "batch.json").read_bytes())
@@ -449,6 +514,7 @@ def run(a, base, scratch):
         running.stop()
         raise
     proved = now()
+    out["registration_through_release_s"] = round(proved - registration_start, 2)
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
     out["durability_s"] = round(row["durability_wall_seconds"], 2)

@@ -5,9 +5,21 @@ tests without requiring torch or numpy.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 
 PREFILL_POSITIONS = 512
 GROUP_POSITIONS = 32
+
+
+def parse_prompts(records, vocabulary, expected=None):
+    """Check the batch before allocating any per-request capture files."""
+    prompts = [json.loads(line) for line in records]
+    if (not 1 <= len(prompts) <= 5 or (expected is not None and len(prompts) != expected)
+            or any(not isinstance(row, list) or len(row) != PREFILL_POSITIONS
+                   or any(type(t) is not int or not 0 <= t < vocabulary for t in row)
+                   for row in prompts)):
+        raise ValueError("expected one to five 512-token prompts matching the batch")
+    return prompts
 
 
 def resolve_prefill_schedule(
