@@ -263,6 +263,21 @@ Use all padded rows and put zero discrepancy in unused cells.
 `faithful` uses characteristic $2^{31}-1$ and the checked sum
 of magnitudes.
 
+[M31Tower.lean](M31Tower.lean) constructs the field for this
+calculation. It proves primality by Lucas–Lehmer and checks
+that $-1$ and $5$ are nonsquares. Write $i^2=-1$,
+$u^2=2+i$, $t^2=u$ and $z^2=t$. The norm of $2+i$ is $5$.
+For each subsequent generator its quadratic norm is the
+negative of the corresponding radicand. The sign is a square
+since $i$ is present. Thus each stage is a field, and the
+last has $(2^{31}-1)^{16}$ elements. The four coefficients
+in $z$ appear in even and odd pairs in this presentation.
+`mul` proves that the resulting product is quartic convolution
+reduced by $z^4=u$, in the [Rust coefficient order](../crates/oboro-core/src/field/ext16.rs).
+This checks the mathematical product. Mapping optimized
+implementations and their intermediate integer ranges to it
+is a separate obligation.
+
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
    and the other with the claimed groups. The integer span
@@ -628,7 +643,7 @@ d=$(mktemp -d)
 mkdir "$d/proof"
 cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
 cp formal/Reachable.lean formal/ReachableColumns.lean formal/RecordedOracle.lean "$d/proof/"
-cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean "$d/proof/"
+cp formal/TranscriptHistory.lean formal/CheckpointReplay.lean formal/M31Tower.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -644,6 +659,7 @@ lake build CslibFrontier.Crypto.Quantum.QROM.CompressedOracle \
 cd ../proof
 export LEAN_PATH="$PWD:$(cd ../frontier && lake env printenv LEAN_PATH)"
 export PATH="$(lean --print-prefix)/bin:$PATH"
+lean -DwarningAsError=true -o M31Tower.olean M31Tower.lean
 lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
 lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
 lean -DwarningAsError=true -o Policy3.olean Policy3.lean
@@ -686,6 +702,10 @@ leanexport CheckpointReplay -- \
   CheckpointCovers.Visible.support CheckpointCovers.visibleDecoded CheckpointCovers.visibleSeed \
   CheckpointCovers.visibleMix CheckpointCovers.visibleRow >replay.ndjson
 leanchecker-paranoid --from-export replay.ndjson
+leanexport M31Tower -- \
+  M31Tower.prime M31Tower.five M31Tower.normFive M31Tower.iSquared M31Tower.characteristic M31Tower.cardinality \
+  M31Tower.two M31Tower.injective M31Tower.mul M31Tower.power M31Tower.finite M31Tower.isField >tower.ndjson
+leanchecker-paranoid --from-export tower.ndjson
 ```
 
 The two statements use a fixed query count of $2^{101}$.

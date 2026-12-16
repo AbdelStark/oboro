@@ -1792,3 +1792,15 @@ results with 11,317 declarations. Fresh replay passed. These
 are rules for composing recorded steps. A concrete witness
 that every possible accepting false execution follows those
 steps is still needed.
+
+## Field construction for the indexed arithmetic
+
+[M31Tower.lean](../../../formal/M31Tower.lean) checks the
+Lucas–Lehmer certificate for 31, the nonsquare tests and
+the tower construction. It proves characteristic 2,147,483,647,
+cardinality $(2^{31}-1)^{16}$ and the quartic multiplication
+rule after interleaving even and odd coefficients. Both
+independent checkers accepted the 12 results with 16,875
+declarations. Fresh kernel replay passed. This is the field
+model. It does not certify intermediate bounds or any CPU
+or device implementation.
