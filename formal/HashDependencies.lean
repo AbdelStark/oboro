@@ -71,7 +71,7 @@ private theorem covers_reads (x a : X) {y : Y}
   · have e : s.chain x y = s.previous a := eq
     exact List.mem_append.mpr (.inr (e ▸ s.contains x y))
 
-private theorem flat_bound {A : Type} (f : A → List Y) (n : Nat)
+theorem flat_bound {A : Type} (f : A → List Y) (n : Nat)
     (h : ∀ a, (f a).length ≤ n) (xs : List A) :
     (xs.flatMap f).length ≤ xs.length * n := by
   induction xs with

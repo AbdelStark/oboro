@@ -1677,3 +1677,17 @@ tables for seeds, mixing and quadratic row folds. A separate
 export of 11 statements with 10,103 declarations passed Lean
 and Nanoda. The trace-to-table mapping, field and code
 instantiation and global certificate extraction remain open.
+
+### 2026-12-16 · Count one parsed state per reachable tile
+
+For a fixed challenge address, taking every connected record
+from an unmarked database suffices for a deterministic
+preimage parser followed by a positive test. The union over
+all possible supporting lists costs no extra factor.
+[Reachable.lean](../../../formal/Reachable.lean) checks that
+reduction, including cyclic inputs, in Lean 4.33.1 and 4.37.0.
+The [transfer check](../../../formal/indexed-qrom.md#optional-quantum-transfer-check)
+now takes a bound per parsed checkpoint. The two checkers
+accepted its 22,468 declarations. The game, Oboro parser,
+local bounds on actual states and success implication still
+need proofs. No gate changed.

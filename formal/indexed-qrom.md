@@ -71,10 +71,10 @@ it requires the following for the chosen game.
    success predicate may include internal log consistency checks.
 3. For each unmarked partial database and unassigned input, at
    most $K$ answers can complete a certificate using only existing
-   supporting records. The indexed theorem takes a joint cover of at most
-   $336\cdot87382$ field targets and $336\cdot 2^{118}$ seed
-   values for the **union** of all possible supports. It derives
-   the corresponding limit $K$ on 512-bit answers.
+   supporting records. The reachable checkpoint theorem derives
+   this bound from at most $87382$ field targets and $2^{118}$
+   seeds for a single resolved state per tile. It counts the
+   **union** of all supports before converting to 512-bit answers.
 
 Let $B$ be the raw pointer limit, $L$ the chain preimage limit.
 The marked property persists under extension. When the addressed
@@ -381,7 +381,34 @@ database. This makes the mark persistent. A near witness
 obtained with a smaller list still agrees on the same known
 columns in the larger database, and uniqueness forces the
 same candidate. Thus the bound on final answers must cover
-all such lists at once. The lemma assumes this last bound.
+all such lists at once.
+
+[Reachable.lean](Reachable.lean) reduces this requirement to
+a local check. From the final address $x$, take the slice of
+$D$ reached by following raw and chain links, even if $D$
+contains cycles. Every record in the slice has an incoming
+link from $x$ or another record in the slice. Following the
+same links again inside that slice preserves all its records.
+
+For each tile use a fixed deterministic parser. It may read
+a preimage by either kind of pointer and choose its next read
+from the returned pair. Missing records give no result.
+In a functional database without a collision, two completed
+runs give the same result. Once the parser returns a state,
+test it with a positive predicate on the available evidence.
+The predicate must persist when evidence is added. An
+existential authenticated path or near witness has this form.
+
+In this model compute each mark using only the slice reachable
+from its own address. The union over smaller supporting lists
+is precisely the test on the full slice (`one_slice`). The
+forward implication uses persistence. For the converse use
+the full slice itself as the linked support. Consequently it
+suffices to cover one parsed state per tile. Unresolved parsers
+contribute no targets. The proof sums all 336 lists without
+assuming they are disjoint. A proof for Oboro must still give
+the actual parser, establish these local bounds on the slice
+and link every accepting false log to a positive test.
 It counts answer aliases and missing links separately.
 
 Fix an unmarked database $D$. Use $q$ below as an upper
@@ -507,7 +534,8 @@ workspace. From the project root, run
 set -eu
 d=$(mktemp -d)
 mkdir "$d/proof"
-cp formal/HashDependencies.lean formal/FieldPrefix.lean formal/RecordedOracle.lean "$d/proof/"
+cp formal/HashDependencies.lean formal/FieldPrefix.lean "$d/proof/"
+cp formal/Reachable.lean formal/RecordedOracle.lean "$d/proof/"
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -526,8 +554,9 @@ lean -DwarningAsError=true -o IndexedClaims.olean IndexedClaims.lean
 lean -DwarningAsError=true -o IndexedSteps.olean IndexedSteps.lean
 lean -DwarningAsError=true -o HashDependencies.olean HashDependencies.lean
 lean -DwarningAsError=true -o FieldPrefix.olean FieldPrefix.lean
+lean -DwarningAsError=true -o Reachable.olean Reachable.lean
 lean -DwarningAsError=true -o RecordedOracle.olean RecordedOracle.lean
-leanexport RecordedOracle -- HashDependencies.conditional512 HashDependencies.collision512 >events.ndjson
+leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 >events.ndjson
 leanchecker-paranoid --from-export events.ndjson
 : >terms.txt
 cat >nanoda.json <<'JSON'
@@ -540,7 +569,7 @@ cat >nanoda.json <<'JSON'
   "string_extension": true,
   "print_success_message": true,
   "pp_output_path": "terms.txt",
-  "pp_declars": ["HashDependencies.conditional512", "HashDependencies.collision512"],
+  "pp_declars": ["HashDependencies.reachable512", "HashDependencies.collision512"],
   "pp_to_stdout": false,
   "pp_options": {"proofs": false, "width": 95}
 }
@@ -553,10 +582,10 @@ The two statements use a fixed query count of $2^{101}$.
 The raw collision theorem is separate from the conditional
 bound for a fixed choice of index tables. The latter reserves
 $2^{-204}$ for raw collisions and $2^{-415}$ for exceptional
-tables. It assumes the endpoint bound and the field and seed
-cover across **all** compatible supports.
+tables. It assumes the endpoint bound and one field and seed
+cover for each completed parse of a tile's reachable slice.
 The Lean kernel and Nanoda 0.4.31 both accepted the export of
-these statements with their dependencies, 22,406 declarations.
+these statements with their dependencies, 22,468 declarations.
 Only `propext`, `Quot.sound` and `Classical.choice` were allowed.
 The [table estimates](index-sampling.md) are checked separately.
 The full game reduction and implementation correspondence
