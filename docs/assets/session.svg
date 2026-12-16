@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="912" height="284" viewBox="0 0 912 284" role="img" aria-labelledby="title description">
+  <title id="title">Three inputs to the public Llama 3.1 session verifier</title>
+  <desc id="description">A trusted registrar identifies the checkpoint by the SHA-512 digest of the registry. The application supplies the prompt and reply token IDs. The GPU issuer supplies claims and 336 openings. The CPU replays the graph and checks every opening before accepting any reply.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 7 4 0 8Z" fill="#97b1c6"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", sans-serif; fill: #f5f8fa }
+      .role { font-size: 19px; font-weight: 600 }
+      .note { font-size: 15px; fill: #b6c4d6 }
+      .data { font-size: 16px; font-weight: 500; text-anchor: middle; fill: #e0e9f4 }
+      .signal { stroke: #8ca4bc; stroke-width: 1.4; marker-end: url(#arrow) }
+      .line { stroke: #2f4157; stroke-width: 1 }
+      .symbol { fill: none; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round }
+      .step { font-size: 17px }
+    </style>
+  </defs>
+  <rect x=".5" y=".5" width="911" height="283" rx="14" fill="#101b2b" stroke="#304058"/>
+  <path class="line" d="M26 101h527M26 184h527"/>
+  <g transform="translate(27 43)" class="symbol" stroke="#e9c987">
+    <path d="M3 9 18 2l15 7-15 7Z M3 17l15 7 15-7M3 25l15 7 15-7"/>
+    <path d="M3 9v16M33 9v16M18 16v16" opacity=".6"/>
+  </g>
+  <text class="role" x="80" y="56">Registrar</text>
+  <text class="note" x="80" y="78">Once per model</text>
+  <text class="data" x="404" y="55">Registry and trusted SHA-512 pin</text>
+  <path class="signal" d="M255 70H568"/>
+  <g transform="translate(27 125)" class="symbol" stroke="#98c5ff">
+    <rect x="1" y="4" width="34" height="26" rx="4"/>
+    <path d="m8 11 6 6-6 6m11 0h8"/>
+  </g>
+  <text class="role" x="80" y="138">Application</text>
+  <text class="note" x="80" y="160">For each reply</text>
+  <text class="data" x="404" y="137">Prompt and reply token IDs</text>
+  <path class="signal" d="M255 152H568"/>
+  <g transform="translate(27 207)" class="symbol" stroke="#83ded1">
+    <rect x="5" y="4" width="26" height="26" rx="3"/>
+    <path d="M11 10h14v14H11zM12 0v4m6-4v4m6-4v4M12 30v4m6-4v4m6-4v4M1 11h4m-4 6h4m-4 6h4m26-12h4m-4 6h4m-4 6h4"/>
+  </g>
+  <text class="role" x="80" y="220">GPU issuer</text>
+  <text class="note" x="80" y="242">For the session</text>
+  <text class="data" x="404" y="219">Claim frames and 336 openings</text>
+  <path class="signal" d="M255 234H568"/>
+  <rect x="582" y="20" width="310" height="244" rx="10" stroke="#445a72" fill="#1a2a3e"/>
+  <text x="608" y="58" font-size="23" font-weight="600">CPU verifier</text>
+  <text class="note" x="608" y="82">No checkpoint or GPU</text>
+  <path d="M608 101h258" stroke="#42536a"/>
+  <g fill="#83ded1">
+    <circle cx="613" cy="127" r="3.3"/>
+    <circle cx="613" cy="159" r="3.3"/>
+    <circle cx="613" cy="191" r="3.3"/>
+  </g>
+  <text class="step" x="629" y="133">Authenticate embeddings</text>
+  <text class="step" x="629" y="165">Replay the transformer</text>
+  <text class="step" x="629" y="197">Check every tile opening</text>
+  <text x="608" y="239" font-size="17" font-weight="600" style="fill:#94e4d7">Accept or reject all replies</text>
+</svg>
