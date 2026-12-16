@@ -5182,3 +5182,35 @@ Both predictions held. The lanes finished about 80.1 s in.
 Another 25.2 s went into shutdown and durability, with a
 99,633,182,720-byte release. Test a smaller release with
 less transfer work before revisiting complete claims.
+
+### 2026-12-16 · Separate indexed host work before another change
+
+The first 2776 arm finished the lane interval with 945.33
+worker-seconds excluding request waits. Binding and row folding
+took 257.60 s, encoding 164.42 s. At fixed service times and
+nine lanes, removing both would save at most 9.38 GPU-s/reply
+of evenly divided work. A different ceiling is 1.88 for
+reconstructing the model source and 1.89 for Ligerito.
+These are DerivedRoofline projections with
+measured_hardware_claims_permitted=false.
+
+Diagnose the existing issuer on one archived group before
+choosing the next change. Predict that recomputing activation
+norms and checking interval endpoints together take at least
+one third of a scalar host pass through the indexed batch.
+Use all 336 real frames, public registration, derived inputs and
+the first 32 verified logit digests. Report this as a CPU
+diagnostic only. It cannot replace either complete session.
+
+| [Apple M4 Max diagnostic](../../../docs/measurements/llama31-8b-indexed-host-2776.json) | Positions | Median batch | Plans + endpoints |
+| --- | ---: | ---: | ---: |
+| 1 group, scalar SHA-512 tail | 32 | 2.849 s | 23.41% |
+| 4 groups, four-stream SHA-512 | 128 | 8.092 s | 32.40% |
+
+The one-third prediction was high. The single-group case
+overweights the scalar SHA-512 tail. With four groups, sum
+decoding costs 1.435 s and folding those sums costs 1.357 s.
+Merely caching plans leaves both. Test whether the producer
+can retain the checked grouped values through the device fold.
+These are five in-process CPU repetitions per case, no openings
+and no CO-9 time. The 2776 comparison remains in progress.

@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "kind": "indexed_host_diagnostic",
+  "date_utc": "2026-12-16",
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "threads": 1,
+  "source_commit": "b71690864d489e8523874ca9932f23c9fe4b1867",
+  "instrumented_export": true,
+  "source_job": 2776,
+  "source_node": "h100-sxm-1",
+  "source_arm": 0,
+  "registry_sha512": "0da21cb5d5f8b05592966b54f897fa3026c30ecad856c3f001b6377573d5c302f310834e8f7f9d8ff70ba47866ccbc9f721edd4a2fed6cb97bbd5b2a950a2351",
+  "catalog_sha512": "bd048aeb6f63933427f8527ed0a0fe074072bacd62ed6e5719c419b65a226124d7cdb0ac5c28a9d4aa5d5ce21eac15d659128fd965d8e02b68e9789bebd64598",
+  "phase": "RegisteredTile::indexed_batch with no additional product fold callback. Local activations and frame bytes already in memory. Excludes GPU, recursive opening, activation fold, archives, decoding the graph and all verifier gates.",
+  "method": "First consecutive groups of request 00. Independently check the registry and catalog pins, all embedding paths, and every provisional full-vocabulary digest and winner against the full receiver. Use a short diagnostic request with its actual winner at the last position. Preserve original frames. Group hashes cover four independent messages when available. Instrument an exported Rust 1.95.0 release build with Instant timers, target-cpu=native, features proving and simd-sha512. Five repetitions in one process after replay.",
+  "accounting": "The batch timer contains the other timers. Absorb includes context hashes, grid checks and the first frame hash. The read_position timer includes rank and sum decode, membership, interval checks and the grouped sum fold. Percentages use matched repetitions. The final histogram bin at 9 includes larger dictionaries.",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "archives_sha512": [
+    "e7acb034547fbff997df87adb5b01b26c86a4aef4cc77e213c8bee54ae9689182ceb29ae26afd37ff9cca8b0cdd2246efb9cf7df6b23a5d9bb208e534b74d376",
+    "67ddcfdfd86b912ded860cf0173efef7139ea37d05591edb7d23ef79d524c129b5c1fd6b0fa66251ec48280ecbe6ec21650d465609e926c6e31f2abecb515629",
+    "b6c6be5c7126509164db70a2b7418c260d54417e51ea9ea155a9b93967f408fd102d2252f061130d8af89c26c05154f2f5d7f24250ef91bceeb8b3464d34c8b6",
+    "61681d6ed0a26959a355005ffc91e9c9e28f50bdc6abbe84d5c735af588c2a38c0be91dc4a415328fd4ae73e83f3925f590df4103ea51c41b3a085a132dc2bfc"
+  ],
+  "observations": [
+    {
+      "groups": 1,
+      "positions": 32,
+      "claims_frames": 336,
+      "provisional_logits_and_winners_match": 32,
+      "body_bytes": 320151264,
+      "rank_bytes": 4440415,
+      "output_rows": 48144384,
+      "most_frequent_rank_rows": 41285521,
+      "sums": 124049532,
+      "positions_by_rank_count": {
+        "2": 1420,
+        "3": 8147,
+        "4": 873,
+        "5": 218,
+        "6": 84,
+        "7": 7,
+        "8": 3
+      },
+      "ns_by_repetition": {
+        "batch": [
+          2817710674,
+          2820125916,
+          2851349168,
+          2851522265,
+          2849273552
+        ],
+        "absorb": [
+          647345897,
+          655200047,
+          658610230,
+          666533371,
+          658377751
+        ],
+        "challenges": [
+          79028582,
+          79157997,
+          79263419,
+          81602760,
+          79456246
+        ],
+        "claims_rehash": [
+          472717621,
+          472285789,
+          479832718,
+          481448464,
+          483830758
+        ],
+        "activation_plan": [
+          167946990,
+          168169669,
+          168912515,
+          169238449,
+          168352950
+        ],
+        "grouped_sum_fold": [
+          343049330,
+          335070437,
+          349883221,
+          337369806,
+          348700370
+        ],
+        "read_position_with_fold": [
+          1423011521,
+          1417616475,
+          1436731205,
+          1424525722,
+          1431245654
+        ],
+        "decode_ranks": [
+          65668900,
+          65710237,
+          66195529,
+          66195890,
+          66024336
+        ],
+        "partition_ranks": [
+          110910860,
+          111035599,
+          111671450,
+          111753458,
+          111487737
+        ],
+        "decode_sums": [
+          365199285,
+          366456558,
+          367333141,
+          367802133,
+          365848715
+        ],
+        "round_and_check_endpoints": [
+          495045195,
+          496151805,
+          498549841,
+          498318523,
+          496200228
+        ]
+      },
+      "median_ms": {
+        "batch": 2849.274,
+        "absorb": 658.378,
+        "challenges": 79.263,
+        "claims_rehash": 479.833,
+        "activation_plan": 168.353,
+        "grouped_sum_fold": 343.049,
+        "read_position_with_fold": 1424.526,
+        "decode_ranks": 66.024,
+        "partition_ranks": 111.488,
+        "decode_sums": 366.457,
+        "round_and_check_endpoints": 496.2
+      },
+      "median_activation_plan_plus_endpoints_pct": 23.41
+    },
+    {
+      "groups": 4,
+      "positions": 128,
+      "claims_frames": 1344,
+      "provisional_logits_and_winners_match": 128,
+      "body_bytes": 1280458789,
+      "rank_bytes": 17597545,
+      "output_rows": 192577536,
+      "most_frequent_rank_rows": 165495671,
+      "sums": 496102001,
+      "positions_by_rank_count": {
+        "2": 5849,
+        "3": 32448,
+        "4": 3504,
+        "5": 859,
+        "6": 313,
+        "7": 30,
+        "8": 5
+      },
+      "ns_by_repetition": {
+        "batch": [
+          8083582717,
+          8092294536,
+          8050397503,
+          8095763920,
+          8154081570
+        ],
+        "absorb": [
+          1121376875,
+          1117131915,
+          1097246952,
+          1102276383,
+          1119193664
+        ],
+        "challenges": [
+          98556086,
+          98799838,
+          98478282,
+          99843830,
+          101256336
+        ],
+        "claims_rehash": [
+          497660389,
+          500535046,
+          497426171,
+          501769622,
+          508450635
+        ],
+        "activation_plan": [
+          663108164,
+          662120810,
+          661360497,
+          666155756,
+          670643349
+        ],
+        "grouped_sum_fold": [
+          1345229642,
+          1357416886,
+          1353559295,
+          1361065581,
+          1369795412
+        ],
+        "read_position_with_fold": [
+          5596755406,
+          5607788726,
+          5589798849,
+          5618430507,
+          5646802614
+        ],
+        "decode_ranks": [
+          257635234,
+          258279823,
+          257266811,
+          258998561,
+          260270528
+        ],
+        "partition_ranks": [
+          435808709,
+          435350755,
+          434590577,
+          436902291,
+          438983476
+        ],
+        "decode_sums": [
+          1435458426,
+          1435439699,
+          1431452407,
+          1438433998,
+          1444914465
+        ],
+        "round_and_check_endpoints": [
+          1955718286,
+          1956553808,
+          1947153749,
+          1957325144,
+          1966504837
+        ]
+      },
+      "median_ms": {
+        "batch": 8092.295,
+        "absorb": 1117.132,
+        "challenges": 98.8,
+        "claims_rehash": 500.535,
+        "activation_plan": 663.108,
+        "grouped_sum_fold": 1357.417,
+        "read_position_with_fold": 5607.789,
+        "decode_ranks": 258.28,
+        "partition_ranks": 435.809,
+        "decode_sums": 1435.458,
+        "round_and_check_endpoints": 1956.554
+      },
+      "median_activation_plan_plus_endpoints_pct": 32.4
+    }
+  ]
+}

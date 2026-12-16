@@ -1374,3 +1374,30 @@ from the zero block counter. Local Clippy on Rust 1.95 and
 1.99 diagnoses unrelated pre-existing code. Match green CI
 run 49770069054 with 1.100.1 for local checks. The measured
 Linux build still uses 1.95.0.
+
+### 2026-12-16 · Separate the grouping work and the proof obligation
+
+A single 32-position group selects the scalar tail of
+`frame_digests`. With four genuine groups, the four-stream
+compressor sees each short prefix in full blocks and handles
+each remaining suffix separately. In the
+[host diagnostic](../../../docs/measurements/llama31-8b-indexed-host-2776.json)
+the modal rank covers 85.94% of 192,577,536 output rows.
+The group count histogram covers 43,008 tile positions. This
+sample has no ninth rank. A complete run still needs the
+fallback. Keep data from the short run out of full-session
+claims.
+
+Replaying the exact rational ledger of the enrolled 336 tiles
+gives 386 whole interactive bits. Each level charges
+`max(N-e-1,N-D+e)^q / N^q + 2*log_rows*(e+1)/p^16`,
+`D=N-C`, `e=(D-1)//3`. Add interlevel and enclosing
+degrees in the same field. The first level takes 1,500
+draws, the other three take 1,000 each. The transcript
+uses eight indices per 512-bit event. That gives 188, 125,
+125 and 125 chained events per tile. The joint sampling
+term is not a single event's conditional bound.
+[Chiesa, Manohar and Spooner, §§8.2–8.5](https://eprint.iacr.org/2019/834.pdf#page=42)
+require a round-by-round state argument for the specified
+hash chain. The arithmetic alone supplies neither that
+argument nor a concrete adaptive QROM constant for this code.

@@ -24,7 +24,9 @@
     "tiles": 336,
     "archives": 161,
     "groups": 160,
-    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f"
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+    "projection_rows": 7695578880,
+    "tiled_activations": 10391715840
   },
   "common_verified_values": {
     "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
@@ -243,6 +245,31 @@
         "offline": true,
         "locked": true
       },
+      "aggregate_worker_s_excluding_request_wait": 1436.65,
+      "worker_detail_s": {
+        "worker": 1948.6979,
+        "early_claims_wall": 1065.7384,
+        "request_wait": 512.0477,
+        "weight_read": 103.3124,
+        "capture_read": 85.598,
+        "base_reconstruction": 354.7761,
+        "contractions": 787.7606,
+        "openings": 584.0801,
+        "encoding": 2.1086,
+        "publication": 303.814,
+        "opening_parts": {
+          "claims_hash": 167.7504,
+          "activation_fold": 81.3886,
+          "weight_gemv": 30.7837,
+          "ligerito": 163.2064,
+          "claims_encode": 34.981,
+          "digit_lanes": 192.7752,
+          "device_sums": 556.7068,
+          "planes": 252.7822,
+          "source_tree": 95.4366,
+          "append": 301.4515
+        }
+      },
       "gpu_samples": {
         "interval_s": 3,
         "count": 34,
@@ -280,6 +307,66 @@
       }
     }
   ],
+  "interactive_ledger": {
+    "model": "Exact rational evaluation of the implemented conditional interactive ledger on the enrolled OBLR layout. All levels uncertified for costing. No concrete PQ lift.",
+    "extension_degree": 16,
+    "degree_numerators": {
+      "algebraic": 18363,
+      "interlevel": 9072,
+      "proximity": 589432192
+    },
+    "levels": [
+      {
+        "tiles": 64,
+        "log_rows": 9,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 64,
+        "log_rows": 7,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 208,
+        "log_rows": 10,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 14,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 16383
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 10,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 1023
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 6,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 63
+      }
+    ],
+    "integer_interactive_bits_floor": 386
+  },
   "checks_across_runs": {
     "distinct_openings": 336,
     "distinct_registrations": 1
