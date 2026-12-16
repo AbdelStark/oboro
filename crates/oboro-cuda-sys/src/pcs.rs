@@ -53,7 +53,8 @@ impl CudaDevice {
     /// Salted leaf hashes of the Circle codeword of signed digit rows. Each row
     /// of `width` coefficients is zero-extended to `salts.len()`, a power of two,
     /// and transformed with the caller's forward twiddles. Leaf `j` hashes
-    /// evaluation `j` of every row. The codeword stays on the device.
+    /// evaluation `j` of every row. The driver wipes the codeword before
+    /// returning. A later column query re-encodes the packed rows.
     pub fn source_leaves(
         &self,
         source_id: u32,

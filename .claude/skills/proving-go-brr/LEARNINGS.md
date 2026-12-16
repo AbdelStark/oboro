@@ -1445,3 +1445,15 @@ Each encoded 1,599 of 1,600 frames on the device. Require the
 wipe before retry and wait until the entire tile fits before
 publishing any of it. The retry changes traffic but preserves
 the all-frame pin.
+
+### 2026-12-16 · Separate the Circle scratch lifetime from the product lifetime
+
+The indexed issuer holds signed products until expansion.
+The Circle source uses different buffers. Both
+[`SourceLeaves` and `SourceColumns`](../../../crates/oboro-cuda-sys/src/driver.c)
+call `source_fft`. On success each call wipes scratch before
+returning. On wipe failure the driver quarantines memory
+and propagates the error. Count two encodings on the streamed
+path. Do not charge a full codeword as a persistent allocation
+alongside the quadratic tables. The corrected API comments match
+[`Bf16ResidentSource`](../../../crates/oboro-prover/src/native_projection/source.rs).

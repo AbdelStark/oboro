@@ -646,8 +646,8 @@ pub trait GpuKernelBackend {
 
     /// Salted leaf hashes of the Circle codeword of signed digit rows. Each row
     /// of `width` coefficients is zero-extended to `salts.len()` and evaluated on
-    /// the canonical coset. Leaf `j` hashes evaluation `j` of every row. A device
-    /// keeps the codeword in HBM and returns the hashes only.
+    /// the canonical coset. Leaf `j` hashes evaluation `j` of every row. CUDA
+    /// returns only the hashes and wipes its temporary codeword.
     fn circle_source_leaves(
         &self,
         source_id: u32,

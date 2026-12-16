@@ -354,8 +354,8 @@ impl RegisteredSlot<'_> {
             })
             .collect::<Result<Vec<_>>>()?;
         let start = Instant::now();
-        // The backend keeps the codeword. Only its leaf hashes come back here,
-        // and later the columns this tile's opening names.
+        // The device wipes the codeword after hashing and re-encodes the
+        // packed planes when this tile's opening names its columns.
         let words = &self.weights[tile.start * k..tile.end * k];
         let (level, id) = (&anchor.levels[0], anchor.source_ids[0]);
         let packed = match planes {
