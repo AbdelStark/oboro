@@ -57,14 +57,14 @@ The Rust field `degree` is the maximum exponent $D_j$. A round has $d_j=D_j+1$ c
 
 The initial claim comes from the suffix recurrence $s_k=0$ and $s_i=\phi_i(w_i)+\phi_i(1)s_{i+1}$. A homogeneous mask has $s_0=0$. Given a fixed challenge prefix, set $A_0=0$ and $A_{i+1}=A_i\psi_i(r_i)+w_i(r_i)$. Round $i$ sends $A_i\psi_i(X)+w_i(X)+s_{i+1}$. Applying $\phi_i$ gives $A_i+s_i$, and evaluating at $r_i$ gives the next claim $A_{i+1}+s_{i+1}$. In particular the first round can mask its value at zero even when its own constant coefficient is fixed to zero.
 
-**Fold-mask rate invariant (`mask_log_n >= 7`)**: Whenever fold masks are packed with $h \in \{0, 1\} < k$, the committed mask row log-width MUST satisfy `mask_log_n >= 7` ($19/128 \le 17/64$) so the mask code rate never exceeds the main PCS code rate; `SteleUMask::validate_packing` returns `MaskLedgerError::MaskCodeRateTooHigh` otherwise.
+**Fold-mask rate invariant (`mask_log_n >= 7`)**: Whenever fold masks are packed with $`h \in \{0, 1\} < k`$, the committed mask row log-width MUST satisfy `mask_log_n >= 7` ($19/128 \le 17/64$) so the mask code rate never exceeds the main PCS code rate; `SteleUMask::validate_packing` returns `MaskLedgerError::MaskCodeRateTooHigh` otherwise.
 
 #### 1.2 `PSC(Y)` endpoint blinding and homogeneous `R_ood` mask
 
 Every nonlinear, lookup, or contraction gate appends one auxiliary `AtZero { degree: deg(S) + 1 }` variable $Y$ masking each virtual factor linearly as $F_j(Y) = F_{\text{mid},j} + c_j Y$:
 
 - Scalar cost: $1 + \sum_{j}(d_j - 1) + \deg(S) + S.\text{shown}$ extension scalars (`9` `Ext12M31` = `432 B` for `RMSNorm deg = 3`, `8` for `silu_q`, `6` for `exp_q`).
-- Every virtual evaluation $\widetilde{v}(r^*)$ is emitted on the wire strictly in blinded form $m_v = \widetilde{v}(r^*) + r_{\text{psc},v}$, where $r_{\text{psc},v}$ is committed inside the `U_row` witness polynomial and checked algebraically at $Y = r_y \neq 0$ (squeezed via `Transcript512::squeeze_nonzero_ext`).
+- Every virtual evaluation $`\widetilde{v}(r^*)`$ is emitted on the wire strictly in blinded form $`m_v = \widetilde{v}(r^*) + r_{\text{psc},v}`$, where $r_{\text{psc},v}$ is committed inside the `U_row` witness polynomial and checked algebraically at $Y = r_y \neq 0$ (squeezed via `Transcript512::squeeze_nonzero_ext`).
 - To prevent opening `U_row` from revealing the `Stele-U(X)` / `PSC(Y)` / $r_{\text{psc},v}$ scalars directly, the prover commits a second independent mask row `R_ood` sampled from the **exact same homogeneous zero-sum subspace** (`w_{l < k-1, 0} == 0`, $s_0 = 0$ in the suffix recurrence), emits $\delta_{\text{ood}} = \text{eval}(R_{\text{ood}}, r_k, r_y, \beta)$, squeezes $\gamma \leftarrow K^\times$, and opens only `u1_u = U_row + gamma * R_ood`.
 
 ```rust
@@ -87,9 +87,11 @@ pub struct SteleUMask<F: ExtensionField> {
 
 Omitting the committed `PSC` mask row from Ligerito Level-0 partial-row folding exposes $\widetilde{d}_g(r_k^*)$ in plaintext (`TV = 1`). Under `MF-2`, every Level-0 fold combines VZP-masked data rows together with the single-use committed `PSC` mask row `(r_psc_g, rv_{g,psc})`:
 
-$$u_{1,g} = \Big(\sum_{i} w_i\, d_g[i] + r_y \cdot c_{g},\;\; \sum_{i} w_i\, rv_{g,i} + r_y \cdot rv_{g,\text{psc}}\Big),$$
+```math
+u_{1,g} = \Big(\sum_{i} w_i\, d_g[i] + r_y \cdot c_{g},\;\; \sum_{i} w_i\, rv_{g,i} + r_y \cdot rv_{g,\text{psc}}\Big),
+```
 
-(for the canonical 2-row binary fold $(1 - r_k^*, r_k^*, 1)$ and general `r_y != 0` multi-row fold), satisfying $\sum_r w_r c_{g,r}[q_{\text{col}}] + r_y c_{\text{psc},g}[q_{\text{col}}] = \mathsf{CircleFFT}(u_{1,g})[q_{\text{col}}]$ at every queried column $q_{\text{col}}$ with exact `TV = 0` verified exhaustively across all $5^{11} = 48{,}828{,}125$ coupled random tapes.
+(for the canonical 2-row binary fold $`(1 - r_k^*, r_k^*, 1)`$ and general `r_y != 0` multi-row fold), satisfying $\sum_r w_r c_{g,r}[q_{\text{col}}] + r_y c_{\text{psc},g}[q_{\text{col}}] = \mathsf{CircleFFT}(u_{1,g})[q_{\text{col}}]$ at every queried column $q_{\text{col}}$ with exact `TV = 0` verified exhaustively across all $5^{11} = 48{,}828{,}125$ coupled random tapes.
 
 In `Regime B-Sync` ($B \in [2, 64]$), every request $b \in [0, B)$ MUST register and consume its own independent `Stele-U`, `PSC`, and VZP masks inside `MaskLedger`; sharing any mask slot across requests $b \neq b'$ leaks cross-request activation differences (`TV = 1`) and is blocked structurally by `G1` single-read move semantics.
 

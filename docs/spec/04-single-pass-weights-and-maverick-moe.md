@@ -124,9 +124,9 @@ A larger score makes the expression negative. With equal scores an earlier exper
 
 At a fixed token point $r_t$, define the pushforward by
 
-$$
+```math
 A_{\rm push}(e,k)=\sum_{t:e^*(t)=e}\widetilde{\rm eq}(r_t,t)\,x_{r,t}[k].
-$$
+```
 
 For the integer graph, the routed input applies the lookup sigmoid of the maximum score and a 16-bit requantization. Sum over the input and output coordinates first and over the expert index last. Experts with no tokens have zero pushforward. The terminal expert sum still ranges over all 128 indices.
 

@@ -164,9 +164,9 @@ Fix external verifier coins, including the time, output and input coordinates, d
 
 To construct the bijection, first translate each changed data row's prefix with a fixed linear right inverse of its sampled prefix matrix. All its sampled symbols stay fixed. For every digit and the model, translate the corresponding PSC row by the negative change in the full projected data row divided by $y$. This preserves every complete coupled data row and the original PSC symbols.
 
-Let $A_g(X),W(X)$ be the resulting logical multilinear digit and weight projections before PSC masking, and let $a_g$ be the digit-claim mask. In each new tape set $a'_g=a_g+\sum_{x\in\{0,1\}^m}(A_g(x)W(x)-A'_g(x)W'(x))$. This preserves each claimed value. The change in $P(X)=(\sum_g\beta^g A_g(X))W(X)+(\sum_g\beta^g a_g)\prod_j X_j$ has zero Boolean sum.
+Let $A_g(X),W(X)$ be the resulting logical multilinear digit and weight projections before PSC masking, and let $a_g$ be the digit-claim mask. In each new tape set $`a'_g=a_g+\sum_{x\in\{0,1\}^m}(A_g(x)W(x)-A'_g(x)W'(x))`$. This preserves each claimed value. The change in $P(X)=(\sum_g\beta^g A_g(X))W(X)+(\sum_g\beta^g a_g)\prod_j X_j$ has zero Boolean sum.
 
-In the Stele representation $S(X)=\sum_i w_i(X_i)\prod_{j>i}X_j$, each $w_i$ has degree two and all its interior constants are fixed to zero. At each round $i$, evaluate the difference between the old and current new Boolean-suffix sums of $P+S$ at $X_i=0,1,2$ with the prior coordinates fixed. Add the linear and quadratic coefficients of this difference to $w'_i$. The as-yet unchosen $w'_j$ for $j>i$ contribute only constants to round $i$. Once all pairs of coefficients have been set, adjust the final $w'_{m-1}$ constant to restore zero Boolean sum for $S'$. Its coefficient in this sum is the invertible $2^m$. At round zero the combined Boolean sums agree. Two quadratics with the same linear and quadratic coefficients and the same sum of values at zero and one have equal constants. Applying this fact after each fixed input challenge proves equality of all three samples at every round. No input coordinate or digit coefficient is divided out.
+In the Stele representation $S(X)=\sum_i w_i(X_i)\prod_{j>i}X_j$, each $w_i$ has degree two and all its interior constants are fixed to zero. At each round $`i`$, evaluate the difference between the old and current new Boolean-suffix sums of $P+S$ at $X_i=0,1,2$ with the prior coordinates fixed. Add the linear and quadratic coefficients of this difference to $w'_i$. The as-yet unchosen $`w'_j`$ for $`j>i`$ contribute only constants to round $`i`$. Once all pairs of coefficients have been set, adjust the final $`w'_{m-1}`$ constant to restore zero Boolean sum for $S'$. Its coefficient in this sum is the invertible $2^m$. At round zero the combined Boolean sums agree. Two quadratics with the same linear and quadratic coefficients and the same sum of values at zero and one have equal constants. Applying this fact after each fixed input challenge proves equality of all three samples at every round. No input coordinate or digit coefficient is divided out.
 
 The terminal PSC polynomials now agree at zero. Translate the two independent $Y,Y^2$ mask coefficients by the linear and quadratic coefficients of the remaining terminal polynomial difference. All three terminal samples agree. At $Y=y$ the masked digit and weight rows agree, so the terminal equation gives $\Psi(U')=\Psi(U)$ for the packed Stele/claim/PSC row. Translate its physical prefix to keep every sampled $U$ limb fixed. Set $R'=R-(U'-U)/\gamma$ over **all** physical coefficients. Both Stele parts were homogeneous, so the new OOD row remains in its allowed subspace. Zero padding, each sampled $R$ limb, the entire row $U+\gamma R$, and the scalar $\Psi(R)$ all stay fixed.
 
@@ -186,9 +186,9 @@ Every `C_i` requires a single projection over its physical lifetime. Sharing one
 
 The proposed schedule uses a working commitment for $P=64$ epochs, then checks that its replacement represents the same registered weights. The masked cross-commitment relation combines a row evaluation and a binding check.
 
-$$
+```math
 (1 - w_{\text{bind}})\,\widetilde{\text{eq}}(r_{\text{row}})^\top \big(W^{(k)} - W^{\text{reg}}\big) + w_{\text{bind}}\big(S_k^{(\text{bind})} - S_{\text{reg},k}\big) = 0
-$$
+```
 
 The binding weight must be sampled in the specified extension field. A toy field of size three admits constant-shift cancellation at $w_{\text{bind}}=2=1/2$. This schedule requires a separate [rollback-resistant store](13-security-engineering.md). Unlimited openings, sometimes called W-shield, remain outside the release target.
 
@@ -214,10 +214,10 @@ Append an auxiliary variable $Y$ checked at zero. Use linear factors $F_j(Y)=F_{
 
 The [mask ledger](../../crates/oboro-pcs/src/mask_ledger.rs) rejects double reads, unregistered slots, unconsumed obligations and cross-epoch reuse. A commitment seals its slots and permits one consuming read. Mask rounds require zero grinding.
 
-A partial fold at level zero must include the PSC mask row. For two data rows, use weights $(1-r_k^*,r_k^*,1)$ on data, data and mask. The result is
+A partial fold at level zero must include the PSC mask row. For two data rows, use weights $`(1-r_k^*,r_k^*,1)`$ on data, data and mask. The result is
 
-$$
+```math
 u_{1,g} = \Big((1 - r_k^*) d_g[0] + r_k^* d_g[1] + r_{\text{psc},g},\; (1 - r_k^*) rv_{g,0} + r_k^* rv_{g,1} + rv_{g,\text{psc}}\Big)
-$$
+```
 
 The column check is $\sum_r w_r c_{g,r}[q_{\text{col}}]=\mathsf{MDS}(u_{1,g})[q_{\text{col}}]$. Omitting the mask row reveals the unblinded partial evaluation. The [finite experiment](../rfcs/RFC-0004-mask-ledger-and-zero-materialization-zk.md#2-coupled-ligerito-u_1--psc-folding-mf-2) concerns one column. Extending privacy to the complete adaptive view remains open.

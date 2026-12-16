@@ -51,7 +51,7 @@ These are blueprint counts. Context capacities in the table describe model geome
 | Layers ($L$) | `32` dense SwiGLU layers | `48` interleaved layers: `24` even dense ($l \bmod 2 = 0$) + `24` odd MoE ($l \bmod 2 = 1$) |
 | Model width ($d$) & GQA heads | $d = 4{,}096$ (`32` Q / `8` KV, $d_h = 128$) | $d = 5{,}120 = 2^{12} + 2^{10}$ (`40` Q / `8` KV, $d_h = 128$, `use_qk_norm = false`) |
 | FFN / MoE geometry | Dense $f = 14{,}336 = 8{,}192 + 4{,}096 + 2{,}048$ | Even dense $f = 16{,}384$, odd MoE: `128` routed ($f_e = 8{,}192$, top-1 sigmoid input gate) + `1` shared ($f_e = 8{,}192$) |
-| Positional & causal law | Scaled RoPE ($\theta_0 = 500{,}000$) on all `32` layers (`128K` ctx) | `36` `iRoPE` local `8,192`-chunked layers ($l \bmod 4 \neq 3$, $O(T \cdot 8192)$ linear) + `12` `NoPE` global layers ($l \bmod 4 = 3$, $\tau_c = 1 + 0.1 \ln(1 + c)$) (`128K..1M` ctx) |
+| Positional & causal law | Scaled RoPE ($\theta_0 = 500{,}000$) on all `32` layers (`128K` ctx) | `36` `iRoPE` local `8,192`-chunked layers ($l \bmod 4 \neq 3$, $O(T \cdot 8192)$ linear) + `12` `NoPE` global layers ($l \bmod 4 = 3$, $`\tau_c = 1 + 0.1 \ln(1 + c)`$) (`128K..1M` ctx) |
 | Vocabulary ($V$, $V_p$) | $V = 128{,}256$ ($V_p = 2^{17} = 131{,}072$), untied `Emb` + `Wh` | $V = 202{,}048$ ($V_p = 2^{18} = 262{,}144$), untied `Emb` + `Wh` |
 | Total vs active parameters | `8,030,261,248` total text (`8,029,995,008` matrix + `266,240` `RMSNorm`) / `8,030,261,248` (`100%`) active (`8,858,370,048` pow2-padded `M31` cells; `8,053,063,680` dyadic) | `400,711,352,320` (`400.71B`) matrix + `496,640` `RMSNorm` = `400,711,848,960` total text (`386.55B` = `96.47%` in routed experts) vs `17,184,194,560` (`17.18B` w/ `Emb+Wh`; `16,149,708,800` w/o `Emb`) active matrix per token |
 

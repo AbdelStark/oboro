@@ -66,7 +66,7 @@ For comparison, 64 independent copies of the 346,662 ledger would cost 22,186,36
 ### 2.2 Checks required by Q49-1r
 
 1. Bind `wit_root`, `mu_stack` and the phase-two pushforward commitments before drawing $(\beta,\alpha,\gamma)$. Choosing multiplicities afterward changes the residual as a function of its test point.
-2. Exclude poles and require the remaining challenge domain to exceed the residual numerator degree. In the [finite example](../../formal/README.md#assumptions-behind-the-finite-results), the table is $\{0,1\}$ and the query is 2. Over the field of size five, removing three poles leaves only two points for a quadratic. A fixed false residual can vanish on both. The maximum collision counts are 10/10, 14/28 and 22/88 in fields of sizes 5, 7 and 11 respectively.
+2. Exclude poles and require the remaining challenge domain to exceed the residual numerator degree. In the [finite example](../../formal/README.md#assumptions-behind-the-finite-results), the table is $`\{0,1\}`$ and the query is 2. Over the field of size five, removing three poles leaves only two points for a quadratic. A fixed false residual can vanish on both. The maximum collision counts are 10/10, 14/28 and 22/88 in fields of sizes 5, 7 and 11 respectively.
 3. Carry numerator and denominator pairs through the fraction tree. Check the public selector at both the original and final point and verify cut-layer product weights. An inverse witness alone cannot constrain a zero denominator. See [the lookup reduction](../rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md).
 
 ## 3. Transcript order

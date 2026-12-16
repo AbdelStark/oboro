@@ -64,12 +64,12 @@ At the maximum supported width of 16,384, the difference has magnitude at most *
 
 For one registered tile, the complete format uses one polynomial per position and output row. Write $C_{t,o}$ for the polynomial at position $t$ and row $o$. The [joint opening](rfcs/RFC-0009-public-bf16-joint-opening.md#source-layout-and-the-single-opening) checks the identity
 
-$$
+```math
 \sum_{t,o} \lambda_t E_o C_{t,o}(z)
 =
 \sum_k \left(\sum_o E_o W_{o,k}(z)\right)
        \left(\sum_t \lambda_t X_{t,k}(z)\right).
-$$
+```
 
 The right side factors because the weights stay fixed across positions. The verifier knows the activations from [causal replay](architecture.md#two-passes-over-the-same-evidence). It can ask for one weighted evaluation of the committed matrix.
 

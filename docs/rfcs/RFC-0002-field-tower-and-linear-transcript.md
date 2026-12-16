@@ -38,12 +38,12 @@ The original prototype supplied base fields, scalar SHA-512, a linear transcript
 
 ### 1. Base field `M31` and integer-faithfulness gate
 
-`M31` operates modulo $p = 2^{31} - 1 = 2{,}147{,}483{,}647$ (`M31_PRIME`) with centered signed half-modulus $\text{HALF\_M31} = 2^{30} - 1 = 1{,}073{,}741{,}823$.
+`M31` operates modulo $p = 2^{31} - 1 = 2{,}147{,}483{,}647$ (`M31_PRIME`) with centered signed half-modulus $`\text{HALF\_M31} = 2^{30} - 1 = 1{,}073{,}741{,}823`$.
 
 Normative invariants:
 
 1. **Canonical internal representation**: Every `M31(u32)` stores a value strictly in `0..M31_PRIME` (`0x7FFF_FFFF` is never a valid internal state; `M31::new(M31_PRIME) == M31::ZERO`).
-2. **Exact integer faithfulness**: Every gadget enforcing an integer identity $E(\mathsf{w}) = 0$ over `M31` MUST pass its static worst-case bound over enforced witness ranges to `check_integer_span(max_abs: i128) -> Result<(), SpanError>`, requiring $0 \le \text{max\_abs} \le \text{HALF\_M31}$ ($2 \cdot |E| < p$).
+2. **Exact integer faithfulness**: Every gadget enforcing an integer identity $E(\mathsf{w}) = 0$ over `M31` MUST pass its static worst-case bound over enforced witness ranges to `check_integer_span(max_abs: i128) -> Result<(), SpanError>`, requiring $`0 \le \text{max\_abs} \le \text{HALF\_M31}`$ ($2 \cdot |E| < p$).
 3. **Forbidden constructions**: Requantization shifts $s \ge 31$ ($2^{31} \equiv 1 \pmod p$) and uncoupled dual-prime CRT (`M31` $\times$ `KoalaBear`, vulnerable to $D^* = 2^{31} - 2^{23}$ and $D_{16}^* = 127 p$ aliases) are permanently prohibited.
 
 ### 2. Extension field tower (`CM31`, `QM31`, `12-M31`, `16-M31`)
@@ -61,8 +61,8 @@ All extension fields build over $p = 2^{31} - 1 \equiv 3 \pmod 4$:
 
 `Ext12M31([QM31; 3])` represents $A(W) = a_0 + a_1 W + a_2 W^2$ modulo $W^3 - u$:
 
-- **Toom-3 (`mul_k2xt3`)**: Evaluates at $\{0, +1, -1, +2, \infty\}$ using $5 \times 9 = 45$ base `M31` multiplications plus `4` scalar multiplications by $\text{INV3\_M31} = (2p + 1)/3 = 1{,}431{,}655{,}765$ and bit-shift halvings (`(p + 1)/2 = 2^{30}`), folding $W^3 \mapsto u$ and $W^4 \mapsto u W$ via `mul_by_u` (`0` multiplications).
-- **Gaussian layout (`GaussianW6`)**: Permuting canonical limbs `[a0..a11]` into $A_{\text{re}}(w) + i A_{\text{im}}(w)$ with $\text{re} = [a_0, a_4, a_8, a_2, a_6, a_{10}]$ and $\text{im} = [a_1, a_5, a_9, a_3, a_7, a_{11}]$ reduces $w^{6+k} \mapsto (2 + i) w^k$ via pure shift-adds $(r_k + 2 r_{6+k} - i_{6+k},\; i_k + r_{6+k} + 2 i_{6+k})$, enabling `68/76/84`-bit Kronecker CPU packing and warp-shuffle-free GPU register layouts.
+- **Toom-3 (`mul_k2xt3`)**: Evaluates at $`\{0, +1, -1, +2, \infty\}`$ using $5 \times 9 = 45$ base `M31` multiplications plus `4` scalar multiplications by $`\text{INV3\_M31} = (2p + 1)/3 = 1{,}431{,}655{,}765`$ and bit-shift halvings (`(p + 1)/2 = 2^{30}`), folding $W^3 \mapsto u$ and $W^4 \mapsto u W$ via `mul_by_u` (`0` multiplications).
+- **Gaussian layout (`GaussianW6`)**: Permuting canonical limbs `[a0..a11]` into $A_{\text{re}}(w) + i A_{\text{im}}(w)$ with $\text{re} = [a_0, a_4, a_8, a_2, a_6, a_{10}]$ and $\text{im} = [a_1, a_5, a_9, a_3, a_7, a_{11}]$ reduces $w^{6+k} \mapsto (2 + i) w^k$ via pure shift-adds $`(r_k + 2 r_{6+k} - i_{6+k},\; i_k + r_{6+k} + 2 i_{6+k})`$, enabling `68/76/84`-bit Kronecker CPU packing and warp-shuffle-free GPU register layouts.
 
 #### 2.2 `16-M31` (`Ext16M31` via `Toom-4`)
 
@@ -73,13 +73,13 @@ All extension fields build over $p = 2^{31} - 1 \equiv 3 \pmod 4$:
   - `INV5_M31 = 858_993_459` ($5 \cdot 858{,}993{,}459 = 2p + 1 \equiv 1 \pmod p$).
   - `INV12_M31 = 894_784_853` ($12 \cdot 894{,}784{,}853 = 5p + 1 \equiv 1 \pmod p$).
   - `INV45_M31 = 811_271_600` ($45 \cdot 811{,}271{,}600 = 17p + 1 \equiv 1 \pmod p$).
-- **`Toom-4` multiplication (`mul_toom4`)**: Evaluates $A(Z)$ and $B(Z)$ at the 7 points $\{0, +1, -1, +2, -2, 1/2, \infty\}$ (using `halve()` for $1/2$ and `double()` for $\pm 2$, `0` base muls for evaluation), computes $7$ `QM31` products (`7 * 9 = 63` base `M31` multiplications vs `144` `QM31`-schoolbook / `256` `M31`-schoolbook), interpolates degree-6 product coefficients $c_0..c_6$ using `INV3_M31`, `INV5_M31`, `INV12_M31` and halvings, and folds $Z^{4+k} \mapsto u Z^k$ via `mul_by_u`:
+- **`Toom-4` multiplication (`mul_toom4`)**: Evaluates $A(Z)$ and $B(Z)$ at the 7 points $`\{0, +1, -1, +2, -2, 1/2, \infty\}`$ (using `halve()` for $1/2$ and `double()` for $\pm 2$, `0` base muls for evaluation), computes $7$ `QM31` products (`7 * 9 = 63` base `M31` multiplications vs `144` `QM31`-schoolbook / `256` `M31`-schoolbook), interpolates degree-6 product coefficients $c_0..c_6$ using `INV3_M31`, `INV5_M31`, `INV12_M31` and halvings, and folds $Z^{4+k} \mapsto u Z^k$ via `mul_by_u`:
 
-  $$
-  r_0 = c_0 + u c_4, \quad r_1 = c_1 + u c_5, \quad r_2 = c_2 + u c_6, \quad r_3 = c_3.
-  $$
+```math
+r_0 = c_0 + u c_4, \quad r_1 = c_1 + u c_5, \quad r_2 = c_2 + u c_6, \quad r_3 = c_3.
+```
 
-- **Inversion (`inv`)**: Exploits the quadratic sub-tower $\text{Ext16M31} \cong \text{OM31}[z]/(z^2 - v)$ ($v^2 = u$): write $A = P + Q z$ with $P = a_0 + a_2 v,\; Q = a_1 + a_3 v \in \text{OM31}$, compute norm $N = P^2 - v Q^2 \in \text{OM31}$, invert $N$ down to `QM31` via $N = n_0 + n_1 v \implies N^{-1} = (n_0 - n_1 v)(n_0^2 - u n_1^2)^{-1}$, and return $(P - Q z) N^{-1}$.
+- **Inversion (`inv`)**: Exploits the quadratic sub-tower $\text{Ext16M31} \cong \text{OM31}[z]/(z^2 - v)$ ($v^2 = u$): write $A = P + Q z$ with $`P = a_0 + a_2 v,\; Q = a_1 + a_3 v \in \text{OM31}`$, compute norm $N = P^2 - v Q^2 \in \text{OM31}$, invert $N$ down to `QM31` via $N = n_0 + n_1 v \implies N^{-1} = (n_0 - n_1 v)(n_0^2 - u n_1^2)^{-1}$, and return $(P - Q z) N^{-1}$.
 
 #### 2.3 Unified `ExtensionField` trait (`oboro-core::field`)
 

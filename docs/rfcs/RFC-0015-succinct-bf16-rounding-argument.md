@@ -471,9 +471,9 @@ To break past Stage A's served-output floor (`15.39 GB` raw `OBRY` v1; `10.44 GB
    - After unified sumcheck (`s*`) and `range_16` GKR (`r_lut_16_row`), the prover commits sparse weighted pushforwards `(p_r, p_rs, p_ts, p_lut)` over active finite `(grid_id, y_word)` keys and absorbs `pushforward_root = SHA-512("OBORO-rfc0015-stage-b-pushforward-v1" || grids || pushforwards)` strictly before squeezing `(lambda_w, alpha_cell)` via `Transcript512::squeeze_lookup_challenge` (`C4` Zero-PoW `grind_bits == 0`, fail-closed `reject_table_pole(alpha_cell, unique_grids.len() * 65,536)`).
    - A single depth-`n` weighted binary fraction-tree GKR (`cell_lut_gkr`) proves:
 
-     $$
+     ```math
      \sum_{i < N_{\text{live}}} \frac{w_i(\lambda_w)}{\alpha_{\text{cell}} - \text{key}_i} + \sum_{i = N_{\text{live}}}^{N_{\text{pad}}-1} \frac{\lambda_w^4 \, \operatorname{eq}(\tau, i)\operatorname{eq}(s^*, i)}{\alpha_{\text{cell}} - \text{key}_i} = \sum_{k \in \text{PF}} \frac{p_r[k] + \lambda_w p_{rs}[k] + \lambda_w^2 p_{ts}[k] + \lambda_w^3 p_{\text{lut}}[k]}{\alpha_{\text{cell}} - k} + \frac{\lambda_w^4 \, w_{\text{pad}}}{\alpha_{\text{cell}}}
-     $$
+     ```
 
    - Because pushforward numerators have degree `<= 3` in `lambda_w` while padded rows carry degree `4`, any nonzero `y_words[i]` on a ragged padding row `i >= N_live` creates an uncancelled `lambda_w^4` pole that fails closed — protecting downstream layer sumchecks against padded-row smuggling.
    - Verifier reconstructs all 10 `CellMleEvals` in `O(|active_keys|)` (independent of `N`) and computes `expected_w_comb` in `O(n)` via binary-decomposed `eval_prefix_eq2` / `eval_prefix_eq3`, rejecting non-finite BF16 keys (`(w & 0x7F80) == 0x7F80`), unsorted/duplicate keys, and invalid `grid_id` fail-closed.

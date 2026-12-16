@@ -21,7 +21,7 @@ The reference quantized graph uses integer operations chosen jointly for serving
 
 A selector still needs exactly one valid choice. An indexed maximum must attain the value and dominate every eligible input. The [attention rules](05-attention-irope-and-kv-cache.md#22-show-that-a-maximum-is-attained) illustrate the difference.
 
-For the carried residual, reconstruct $x=\mathrm{lo}+65536\,\mathrm{hi}$ from an unsigned 16-bit low limb and signed eight-bit high limb. Range-check both. A virtual unsigned byte uses $X_2+256\sigma_X$ with the correct sign bit. The factor 128 would alias negative and nonnegative values.
+For the carried residual, reconstruct $`x=\mathrm{lo}+65536\,\mathrm{hi}`$ from an unsigned 16-bit low limb and signed eight-bit high limb. Range-check both. A virtual unsigned byte uses $X_2+256\sigma_X$ with the correct sign bit. The factor 128 would alias negative and nonnegative values.
 
 The separate dyadic Maverick layout splits 5,120 as 4,096 + 1,024. Bind the layout and every contributing slab before recombination. These layout counts describe the design. They are independent of throughput.
 
