@@ -30,7 +30,7 @@ The original prototype supplied base fields, scalar SHA-512, a linear transcript
 ## Non-Goals
 
 1. Smaller challenge fields such as QM31, OM31 and 11-M31 fall outside the proposed [World B budget](../spec/03-pq-qrom-security-accounting.md#1-world-b).
-2. Supporting `BLAKE3` (`54b` BHT fail), `SHA-256`, `SHA-384` (`80b` fail), or `Poseidon2-M31` (`> 3.1x` slower, `< 83b` at $w = 16$) on Fiat-Shamir transcripts or Merkle commitments.
+2. Replacing SHA-512 in Fiat-Shamir transcripts or Merkle commitments with BLAKE3, SHA-256, SHA-384 or Poseidon2-M31 is outside the [hash budget](../spec/03-pq-qrom-security-accounting.md#4-hash-accounting).
 3. Implementing GPU SASS/PTX `12-M31` kernels or `acc96` deferred-reduction chains (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 4. Mechanizing `FO-QROM-1` or `FO-QROM-2` in Lean 4 / EasyCrypt inside this RFC (tracked explicitly as open formal obligations).
 
@@ -238,7 +238,7 @@ If the requested profile fails, reject it. A different profile requires independ
 
 1. A smaller field reduces arithmetic work. At the example ledger of 468,910, the factor $2^{225}$ already leaves fewer than 128 bits for degree 11 even before adding the PCS error. Degree 8 is weaker still.
 2. Grinding on the algebraic challenges conflicts with the zero-PoW rule. A budget failure requires a different, fully accounted reduction.
-3. The BHT collision term for a 256-bit digest leaves only 54 bits at this query budget. Keep SHA-512 for the transcript and Merkle tree. See the [security calculation](../spec/03-pq-qrom-security-accounting.md).
+3. A 256-bit digest fails the [collision budget](../spec/03-pq-qrom-security-accounting.md#4-hash-accounting) at the stated query count. Keep SHA-512 for the transcript and Merkle tree.
 4. Typestate would require heterogeneous wrappers to represent dynamic numbers of layers and recursive rounds. The design combines a non-clonable transcript with runtime checks on the order of operations.
 
 ## Drawbacks

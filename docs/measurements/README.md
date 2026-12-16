@@ -46,7 +46,7 @@ These are the fastest measured configurations in the three cited experiments. Th
 
 The source revisions were [`d13b1d2`](https://github.com/AbdelStark/oboro/commit/d13b1d2087a793b3bf1b0065b7e88d14d660e7af) for complete sums, [`5b856a3`](https://github.com/AbdelStark/oboro/commit/5b856a3770b25870e9ac249db33fe12304cdc77a) for indexed sums and [`410c536`](https://github.com/AbdelStark/oboro/commit/410c53638f5447c61f86703ad143ec2dcebd6a11) for windowed rounding. A lane is a worker issuing proofs for weight tiles. The row indices start at zero in the linked JSON records. Each rejection is a check that a deliberately altered input failed verification.
 
-The highest GPU memory samples were **68,345 MiB** for complete sums and **48,354 MiB** for both indexed sums and windowed rounding. Each job sampled `nvidia-smi` about every three seconds. The windows differ. The windowed run also captured registration and part of an earlier test. Short-lived peaks can fall between samples.
+Among the selected runs, the highest GPU memory samples were **68,345 MiB** for complete sums and **48,354 MiB** for both indexed sums and windowed rounding. Each job sampled `nvidia-smi` about every three seconds. The first two formats were sampled from staging to verifier startup. The windowed run started sampling during earlier rejection tests and included the build and registration. Short-lived peaks can fall between samples.
 
 The complete issuer starts prompt work during generation. Indexed issuance starts afterward. Their generation clocks were 36.54 s and 21.96 s respectively. The windowed run spent 22.40 s generating. Subtracting these numbers from the totals would give inconsistent estimates of proving work.
 

@@ -209,7 +209,7 @@ Promotion fails closed unless all five gates pass simultaneously:
 1. **Embedding `unsafe` CUDA FFI directly inside `oboro-cuda` or `oboro-prover`**: Rejected because it breaks `#![forbid(unsafe_code)]` across the proving logic crate, expanding the memory-safety audit surface from ~800 LOC of FFI wrappers to tens of thousands of lines of protocol code.
 2. **Using vendor `cuBLASLt` INT8 GEMM (`IMMA`) with float epilogues**: Rejected because `cuBLASLt` does not enforce `K <= 65,793` wrap-free `i32` bounds, lacks native `M31` Mersenne recombination (`VIADDMNMX`), and introduces undocumented split-K accumulation reordering or hidden workspace allocations that violate `HbmBudgetGuard`.
 3. **Residing `M_0^{reg}` codewords in GPU HBM (`192 GB` B200)**: Rejected because even on B200, Maverick's `~3.21 TB` `b = 1` codeword exceeds single-GPU HBM by `16.7x`, and `Llama 3.1 8B`'s `70.87 GB` codeword leaves insufficient HBM on `80 GB` H100s for co-located LLM weights and KV caches (`<= 40%` HBM cap).
-4. **GPU `Poseidon2-M31` or `BLAKE3` Merkle trees**: Rejected because `AGENTS.md` §2.2 forbids both on security-critical Fiat-Shamir and Merkle paths (`BLAKE3` fails BHT quantum collision security at `54b`; `Poseidon2-M31` introduces algebraic hash assumptions outside `SHA-512` `208b` BHT).
+4. GPU hashing must preserve the [SHA-512 transcript and Merkle commitments](../spec/03-pq-qrom-security-accounting.md#4-hash-accounting). A shorter BLAKE3 digest fails the collision budget. Poseidon2-M31 would require a separate security analysis.
 
 ## Drawbacks
 
