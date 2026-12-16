@@ -1520,3 +1520,20 @@ to 1,027 exceeds the bound. Changing it to 1,025 rounds to the
 same BF16 word within the range. With a fresh Fiat-Shamir
 transcript and valid PCS opening the second forgery fails the
 polynomial check. Preserve both receiver checks.
+
+### 2026-12-16 · The public Circle distance is tight at all four sizes
+
+[CircleDistance.lean](../../../formal/CircleDistance.lean)
+derives injectivity, the distance lower bound and the $e+1$
+exceptional challenges for one jointly far pair of stacked rows.
+It assumes a field and distinct, regular parameters supporting
+the paired twiddles. Lean 4.33.1 and 4.37.0 both checked
+`distance` and `column_fold` with warnings as errors. Each used
+only `propext`, `Quot.sound` and `Classical.choice`.
+
+The [geometry test](../../../crates/oboro-pcs/tests/circle_geometry.rs)
+checks those domain hypotheses and an FFT word with exactly
+$C$ zeros at each of the public session sizes. Use $D=N-C$.
+The [scope](../../../formal/public-row-fold.md#distance-for-the-recursive-circle-basis)
+excludes end-to-end equivalence and QROM security. No ledger,
+wire, runtime or milestone change.

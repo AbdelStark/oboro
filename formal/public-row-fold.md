@@ -1,18 +1,30 @@
 # Column errors under public row folding
 
-[Policy3.lean](Policy3.lean) checks the combinatorial part of one
-interactive proximity argument for FO-PCS-3. It uses only Lean's
-standard library. Run the optional check from the repository root
-with an installed Lean 4.33.1 or 4.37.0 toolchain.
+[Policy3.lean](Policy3.lean) checks the combinatorial part of an
+interactive proximity argument for FO-PCS-3. The second file,
+[CircleDistance.lean](CircleDistance.lean), proves the distance
+lower bound and instantiates the single-fold argument for the
+dyadic Circle basis under explicit domain hypotheses. Both files
+use only Lean's standard library. Run these optional checks from
+the repository root with an installed Lean 4.33.1 or 4.37.0.
 
 ```sh
-lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/Policy3.lean
+(
+    set -eu
+    cd formal
+    build=$(mktemp -d)
+    trap 'rm -rf "$build"' EXIT
+    v=+leanprover/lean4:v4.33.1
+    lean "$v" -DwarningAsError=true -o "$build/Policy3.olean" Policy3.lean
+    LEAN_PATH="$build" lean "$v" -DwarningAsError=true CircleDistance.lean
+)
+CARGO_TARGET_DIR=/tmp/oboro-target cargo test --offline --locked -p oboro-pcs --test circle_geometry
 ```
 
-The statements assume two-point interpolation and code separation.
-They leave the Circle instantiation, the link to the implementation,
-commitment binding and quantum Fiat-Shamir security open. The
-registry status and all numerical charges stay unchanged.
+The formal statements leave the odd-coset construction, field and
+FFT implementation, the complete recursive argument, commitment
+binding and quantum Fiat-Shamir security open. The registry status
+and all numerical charges stay unchanged.
 
 ## What the proof checks
 
@@ -57,6 +69,58 @@ $s-r$. Inverting the matrix gives separation at each column and
 interpolation in the linear code. The Lean file states those
 properties explicitly so the same lemma can also be used for
 [paired affine lines](paired-line-udr.md).
+
+## Distance for the recursive Circle basis
+
+Let $C=2^{d+1}$ and $N$ be the number of columns. The
+[coefficient evaluator](../crates/oboro-pcs/src/circle.rs)
+splits first on $y$, then $x$, then successive $x \mapsto 2x^2-1$.
+`CircleDistance.eval` takes the same even and odd branches in that
+order. It represents the coefficients by a complete binary tree.
+
+The domain is a list of distinct parameters $t$ with $1+t^2\ne 0$.
+The `YPair` predicate picks two different $y$ values at a common $x$.
+For each subsequent bit, `Paired` picks opposite, distinct $x$
+values with the same next twiddle. A single such tree through
+all $d$ levels suffices. Each pair of equations recovers both
+child values uniquely. This proves injectivity by induction.
+
+For every row, multiplying the evaluation by $(1+t^2)^{C/2}$
+gives a polynomial of degree at most $C$. The proof tracks the
+denominator through the recurrence. The two starting coordinates
+have weight one and doubling the angle doubles the weight. The
+highest product has weight $1+\sum_{j=0}^{d-1}2^j=2^d$ for $d>0$.
+The same bound for $d=0$ uses just $y$. For two different rows
+the cleared difference is nonzero somewhere by injectivity.
+Factoring out one distinct root at a time proves that at most
+$C$ columns agree. This gives `CircleDistance.distance`.
+
+`CircleDistance.column_fold` lifts this result to a stack with
+any number of rows. The proof constructs both endpoints from
+two distinct slopes, proves closure by linearity in the
+coefficients and applies `Policy3.affine_fold` at $3e<N-C$.
+The resulting bound is $e+1$ exceptional challenges for one
+jointly far pair of stacks.
+
+The [Rust geometry test](../crates/oboro-pcs/tests/circle_geometry.rs)
+checks the hypotheses directly on the four domains in the
+[public layout](../crates/oboro/src/public_bf16_model/layout.rs).
+It round-trips every parameter, checks distinctness, pairs the
+twiddles and finds a witness attaining the bound with the actual
+forward transform. The witness sets the last coefficient to one
+and subtracts its value at the first point as a constant.
+
+| Columns $N$ | Width $C$ | Nonzero symbols in the witness |
+| ---: | ---: | ---: |
+| 524,288 | 262,144 | 262,144 |
+| 65,536 | 16,384 | 49,152 |
+| 4,096 | 1,024 | 3,072 |
+| 256 | 64 | 192 |
+
+These are finite checks of the base-field implementation.
+Extending the points into the challenge field presumes a faithful
+field embedding. The [general tightness argument](README.md#assumptions-behind-the-finite-results)
+remains a paper argument.
 
 ## Where it applies in the interactive argument
 
