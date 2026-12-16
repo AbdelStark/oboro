@@ -28,7 +28,7 @@ struct session {
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
     CUfunction cc_product_queries, cc_product_join, cc_product_leaf, cc_product_round;
-    CUfunction cc_quad_columns, cc_quad_mix, cc_quad_indexed;
+    CUfunction cc_quad_columns, cc_quad_mix, cc_quad_indexed, cc_quad_rank_fold;
     CUfunction cc_gkr_cubic, cc_gkr_leaf_message, cc_gkr_leaf_fold0, cc_quad_round;
     CUfunction cc_gkr_eq_prefix, cc_gkr_fold;
     __typeof__(&cuInit) init;
@@ -246,6 +246,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->cc_product_leaf, "oboro_cc_product_leaf_sm90")
         && checked_function(s, &s->cc_product_round, "oboro_cc_product_round_sm90")
         && checked_function(s, &s->cc_quad_indexed, "oboro_cc_quad_indexed_sm90")
+        && checked_function(s, &s->cc_quad_rank_fold, "oboro_cc_quad_rank_fold_sm90")
         && checked_function(s, &s->cc_quad_columns, "oboro_cc_quad_columns_sm90")
         && checked_function(s, &s->cc_quad_mix, "oboro_cc_quad_mix_sm90")
         && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;
@@ -542,10 +543,12 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
             sizes[1] != 18ull * y * 4 || sizes[2] != (uint64_t)y * z)
             return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);
-        void *args[] = { &b[0], &b[1], &b[2], &x, &z };
+        uint32_t save = sizes[3] != 0;
+        if (save && sizes[3] != sizes[2]) return CUDA_ERROR_INVALID_VALUE;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &z, &save };
         if (rc == CUDA_SUCCESS) rc = launch(s, s->pack_obic, y, 256, args);
-        uint32_t capacity = (uint32_t)sizes[0];
-        void *gather[] = { &b[2], &z, &b[0], &capacity };
+        uint32_t capacity = (uint32_t)sizes[save ? 3 : 0];
+        void *gather[] = { &b[2], &z, &b[save ? 3 : 0], &capacity };
         return rc == CUDA_SUCCESS ? launch(s, s->gather_obic, y, 256, gather) : rc;
     }
     case PACKED_DIAGONALS:
@@ -1049,6 +1052,8 @@ static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr 
     }
     return CUDA_SUCCESS;
 }
+
+#include "resident_indexed.h"
 
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,

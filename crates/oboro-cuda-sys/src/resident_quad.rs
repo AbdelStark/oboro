@@ -2,6 +2,8 @@
 use crate::{CudaDevice, DeviceError};
 use oboro_core::{Ext16M31 as F, Redacted, M31};
 
+pub(crate) mod indexed;
+
 // Aligned with enum quad_op in resident_quad.h.
 #[derive(Clone, Copy, PartialEq)]
 #[repr(u32)]

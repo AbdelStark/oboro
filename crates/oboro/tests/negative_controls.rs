@@ -3036,6 +3036,12 @@ fn nc32_10_indexed_nonzero_padding_fails_with_an_honest_terminal_opening() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_11_indexed_resident_rank_shift_rejected_before_expansion() {
+    input_slice_opening::indexed::resident_rank_shift();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

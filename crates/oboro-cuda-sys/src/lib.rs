@@ -26,7 +26,7 @@ mod resident_gkr;
 mod resident_quad;
 mod resident_unified;
 pub use resident_gkr::{ResidentGkr, ResidentProduct};
-pub use resident_quad::ResidentQuad;
+pub use resident_quad::{indexed::ResidentIndexed, ResidentQuad};
 pub use resident_unified::ResidentUnified;
 #[cfg(test)]
 mod ptxas;

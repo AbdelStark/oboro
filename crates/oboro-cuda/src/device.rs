@@ -213,6 +213,22 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(device_error)
     }
 
+    fn resident_indexed(
+        &self,
+        weights: &[i8],
+        planes: usize,
+        rows: usize,
+        lanes: &[u8],
+        k: usize,
+        digits: &[usize],
+    ) -> Result<Option<crate::IndexedSession<'_>>, CudaError> {
+        let session = self
+            .device
+            .resident_indexed(lanes, weights, k, rows, planes, digits)
+            .map_err(quad_error)?;
+        Ok(session.map(|s| Box::new(s) as crate::IndexedSession<'_>))
+    }
+
     fn try_pack_indexed(
         &self,
         rows: usize,
@@ -1626,6 +1642,34 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
+    fn pack(
+        &mut self,
+        rows: usize,
+        positions: &[(&[i32], i32)],
+    ) -> Result<Option<&[u8]>, CudaError> {
+        self.pack(rows, positions).map_err(quad_error)
+    }
+
+    fn fold(&mut self, alpha: &[Ext16M31], k: usize) -> Result<Vec<Ext16M31>, CudaError> {
+        self.fold(alpha, k).map_err(quad_error)
+    }
+
+    fn expand(
+        self: Box<Self>,
+        powers: &[Ext16M31],
+        scales: &[[Ext16M31; 8]],
+    ) -> Result<Box<dyn crate::QuadSession + 'a>, CudaError> {
+        Ok(Box::new(
+            (*self).expand(powers, scales).map_err(quad_error)?,
+        ))
+    }
+
+    fn close(self: Box<Self>) -> Result<(), CudaError> {
+        (*self).close().map_err(quad_error)
     }
 }
 

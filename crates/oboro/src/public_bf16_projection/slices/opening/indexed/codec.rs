@@ -6,6 +6,49 @@ use std::collections::BTreeSet;
 
 #[cfg(feature = "proving")]
 impl RegisteredTile<'_> {
+    fn indexed_plans(
+        &self,
+        activations: &[Vec<u16>],
+        limits: &WireLimits,
+    ) -> Result<(Vec<GroupedDiagonals>, usize), OboroError> {
+        let a = self.anchor;
+        check_cohort(activations, a.k, limits)?;
+        let mut expanded = HEADER_BYTES;
+        let mut plans = Vec::with_capacity(activations.len());
+        for x in activations {
+            let plan = GroupedDiagonals::new(a.weight_grid, &self.norms, x)?;
+            // One rank, at most one mask per row and at most d sums.
+            expanded += a.rows * (6 + 4 * plan.encoding_bounds().0.len());
+            plans.push(plan);
+        }
+        Ok((plans, expanded))
+    }
+
+    /// Pack the next cohort from the same resident tile. Nothing may be
+    /// published until every cohort fits this route.
+    pub fn try_resident_indexed_claims(
+        &self,
+        session: &mut dyn oboro_cuda::IndexedProducts<'_>,
+        activations: &[Vec<u16>],
+        limits: &WireLimits,
+    ) -> Result<Option<Vec<u8>>, OboroError> {
+        let (plans, expanded) = self.indexed_plans(activations, limits)?;
+        let cap = cap(limits);
+        if expanded > cap {
+            return Ok(None);
+        }
+        let positions: Vec<_> = plans
+            .iter()
+            .map(GroupedDiagonals::encoding_bounds)
+            .collect();
+        let Some(payload) = session.pack(self.anchor.rows, &positions)? else {
+            return Ok(None);
+        };
+        let mut out = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
+        out.extend_from_slice(payload);
+        Ok(Some(out))
+    }
+
     /// Try the device encoder. On an unsupported layout or a tight
     /// restored budget the caller can retry with `indexed_claims`.
     pub fn try_indexed_claims(
@@ -16,24 +59,17 @@ impl RegisteredTile<'_> {
         limits: &WireLimits,
     ) -> Result<Option<Vec<u8>>, OboroError> {
         let a = self.anchor;
-        check_cohort(activations, a.k, limits)?;
-        if activations.len() != diagonals.len() {
+        let (plans, expanded) = self.indexed_plans(activations, limits)?;
+        if plans.len() != diagonals.len() {
             return Err(invalid("wrong indexed position count"));
         }
-        let plans = activations
-            .iter()
-            .map(|x| GroupedDiagonals::new(a.weight_grid, &self.norms, x))
-            .collect::<Result<Vec<_>, _>>()?;
         let mut positions = Vec::with_capacity(plans.len());
-        let mut expanded = HEADER_BYTES;
         for (plan, full) in plans.iter().zip(diagonals) {
             let (bounds, exponent) = plan.encoding_bounds();
             let products = full.as_ref();
             if products.len() != a.rows * bounds.len() {
                 return Err(invalid("wrong indexed diagonal extent"));
             }
-            // One rank, at most one mask per row and at most d sums.
-            expanded += 6 * a.rows + 4 * products.len();
             positions.push(oboro_cuda::IndexedClaimPosition {
                 bounds,
                 exponent,

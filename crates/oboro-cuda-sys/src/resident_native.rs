@@ -8,6 +8,7 @@ use super::{
     Session,
 };
 use crate::resident_gkr::Op;
+use crate::resident_quad::indexed::{IndexedShape, IndexedStep};
 use crate::resident_quad::{QuadInput, QuadOp};
 use crate::resident_unified::UnifiedOp;
 use oboro_core::{Ext16M31 as F, Redacted, M31};
@@ -56,6 +57,23 @@ extern "C" {
         account: AccountChange,
     ) -> c_int;
     fn oboro_hopper_quad_bytes(shape: *const u32) -> usize;
+    fn oboro_hopper_indexed(
+        handle: *mut c_void,
+        base: *mut u64,
+        capacity: usize,
+        shape: *const IndexedShape,
+        op: u32,
+        x: *const c_void,
+        nx: usize,
+        y: *const c_void,
+        ny: usize,
+        z: *const c_void,
+        nz: usize,
+        dst: *mut c_void,
+        bytes: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
     fn oboro_hopper_quad(
         handle: *mut c_void,
         base: *mut u64,
@@ -339,6 +357,68 @@ impl Driver {
                     count,
                     dst,
                     len,
+                    (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                    account_change,
+                )
+            }
+        })
+    }
+
+    pub(crate) fn index_step(
+        &self,
+        slot: &mut Option<usize>,
+        layout: &IndexedShape,
+        op: IndexedStep<'_>,
+        out: &mut [[u32; 16]],
+    ) -> Result<(), DeviceError> {
+        fn buffer<T>(s: &[T]) -> (*const c_void, usize) {
+            (s.as_ptr().cast(), std::mem::size_of_val(s))
+        }
+        let empty = buffer::<u8>(&[]);
+        let mut reserve = None;
+        let mut payload = None;
+        let (code, x, y, z) = match op {
+            IndexedStep::Contract(lanes, planes, offsets) => {
+                // SAFETY: the planner reads the four-word quadratic shape.
+                let bytes = unsafe { oboro_hopper_quad_bytes(layout.quad.as_ptr()) };
+                if bytes == 0 {
+                    return Err(DeviceError::Shape);
+                }
+                reserve = Some(bytes as u64);
+                (0, buffer(lanes), buffer(planes), buffer(offsets))
+            }
+            IndexedStep::Pack(panel, dst) => {
+                payload = Some((dst.as_mut_ptr().cast(), dst.len()));
+                (1, buffer(panel), empty, empty)
+            }
+            IndexedStep::Fold(alpha, directory, ref bound) => (
+                2,
+                buffer(alpha),
+                buffer(directory),
+                buffer(std::slice::from_ref(bound)),
+            ),
+            IndexedStep::Expand(powers, scales) => (3, buffer(powers), buffer(scales), empty),
+        };
+        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
+            let (dst, bytes) = payload.unwrap_or((dst.cast(), 64 * len));
+            // SAFETY: the planner bounds every lane and descriptor relative
+            // to B. C checks all host slice sizes and the slab geometry.
+            // No host memory is retained after the synchronous transfers.
+            unsafe {
+                oboro_hopper_indexed(
+                    raw,
+                    &mut slab.base,
+                    slab.ticket.bytes() as usize,
+                    layout,
+                    code,
+                    x.0,
+                    x.1,
+                    y.0,
+                    y.1,
+                    z.0,
+                    z.1,
+                    dst,
+                    bytes,
                     (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
                     account_change,
                 )

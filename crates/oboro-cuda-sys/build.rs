@@ -42,6 +42,7 @@ fn main() {
         "src/resident.h",
         "src/resident_unified.h",
         "src/resident_quad.h",
+        "src/resident_indexed.h",
         "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/obpc.cuh",

@@ -228,6 +228,20 @@ pub trait GpuKernelBackend {
             .collect()
     }
 
+    /// Keep a full tile's diagonals for OBIC packing and both opening folds.
+    /// The planes are spaced by next_power_of_two(rows) rows of k bytes.
+    fn resident_indexed(
+        &self,
+        _weights: &[i8],
+        _planes: usize,
+        _rows: usize,
+        _lanes: &[u8],
+        _k: usize,
+        _digits: &[usize],
+    ) -> Result<Option<crate::IndexedSession<'_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Pack an OBIC body. Only Ok(None) permits retry with the CPU encoder.
     fn try_pack_indexed(
         &self,

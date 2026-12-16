@@ -995,3 +995,60 @@ pub(crate) fn session_tail() {
     c[2].activations = &short;
     assert!(verify(&c, &changed).is_err());
 }
+
+pub(crate) fn resident_rank_shift() {
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::{OboroError, VerifyError};
+
+    struct Forged(usize);
+    impl<'a> IndexedProducts<'a> for Forged {
+        fn pack(&mut self, _: usize, _: &[(&[i32], i32)]) -> Result<Option<&[u8]>, CudaError> {
+            unreachable!()
+        }
+        fn fold(&mut self, alpha: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            // The high digit is eight on all five rows. Only row 1
+            // retains the low digit. Keep both column totals unchanged.
+            let mut out = vec![F::ZERO; 16];
+            for (row, &weight) in alpha[..ROWS].iter().enumerate() {
+                let rank = usize::from(row == 1);
+                out[2 * rank + 1] += weight * F::from_i64(8);
+            }
+            out[2] = alpha[1] * F::from_i64(2) - F::ONE;
+            out[2 * self.0] += F::ONE;
+            Ok(out)
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 8]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            panic!("a forged rank fold reached the post-coefficient challenge")
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    for (rank, why) in [
+        (0, "indexed middle coefficient mismatch"),
+        (2, "wrong indexed rank count"),
+    ] {
+        let err = tile
+            .prove_resident_indexed_opening(
+                &[&c],
+                Box::new(Forged(rank)),
+                &CpuReferenceGpuBackend,
+                TileSource::Materialized(&f.source),
+                salts(),
+                &WireLimits::default(),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why)
+        );
+    }
+}

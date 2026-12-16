@@ -457,7 +457,9 @@ def run(a, base, scratch):
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
     if a.indexed:
         out["indexed_device_frames"] = sum(x["indexed_device_frames"] for x in lanes)
-        if not 0 <= out["indexed_device_frames"] <= 336 * 160:
+        out["indexed_resident_frames"] = sum(x["indexed_resident_frames"] for x in lanes)
+        if (not 0 <= out["indexed_resident_frames"] <= out["indexed_device_frames"] <= 336 * 160
+                or out["indexed_resident_frames"] % 160):
             raise ValueError("invalid indexed device frame count")
     # Seconds from the lanes' start, with generation, until the last one claimed its prompt groups.
     out["early_claims_done_s"] = round(max(x["early_claims_wall_us"] for x in lanes) / 1e6, 2)

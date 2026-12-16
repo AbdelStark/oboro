@@ -56,6 +56,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2),
                     reinterpret_cast<unsigned long long*>(ptr(3)), u(4),
                     ptr(5), ptr(6), ptr(7))
+                RUN(oboro_cc_quad_rank_fold_sm90, ptr(0), ptr(1), u(2), u(3))
                 RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
@@ -133,6 +134,11 @@ int direct_round(uint32_t *eq, uint32_t *w, uint32_t *out, unsigned half,
     void *args[] = {&x, &y, &acc, &half, &r, &dst, &pitch};
     return run_quad("oboro_cc_quad_round_sm90", gx, windows, 64, args);
 }
+int rank_fold(uint32_t *src, uint32_t *dst, uint32_t n, uint32_t bound) {
+    CUdeviceptr x = (uintptr_t)src, y = (uintptr_t)dst;
+    void *args[] = {&x, &y, &n, &bound};
+    return run_quad("oboro_cc_quad_rank_fold_sm90", src[3], src[2], 128, args);
+}
 int step(uint32_t *shape, uint32_t op, uint32_t round,
          uint32_t *layout, size_t windows, const uint32_t **cols, size_t count,
          uint32_t *in, size_t ni, uint32_t *out, size_t no) {
@@ -203,6 +209,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.lib = ct.CDLL(str(compile_surrogate(Path(tmp.name))))
         p, size = ct.POINTER(ct.c_uint32), ct.c_size_t
+        cls.lib.rank_fold.argtypes = [p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.direct_round.argtypes = [p, p, p, ct.c_uint32, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.step.argtypes = [p, ct.c_uint32, ct.c_uint32, p, size, ct.POINTER(p), size, p, size, p, size]
         cls.lib.evaluate_columns.argtypes = [ct.c_uint32] * 4 + [ct.POINTER(p), p, size, p]
@@ -286,6 +293,37 @@ class ResidentQuadTests(unittest.TestCase):
             self.lib.mock_set_failures(*fault, 0)
             self.evaluate_columns(2, 2, cols, 1, [one] * 4, fail=True)
             self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
+
+    def test_rank_fold_signed_edges_and_mixed_widths(self):
+        rng = random.Random(2769)
+        stride, rows, width, count = 64, 39, 3, 2
+        bound = 2 * 16384 * 127**2
+        alpha = [sc.rand_ext(rng) for _ in range(stride)]
+        data = [stride, rows, count, width] + sc.flatten_exts(alpha + [zero] * width)
+        directory = len(data)
+        data += [0] * ((3 + 128) * count)
+        first = len(data)
+        expected = [zero] * (count * 8 * width)
+        for pos, d in enumerate((width, 1)):
+            at = directory + 3 * pos
+            data[at:at + 3] = [len(data), d, 0]
+            ranks = [(5 * i + pos) % 8 for i in range(rows)]
+            data.extend(ranks)
+            for i, rank in enumerate(ranks):
+                for j in range(d):
+                    v = [-bound, bound, -1, 0, 1][(i + j) % 5]
+                    data.append(v)
+                    k = (8 * pos + rank) * width + j
+                    expected[k] = add(expected[k], sc.ext_scale(alpha[i], v % sc.P))
+        out = words([sc.P] * (16 * len(expected)))
+        run = lambda: self.lib.rank_fold(words(data), out, len(data), bound)
+        self.assertEqual(run(), 0)
+        self.assertEqual(list(out), sc.flatten_exts(expected))
+        for index, value in [(first, 8), (first + rows, -bound - 1), (first + rows, bound + 1),
+                             (4, sc.P), (directory, first - 1), (directory + 1, width + 1)]:
+            old, data[index] = data[index], value
+            self.assertNotEqual(run(), 0)
+            data[index] = old
 
     def test_indexed_pair_expands_exactly_into_both_padded_tables(self):
         self.check_indexed_pair(12, 33, 0)

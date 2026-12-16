@@ -279,21 +279,118 @@ fn check_indexed(backend: &CudaKernelBackend, count: usize, stored: u64) {
         arena.usage().live_bytes - initial.live_bytes,
         192 * (1 + stored)
     );
+    check_pair(&mut *gpu, &mut left, &mut right);
+    assert_eq!(arena.usage().live_bytes, initial.live_bytes);
+    assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+    assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
+}
+
+fn check_pair(gpu: &mut dyn QuadSession, left: &mut Vec<F>, right: &mut Vec<F>) {
     let mut previous = None;
-    for j in 0..n.ilog2() as usize {
+    for j in 0..left.len().ilog2() as usize {
         assert_eq!(
             gpu.round(previous).unwrap(),
-            [F::quad_round_interleaved_sum(&left, &right)]
+            [F::quad_round_interleaved_sum(left, right)]
         );
         let r = scalar(601 + j);
-        for table in [&mut left, &mut right] {
+        for table in [&mut *left, &mut *right] {
             F::fold_interleaved_pairs_in_place(table, r);
             table.truncate(table.len() / 2);
         }
         previous = Some(r);
     }
     assert_eq!(gpu.terminals(previous.unwrap()).unwrap(), [right[0]]);
-    assert_eq!(arena.usage().live_bytes, initial.live_bytes);
-    assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
-    assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
+}
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
+fn indexed_contractions_survive_packing_and_both_folds() {
+    use oboro_cuda::IndexedClaimPosition;
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let arena = backend.hbm_arena();
+    let before = arena.usage();
+    let (rows, stride, count, k) = (39usize, 64usize, 65usize, 32usize);
+    let mut weights = vec![0i8; (stride + rows) * k];
+    // Two cuts in every position. The rarer rows keep the lower digit.
+    for i in 0..rows {
+        if i % 3 == 0 {
+            weights[i * k] = 2;
+        } else {
+            weights[(stride + i) * k] = 8;
+        }
+    }
+    let digits: Vec<_> = (0..count).map(|p| 1 + p % 2).collect();
+    let mut lanes = Vec::new();
+    let mut raw = Vec::new();
+    let mut expected = vec![F::ZERO; count * 8 * 3];
+    let alpha: Vec<_> = (0..stride).map(scalar).collect();
+    let z: Vec<_> = (90..105).map(scalar).collect();
+    let scales: Vec<[F; 8]> = (0..count)
+        .map(|p| std::array::from_fn(|r| scalar(200 + p * 8 + r)))
+        .collect();
+    let n = stride * count.next_power_of_two();
+    let mut left = vec![F::ZERO; n];
+    let mut right = vec![F::ZERO; n];
+    for (p, &g) in digits.iter().enumerate() {
+        let sign = if p % 4 < 2 { 1 } else { -1 };
+        lanes.resize(lanes.len() + g * k, 128);
+        let last = lanes.len() - k;
+        lanes[last] = (128 + sign) as u8;
+        let mut cells = vec![0; rows * (g + 1)];
+        for i in 0..rows {
+            let rank = usize::from(i % 3 == 0);
+            let j = g - rank;
+            let value = sign * if rank == 0 { 8 } else { 2 };
+            cells[i * (g + 1) + j] = value;
+            let digit = F::from_i64(i64::from(value));
+            expected[(p * 8 + rank) * 3 + j] += alpha[i] * digit;
+            left[p * stride + i] = alpha[i] * scales[p][rank];
+            right[p * stride + i] = z[j] * digit;
+        }
+        raw.push(cells);
+    }
+    lanes.resize(lanes.len() + k, 1);
+    let open = || backend.resident_indexed(&weights, 2, rows, &lanes, k, &digits);
+    let held = arena
+        .reserve(before.cap_bytes - before.reserved_bytes)
+        .unwrap();
+    assert!(open().unwrap().is_none());
+    drop(held);
+    let mut bad = open().unwrap().unwrap();
+    assert!(bad.pack(rows, &[(&[2, 7], 0)]).is_err());
+    bad.close().unwrap();
+    assert_eq!(arena.usage().live_bytes, before.live_bytes);
+
+    let mut session = open().unwrap().unwrap();
+    assert_eq!(
+        arena.usage().live_bytes - before.live_bytes,
+        192 * (1 + 4224)
+    );
+    assert!(session.fold(&alpha, k).is_err());
+    assert!(session.pack(rows, &[(&[2], 0)]).is_err());
+    let positions: Vec<_> = digits
+        .iter()
+        .zip(&raw)
+        .map(|(&g, products)| IndexedClaimPosition {
+            bounds: &[0, 2, 8][2 - g..],
+            exponent: 0,
+            products,
+        })
+        .collect();
+    for frame in positions.chunks(32) {
+        let descriptors: Vec<_> = frame.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
+        let body = session.pack(rows, &descriptors).unwrap().unwrap();
+        assert_eq!(
+            body,
+            backend.try_pack_indexed(rows, frame).unwrap().unwrap()
+        );
+    }
+    assert!(session.pack(rows, &[(&[2, 8], 0)]).is_err());
+    assert_eq!(session.fold(&alpha, k).unwrap(), expected);
+    assert!(session.fold(&alpha, k).is_err());
+    let mut gpu = session.expand(&z, &scales).unwrap();
+    check_pair(&mut *gpu, &mut left, &mut right);
+    assert_eq!(arena.usage().live_bytes, before.live_bytes);
+    assert_eq!(arena.usage().reserved_bytes, before.reserved_bytes);
+    assert_eq!(arena.usage().unconfirmed_bytes, before.unconfirmed_bytes);
 }

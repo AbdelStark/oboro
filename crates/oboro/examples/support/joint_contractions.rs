@@ -181,7 +181,21 @@ fn check_chunks<'a>(
     })
 }
 
-impl Contraction<'_> {
+impl<'a> Contraction<'a> {
+    pub(super) fn try_indexed(&self) -> Result<Option<oboro::cuda::IndexedSession<'a>>> {
+        let start = profile::start();
+        let session = self.backend.resident_indexed(
+            self.weights(0, self.rows),
+            self.dw,
+            self.rows,
+            &self.lanes,
+            self.padded_k,
+            &self.digits,
+        )?;
+        profile::add(profile::DEVICE_SUMS, start);
+        Ok(session)
+    }
+
     fn weights(&self, first: usize, count: usize) -> &[i8] {
         let start = first * self.padded_k;
         &self.packed[start..(self.dw - 1) * self.plane + start + count * self.padded_k]
@@ -418,6 +432,7 @@ mod tests {
             (xs.iter().collect(), ys.iter().map(Vec::as_slice).collect());
         let chunk_plan = check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap();
         assert!(chunk_plan.try_pack().unwrap().is_none());
+        assert!(chunk_plan.try_indexed().unwrap().is_none());
         let chunks = chunk_plan.sums().unwrap();
         assert!(matches!(chunks, PositionSums::Joined(_)));
         assert_eq!(chunks.slices(), ds);

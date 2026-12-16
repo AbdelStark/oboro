@@ -217,6 +217,7 @@ pub(super) struct IssuanceCounts {
     pub receipts_published: usize,
     pub receipts_reused: usize,
     pub indexed_device_frames: usize,
+    pub indexed_resident_frames: usize,
 }
 
 #[derive(Clone, Copy)]

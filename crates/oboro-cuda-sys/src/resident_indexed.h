@@ -1,0 +1,100 @@
+// RFC 0023. Before QUAD_ROUND, use A and W for scratch and B for the
+// signed products. Expansion consumes B exactly once and installs A and W.
+struct indexed_shape {
+    uint32_t quad[4], header[4], words, k, planes, lanes;
+};
+enum indexed_op { INDEX_CONTRACT, INDEX_PACK, INDEX_FOLD, INDEX_EXPAND };
+
+int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
+                         const struct indexed_shape *q, uint32_t op,
+                         const void *x, size_t nx, const void *y, size_t ny,
+                         const void *z, size_t nz, void *out, size_t bytes,
+                         void *ticket, account_change account) {
+    struct session *s = handle;
+    struct quad_layout p;
+    if (!s || !base || !q || !capacity || !ticket || !account ||
+        q->quad[2] || quad_plan(q->quad, &p) != capacity ||
+        (*base == 0) != (op == INDEX_CONTRACT) || !x ||
+        (ny && !y) || (nz && !z) || (bytes && !out)) return LAUNCH;
+    const uint32_t stride = q->header[0], rows = q->header[1];
+    const uint32_t count = q->header[2], powers = q->header[3];
+    uint32_t words = q->words;
+    const size_t directory = 16ull + 64ull * (stride + powers);
+    const size_t weights = directory + 12ull * count;
+    if (rows < 8u || rows > stride || stride > 8192u || (stride & (stride - 1u)) ||
+        rows <= stride / 2u || !count || count > 8192u || p.stored % stride ||
+        count <= (p.rows / stride) / 2u || count > p.stored / stride ||
+        !powers || powers > 15u || words > UINT32_MAX / 4u ||
+        4ull * words > p.table || weights + 512ull * count > 4ull * words) return LAUNCH;
+
+    CUcontext previous;
+    int result = push_context(s, &previous);
+    if (result != OK) return result;
+    if (op == INDEX_CONTRACT) {
+        result = resident_allocate(s, base, capacity, ticket, account);
+        if (result != OK) goto done;
+    }
+    result = LAUNCH;
+    CUdeviceptr a = *base + p.controls, b = a + 2u * p.table;
+    switch (op) {
+    case INDEX_CONTRACT: {
+        const uint32_t k = q->k, planes = q->planes, lanes = q->lanes;
+        if (!k || k > 16384u || k % 16 || !planes || planes > 8u ||
+            lanes < 2u || lanes > 1u + 8u * count ||
+            nx != (size_t)lanes * k || ny != ((size_t)(planes - 1) * stride + rows) * k ||
+            nz != 16ull * (lanes - 1) || bytes || nx + ny + nz > 2u * p.table) goto done;
+        size_t plane = (size_t)k * rows;
+        CUdeviceptr buffers[5] = { *base, *base + nx, b, *base + nx + plane * planes, 0 };
+        size_t sizes[5] = { nx, plane * planes, 4ull * words, nz, 0 };
+        if (s->h2d(buffers[0], x, nx) != CUDA_SUCCESS ||
+            s->h2d(buffers[3], z, nz) != CUDA_SUCCESS) goto done;
+        for (unsigned d = 0; d < planes; ++d)
+            if (s->h2d(buffers[1] + d * plane, (const uint8_t *)y + (size_t)d * k * stride,
+                       plane) != CUDA_SUCCESS) goto done;
+        if (dispatch(s, DIAGONALS, buffers, sizes, k, rows, lanes,
+                     k | ((uint64_t)planes << 32)) != CUDA_SUCCESS) goto done;
+        break;
+    }
+    case INDEX_PACK: {
+        if (!nx || nx % 72 || nx > 32u * 72u || ny || nz ||
+            !bytes || nx > 2u * p.table || bytes > (2u * p.table - nx) / 2u) goto done;
+        uint32_t n = nx / 72;
+        if (bytes % n || bytes / n > (1u << 20)) goto done;
+        uint32_t pitch = bytes / n;
+        CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, 0 };
+        size_t sizes[5] = { 4ull * words, nx, bytes, bytes, 0 };
+        if (s->h2d(a, x, nx) != CUDA_SUCCESS ||
+            dispatch(s, INDEXED_CLAIMS, buffers, sizes, rows, n, pitch, 0) != CUDA_SUCCESS ||
+            download_obic(s, buffers[2], buffers[3], bytes, n, pitch, out) != CUDA_SUCCESS) goto done;
+        break;
+    }
+    case INDEX_FOLD: {
+        if (nx != 64ull * stride || ny != 12ull * count || nz != 4 ||
+            bytes != 512ull * count * powers || bytes > 2u * p.table) goto done;
+        void *args[] = { &b, &a, &words, (void *)z };
+        if (s->h2d(b, q->header, 16u) != CUDA_SUCCESS ||
+            s->h2d(b + 16u, x, nx) != CUDA_SUCCESS ||
+            s->h2d(b + directory, y, ny) != CUDA_SUCCESS ||
+            s->launch(s->cc_quad_rank_fold, powers, count, 1, 128, 1, 1, 0, NULL,
+                      args, NULL) != CUDA_SUCCESS ||
+            s->d2h(out, a, bytes) != CUDA_SUCCESS) goto done;
+        break;
+    }
+    case INDEX_EXPAND: {
+        if (nx != 64ull * powers || ny != 512ull * count || nz || bytes) goto done;
+        void *args[] = { &b, &a, &p.stored, &words };
+        if (s->h2d(b + 16u + 64ull * stride, x, nx) != CUDA_SUCCESS ||
+            s->h2d(b + weights, y, ny) != CUDA_SUCCESS ||
+            s->launch(s->cc_quad_indexed, stride / 8u, p.stored / stride, 1,
+                      128, 1, 1, 0, NULL, args, NULL) != CUDA_SUCCESS) goto done;
+        break;
+    }
+    default:
+        goto done;
+    }
+    result = OK;
+done: {
+    int restored = restore(s, previous);
+    return restored != OK ? restored : result;
+}
+}

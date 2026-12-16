@@ -30,6 +30,74 @@ impl JointCohort<'_> {
     }
 }
 
+enum IndexedTile<'a> {
+    Host(joint_contractions::PositionSums),
+    Device(oboro::cuda::IndexedSession<'a>),
+}
+
+fn pack_indexed<'a>(
+    gpu: &dyn GpuKernelBackend,
+    registered: &RegisteredTile<'_>,
+    plan: &joint_contractions::Contraction<'a>,
+    inputs: &[(PublicProjectionContext, &[Vec<u16>])],
+    limits: &WireLimits,
+    counts: &mut IssuanceCounts,
+) -> Result<(Vec<Vec<u8>>, IndexedTile<'a>)> {
+    let start = Instant::now();
+    let resident = plan.try_indexed()?;
+    counts.tile_timings.contractions += start.elapsed();
+    let mut frames = Vec::with_capacity(inputs.len());
+    if let Some(mut session) = resident {
+        let start = Instant::now();
+        let started = profile::start();
+        for (_, activations) in inputs {
+            let Some(frame) =
+                registered.try_resident_indexed_claims(&mut *session, activations, limits)?
+            else {
+                break;
+            };
+            frames.push(frame);
+        }
+        profile::add(profile::CLAIMS_ENCODE, started);
+        counts.tile_timings.encoding += start.elapsed();
+        if frames.len() == inputs.len() {
+            counts.indexed_device_frames += frames.len();
+            counts.indexed_resident_frames += frames.len();
+            return Ok((frames, IndexedTile::Device(session)));
+        }
+        // A position needed a larger dictionary. No partial tile was published.
+        session.close()?;
+        frames.clear();
+    }
+    let start = Instant::now();
+    let products = plan.sums()?;
+    counts.tile_timings.contractions += start.elapsed();
+    let start = Instant::now();
+    let started = profile::start();
+    let positions = products.slices();
+    let mut raw = positions.as_slice();
+    for (_, activations) in inputs {
+        let (sums, tail) = raw
+            .split_at_checked(activations.len())
+            .ok_or("missing indexed projection position")?;
+        let frame = match registered.try_indexed_claims(gpu, activations, sums, limits)? {
+            Some(frame) => {
+                counts.indexed_device_frames += 1;
+                frame
+            }
+            None => registered.indexed_claims(activations, sums, limits)?,
+        };
+        frames.push(frame);
+        raw = tail;
+    }
+    if !raw.is_empty() {
+        return Err("wrong indexed position count".into());
+    }
+    profile::add(profile::CLAIMS_ENCODE, started);
+    counts.tile_timings.encoding += start.elapsed();
+    Ok((frames, IndexedTile::Host(products)))
+}
+
 impl RegisteredSlot<'_> {
     /// Issue every cohort's receipt for each registered tile of this slot. The
     /// registered source of a tile depends only on the weights and salts, so it
@@ -322,7 +390,7 @@ impl RegisteredSlot<'_> {
         }
         counts.reconstruct += start.elapsed();
         counts.base_source_builds += 1;
-        let raw_products = |counts: &mut IssuanceCounts| -> Result<_> {
+        let prepare = |counts: &mut IssuanceCounts| -> Result<_> {
             if issued.iter().any(Option::is_some) {
                 return Err("cannot mix preissued OBPC and whole-session receipts".into());
             }
@@ -333,9 +401,9 @@ impl RegisteredSlot<'_> {
                 .map(|((_, x), y)| (*x, y.as_slice()))
                 .collect();
             let start = Instant::now();
-            let sums = joint_contractions::contract_cohorts(gpu, anchor, &source.packed, &pairs)?;
+            let plan = joint_contractions::prepare(gpu, anchor, &source.packed, &pairs)?;
             counts.tile_timings.contractions += start.elapsed();
-            Ok((expected, sums))
+            Ok((expected, plan))
         };
         let opening = if let SessionFormat::Indexed(tiles) = &session.format {
             let registered = tiles
@@ -345,34 +413,17 @@ impl RegisteredSlot<'_> {
                     (s, o) == (slot, row_offset)
                 })
                 .ok_or("missing registered indexed tile")?;
-            let (_, products) = raw_products(counts)?;
-            let positions = products.slices();
-            let mut raw = positions.as_slice();
-            let mut frames = Vec::with_capacity(inputs.len());
-            for ((_, activations), part) in inputs.iter().zip(&session.parts) {
-                let start = Instant::now();
-                let (sums, tail) = raw
-                    .split_at_checked(activations.len())
-                    .ok_or("missing indexed projection position")?;
-                let started = profile::start();
-                let frame = match registered.try_indexed_claims(gpu, activations, sums, &limits)? {
-                    Some(frame) => {
-                        counts.indexed_device_frames += 1;
-                        frame
-                    }
-                    None => registered.indexed_claims(activations, sums, &limits)?,
-                };
-                profile::add(profile::CLAIMS_ENCODE, started);
-                counts.tile_timings.encoding += start.elapsed();
-                let start = Instant::now();
-                append_member(part, &name, &frame)?;
-                counts.publish += start.elapsed();
-                frames.push(frame);
-                raw = tail;
+            let (_, plan) = prepare(counts)?;
+            let (frames, products) =
+                pack_indexed(gpu, registered, &plan, &inputs, &limits, counts)?;
+            if frames.len() != session.parts.len() {
+                return Err("wrong indexed frame count".into());
             }
-            if !raw.is_empty() || inputs.len() != session.parts.len() {
-                return Err("wrong indexed position or frame count".into());
+            let start = Instant::now();
+            for (frame, part) in frames.iter().zip(&session.parts) {
+                append_member(part, &name, frame)?;
             }
+            counts.publish += start.elapsed();
             let start = Instant::now();
             let cohorts: Vec<_> = inputs
                 .iter()
@@ -384,18 +435,27 @@ impl RegisteredSlot<'_> {
                 })
                 .collect();
             let replies = Cohort::split_replies(&cohorts, &session.groups)?;
-            let opening = registered.prove_indexed_opening(
-                &replies,
-                &positions,
-                gpu,
-                TileSource::Streamed(&source),
-                singleton_tiles::successor_salts(anchor)?,
-                &limits,
-            )?;
+            let salts = singleton_tiles::successor_salts(anchor)?;
+            let tree = TileSource::Streamed(&source);
+            let opening = match products {
+                IndexedTile::Device(session) => registered
+                    .prove_resident_indexed_opening(&replies, session, gpu, tree, salts, &limits)?,
+                IndexedTile::Host(sums) => registered.prove_indexed_opening(
+                    &replies,
+                    &sums.slices(),
+                    gpu,
+                    tree,
+                    salts,
+                    &limits,
+                )?,
+            };
             counts.tile_timings.openings += start.elapsed();
             opening
         } else if matches!(session.format, SessionFormat::Windowed) {
-            let (expected, sums) = raw_products(counts)?;
+            let (expected, plan) = prepare(counts)?;
+            let start = Instant::now();
+            let sums = plan.sums()?;
+            counts.tile_timings.contractions += start.elapsed();
             let start = Instant::now();
             let positions = sums.slices();
             let mut remaining = positions.as_slice();
@@ -569,6 +629,7 @@ impl IssuanceCounts {
         self.receipts_published += other.receipts_published;
         self.receipts_reused += other.receipts_reused;
         self.indexed_device_frames += other.indexed_device_frames;
+        self.indexed_resident_frames += other.indexed_resident_frames;
     }
 }
 
@@ -929,7 +990,7 @@ fn report(
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -940,6 +1001,7 @@ fn report(
         counts.receipts_published,
         counts.receipts_reused,
         counts.indexed_device_frames,
+        counts.indexed_resident_frames,
         worker.as_micros(),
         early.as_micros(),
         waited.as_micros(),

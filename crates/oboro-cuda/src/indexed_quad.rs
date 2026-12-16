@@ -1,5 +1,30 @@
 //! RFC 0023 public inputs for one indexed quadratic fold.
+use crate::{CudaError, QuadSession};
 use oboro_core::Ext16M31 as F;
+
+/// A device-owned set of signed public products for one indexed tile.
+/// Frames are packed in position order before the first row challenge.
+/// The eight local ranks are the OBIC device dictionary limit.
+pub type IndexedSession<'a> = Box<dyn IndexedProducts<'a> + 'a>;
+
+pub trait IndexedProducts<'a> {
+    /// Returns None only when the caller must retry the tile on the host.
+    fn pack(
+        &mut self,
+        rows: usize,
+        positions: &[(&[i32], i32)],
+    ) -> Result<Option<&[u8]>, CudaError>;
+    /// [position][rank][diagonal], padded to the largest width.
+    fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, CudaError>;
+    /// Consume the products after the middle coefficient has been checked.
+    fn expand(
+        self: Box<Self>,
+        powers: &[F],
+        scales: &[[F; 8]],
+    ) -> Result<Box<dyn QuadSession + 'a>, CudaError>;
+    /// Confirm cleanup before a retry.
+    fn close(self: Box<Self>) -> Result<(), CudaError>;
+}
 
 /// For each row, ranks select local entries and ids select shared multipliers.
 /// The signed products are row-major with a common width within the position.

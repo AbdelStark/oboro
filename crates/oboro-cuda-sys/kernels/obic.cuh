@@ -156,8 +156,8 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
 // Header per position: first cell, digit count, grid exponent and 15 bounds.
 // A zero length requests the exact CPU retry. INVALID is a fatal error.
 extern "C" __global__ __launch_bounds__(256)
-void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *out,
-                         unsigned rows, unsigned pitch) {
+void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
+                         unsigned rows, unsigned pitch, unsigned save_ranks) {
     using namespace obic;
     const unsigned t = threadIdx.x;
     const int32_t *plan = plans + 18 * blockIdx.x;
@@ -206,6 +206,11 @@ void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *
         order[rank] = t;
     }
     __syncthreads();
+    // The resident planner leaves a disjoint rank column before each matrix.
+    if (save_ranks) {
+        for (unsigned i = t; i < rows; i += 256)
+            cells[plan[0] - rows + i] = ranks[labels[i]];
+    }
     unsigned at = encode(dst, pitch - 4, 0, labels, ranks, products, rows, width, 1);
     for (unsigned r = 0; r < LIMIT && keys[r]; ++r) {
         if (at > pitch - 6) { at = INVALID; break; }
@@ -220,8 +225,7 @@ void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *
     if (!t) *length = at;
 }
 
-// The pack launch has consumed every product. Gather into that allocation
-// in position order, keeping the fixed slots intact for oversized payloads.
+// Gather in position order. Only the nonresident path recycles the raw products.
 extern "C" __global__ __launch_bounds__(256)
 void oboro_gather_obic_sm90(const unsigned *slots, unsigned pitch, uint8_t *packed,
                             unsigned capacity) {

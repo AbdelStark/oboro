@@ -3,38 +3,46 @@ use super::{check_bytes, CudaDevice, DeviceError};
 use oboro_core::check_integer_span;
 
 const BOUND: i32 = 2 * 16384 * 127 * 127;
-const MASKS: usize = 8;
+pub(crate) const MASKS: usize = 8;
 const POSITIONS: usize = 32;
-const MAX_WIDTH: usize = 15;
+pub(crate) const MAX_WIDTH: usize = 15;
 
-struct Panel {
-    fields: [[i32; 18]; POSITIONS],
-    count: usize,
+pub(crate) struct Panel {
+    pub(crate) fields: [[i32; 18]; POSITIONS],
+    pub(crate) count: usize,
     cells: usize,
-    pitch: usize,
+    pub(crate) pitch: usize,
 }
 
 impl Panel {
     fn new(rows: usize, positions: &[(&[i32], i32, &[i32])]) -> Result<Self, DeviceError> {
-        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&positions.len()) {
+        Self::describe(rows, positions.iter().map(|&(b, e, v)| (b, e, v.len())))
+    }
+
+    pub(crate) fn describe<'a>(
+        rows: usize,
+        positions: impl ExactSizeIterator<Item = (&'a [i32], i32, usize)>,
+    ) -> Result<Self, DeviceError> {
+        let count = positions.len();
+        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&count) {
             return Err(DeviceError::Shape);
         }
         check_integer_span(2 * i128::from(BOUND)).map_err(|_| DeviceError::Shape)?;
         let mut fields = [[0; 18]; POSITIONS];
         let mut cells = 0;
         let mut widest = 0;
-        for (desc, &(bounds, exponent, values)) in fields.iter_mut().zip(positions) {
+        for (desc, (bounds, exponent, len)) in fields.iter_mut().zip(positions) {
             let d = bounds.len();
             if !(1..=MAX_WIDTH).contains(&d)
                 || !(-266..=254).contains(&exponent)
                 || bounds.iter().any(|b| !(0..=BOUND).contains(b))
-                || values.len() != d * rows
+                || len != d * rows
             {
                 return Err(DeviceError::Shape);
             }
             desc[..3].copy_from_slice(&[cells as i32, d as i32, exponent]);
             desc[3..3 + d].copy_from_slice(bounds);
-            cells += values.len();
+            cells += len;
             widest = widest.max(d);
         }
         // Raw32 always fits. Each rank boundary adds at most one block
@@ -44,7 +52,7 @@ impl Panel {
         let pitch = (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4);
         Ok(Self {
             fields,
-            count: positions.len(),
+            count,
             cells,
             pitch,
         })
@@ -59,6 +67,13 @@ impl Panel {
 
 #[cfg(any(oboro_hopper_image, test))]
 fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
+    Ok(payload_len(&out, pitch)?.map(|len| {
+        out.truncate(len);
+        out
+    }))
+}
+
+pub(crate) fn payload_len(out: &[u8], pitch: usize) -> Result<Option<usize>, DeviceError> {
     let mut at = 0;
     let mut retry = false;
     let directory = out.len() - 4 * (out.len() / pitch);
@@ -73,8 +88,7 @@ fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceErro
             at += size;
         }
     }
-    out.truncate(at);
-    Ok((!retry).then_some(out))
+    Ok((!retry).then_some(at))
 }
 
 impl CudaDevice {

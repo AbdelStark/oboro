@@ -1423,6 +1423,67 @@ struct ProductPair {
 };
 }  // namespace oboro_cc_sc_detail
 
+// RFC 0023. A resident directory has eight multipliers per position
+// together after the directory, then disjoint [ranks, signed products]
+// per position. The host-uploaded layout interleaves all three.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, uint32_t* dst,
+                                  uint32_t words, uint32_t bound) {
+    using namespace oboro_cc_sc_detail;
+    if (words < 4u || words > (16u << 26) || blockDim.x != 128u ||
+        blockDim.y != 1u || blockDim.z != 1u || gridDim.z != 1u ||
+        !bound || bound > 2u * 16384u * 127u * 127u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned stride = src[0], rows = src[1], count = src[2], powers = src[3];
+    const unsigned directory = 4u + 16u * (stride + powers);
+    if (!rows || rows > stride || stride > 8192u || count != gridDim.y ||
+        count > 8192u || powers != gridDim.x || powers > 15u ||
+        directory + (3u + 128u) * count > words) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned pos = blockIdx.y, j = blockIdx.x;
+    const uint32_t* entry = src + directory + 3u * pos;
+    const unsigned base = entry[0], width = entry[1];
+    if (entry[2] || !width || width > powers || base < directory + 131u * count ||
+        uint64_t{base} + rows * (1u + width) > words) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned t = threadIdx.x, limb = t & 15u, local = t >> 4;
+    const uint32_t* ranks = src + base;
+    const uint32_t* cells = ranks + rows;
+    // Each half-warp owns one row at a time. Rank zero is the modal
+    // case and accumulates in a register. No atomics or wide lazy sums.
+    __shared__ uint32_t bins[8][128];
+    for (unsigned r = 1; r < 8; ++r) bins[r][t] = 0;
+    uint32_t first = 0;
+    if (j < width) {
+        for (unsigned row = local; row < rows; row += 8u) {
+            const unsigned rank = ranks[row], raw = cells[row * width + j];
+            const unsigned x = src[4u + 16u * row + limb];
+            check_canonical(x);
+            if (rank >= 8u || raw + bound > 2u * bound) {
+                asm volatile("trap;");
+                continue;
+            }
+            const unsigned low = raw & prime;
+            const unsigned v = mul(x, sub(low == prime ? 0u : low, raw >> 31));
+            if (!rank) first = add(first, v);
+            else bins[rank][t] = add(bins[rank][t], v);
+        }
+    }
+    bins[0][t] = first;
+    __syncthreads();
+    uint32_t sum = 0;
+    for (unsigned r = 0; r < 8; ++r) sum = add(sum, bins[local][16u * r + limb]);
+    dst[((pos * 8u + local) * powers + j) * 16u + limb] = sum;
+    __syncthreads();
+    cc_volatile_zero_u32<8u * 128u>(bins);
+}
+
 // RFC 0023. Each half-warp builds one product row from the rank-selected
 // multiplier, the public row weight and the original signed diagonals.
 extern "C" __global__ __launch_bounds__(128)
@@ -1452,16 +1513,20 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
     bool live = pos < count && row < rows;
     if (live) {
         const uint32_t* entry = z + 16u * powers + 3u * pos;
-        const uint32_t base = entry[0], width = entry[1], groups = entry[2];
-        if (!width || width > powers || !groups || groups > rows ||
-            uint64_t{base} + 16u * groups + rows * (1u + width) > words) {
+        const uint32_t base = entry[0], width = entry[1], local_groups = entry[2];
+        const uint32_t groups = local_groups ? local_groups : 8u;
+        const uint32_t directory_end = 4u + 16u * (stride + powers) + 3u * count;
+        if (!width || width > powers || groups > rows ||
+            (!local_groups && base < directory_end + 128u * count) ||
+            uint64_t{base} + 16u * local_groups + rows * (1u + width) > words) {
             asm volatile("trap;");
             live = false;
         } else {
-            const uint32_t* ranks = src + base + 16u * groups;
+            const uint32_t* ranks = src + base + 16u * local_groups;
             const uint32_t rank = ranks[row];
             if (rank >= groups) asm volatile("trap;");
-            const uint32_t* weight = src + base + 16u * (rank < groups ? rank : 0u);
+            const uint32_t weights = local_groups ? base : directory_end + 128u * pos;
+            const uint32_t* weight = src + weights + 16u * (rank < groups ? rank : 0u);
             const uint32_t x = alpha[16u * row + limb];
             check_canonical(x);
             check_canonical(weight[limb]);
