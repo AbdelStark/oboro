@@ -5890,3 +5890,36 @@ within 5%, sampled usage below 80,000 MiB and unchanged
 ordered claims. Keep the 227 negative controls including
 the early overwrite. Re-price against all four 3114 arms
 before selecting the test. No milestone while PQ remains open.
+
+### 2026-12-16 · Remove host conversion and defer model preparation
+
+Two isolated H100 tests follow 3107. No change to public
+proofs, prompt order or setup accounting. No rung.
+
+* The first 3114 overlap profile spent 60.52 worker-s in
+  terminal activation folds. Making them free in the original
+  queue replay saves up to 0.90 GPU-s/reply. In 3107 the
+  signed GEMV required a second copy of 69–419 MB per tile.
+  Feed the original biased bytes to the same signed tensor
+  operation, removing 128 as each word is transposed on the
+  device. Predict a median at least 40% below the signed
+  copy plus GEMV time and at least 2× faster than CPU on
+  all four real shapes. Rotate all three orders with fresh
+  challenges, compare every coefficient and zero tail to
+  the CPU and the 3107 hashes. Require the same signed INT8
+  bound at 65,793, odd widths, split K, unconfirmed bytes
+  zero and no new spills.
+* Weight reads and packing would save at most 1.38 GPU-s/reply
+  in that replay. Immediate preparation added 4.56 s/session
+  to generation in 3107, mostly during checkpoint loading.
+  Delay the 66 CPU workers until the generator has verified
+  every pin. About 12 s remain for the observed 11.6 s of
+  CPU work. Measure through both completions, with all weights
+  and planes held, in two opposite orders against plain 128
+  prefill. Predict median overhead at most 1.6 s/session with
+  every original capture and vocabulary check intact.
+
+Queue estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even success would need measurements of PCIe and host memory
+contention in a full session.
