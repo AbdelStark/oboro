@@ -1,5 +1,6 @@
 """Finite Circle codes and exact sampling thresholds for spec 02 §§1.2 and 3.2."""
 from collections import Counter
+from fractions import Fraction
 from itertools import product
 import json
 
@@ -51,6 +52,24 @@ def minimum_queries(passing, total, bits):
     return high
 
 
+def public_index_blocks():
+    """Check two limits of treating each public index block as a round."""
+    length, width, draws = 1 << 19, 1 << 18, 1500
+    radius = (length - width - 1) // 3
+    # Compare with an explicit mismatch set {0, ..., radius} in the sampling game.
+    avoid = Fraction(length - radius - 1, length)
+    full, tail = divmod(draws, 8)
+    assert (radius, full, tail) == (87381, 187, 4)
+    assert Fraction(1, 2**395) < avoid**draws < Fraction(1, 2**394)
+    assert Fraction(23, 100) < avoid**8 < Fraction(24, 100) < avoid**tail
+    # Four decoded blocks already exceed the preceding chain's entire range.
+    histories = length**(4 * 8)
+    assert histories == 2**608 > 2**512
+    return {"draws": draws, "full_blocks": full, "tail_indices": tail,
+            "avoid_numerator": length - radius - 1, "domain": length,
+            "four_block_history_bits": histories.bit_length() - 1, "chain_bits": 512}
+
+
 def run():
     codes = [circle_code(7, (5, 5), 4, 2),
              circle_code(31, (21, 26), 16, 2),
@@ -77,6 +96,7 @@ def run():
     recursive_far = minimum_queries(3, 4, 328)
     assert (far, near, recursive_far) == (1247, 561, 791)
     return {"small_codes": codes, "level_zero_sampling": schedules,
+            "public_level_zero_blocks": public_index_blocks(),
             "rate_half_328_bit_comparison": {"far": far, "near": near,
                                             "rate_quarter_far": recursive_far}}
 

@@ -1417,3 +1417,15 @@ frozen reference through its command line.
 Updated the tracked skill because its offline-era hardware note
 predated the H100 reruns and older reports used `gates_pass`
 for the public checks alone.
+
+### 2026-12-16 · Check the reduction before applying a concrete constant
+
+The [per-block check](../../../docs/spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
+rules out a direct identification of SHA-512 index events
+with [Cslib's BCS rounds](https://www.cslib.io/cslib-frontier/CslibFrontier/Crypto/Quantum/QROM/BcsQrom.html).
+Four level-zero blocks encode 608 bits of index history.
+Only the previous 512-bit digest varies in the next query.
+The sampling-only experiment also admits a miss probability
+above 23% at every full block even when the 1,500-draw
+probability is below 2^-394. Keep FO-QROM-1 open. Neither
+calculation is a forgery or a proof of insecurity.
