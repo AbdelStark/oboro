@@ -25,7 +25,7 @@ Floating-point reductions can depend on the order in which the kernel accumulate
 
 1. Prove `100%` of linear projections and nonlinearities for `MXFP4` (`0x05`), `FP8 E4M3` (`0x03`), and `BF16` (`0x04`) at `>= 128-bit` PQ-QROM (`GR-4` World B, `k = 0`, `0` spot-checking) with hardware-order-invariant IEEE-754 single-rounding (`R_CR`) semantics.
 2. Keep `MXFP4` (`1` `M31` scalar) and `FP8 E4M3` (`2` narrow `10`-bit digits) on Oboro's `1.000x` single-pass `JointClaimBatch + Digit-RLC` weight pipeline strictly within `HALF_M31 = 1,073,741,823`.
-3. Resolve `RISK-3` for `BF16` with **zero data-dependent aborts** via a deterministic, proof-complete, uniform-masked Kulisch sticky-tail fallback (`NC-ZivFP-5`), explicitly separating unconditional `TV = 0` (`FixedComplete`) from tiered uniform-padded capacity (`UniformTiered`) with automatic `16-M31` escalation if `GR-4` World B numerator exceeds `520,191` (`RISK-1`).
+3. Cover BF16 midpoint cases without data-dependent aborts using a fixed-capacity Kulisch sticky-tail argument (`NC-ZivFP-5`). Compare the privacy requirements of `FixedComplete` and `UniformTiered`. Each needs its own round ledger and analysis of the observable transcript.
 4. Certify every floating-point unary and normalization operator (`RMSNorm`, `iRoPE`, `Softmax`, `SiLU`, `Sigmoid`) within `|y_served - f_real(x)| <= kappa * ULP(y_served)` (`kappa in {1/2, 1}`) across `100%` of positions via piecewise minimax polynomials and `BDT-GKR` `range_16` enclosures.
 5. Lock exact ML numerical parity contracts between serving engines and `Profile Native-FP` proofs so silent serving-vs-prover semantic relaxation is impossible.
 
@@ -81,7 +81,7 @@ A finite operand is `±m × 2^(max(E,1)−134)`, where `E` is the encoded expone
    | `UniformTiered` | Deterministic 3-tier power-of-2 ladder: `Tier1Compact` (`C1 = min(N_out, max(64, ceil(N_out / 128)))`) -> `Tier2Dense` (`max(C1, ceil(N_out / 16))`) -> `Tier3Complete` (`N_out` = `100%`) | `100%` complete for admitted finite outputs (**zero aborts**: exceeding `Tier1Compact` deterministically promotes the projection proof to `Tier2Dense` or `Tier3Complete`) | Private target: `TV = 0` conditioned on the public tier via `VZP` + `MaskLedger` dummy zero-tail padding; tier selection (`<= 1.59` bits worst-case bucket index) is declared explicitly in `.obp` Section 0 (never hidden) |
 
    - The private proof must bind each normalized carry to the corresponding operand products, bound its integer residual and authenticate both the retained sum and the full tail recombination. It must also mask real and dummy slots. Fixed capacity alone establishes the public shape. The CPU planner clamps compact capacity to the output count and makes dense capacity at least compact, preserving a monotone ladder for small projections.
-   - **Automatic `16-M31` escalation (`RISK-1` link)**: Before proving, `oboro-ir` sums exact `Native-FP` Ziv/Kulisch algebraic rounds into the `GR-4` World B numerator ledger; if any `Native-FP` Maverick configuration would exceed `520,191` on `12-M31`, the prover fails closed unless escalated to `16-M31` trace-distance mode ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)).
+   - Count each Ziv and Kulisch check in the proposed ledger, including its degree and multiplicity. Reject a World B numerator above 520,191. The [original fallback proposal](https://github.com/AbdelStark/oboro/blob/7ad766a1d9d6740edd5a5c86e53032641ad4c76f/docs/rfcs/RFC-0009-native-fp-ziv-single-rounding.md#L84) would have changed fields automatically. The [degree-16 analysis](../spec/03-pq-qrom-security-accounting.md#1-world-b) still needs an independent adaptive composition argument.
 
 ### 4. `<= 1 ULP` Certified Local Nonlinearity Enclosures (`0` Spot-Checking)
 
@@ -211,11 +211,11 @@ pub fn verify_native_fp_projection(
 
 1. **Tier-index metadata under `UniformTiered`**: While `UniformTiered` guarantees zero aborts and exact `TV = 0` inside every tier (`1/128`, `1/16`, `1/1`), a prompt causing escalation from `Tier1Compact` to `Tier2Dense` or `Tier3Complete` reveals at most `log2(3) < 1.59` bits of coarse worst-case midpoint density. Closed-weight deployments requiring strict `0`-bit leakage against chosen-input adversaries must select `Bf16TieZonePolicy::FixedComplete`.
 2. **Serving kernel alignment for strict `R_CR`**: Because standard GPU Tensor Core kernels accumulate in cascaded FP32 FMAs rather than exact single-rounding `R_CR`, deployments requiring `0.00%` serving-to-prover parity under `Native-FP` must run Oboro's deterministic `R_CR`-verified serving bridge ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)) rather than unverified stock FMA kernels.
-3. **Additional World B round accounting on Maverick**: Adding `BF16` Ziv/Kulisch and `<= 1 ULP` minimax polynomial checks eats into Maverick's `51,281` World B numerator headroom (`468,910 / 520,191` under `Exact-CQIS`), potentially triggering automatic `16-M31` (`+35%` extension muls) on `NativeBf16Ziv` Maverick until exact round fusion is profiled.
+3. The [integer Maverick example](../spec/03-pq-qrom-security-accounting.md#21-example-ledgers) has 51,281 numerator units left. A native BF16 graph needs a fresh ledger for all rounding and unary checks. The integer example alone cannot establish that the native configuration fits.
 
 ## Migration / Rollout
 
-- **Phase 1 (`v0.2`–`v0.3` prerequisite)**: Complete `16-M31` automatic fallback in `oboro-core` ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), `JointClaimBatch + Digit-RLC` ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)), and `BDT-GKR` ([RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
+- **Phase 1 (`v0.2`–`v0.3` prerequisite)**: Account for the selected field and its reduction ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), `JointClaimBatch + Digit-RLC` ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)), and `BDT-GKR` ([RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
 - **Phase 2 (`v0.4`)**: Implement `MXFP4`, `FP8 E4M3`, and `BF16` Ziv + `Bf16TieZonePolicy` (`FixedComplete` + `UniformTiered`) provers and verifiers in `oboro-ir`, `oboro-prover`, and `oboro-verifier`, plus `<= 1 ULP` minimax nonlinearity enclosures and exact World B numerator accounting for `ArithmeticProfile` `0x03..=0x05` (resolving the `v0.1.0` gap where `0x03..=0x05` header bytes were accepted without distinct execution).
 - **Phase 3 (`v1.0`)**: Profile empirical `BF16` midpoint rates on real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (including sparse/adversarial prompts) and optimize `sm_90`/`sm_100` GPU kernels for `FP8 E4M3` and `MXFP4` ([RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 
@@ -233,7 +233,7 @@ pub fn verify_native_fp_projection(
      - Rejects `FP8 E4M3` `NaN` (`0x7F`) and `BF16` `Inf`/`NaN` witness encodings.
 3. **Adversarial midpoint-rate & World B tests**:
    - Synthetic `0%`, `0.05%`, `1%`, `10%`, and `100%` midpoint-density prompts verifying `UniformTiered` escalates deterministically (`Tier1Compact -> Tier2Dense -> Tier3Complete`) with `0` aborts and constant transcript byte length within each tier, while `FixedComplete` maintains identical transcript byte length across all five densities (`TV = 0`).
-   - World B numerator verifier test confirming `Native-FP` automatically enforces `16-M31` whenever `N_tot > 520,191`.
+   - Check that the verifier rejects a World B ledger above 520,191 and rejects an unauthorized change of arithmetic profile.
 
 #### Offline public BF16 projection profiling
 
@@ -322,9 +322,9 @@ Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, al
 
 ## References
 
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§3)
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) (§3.2, §5)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§1.2, §2.1)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
 - [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0008: Exact-CQIS Waterfalls and BDT-GKR](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

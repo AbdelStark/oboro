@@ -35,7 +35,7 @@ Since $p$ is 3 modulo 4, $1+t^2$ never vanishes in M31. For dyadic coefficient w
 
 ## 2. Challenge fields
 
-Store a base-field element in four bytes. Sample challenges and perform protocol reductions in the extension selected by the profile. All bounds use the exact cardinality $p^d$.
+Store a base-field element in four bytes. Sample challenges and perform protocol reductions in the extension selected by the profile. The field has $p^d$ elements. To avoid understating the error, the [numerical bound](../../crates/oboro-pcs/src/udr.rs) divides by the conservative lower bound $2^{31d}(1-d\cdot 2^{-31}) \le p^d$ and rounds the result up.
 
 | Field | Defining relation over its parent | Base limbs | Role |
 | :--- | :--- | ---: | :--- |

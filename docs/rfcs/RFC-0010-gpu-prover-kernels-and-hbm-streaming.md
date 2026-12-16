@@ -239,9 +239,9 @@ Promotion fails closed unless all five gates pass simultaneously:
 
 ## References
 
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md)
-- [docs/spec/08-architecture.md](../spec/08-architecture.md)
-- [docs/spec/15-performance-budget.md](../spec/15-performance-budget.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
+- [08 · Software architecture](../spec/08-architecture.md)
+- [15 · Performance budgets](../spec/15-performance-budget.md)
 - [docs/rfcs/RFC-0005-single-pass-weights-and-batch-regimes.md](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [docs/rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)
 - [docs/rfcs/RFC-0013-constructive-negative-control-harness.md](./RFC-0013-constructive-negative-control-harness.md)

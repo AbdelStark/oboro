@@ -18,7 +18,7 @@ export CARGO_TARGET_DIR="${TMPDIR:-/tmp}/oboro-target"
 cargo run --locked --offline -p oboro-cli --bin oboro -- demo
 ```
 
-Look for `Verified: OK` and `872 paired Circle query draws`. The demo registers a small matrix, proves a contraction and verifies it in one process. Its reported 128.58 bits come from a numerical model for this fixture. The CLI reports that transcript privacy is uncertified. The host chooses the demo token. The proof covers one matrix product.
+Look for `Verified: OK` and `872 paired Circle query draws`. The demo registers a small matrix, proves a contraction and verifies it in one process. Its reported 128.58 bits come from a numerical model for this fixture. The CLI reports that transcript privacy is uncertified. The host chooses the demo token. The proof covers one matrix product. The verifier treats the [public I/O digest](spec/09-public-api.md) as opaque, so it cannot infer a link between the prompt and the chosen token.
 
 ### Save the three files
 
@@ -39,7 +39,7 @@ work=$(mktemp -d)
 | :--- | :--- | :--- |
 | `model.obm` | Model, magic `OBRM` | Names the committed matrix |
 | `proof.obp` | Proof, magic `OBRO` | Evidence supplied by the prover |
-| `statement.json` | Claim | The caller pins the model and inputs |
+| `statement.json` | Claim | The caller pins the manifest, epoch, budget and public I/O digest |
 
 Inspection checks the encoding and reports `structural_only`. A `zk_tv0` flag describes what the header declares. Only the verifier checks a proof against a statement, and no confidential profile is admitted.
 

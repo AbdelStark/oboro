@@ -269,8 +269,8 @@ pub fn validate_dlsm_kv_merge(
 
 ## References
 
-- [docs/spec/05-attention-irope-and-kv-cache.md](../spec/05-attention-irope-and-kv-cache.md) (§1–§5)
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) (§3)
+- [05 · Causal attention and key/value history](../spec/05-attention-irope-and-kv-cache.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
 - [RFC-0004: MaskLedger and Zero-Materialization ZK](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0008: Exact-CQIS Waterfalls and BDT-GKR](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

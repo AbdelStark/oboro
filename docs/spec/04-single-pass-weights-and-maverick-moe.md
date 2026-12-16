@@ -52,7 +52,7 @@ The right side now needs one fold of the weight matrix. In a private protocol th
 
 Oboro separates online weight-access costs by storage regime. Llama 3.1 8B Instruct (8,030,261,248 raw text parameters across 226 weight tensors) pads the feed-forward width to 16,384 and vocabulary to 131,072. This yields $W_{\text{pad}} = 8{,}858{,}370{,}048 = 33\times2^{28}$ M31 cells (8,053,063,680 cells under the separate dyadic feed-forward layout).
 
-The uniform layout uses $2^{18}$ columns and 33,792 data rows across the 226 tensors. The embedding is transposed. For projections, the high output bits select a row and the low output bits share the column with the contraction coordinate. The row weights are known before summing over that coordinate. A fold of all rows leaves $2^{18}$ degree-12 values, or 12 MiB.
+The uniform layout uses $2^{18}$ columns and 33,792 data rows across the 226 tensors. The embedding is transposed. For projections, the high output bits select a row and the low output bits share the column with the contraction coordinate. The row weights are known before summing over that coordinate. Each source folds its own rows into a separate vector of $2^{18}$ degree-12 values, or 12 MiB **per source**. Only the [recursive tail](../rfcs/RFC-0005-single-pass-weights-and-batch-regimes.md) is shared across sources.
 
 | Regime | Host storage for the rate-1/2 data codeword | Systematic cells read | Why |
 | :--- | ---: | ---: | :--- |

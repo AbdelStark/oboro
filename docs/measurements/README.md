@@ -19,15 +19,15 @@ All three formats use Llama 3.1 8B Instruct, five 512-token prompts and 512 gree
 | Cost | [All sums](llama31-8b-h100-obpc-2115.json) | [Indexed](llama31-8b-h100-indexed-2492.json) | [Windowed](llama31-8b-h100-windowed-lanes-2060.json) |
 | :--- | ---: | ---: | ---: |
 | Setup, s | 87.38 | 174.32 | 86.68 |
-| Issue, s | 105.06 | 211.46 | 541.38 |
+| Full prove, s | 105.06 | 211.46 | 541.38 |
 | GPU-s / reply | **21.01** | 42.29 | 108.28 |
 | CPU check, s | 337.45 | **309.40** | 502.60 |
 | Files, GB | 99.63 | 53.44 | **15.01** |
 
-Setup registers the model once. Issuing a session starts at generation and ends when the prover has flushed the proof files to storage. Multiply this interval by the number of bound GPUs and divide by five to get the resource cost per reply. For example, 105.06 seconds on one GPU gives 21.01 GPU-seconds per reply. The verifier still needs all five replies and the shared openings before it can accept any one of them.
+Setup registers the model once. The [full proving clock](../../scripts/brr/e2e.py) includes staging, generation, preparing requests and embeddings, issuing proofs, flushing archives to Ceph and counting their bytes. Multiply this interval by the number of bound GPUs and divide by five to get the resource cost per reply. For example, 105.06 seconds on one GPU gives 21.01 GPU-seconds per reply. The verifier still needs all five replies and the shared openings before it can accept any one of them.
 
 - The prover used one NVIDIA H100 80 GB HBM3 on `h100-sxm-1` with driver 580.196.07. The host had an Intel Xeon Platinum 8480CL. Of 16 allocated logical CPUs, 15 were available to the workload.
-- Registration includes separate norm enrollment for the indexed format. The generation and publication clock includes host work and flushing the archives to Ceph. The CPU clock includes the adapter and the independent verifier.
+- Registration includes separate norm enrollment for the indexed format. The full proving clock includes host work. The CPU clock includes the adapter and the independent verifier.
 - Sizes include the group archives and `openings.tar`. They exclude one-time registration files. GB means 1,000,000,000 bytes. Quoted GiB elsewhere means 1,073,741,824 bytes.
 
 ### Which runs are these?
@@ -45,6 +45,8 @@ These are the fastest measured configurations in the three cited experiments. Th
 | Invalid inputs | 7 | 14 | 9 |
 
 The source revisions were [`d13b1d2`](https://github.com/AbdelStark/oboro/commit/d13b1d2087a793b3bf1b0065b7e88d14d660e7af) for complete sums, [`5b856a3`](https://github.com/AbdelStark/oboro/commit/5b856a3770b25870e9ac249db33fe12304cdc77a) for indexed sums and [`410c536`](https://github.com/AbdelStark/oboro/commit/410c53638f5447c61f86703ad143ec2dcebd6a11) for windowed rounding. A lane is a worker issuing proofs for weight tiles. The row indices start at zero in the linked JSON records. Each rejection is a check that a deliberately altered input failed verification.
+
+The highest GPU memory samples were **68,345 MiB** for complete sums and **48,354 MiB** for both indexed sums and windowed rounding. Each job sampled `nvidia-smi` about every three seconds. The windows differ. The windowed run also captured registration and part of an earlier test. Short-lived peaks can fall between samples.
 
 The complete issuer starts prompt work during generation. Indexed issuance starts afterward. Their generation clocks were 36.54 s and 21.96 s respectively. The windowed run spent 22.40 s generating. Subtracting these numbers from the totals would give inconsistent estimates of proving work.
 
@@ -70,22 +72,31 @@ from pathlib import Path
 from statistics import median
 
 base = Path("docs/measurements")
-positions = None
+reference = None
+
 def two(x):
     return Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-for name, indices in [("obpc-2115", [1, 2]), ("indexed-2492", [3, 4]),
-                      ("windowed-lanes-2060", [1])]:
+trials = [
+    ("obpc-2115", [1, 2], 7),
+    ("indexed-2492", [3, 4], 14),
+    ("windowed-lanes-2060", [1], 9),
+]
+for name, indices, controls in trials:
     path = base / f"llama31-8b-h100-{name}.json"
     run = json.loads(path.read_bytes(), parse_float=Decimal)
     shape = run["workload"]
     assert (shape["requests"], shape["verified_positions"]) == (5, 5115)
-    hashes = run["common_verified_values"]["verified_positions_sha256"]
-    assert positions is None or hashes == positions
-    positions = hashes
+    assert shape["prompt_tokens_each"] == shape["output_tokens_each"] == 512
+    assert (shape["tiles"], shape["groups"], shape["archives"]) == (336, 160, 161)
+    values = run["common_verified_values"]
+    hashes = values["capture_sha512"], values["verified_positions_sha256"]
+    assert reference is None or hashes == reference
+    reference = hashes
     rows = [run["observations"][i] for i in indices]
     for row in rows:
         assert row["gates_pass"] and row["verify"]["verdict"] == "accept"
+        assert len(row["controls"]) == controls
         assert all(c["verdict"] == "reject" for c in row["controls"].values())
     total = median(r["prove_s"] for r in rows)
     fields = [median(r["commit_s"] for r in rows), total,

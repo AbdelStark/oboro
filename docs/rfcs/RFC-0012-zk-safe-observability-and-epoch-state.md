@@ -225,10 +225,10 @@ For public generation-zero journals, `reservation_progress` replays the locked j
 
 ## References
 
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md)
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md)
-- [docs/spec/12-observability.md](../spec/12-observability.md)
-- [docs/spec/13-security-engineering.md](../spec/13-security-engineering.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
+- [12 · Observability and audit records](../spec/12-observability.md)
+- [13 · Security engineering](../spec/13-security-engineering.md)
 - [docs/rfcs/RFC-0004-mask-ledger-and-zero-materialization-zk.md](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 - [docs/rfcs/RFC-0011-rust-public-api-and-error-taxonomy.md](./RFC-0011-rust-public-api-and-error-taxonomy.md)
 - [docs/rfcs/RFC-0013-constructive-negative-control-harness.md](./RFC-0013-constructive-negative-control-harness.md)

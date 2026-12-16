@@ -222,10 +222,10 @@ Locked exit codes across all three binaries (matching [09-public-api.md](../spec
 
 ## References
 
-- [docs/spec/08-architecture.md](../spec/08-architecture.md)
-- [docs/spec/09-public-api.md](../spec/09-public-api.md)
-- [docs/spec/11-error-model.md](../spec/11-error-model.md)
-- [docs/spec/16-release-and-versioning.md](../spec/16-release-and-versioning.md)
+- [08 · Software architecture](../spec/08-architecture.md)
+- [09 · Public API](../spec/09-public-api.md)
+- [11 · Interpreting a rejection](../spec/11-error-model.md)
+- [16 · Releases and compatibility](../spec/16-release-and-versioning.md)
 - [docs/rfcs/RFC-0001-wire-formats-obro-obrm.md](./RFC-0001-wire-formats-obro-obrm.md)
 - [docs/rfcs/RFC-0012-zk-safe-observability-and-epoch-state.md](./RFC-0012-zk-safe-observability-and-epoch-state.md)
 - [docs/rfcs/RFC-0013-constructive-negative-control-harness.md](./RFC-0013-constructive-negative-control-harness.md)

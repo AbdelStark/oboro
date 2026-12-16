@@ -286,10 +286,10 @@ Wire-flag consistency rule: `verify_obp_bytes` MUST reject any `.obp` proof whos
 
 ## References
 
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) (§1–§3)
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) (§3, §5–§6)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§1–§2)
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) (§1, §3)
+- [04 · Weight access, batching and expert routing](../spec/04-single-pass-weights-and-maverick-moe.md)
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
 - [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
 - [RFC-0003: Circle-Ligerito Policy 3 PCS](./RFC-0003-circle-ligerito-policy3-pcs.md)
 - [RFC-0004: MaskLedger and Zero-Materialization ZK](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)

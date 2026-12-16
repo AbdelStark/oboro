@@ -22,12 +22,12 @@ Existing verifiable-inference systems fail on four independent fronts when provi
 
 ## Goals
 
-1. Cut router witness size `64.0x` (`3,072 T -> 48 T` cells across `24` layers) while proving exact top-1 attainment and unique lowest-index tie-breaking (`NC-MoE-3`) with strictly monotone `[-16,384, 16,383]` clamping.
+1. Reduce the router witness from `3,072 T` to `48 T` cells across 24 layers. The [nondecreasing clamp](../../crates/oboro-moe/src/router.rs) to `[-16,384, 16,383]` can create ties. Prove that the lowest index attaining the maximum after clamping wins (`NC-MoE-3`).
 2. Skip all `128 - |S_touch|` inactive experts throughout witness generation and all `26` matrix sumcheck rounds via `(k, j)`-first, `e`-last contraction (`400.71B -> 17.18B` active sumcheck at `T = 1`).
 3. Lock exact cell-optimal `TV = 0` crossovers between `Shout` (`ePrint 2025/105`) and weighted `LogUp*` (`ePrint 2025/946`) for both MoE pushforward (`T <= 69` vs `T >= 70`) and private vocabulary lookups (`T <= 10,147` on 8B; `T <= 16,822` on Maverick), with zero pushforward tamper tolerance (`NC-MoE-2`, error `< 2^-365`).
 4. Keep every vocabulary and `G/head + G/argmax` domain strictly `<= MAX_VARS = 30` through `1M` context via selective pre-`G/head` `shifted_eq` gather and `2 x 2^16` / `4 x 2^16` sub-vocabulary argmax tournaments.
 5. Enforce `Lemma NC-MoE-1` in types, wire flags, and verifier logic so `MoeActiveTouch` and `MoePrivateZk` can never be silently conflated.
-6. Fit full `48`-layer Maverick (`B <= 64`, `24` MoE `LogUp*`, `4 x 2^16` vocab `LogUp*`) inside the `GR-4` World B Zero-PoW numerator cap (`468,910 <= 520,191`, `128.15 bits`).
+6. Fit full `48`-layer Maverick (`B <= 64`, `24` MoE `LogUp*`, `4 x 2^16` vocab `LogUp*`) inside the `GR-4` World B Zero-PoW numerator cap (`468,910 <= 520,191`, `128.14 modeled bits, rounded down`).
 
 ## Non-Goals
 
@@ -99,7 +99,7 @@ Proving that `p_l` matches the secret router winners `e*(0..T)` with `TV = 0` se
    sum_{t=0}^{T-1} w_t / (alpha - e*(t)) == sum_{e=0}^{127} p_l[e] / (alpha - e)
    ```
    - **Exact crossover**: `24 T <= 1,536 + 2 T  <==>  22 T <= 1,536  <==>  T <= floor(1,536 / 22) = 69`.
-   - **Pushforward tamper defense (`NC-MoE-2`)**: Clearing `prod_{e=0}^{127} (alpha - e)` converts any tampered `p'_l != p_l` (including sum-preserving `+1 / -1` shifts onto idle experts) into a non-zero polynomial of degree `<= 127` in `alpha`, rejected over `12-M31` except with probability `<= 127 / (|K| - 128) < 2^-365`. Across `24` MoE layers, this adds `24 * 127 = +3,048` to the World B numerator (`468,910 <= 520,191`, `128.15 bits`, `k = 0`).
+   - **Pushforward tamper defense (`NC-MoE-2`)**: Clearing `prod_{e=0}^{127} (alpha - e)` converts any tampered `p'_l != p_l` (including sum-preserving `+1 / -1` shifts onto idle experts) into a non-zero polynomial of degree `<= 127` in `alpha`, rejected over `12-M31` except with probability `<= 127 / (|K| - 128) < 2^-365`. Across `24` MoE layers, this adds `24 * 127 = +3,048` to the World B numerator (`468,910 <= 520,191`, `128.14 modeled bits, rounded down`, `k = 0`).
 
 #### Lookup implementation and causal dependency
 
@@ -240,7 +240,7 @@ pub fn verify_subvocab_argmax_tournament(
 ## Drawbacks
 
 1. **Single-request private model fold.** The active arithmetic touches 17.18B matrix cells. Folding the complete registered model adds a pass over 400.71B cells in the proposed design. At `B = 24`, that pass costs about 16.70B cells per request.
-2. **Tight Maverick World B numerator margin (`RISK-1`)**: Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), leaving `51,281` numerator headroom. Any future profile adding `> 51,281` algebraic rounds must automatically escalate to `16-M31` (`ArithmeticProfile::ExactCqis16M31Td = 0x02`) per [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md).
+2. The [Maverick ledger](../spec/03-pq-qrom-security-accounting.md#21-example-ledgers) uses 468,910 of 520,191 numerator units. Each additional round consumes its degree-weighted contribution. Reject a configuration that exceeds the remaining 51,281 units. A different profile requires separate authorization and security accounting.
 3. **Dual prover/verifier codepaths at crossover boundaries**: Supporting both `Shout` and `LogUp*` requires maintaining two sound circuit lowerings and testing both sides of `T = 69/70`, `10,147/10,148`, and `16,822/16,823`.
 
 ## Migration / Rollout
@@ -272,9 +272,9 @@ pub fn verify_subvocab_argmax_tournament(
 
 ## References
 
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) (§4–§5)
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) (§1.3, §4–§5)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§2.1)
+- [04 · Weight access, batching and expert routing](../spec/04-single-pass-weights-and-maverick-moe.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0008: Exact-CQIS Waterfalls and BDT-GKR](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)
 - [RFC-0013: Constructive Negative Control Harness](./RFC-0013-constructive-negative-control-harness.md)

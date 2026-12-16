@@ -42,7 +42,7 @@ The [manifest](../../crates/oboro/Cargo.toml) also offers parallel replay and SI
 
 ## Lifetime of the data
 
-**Across sessions.** The registrar commits to a particular checkpoint and layout. An application can reuse a trusted registry digest for that model. A different checkpoint or layout requires fresh registration. Keep the source of the digest separate from untrusted proof storage.
+**Across sessions.** The registrar commits to a particular checkpoint and layout. An application can reuse a trusted registry digest for that model. The public `OBLR` v1 reader also pins the [raw tensor inventory](../architecture.md#registration). A different checkpoint requires a new trusted inventory in the reader as well as fresh registration. Keep the source of the digest separate from untrusted proof storage.
 
 **Within a session.** The generator and issuer can overlap. The archive producer can finish a group before all openings exist. On the first pass, the CPU retains derived inputs and hashes of the claims. On the second pass it rereads the claims for one tile across all groups. The [reader](../../crates/oboro/examples/support/reply_parts.rs) uses a seekable source, so the entire receipt need not fit in RAM. The proof size still determines how many bytes must be stored and read.
 

@@ -509,7 +509,7 @@ pub enum WireError {
 
 - [Matrix wire headers and section framing](../spec/10-data-model.md#matrix-proof-and-manifest)
 - [Statement, arithmetic and regime choices](../spec/01-statement-and-threat-model.md)
-- [docs/spec/10-data-model.md](../spec/10-data-model.md) (System data model and full byte schemas)
+- [10 · File formats and decoding limits](../spec/10-data-model.md)
 - [crates/oboro-core/src/wire.rs](../../crates/oboro-core/src/wire.rs) (`v0.1.0` header codec)
 - [crates/oboro-verifier/src/lib.rs](../../crates/oboro-verifier/src/lib.rs) (`v0.1.0` prototype payload codec)
 - [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0011](./RFC-0011-rust-public-api-and-error-taxonomy.md), [RFC-0013](./RFC-0013-constructive-negative-control-harness.md)

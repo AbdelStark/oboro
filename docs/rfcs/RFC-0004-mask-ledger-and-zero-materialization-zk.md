@@ -32,7 +32,7 @@ The original prototype exercised masking without committing the virtual columns.
 
 1. Re-materializing virtual columns into committed PCS witness tables (permanently forbidden; causes `> 3.38x` memory blowup and `> 5.33B` cell OOM at $T = 64$).
 2. Hardware timing/EM side-channel hardening of GPU Tensor Core SASS instructions (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md) and [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md)).
-3. Unbounded $P \to \infty$ `W-shield` inner-opening recursion (post-v1.0 roadmap per [docs/spec/02](../spec/02-field-pcs-and-zk-core.md) §5.2).
+3. Unbounded $P \to \infty$ `W-shield` inner-opening recursion (see the [finite rotation schedule](../spec/02-field-pcs-and-zk-core.md#52-rotation-across-epochs)).
 4. Defining `MoE-Private-ZK` constant-transcript expert padding (covered by [RFC-0006](./RFC-0006-maverick-moe-and-vocab-crossovers.md)) or `BF16` Ziv tie-zone uniform padding (covered by [RFC-0009](./RFC-0009-native-fp-ziv-single-rounding.md)).
 
 ## Proposed Design

@@ -23,7 +23,7 @@ Once linear weight projections hit the `1.000x` floor ([RFC-0005](./RFC-0005-sin
 1. Guarantee `0.00%` serving-vs-prover token drift under `Exact-CQIS` (`0x01`/`0x02`) by executing identical deterministic integer operators (`W4A8`/`W8A8`/`W8A16` with offline SpinQuant/SmoothQuant channel equalization) in serving and proving, while isolating relaxed/retrained profiles (`Escape E4`, `Profile B Q36`, `Profile C`) behind `OPEN_ML_GATE` and distinct `ir_static_digest` values.
 2. Execute `Escapes E1..E4` without relaxing `HALF_M31 = 1,073,741,823` integer faithfulness: eliminate `100%` of `range:u1` lookups (`E1`), lock `RmsNorm OUT_RADIX = 13` + `+256` `E5-03` bias + `X2 == out_hi` + `0` `Compose`s (`E2`), deploy `128x` `j*` row winners + hoisted `RowOutput` + carried 2-limb `int24` residuals (`E3`), and provide separated dyadic un-padding (`E4`).
 3. Compress LogUp-GKR arithmetic to `169.50` (`339 / 2`) M31-equivalents per lookup (`21.39x` vs `A2+A7`, `5.73x` vs `E16-40a`) with `+0` interior PCS limbs (`G = inf`) via Stacked Virtual `BDT-GKR` (`k_skip = 3`).
-4. Hold full-model `Llama 3.1 8B` (`191,014..436,258`) and `Llama 4 Maverick` (`468,910`) inside the `GR-4` World B Zero-PoW cap (`520,191`, `>= 128.15 bits`) via `Q49-1r` pre-committed `mu_stack` and `Q51` point-claim multiplicity reduction (`99.8731%` cert cut, `TV = 0`).
+4. Hold full-model `Llama 3.1 8B` (`191,014..436,258`) and `Llama 4 Maverick` (`468,910`) inside the `GR-4` World B Zero-PoW cap (`520,191`, `128.14` modeled bits for Maverick, rounded down) via `Q49-1r` pre-committed `mu_stack` and `Q51` point-claim multiplicity reduction (`99.8731%` cert cut, `TV = 0`).
 5. Eliminate all `NC-1342` (`W1/W2/W3`), `F13` cut-weight, and `E18-11` narrow-column bugs by construction.
 
 ## Non-Goals
@@ -295,9 +295,9 @@ pub fn prove_bdt_gkr_instance(
 
 ## References
 
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§1–§2)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§2)
-- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) (§2)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
+- [07 · GPU kernels and cost models](../spec/07-gpu-prover-and-roofline-benchmarks.md)
 - [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
 - [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
 - [RFC-0007: Long-Context Attention, iRoPE, and DLSM-KV](./RFC-0007-long-context-attention-irope-and-dlsm-kv.md)

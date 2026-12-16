@@ -28,7 +28,7 @@ The original prototype could check Circle points, sample columns, validate tail 
 
 ## Non-Goals
 
-1. Implementing post-v1.0 `W-shield` inner-opening recursion or homomorphic lattice re-randomization for unbounded $P \to \infty$ closed-weight lifetimes (explicitly deferred post-v1.0 per [docs/spec/02](../spec/02-field-pcs-and-zk-core.md) §5.2).
+1. Implementing post-v1.0 `W-shield` inner-opening recursion or homomorphic lattice re-randomization for unbounded $P \to \infty$ closed-weight lifetimes (see the [finite rotation schedule](../spec/02-field-pcs-and-zk-core.md#52-rotation-across-epochs)).
 2. GPU CUDA/PTX Circle-FFT or batched GPU Merkle hashing kernels (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md); this RFC defines the bit-exact CPU reference algorithms and traits that GPU kernels must match).
 3. Defining `Stele-U(X) + PSC(Y)` `MaskLedger` ownership or coupled `u_1 + PSC` row blinding math (covered by [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
 
@@ -231,9 +231,9 @@ impl SaltedMerkleTree512 {
 2. **Column mask capacity.** V1 places the message before its tail and requires a positive odd tail width. `checked_odd_r_rand(q_cert, epochs_p, q_open)` checks the cumulative query count and returns the smallest positive odd width covering it. The provisional mask-prefix layout places that many masks before the message. Its first $r$ basis functions have full rank on every set of at most $r$ distinct Circle points, for every message length fitting the remaining capacity. Applying this rank bound to a V1 suffix requires a proof for its coefficient offset. [Source-opening distribution and rank proof](../spec/02-field-pcs-and-zk-core.md#provisional-mask-prefix-layout)
 3. **Proposed rotation every 64 epochs.** The prover would generate fresh working commitments $M_0^{(k)}$ with new odd tails, $(1+64)D$ mask rows and 64-byte leaf salts. For 4,096 windows the intended lifetime is 262,144 epochs. A random fold would check equivalence against the registered commitment $M_0^{\text{reg}}$ in a field $K$ with at least four elements.
 
-   $
+   $$
    (1 - w_{\text{bind}})\,\widetilde{\text{eq}}(r_{\text{row}})^\top \big(W^{(k)} - W^{\text{reg}}\big) + w_{\text{bind}}\big(S_k^{(\text{bind})} - S_{\text{reg},k}\big) = 0.
-   $
+   $$
 
    Sample $w_{\text{bind}} \in K \setminus \{0,1\}$ after binding the working root and its mask rows. The design estimates 6.80 billion host operations per rotation. It requires a monotonic authority outside the snapshot boundary. [The local epoch store](../spec/13-security-engineering.md#snapshot-rollback) provides crash recovery only.
 
@@ -282,7 +282,7 @@ impl SaltedMerkleTree512 {
 
 ## References
 
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) §1.2, §3–§5
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
 - [Weight access and commitment layout](../spec/04-single-pass-weights-and-maverick-moe.md#2-what-a-cached-codeword-saves)
 - [crates/oboro-pcs/src/circle.rs](../../crates/oboro-pcs/src/circle.rs), [udr.rs](../../crates/oboro-pcs/src/udr.rs), [odd_tail.rs](../../crates/oboro-pcs/src/odd_tail.rs), [merkle_q44.rs](../../crates/oboro-pcs/src/merkle_q44.rs)
 - [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md), [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md), [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md)

@@ -32,7 +32,7 @@ The tables below adapt the [FlashProve](https://www.inferenceproofs.ai/p/flashpr
 | :--- | ---: | ---: | ---: |
 | Model | Maverick | 8B | 8B |
 | Runs × replies | 3 × 120 | 3 × 5 | 3 × 5 |
-| Replies per proof | 24 | 1 | 1 |
+| Proving batch | 24 | 1 | 1 |
 | Gen. time, GPU-s / reply | 230.0 | 97.84 | 200.55 |
 | Proof time, GPU-s / reply | 7.837 | 1,041 | 113.28 |
 | **Total GPU-s / reply** | **237.8** | **1,139** | **313.83** |
@@ -40,7 +40,11 @@ The tables below adapt the [FlashProve](https://www.inferenceproofs.ai/p/flashpr
 | Files, MB / reply | 18.78 | 3,909 | 31,687 |
 | CPU check, s / reply | 17.83 | 1,161 | No data |
 
-The entries are means over three sessions, rounded independently. MB is decimal. Verification is the wall time per reply of the timed verifier. Our V4 summaries preserve verdicts but lack a comparable verifier clock. The H100 replay times belong to another experiment.
+Costs are means over three sessions, rounded independently. MB is decimal. FlashProve and Oboro V4 provide timing marks for generation. The [SASH record](https://www.inferenceproofs.ai/p/sash) uses the adapter's `ids` phase. Its reported phases sum to within 1% of the timed call in each session.
+
+The [FlashProve adapter](https://github.com/OpenLabAIVerification/inference-proofs/blob/b1522422b457dcc8a5db617505fab063f9ca1a3c/systems/flashprove/README.md#L18-L20) proves 24 replies together and releases a separate proof for each request. The verifier checks each one independently.
+
+CPU time is elapsed verification time per reply. [FlashProve](https://www.inferenceproofs.ai/p/flashprove) used eight logical CPUs on the prover's Xeon Platinum 8488C host. [SASH](https://www.inferenceproofs.ai/p/sash) used eight on a separate EPYC 7R13 host. Neither verifier could see a GPU. The [V4 measurement script](../scripts/h200/hosted_metrics.py) requires five accepted replies per session. Its summaries omit verifier wall time. The H100 replay times belong to another experiment.
 
 ### How large is the premium over serving?
 
@@ -69,7 +73,7 @@ This describes proving throughput for prefilled requests. The H200 table include
 
 **Oboro.** The [joint opening analysis](rfcs/RFC-0009-public-bf16-joint-opening.md#interactive-soundness-and-graph-admission) gives an interactive error estimate conditional on registration and commitment binding. The implementation uses Fiat-Shamir. The [post-quantum composition](spec/03-pq-qrom-security-accounting.md) and confidential end-to-end proof remain open.
 
-**FlashProve.** The [Lean result](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/lean/THEOREM.md) gives an error bound of about $q/2^{124} + 2^{-101}$ after $q$ oracle queries for one exact-match proof under its stated conditions. The [authors distinguish](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/guide/how-it-works.md#what-is-established) this result from the C++ verifier and CUDA prover. Their zero-knowledge result has its own restrictions, including fresh masks and one request per proof. The timed row uses the C++ verifier and batches.
+**FlashProve.** The [Lean result](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/lean/THEOREM.md) gives an error bound of about $q/2^{124} + 2^{-101}$ after $q$ classical random-oracle queries for one exact-match proof. The public files must be fixed before the hash function is sampled. The [authors distinguish](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/guide/how-it-works.md#what-is-established) this result from the C++ verifier and CUDA prover. Their zero-knowledge result has its own restrictions, including fresh masks and one request per proof. The benchmark uses the C++ verifier and batched proving.
 
 **SASH.** The [segment prover](https://github.com/sg-ai-safety-hub/zk-inference-prover/blob/4f41667297430a598165c4a8604258fe37d952ae/prover/src/util.rs#L21-L27) sets its STWO security parameter to 100. The [benchmark assessment](https://www.inferenceproofs.ai/p/sash) treats this as a conjectured estimate per segment. The [statement record](https://github.com/OpenLabAIVerification/inference-proofs/blob/b1522422b457dcc8a5db617505fab063f9ca1a3c/systems/sash/claim.yaml) gives no corresponding bound for the complete grid. The measured revision comes from [PR 36](https://github.com/sg-ai-safety-hub/zk-inference-prover/pull/36), a benchmark-side change outside the upstream release.
 

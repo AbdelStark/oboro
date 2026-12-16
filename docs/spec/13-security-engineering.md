@@ -26,7 +26,7 @@ The public verifier must tolerate an untrusted issuer and untrusted proof storag
 
 ## Randomness and secret storage
 
-The [OS randomness source](../../crates/oboro-core/src/secret.rs) starts with 64 bytes from `/dev/urandom` on Unix. Its SHA-512 counter stream obtains fresh key material after 16 MiB. An unsupported platform or a failed entropy read returns an error. Keep `deterministic-test-rng` confined to tests. Each salted Merkle leaf uses a fresh 64-byte salt.
+The [OS randomness source](../../crates/oboro-core/src/secret.rs) starts with 64 bytes from `/dev/urandom` on Unix. Its HMAC-SHA-512 counter stream obtains fresh key material after 16 MiB. An unsupported platform or a failed entropy read returns an error. Keep `deterministic-test-rng` confined to tests. Each salted Merkle leaf uses a fresh 64-byte salt.
 
 To sample an M31 limb, take 31 bits and retry the all-ones value. Reducing a uniform 64-bit word modulo $2^{31}-1$ would give residues 0 through 3 one extra preimage each. When a challenge must be nonzero, [resample the entire extension element](../../crates/oboro-core/src/transcript.rs). Replacing zero with one would double the probability of one.
 

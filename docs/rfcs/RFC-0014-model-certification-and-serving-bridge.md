@@ -253,11 +253,11 @@ V1 escrow checks and structural decoding are implemented. The confidential prove
 
 ## References
 
-- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) (§1, §3, §5)
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) (§2, §4)
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§3)
-- [docs/spec/09-public-api.md](../spec/09-public-api.md)
-- [docs/spec/10-data-model.md](../spec/10-data-model.md)
+- [01 · Statement and threat model](../spec/01-statement-and-threat-model.md)
+- [04 · Weight access, batching and expert routing](../spec/04-single-pass-weights-and-maverick-moe.md)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [09 · Public API](../spec/09-public-api.md)
+- [10 · File formats and decoding limits](../spec/10-data-model.md)
 - [docs/rfcs/RFC-0001-wire-formats-obro-obrm.md](./RFC-0001-wire-formats-obro-obrm.md)
 - [docs/rfcs/RFC-0003-circle-ligerito-policy3-pcs.md](./RFC-0003-circle-ligerito-policy3-pcs.md)
 - [docs/rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)

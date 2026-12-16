@@ -175,9 +175,9 @@ This RFC defines the testing strategy itself; its acceptance criterion is that e
 ## References
 
 - [AGENTS.md](../../AGENTS.md) (§5 Mandatory constructive negative controls)
-- [docs/spec/04-single-pass-weights-and-maverick-moe.md](../spec/04-single-pass-weights-and-maverick-moe.md) (§5)
-- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§2–§3)
-- [docs/spec/14-testing-strategy.md](../spec/14-testing-strategy.md)
+- [04 · Weight access, batching and expert routing](../spec/04-single-pass-weights-and-maverick-moe.md)
+- [06 · Integer operators and floating-point rounding](../spec/06-nonlinear-cqis-and-native-fp.md)
+- [14 · Testing the verifier](../spec/14-testing-strategy.md)
 - [docs/rfcs/RFC-0001-wire-formats-obro-obrm.md](./RFC-0001-wire-formats-obro-obrm.md)
 - [docs/rfcs/RFC-0002-field-tower-and-linear-transcript.md](./RFC-0002-field-tower-and-linear-transcript.md)
 - [docs/rfcs/RFC-0011-rust-public-api-and-error-taxonomy.md](./RFC-0011-rust-public-api-and-error-taxonomy.md)

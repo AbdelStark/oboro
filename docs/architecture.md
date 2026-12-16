@@ -27,7 +27,11 @@ A Llama block has seven weight matrices. There are four attention projections an
 
 For each projection the registrar fixes the tensor's raw hash and a common grid of binary exponents. It encodes the weights as signed digits, partitions consecutive output rows into tiles, and commits to each encoded tile with a salted SHA-512 Merkle tree. Tile sizes depend on the input width and digit grid. This checkpoint has **336 tiles**.
 
-The [registry](../crates/oboro/src/public_bf16_model/registry.rs) stores those roots, the embedding commitment and the 65 normalization vectors themselves. The indexed receipt adds a [catalog of digit-plane norms](rfcs/RFC-0023-indexed-public-diagonals.md). These norms bound omitted arithmetic. They have a different job from RMSNorm in the network.
+The [registry](../crates/oboro/src/public_bf16_model/registry.rs) stores those roots, the embedding commitment and the 65 normalization vectors themselves.
+
+The verifier checks two fingerprints. It first authenticates the registry bytes, including the salted roots, against the independently supplied pin. It also checks the 291 raw tensor digests against an inventory built into the code for checkpoint revision `4699cc75`. A prover could copy the expected tensor digests next to unrelated roots. That is why the verifier still needs a pin from a registrar it trusts.
+
+The indexed receipt adds a [catalog of digit-plane norms](rfcs/RFC-0023-indexed-public-diagonals.md). These norms bound omitted arithmetic. They have a different job from RMSNorm in the network.
 
 ## Where the first reply token comes from
 

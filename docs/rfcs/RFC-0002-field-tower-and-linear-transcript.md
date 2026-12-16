@@ -13,7 +13,7 @@ The [field tower](../spec/02-field-pcs-and-zk-core.md#2-challenge-fields) suppli
 
 The original prototype supplied base fields, scalar SHA-512, a linear transcript and a budget calculator. The following five observations describe that prototype. Check the [current requirements](../spec/03-pq-qrom-security-accounting.md) before relying on the examples.
 
-1. **Missing `Ext16M31` (`16-M31 Toom-4`)**: `ArithmeticProfile::ExactCqis16M31Td = 0x02` exists on the wire, and `RISK-1` requires automatic fallback to `16-M31` whenever `N_tot > 520,191` or `C_lift > 8`, yet `oboro-core/src/field.rs` lacks `Ext16M31` and a shared `ExtensionField` trait.
+1. The original prototype lacked `Ext16M31` and a shared extension-field trait even though the wire format reserved `0x02` for `ExactCqis16M31Td`. The [degree-16 arithmetic](../../crates/oboro-core/src/field/ext16.rs) now exists. Admission for the trace-distance profile is still open.
 2. **Sticky `pcs_root_absorbed` weakens `NC-0630`**: `Transcript512` sets `pcs_root_absorbed = true` once on `model_root` and never resets it across subsequent PCS levels (`wit_root`, `u1_pcs_barrier`, recursive fold roots). A buggy prover or verifier squeezing Level-`i` queries before absorbing Level-`i`'s root is not caught by `Transcript512`.
 3. **Fail-open sub-128-bit QROM check**: `QromWorldBBudget::evaluate_zero_pow_with_pcs` rejects `total_numerator > 520_191` but returns `Ok` when large `eps_pcs` (for instance `q_open = 6`) pushes `security_bits < 128.0`. Only `oboro-verify --strict-qrom-128` catches it today, violating `AGENTS.md §1.1` fail-closed `2^-128` discipline.
 4. **Silent zero-challenge clamping**: `oboro-prover` and `oboro-verifier` currently clamp `r_y == 0` to `1` instead of performing domain-separated rejection resampling inside `Transcript512`.
@@ -24,8 +24,8 @@ The original prototype supplied base fields, scalar SHA-512, a linear transcript
 1. Lock exact mathematical and algorithmic definitions for `M31`, `CM31`, `QM31`, `Ext12M31` (`K2xT3` + `GaussianW6`), and `Ext16M31` (`Toom-4`), unified behind an `ExtensionField` trait.
 2. Preserve `#![forbid(unsafe_code)]` pure-Rust `SHA-512` (`208`-bit BHT quantum collision security at $Q_{\text{RO}} = 2^{100}$) as the zero-dependency default while defining a clean, bit-exact `Sha512Compress` acceleration boundary.
 3. Upgrade non-`Clone`/`Copy` `Transcript512` into a monotonic causal-phase state machine enforcing every pre-challenge absorption barrier (`ObroHeader`, `mu_stack`/pushforwards before `(\beta, \alpha, \gamma)`, all $B \cdot G$ virtual claims before `(r_b, \beta)`, single-use per-level `NC-0630` `PcsLevelRoot` barriers) and `C4` zero-grinding.
-4. Make `QromWorldBBudget::evaluate_zero_pow_with_pcs` strictly fail-closed whenever `security_bits < 128.0` (with conservative upper-bound error arithmetic) and add `QromTraceDistanceBudget` for `16-M31`.
-5. Provide deterministic `RoundNumeratorLedger` accounting (`<= 520,191` on `12-M31`) and an automated `ProfileSelector` that promotes any configuration exceeding `520,191` or `C_lift > 8` to `ExactCqis16M31Td` (`0x02`).
+4. Compare the conservative World B bound directly with `2^-128`. Keep the degree-16 trace-distance proposal separate from this test.
+5. Derive a deterministic round ledger and reject a World B numerator above 520,191. See section 5.2 for the status of the original automatic profile selector.
 
 ## Non-Goals
 
@@ -54,8 +54,8 @@ All extension fields build over $p = 2^{31} - 1 \equiv 3 \pmod 4$:
 | :--- | :--- | :---: | ---: | ---: | ---: | :--- |
 | `CM31` | $\mathbb{F}_p[i]/(i^2 + 1)$ | $p^2 \approx 2^{62}$ | `3` (Karatsuba-2) | `2` | `8 B` | Tower intermediate |
 | `QM31` | $\text{CM31}[u]/(u^2 - (2 + i))$ | $p^4 \approx 2^{124}$ | `9` (`K2 x K2`) | `4` | `16 B` | Tower intermediate (never challenge field) |
-| `Ext12M31` | $\text{QM31}[w]/(w^3 - u) \cong \mathbb{F}_p[i,w]/(i^2+1, w^6-(2+i))$ | $p^{12} \approx 2^{372}$ | `45` (`K2xT3`) + `4` `INV3` | `12` | `48 B` | Default PQ-QROM RBR field (`0x01, 0x03..0x05`) |
-| `Ext16M31` | $\text{QM31}[z]/(z^4 - u)$ | $p^{16} \approx 2^{496}$ | `63` (`Toom-4`) + scalar scales | `16` | `64 B` | Conservative trace-distance & `RISK-1` fallback (`0x02`) |
+| `Ext12M31` | $\text{QM31}[w]/(w^3 - u) \cong \mathbb{F}_p[i,w]/(i^2+1, w^6-(2+i))$ | $p^{12} \approx 2^{372}$ | `45` (`K2xT3`) + `4` `INV3` | `12` | `48 B` | World B integer profile (`0x01`) |
+| `Ext16M31` | $\text{QM31}[z]/(z^4 - u)$ | $p^{16} \approx 2^{496}$ | `63` (`Toom-4`) + scalar scales | `16` | `64 B` | Public BF16 openings and the separate trace-distance proposal (`0x02`) |
 
 #### 2.1 `12-M31` (`K2xT3` and `GaussianW6`)
 
@@ -75,9 +75,9 @@ All extension fields build over $p = 2^{31} - 1 \equiv 3 \pmod 4$:
   - `INV45_M31 = 811_271_600` ($45 \cdot 811{,}271{,}600 = 17p + 1 \equiv 1 \pmod p$).
 - **`Toom-4` multiplication (`mul_toom4`)**: Evaluates $A(Z)$ and $B(Z)$ at the 7 points $\{0, +1, -1, +2, -2, 1/2, \infty\}$ (using `halve()` for $1/2$ and `double()` for $\pm 2$, `0` base muls for evaluation), computes $7$ `QM31` products (`7 * 9 = 63` base `M31` multiplications vs `144` `QM31`-schoolbook / `256` `M31`-schoolbook), interpolates degree-6 product coefficients $c_0..c_6$ using `INV3_M31`, `INV5_M31`, `INV12_M31` and halvings, and folds $Z^{4+k} \mapsto u Z^k$ via `mul_by_u`:
 
-  $
+  $$
   r_0 = c_0 + u c_4, \quad r_1 = c_1 + u c_5, \quad r_2 = c_2 + u c_6, \quad r_3 = c_3.
-  $
+  $$
 
 - **Inversion (`inv`)**: Exploits the quadratic sub-tower $\text{Ext16M31} \cong \text{OM31}[z]/(z^2 - v)$ ($v^2 = u$): write $A = P + Q z$ with $P = a_0 + a_2 v,\; Q = a_1 + a_3 v \in \text{OM31}$, compute norm $N = P^2 - v Q^2 \in \text{OM31}$, invert $N$ down to `QM31` via $N = n_0 + n_1 v \implies N^{-1} = (n_0 - n_1 v)(n_0^2 - u n_1^2)^{-1}$, and return $(P - Q z) N^{-1}$.
 
@@ -216,96 +216,34 @@ impl Transcript512 {
 }
 ```
 
-### 5. Fail-closed `GR-4` World B QROM accounting and automatic `16-M31` fallback (`RISK-1`)
+### 5. World B accounting and the proposed fallback
 
-#### 5.1 Fail-closed `12-M31` World B RBR evaluation
+#### 5.1 The degree-12 numerical gate
 
-`QromWorldBBudget::evaluate_zero_pow_with_pcs` is tightened so that **both** `total_numerator <= 520_191` AND total post-quantum soundness `security_bits >= 128.0` are enforced fail-closed:
+The [implemented budget](../../crates/oboro-core/src/transcript.rs) uses a round-by-round error numerator $n$ and an independently supplied upper bound on the PCS error. The [World B formula](../spec/03-pq-qrom-security-accounting.md#1-world-b) assumes $Q_{\rm RO}=2^{100}$, $Q_{\rm sess}=2^{20}$ and $C_{\rm lift}=8$.
 
-```rust
-pub const WORLD_B_MIN_SECURITY_BITS: f64 = 128.0;
+Reject a non-finite or negative PCS error, a lift below 8 or a numerator above 520,191. Compute a conservative upper bound for the amplified error and compare it directly with $2^{-128}$. The logarithm is for display. In particular, adding $2^{-99}$ to 1 in binary64 rounds back to 1. The implementation uses the next representable number above 1 to bound the amplification. The [boundary tests](../../crates/oboro-core/tests/qrom_budget.rs) exercise this decision.
 
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
-pub enum TranscriptError {
-    HeaderNotBound,
-    InvalidStageTransition { current: TranscriptStage, expected: TranscriptStage },
-    LookupChallengeBeforeMuStack,
-    PrematureBatchRlcSqueeze { remaining: usize },
-    GrindForbiddenOnAlgebraicRound { phase: ChallengePhase, grind_bits: u8 },
-    OpeningBeforePcsRoot { expected_level: u8 },
-    DomainNotPowerOfTwo { domain_size: usize },
-    SamplingExhausted,
-    WorldBBudgetExceeded { total_numerator: u64, max_allowed: u64 },
-    InvalidPcsError { eps_pcs: f64 },
-    InsufficientPqQromSecurity { achieved_bits: f64, required_bits: f64 },
-}
+The number 520,191 applies to the canonical assumptions and PCS allowance. A larger lift or different PCS error can make a smaller numerator fail. The [proof of the reduction](../spec/03-pq-qrom-security-accounting.md#6-open-proof-obligations) remains open.
 
-impl QromWorldBBudget {
-    /// Evaluates conservative World B RBR soundness:
-    /// eps = C_lift * Q_sess * (2 Q_RO + 1)^2 * (N_tot / p^12 + eps_pcs) <= 2^-128.
-    /// Fails closed whenever `eps_pcs` is non-finite/negative, `N_tot > 520_191`,
-    /// or `security_bits < 128.0`.
-    pub fn evaluate_zero_pow_with_pcs(
-        total_numerator: u64,
-        eps_pcs: f64,
-        c_lift: u64,
-    ) -> Result<Self, TranscriptError> {
-        if !eps_pcs.is_finite() || eps_pcs < 0.0 {
-            return Err(TranscriptError::InvalidPcsError { eps_pcs });
-        }
-        if c_lift == WORLD_B_C_LIFT && total_numerator > WORLD_B_MAX_TOTAL_NUMERATOR {
-            return Err(TranscriptError::WorldBBudgetExceeded {
-                total_numerator,
-                max_allowed: WORLD_B_MAX_TOTAL_NUMERATOR,
-            });
-        }
-        // Conservative upper bound: (2 * 2^100 + 1)^2 <= (1 + 2^-99) * 2^202.
-        let p12 = (f64::from(M31_PRIME)).powi(12);
-        let q_sess = 2.0_f64.powi(20);
-        let q_ro_sq = 2.0_f64.powi(202) * (1.0 + 2.0_f64.powi(-99));
-        let lift = (c_lift as f64) * q_sess * q_ro_sq;
-        let eps = lift * ((total_numerator as f64) / p12 + eps_pcs);
-        let security_bits = -eps.log2();
-        if !security_bits.is_finite() || security_bits < WORLD_B_MIN_SECURITY_BITS {
-            return Err(TranscriptError::InsufficientPqQromSecurity {
-                achieved_bits: security_bits,
-                required_bits: WORLD_B_MIN_SECURITY_BITS,
-            });
-        }
-        Ok(Self {
-            total_numerator,
-            security_bits,
-        })
-    }
-}
-```
+#### 5.2 Status of the degree-16 trace-distance proposal
 
-#### 5.2 Conservative `16-M31` trace-distance budget (`0x02`) and automatic `RISK-1` fallback
+The [original design](https://github.com/AbdelStark/oboro/blob/7ad766a1d9d6740edd5a5c86e53032641ad4c76f/docs/rfcs/RFC-0002-field-tower-and-linear-transcript.md#L284-L293) proposed `QromTraceDistanceBudget`, a `RoundNumeratorLedger` and automatic profile selection. Its estimates of 137 bits for a single session and 134 bits for multiple sessions have no established composition argument. They cannot authorize a proof.
 
-Because Llama 4 Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), any additional rounds (e.g., `Native-FP` Kulisch fallback checks or future `DLSM-KV` extensions) or a tighter formalization constant $C_{\text{lift}} > 8$ (`C_lift = 10` breaks `128b` on `12-M31`) could breach `520,191`. `oboro-core` introduces:
+A ledger must derive the same numerator from the authenticated model geometry, context, batch, routing mode and arithmetic profile on both sides. Count the degree and multiplicity of each check, including the lookup, pushforward, batch and rounding terms. The [Maverick example](../spec/03-pq-qrom-security-accounting.md#21-example-ledgers) leaves 51,281 numerator units.
 
-1. `QromTraceDistanceBudget::evaluate_ext16(total_numerator, eps_pcs, c_lift)`: Evaluates multi-session trace-distance QROM soundness over $|K_{16}| = p^{16} \approx 2^{496}$ (`134 bits` multi-session / `137 bits` single-session at $\varepsilon_{\text{PCS}} \le 2^{-360}$), failing closed below `128.0` bits.
-2. `RoundNumeratorLedger`: Accumulated deterministically during IR compilation and re-derived by `oboro-verifier` from Section `0` geometry (`num_layers`, `B`, `t_new`, `t_ctx`, `moe_sub_mode`, `profile`), summing exact per-round RBR numerators (`sumcheck degrees * rounds`, `Q49-1r` lookup tables, `LogUp*` pushforwards, `B-Sync` `eq` coordinates `+6,876`, PCS proximity).
-3. `select_safe_field_profile(requested: ArithmeticProfile, n_tot: u64, eps_pcs: f64, c_lift: u64) -> Result<ArithmeticProfile, TranscriptError>`:
-   - If `requested == ExactCqis12M31WorldB` and `QromWorldBBudget::evaluate_zero_pow_with_pcs(n_tot, eps_pcs, c_lift)` succeeds, keeps `ExactCqis12M31WorldB`.
-   - If `n_tot > 520_191` or `c_lift > 8`, automatically promotes to `ExactCqis16M31Td` (`0x02`) and validates `QromTraceDistanceBudget` (emitting an explicit warning event per `RFC-0012`); if even `16-M31` fails `>= 128.0b`, aborts fail-closed.
-   - Verifiers NEVER auto-promote silently: they verify strictly against the `ArithmeticProfile` committed in the `OBRO` header and reject any `12-M31` proof whose re-derived `n_tot` or `eps_pcs` falls below `128.0b`.
+If the requested profile fails, reject it. A different profile requires independent authorization, a new bound including its PCS and adaptive sessions, and a transcript that binds the new profile. A verifier cannot reinterpret a degree-12 proof as degree 16.
 
 ## Alternatives Considered
 
-1. **Using `OM31` (`248b`) or `11-M31` (`341b`) to save extension-field multiplication cost**:
-   - *Rejected*: Under World B ($Q_{\text{RO}} = 2^{100}, Q_{\text{sess}} = 2^{20}$), `OM31` drops to `27 bits` and `11-M31` drops to `120 bits < 128 bits` on a single $n = 2^{20}$ round. `12-M31` is the minimal degree clearing `128 bits` at `k = 0`.
-2. **Adding `k = 20` PoW (`B_batch`) instead of automatic `16-M31` fallback when `N_tot > 520,191`**:
-   - *Rejected*: Violates Oboro's `k = 0` Zero-PoW discipline, degrades under quantum Grover search ($k_{\text{eff}} = k_q / 2$), and complicates GPU latency predictability. Automatic promotion to `16-M31` (`+34.5%..+35.1%` field muls, `134b` trace-distance without RBR state-function assumptions) keeps `k = 0` intact.
-3. **Using `BLAKE3` (`256b`) or `Poseidon2-M31` for faster Merkle hashing**:
-   - *Rejected*: `BLAKE3` yields only `54 bits` of BHT quantum multi-collision security at $Q_{\text{RO}} = 2^{100}$ (`74-bit` deficit); `Poseidon2-M31` costs `50.33..53.25` `M31` muls/cell (`> 3.1x` slower than `SHA-512`'s `16` `M31`-eqs/cell) and fails `< 83b` at $w = 16$.
-4. **Typestate generic `Transcript512<S: Stage>` instead of runtime `TranscriptStage` enum**:
-   - *Rejected*: Typestate generics force every recursive Ligerito level loop and dynamic sumcheck block count (`0..num_blocks`) to carry heterogeneous wrapper enums anyway, bloating call sites across `oboro-prover` and `oboro-verifier`. Keeping non-`Clone` compile-time linearity paired with a compact runtime `TranscriptStage` + single-use `ArmedPcsBarrier` achieves identical fail-closed guarantees with ergonomic loops.
+1. A smaller field reduces arithmetic work. At the example ledger of 468,910, the factor $2^{225}$ already leaves fewer than 128 bits for degree 11 even before adding the PCS error. Degree 8 is weaker still.
+2. Grinding on the algebraic challenges conflicts with the zero-PoW rule. A budget failure requires a different, fully accounted reduction.
+3. The BHT collision term for a 256-bit digest leaves only 54 bits at this query budget. Keep SHA-512 for the transcript and Merkle tree. See the [security calculation](../spec/03-pq-qrom-security-accounting.md).
+4. Typestate would require heterogeneous wrappers to represent dynamic numbers of layers and recursive rounds. The design combines a non-clonable transcript with runtime checks on the order of operations.
 
 ## Drawbacks
 
-1. **`16-M31 Toom-4` adds `+34.5%..+35.1%` extension multiplication cost** and expands extension wire scalars from `48 B` to `64 B` (`+33.3%` on Section `3`–`4` algebraic payloads) whenever `RISK-1` fallback triggers.
+1. A degree-16 scalar uses 64 bytes instead of 48. The interpolation scheme uses 63 variable base-field products per extension multiplication, compared with 45 at degree 12. These counts exclude interpolation and constant scaling.
 2. **Stricter `QromWorldBBudget` breaks `v0.1.0` toy `q_open = 6` tests** that previously expected `verify_obp_bytes` to return `Ok` with `< 128b`; toy tests must either use `q_open` achieving `>= 128b` or assert explicit `InsufficientPqQromSecurity` rejection (improving negative-control coverage).
 3. **Maintaining `oboro-sha512-simd` adds a second crate for optional hardware builds**, though default workspace builds remain pure safe Rust with zero external dependencies.
 
@@ -331,17 +269,17 @@ Because Llama 4 Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), any 
    - Absorb Level-0 barrier, squeeze Level-0 indices once (passes), squeeze Level-0 or Level-1 indices again without absorbing Level-1 root -> `OpeningBeforePcsRoot`.
    - Pass `grind_bits = 1..=32` on `{Sumcheck, Rlc, Sz, Mask}` -> `GrindForbiddenOnAlgebraicRound`.
    - Evaluate `QromWorldBBudget::evaluate_zero_pow_with_pcs` with `q_open = 6` (`eps_pcs ~ 2^-2`) -> `InsufficientPqQromSecurity`.
-   - Evaluate `select_safe_field_profile` at `n_tot = 520_192` and at `c_lift = 10` -> promotes cleanly to `ExactCqis16M31Td` (`134b`).
+   - Reject `n_tot = 520_192` under World B. With `n_tot = 468_910` and `c_lift = 10`, the amplified error exceeds the target. Neither case permits a change of profile.
 4. **SHA-512 differential tests**: Verify NIST FIPS 180-4 short/long/Monte-Carlo vectors on `ScalarSha512` and bit-exact equality against `oboro-sha512-simd` across `0..=16,384`-byte inputs.
 
 ## Open Questions
 
-- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / FO-QROM-1)`: What exact constant `C_lift` results from formalizing multi-session adaptive `CMS19` RBR lifting for `Transcript512` + `SaltedMerkleTree512` in Lean 4 / EasyCrypt? If mechanized `C_lift > 8`, should `Llama 4 Maverick` default to `ExactCqis16M31Td` (`0x02`) globally?
-- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.3 / RFC-0010)`: Should `QromWorldBBudget` replace `f64` `powi`/`log2` arithmetic with an exact `u128`/fixed-point rational comparator against $2^{-128} \cdot p^{12}$ to eliminate IEEE-754 rounding edge cases right at `520,191`?
+- What constant `C_lift` follows from an adaptive multi-session reduction for `Transcript512` and the salted Merkle commitments? The [obligation tracker](../../formal/README.md) records the unresolved assumptions.
+- Can an exact fixed-point comparison simplify auditing at the 520,191 boundary? The implementation uses directed upper bounds and [tests both sides of the cutoff](../../crates/oboro-core/tests/qrom_budget.rs).
 
 ## References
 
-- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) §1–§2 (`M31`, `12-M31 K2xT3`, `GaussianW6`, `16-M31 Toom-4`)
-- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) §1–§6 (`GR-4` World B, `Q49-1r`, `C4`, `SHA-512`, `FO-QROM-1..2`)
+- [02 · Fields, commitments and masks](../spec/02-field-pcs-and-zk-core.md)
+- [03 · Security accounting](../spec/03-pq-qrom-security-accounting.md)
 - [crates/oboro-core/src/field.rs](../../crates/oboro-core/src/field.rs), [crates/oboro-core/src/sha512.rs](../../crates/oboro-core/src/sha512.rs), [crates/oboro-core/src/transcript.rs](../../crates/oboro-core/src/transcript.rs)
 - [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md), [RFC-0013](./RFC-0013-constructive-negative-control-harness.md)
