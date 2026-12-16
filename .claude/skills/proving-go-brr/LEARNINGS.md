@@ -1401,3 +1401,15 @@ term is not a single event's conditional bound.
 require a round-by-round state argument for the specified
 hash chain. The arithmetic alone supplies neither that
 argument nor a concrete adaptive QROM constant for this code.
+
+### 2026-12-16 · Pin the first run in a fresh directory
+
+[Job 2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json)
+already carries both OBPC v3 and OBIC v1 pins. All 13 runs
+from 2252, 2492 and 2769 agree within their formats. Earlier
+runners without an explicit expected digest could use their
+first run as their own reference. The current runner pins
+both formats as well as OBRY v2, even before writing the
+cross-arm reference. Keep passing the explicit pin when
+including earlier revisions. A comparison cannot override the
+frozen reference through its command line.

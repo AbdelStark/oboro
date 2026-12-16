@@ -32,11 +32,16 @@ from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa
 
 
 CORPUS_SHA256 = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
-# All 53,760 output frames, encoded by 9e550b9 directly from the five frozen captures.
-OBRY_V2_SHA512 = (
-    "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
-    "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"
-)
+# All 53,760 frames in frozen slot 1. Job 2252 covers OBPC v3 and OBIC v1.
+# Revision 9e550b9 encoded OBRY v2 directly from the same five captures.
+FROZEN_CLAIMS = {
+    b"OBPC": ("3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6"
+              "f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9"),
+    b"OBIC": ("946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e24846"
+              "12fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9"),
+    b"OBRY": ("ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
+              "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"),
+}
 
 
 def slot_one(path):
@@ -74,18 +79,16 @@ def check_claims(parts, reference, magic, expected=None):
         digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
     if expected is not None and digest.hexdigest() != expected:
         raise ValueError("claims differ from the required SHA-512 baseline")
-    if magic == b"OBRY" and digest.hexdigest() != OBRY_V2_SHA512:
-        raise ValueError("same-format claims differ from the frozen OBRY v2 reference")
+    if digest.hexdigest() != FROZEN_CLAIMS.get(magic):
+        raise ValueError(f"same-format claims differ from the frozen {magic.decode('ascii')} reference")
     pin = reference / f"{magic.decode('ascii')}-claims.sha512"
     if pin.exists():
         if pin.read_bytes() != digest.digest():
             raise ValueError("same-format claims changed across arms")
-        status = "match"
     else:
         with pin.open("xb") as f:
             f.write(digest.digest())
-        status = "reference" if expected is None and magic != b"OBRY" else "match"
-    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
+    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": "match"}
 
 
 def now():
@@ -334,7 +337,7 @@ def main():
     format_group.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     format_group.add_argument("--indexed", action="store_true", help="experimental RFC-0024 public session")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
-    p.add_argument("--expected-claims-sha512", help="require the same-format baseline digest")
+    p.add_argument("--expected-claims-sha512", help="also require this digest in addition to the frozen same-format pin")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     p.add_argument(
         "--prefill-first-chunk",

@@ -333,18 +333,24 @@ class WindowedControlsTests(unittest.TestCase):
                     bench.check_claims(root, root, b"OBRY", "00" * 64)
                 import hashlib
                 pin = hashlib.sha512(digest * 160).hexdigest()
-                with self.assertRaisesRegex(ValueError, "frozen OBRY"):
-                    bench.check_claims(root, root, b"OBRY", pin)
-                with patch.object(bench, "OBRY_V2_SHA512", pin):
-                    self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "match")
-                    read.return_value = changed
-                    with self.assertRaisesRegex(ValueError, "same-format"):
-                        bench.check_claims(root, root, b"OBRY")
-                self.assertEqual(bench.check_claims(root, root, b"OBPC")["status"], "reference")
-                self.assertEqual(bench.check_claims(root, root, b"OBPC")["status"], "match")
-                read.return_value = digest
-                with self.assertRaisesRegex(ValueError, "same-format"):
-                    bench.check_claims(root, root, b"OBPC")
+                for magic in (b"OBRY", b"OBPC", b"OBIC"):
+                    read.return_value = digest
+                    for supplied in (None, pin):
+                        with self.assertRaisesRegex(ValueError, "frozen " + magic.decode()):
+                            bench.check_claims(root, root, magic, supplied)
+                    path = root / (magic.decode() + "-claims.sha512")
+                    self.assertFalse(path.exists())
+                    with patch.dict(bench.FROZEN_CLAIMS, {magic: pin}):
+                        self.assertEqual(bench.check_claims(root, root, magic)["status"], "match")
+                        self.assertEqual(path.read_bytes(), bytes.fromhex(pin))
+                        self.assertEqual(bench.check_claims(root, root, magic, pin)["status"], "match")
+                        read.return_value = changed
+                        with self.assertRaisesRegex(ValueError, "same-format"):
+                            bench.check_claims(root, root, magic)
+                        read.return_value = digest
+                        path.write_bytes(b"\0" * 64)
+                        with self.assertRaisesRegex(ValueError, "across arms"):
+                            bench.check_claims(root, root, magic)
 
     def test_flips_hit_each_section_and_reject_wrong_extents(self):
         bench = load_module("brr_e2e", "scripts/brr/e2e.py")

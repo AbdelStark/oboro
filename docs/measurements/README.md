@@ -62,6 +62,11 @@ The windowed format publishes BF16 outputs and proves the rounding constraints s
 
 ### Reading the checks
 
+The [session driver](../../scripts/brr/e2e.py) checks all 53,760
+claim frames against a frozen SHA-512 digest for each format, including
+the first run in a new directory. A caller-supplied digest is an
+additional check. The independently salted openings must verify afresh.
+
 Older records call the public replay and mutation checks `gates_pass`.
 The current [runner](../../scripts/brr/e2e.py) reports them as
 `public_session_checks_pass`. Their interactive bound assumes binding
