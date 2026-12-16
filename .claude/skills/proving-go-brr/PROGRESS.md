@@ -5119,3 +5119,40 @@ products on the device from contraction through packing
 and folding while preserving the ordered frame digests
 and all integer bounds. Generation alone still took
 21.955 s for five replies against a 7.3625 s total target.
+
+### 2026-12-16 · Recheck the speed default before choosing the next change
+
+Resume from 6499482. The cluster lists h100-sxm-1 as its only
+H100 SXM host (probe 2768). Its /tmp is tmpfs. Keep the 161
+durable parts on Ceph, fresh captures in shared memory and one
+bound H100 with 15 of 16 CPUs. Job 2492 profiled the smaller
+indexed path at 42.292 GPU-s per reply. The fastest complete
+format used 21.012 in job 2115. Reprofile complete claims on
+main before choosing which work to remove. Expect 20–23 GPU-s
+per reply and a receiver under 360 s for five replies. Keep
+the 53,760-frame OBPC v3 pin and the same controls. This is a
+public profile. The interactive bound alone cannot earn a
+post-quantum milestone.
+
+### 2026-12-16 · Keep the indexed contractions in the quadratic session
+
+The 2769 monitor saw about 110 s between release creation and
+verification. Complete claims still cost nearly 100 GB to
+publish. Changing only their arithmetic will leave the write
+floor. For the 53.44 GB indexed release the job 2492 nine-lane
+median is 42.292 GPU-s/reply. With perfect lane balance the
+worker charges for binding and row folding, encoding, contraction
+and quadratic proving are 12.41, 6.23, 5.50 and 2.29 GPU-s/reply.
+Zeroing each in isolation gives 1.42x, 1.17x, 1.15x and 1.06x.
+Zeroing all four gives 2.67x. None is fully removable.
+
+Use the existing checked quadratic allocation from the first
+contraction onward. Keep the signed diagonals there through
+OBIC packing, rank reduction and expansion. Only the canonical
+frames and folded values need to reach the CPU. Retain the
+independent grouped dot product, both frame hashes, the middle
+coefficient check, all round checks and exact fallback. Predict
+30–35 GPU-s/reply and receiver time within 5% of the control.
+Compare nine lanes on both commits, same ordered OBIC pin and
+fresh salts. These projections are DerivedRoofline with
+measured_hardware_claims_permitted=false.
