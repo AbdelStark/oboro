@@ -5649,3 +5649,26 @@ in prefill with unchanged logits. This would recover at most
 0.32 GPU-s/reply. The main reason to profile is to separate
 the setup, exact projection and capture costs before changing
 the generation path.
+
+### 2026-12-16 · Isolate the terminal activation calculation
+
+Job 2955 arms 0 and 1 spent 67.06 and 60.17 worker-s on
+the indexed terminal activation fold. A replay of each queue
+with this cost removed saves 1.15 and 1.06 GPU-s/reply.
+The shared inputs already contain every digit biased by
+128. Their byte rows could serve an Ext16 split GEMV after
+undoing the bias and excluding the final unit lane. For
+5,115 positions with at most eight digits the reduction has
+at most 40,920 terms, below the signed 65,793 limit. Check
+the padded columns separately.
+
+In the same isolated diagnostic allocation, use real captures
+from the fresh generation checks. Time the current CPU routine
+against the existing GPU GEMV including signed-byte preparation,
+coefficient generation, uploads and result return. Check every
+M31 coordinate, vary the deterministic challenge and include
+widths 4,096 and 14,336. Predict at least a 2× speedup for this
+operation alone, or at most about 0.6 GPU-s/reply saved at
+that ratio under fixed queue rates. The queue calculation uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The diagnostic changes no issuer or verifier.
