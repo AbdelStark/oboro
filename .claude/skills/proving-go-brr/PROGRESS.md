@@ -5156,3 +5156,29 @@ coefficient check, all round checks and exact fallback. Predict
 Compare nine lanes on both commits, same ordered OBIC pin and
 fresh salts. These projections are DerivedRoofline with
 measured_hardware_claims_permitted=false.
+
+### 2026-12-16 · Complete reprofile on 6499482
+
+| [Job 2769](../../../docs/measurements/llama31-8b-h100-obpc-2769.json) | GPU-s/reply | Seconds for five |
+| --- | ---: | ---: |
+| Generation with prompt claims in flight | 7.482 | 37.41 |
+| Remaining issuance incl. shutdown | 10.702 | 53.51 |
+| Durability | 2.874 | 14.37 |
+| Other timed work | 0.166 | 0.83 |
+| CO-9, unverified for the PQ ladder | **21.224** | **106.12** |
+
+One H100 SXM on h100-sxm-1, ten lanes. Registration took
+91.30 s outside the clock. The independent CPU receiver
+accepted in 341.13 s wall, 325.47 s native. All five captures,
+tokens, full-vocabulary digests and 163,680 block results match.
+All 53,760 OBPC frames match the ordered SHA-512 pin. All
+336 openings were fresh. Seven control runs exited 1 with
+protocol errors and 222 negative-control tests passed.
+The public interactive estimate is 386.16 bits conditional on
+registration and binding. FO-QROM-1 and FO-PCS-3 remain open.
+No concrete 128-bit PQ result or milestone.
+
+Both predictions held. The lanes finished about 80.1 s in.
+Another 25.2 s went into shutdown and durability, with a
+99,633,182,720-byte release. Test a smaller release with
+less transfer work before revisiting complete claims.

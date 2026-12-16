@@ -1361,3 +1361,16 @@ The two samples per arm cannot resolve a difference that small.
 The scratch arena belongs to the CUDA handle. Small calls on
 that handle can use it throughout issuance. A reduced packing
 clock alone cannot attribute the proof saving to one kernel.
+
+### 2026-12-16 · A fresh complete session on h100-sxm-1
+
+[Job 2769](../../../docs/measurements/llama31-8b-h100-obpc-2769.json)
+reproduced the speed of ten-lane OBPC v3 on 6499482 at
+21.224 GPU-s/reply. Ceph writes do not appear in the job's
+block-device counters. Measure the parts and time their
+actual sync. Shutdown took 10.83 s and durability 14.37 s
+for the whole batch. Disk throughput cannot be inferred
+from the zero block counter. Local Clippy on Rust 1.95 and
+1.99 diagnoses unrelated pre-existing code. Match green CI
+run 49770069054 with 1.100.1 for local checks. The measured
+Linux build still uses 1.95.0.
