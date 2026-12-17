@@ -8888,3 +8888,31 @@ previous rejection. Reprice the combined generator
 against a fresh control on NVL before submission.
 The small isolated effect alone is unlikely to
 resolve above release jitter.
+
+### 2026-12-17 · Resolve the capture layout once per slot
+
+In the two 4135 candidate arms, capture reads charged
+27.052 and 27.155 summed worker seconds. An unchanged
+16-worker, 23-unit queue with four prepared ranges
+replays 43.172 and 42.387 seconds. Cutting those reads
+in half projects savings of 0.178 and 0.182 GPU-s/reply.
+Deleting them gives 0.352 and 0.365. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+A frozen session reads 225 × 5,115 records. Each read
+recomputes the shape of the full 225-slot stride plus
+every preceding slot in a fixed order. Price that loop
+alone on a warm deterministic file. Test computing
+layout once per slot and reusing only an exact-read
+byte buffer. Continue reading every requested record
+in full, including duplicate inputs. Require identical
+little-endian words, fresh reads across streams and
+errors for invalid slots, overflow and short files.
+
+Use f3a783f as the parent. Predict 35–70% less CPU
+surrogate time on a 32-position scan and 0.05–0.20
+CO-9 savings on SXM, verification within 5%. The
+host test excludes group contexts, device work,
+network storage and release. A separate NVL prediction
+requires the baseline. This is a small follow-up to
+the interleaved product trial.
