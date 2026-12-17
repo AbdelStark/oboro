@@ -2781,3 +2781,19 @@ returns positive zero. A negative nonzero result can still
 underflow to negative zero. Preserve the special single-key
 copy and check for nonfinite operands even at zero weight.
 This is isolated generator evidence.
+
+### 2026-12-17 · Same chronological graph across stripes
+
+`formal/GroupReplay.lean` proves that successful stripe
+computations with the same operations, starting state and
+history links yield a chronological replay for every row of
+every group. This includes short final groups. Given the
+prompt and the feedback check, a wrong result or final
+history implies the existing log failure event. No extra
+query bound or union bound over worker interleavings is
+needed. The theorem assumes the actual history and comparison
+checks. There is no claim of termination, Rust refinement or
+discharge of FO-QROM-1 or FO-PCS-3. All 69 indexed modules
+compiled from source, the finite checks passed and fresh
+Lean replay, Lean export and Nanoda passed for the new
+module (18,410 exported declarations).

@@ -953,6 +953,29 @@ comparisons, registered matrix and correct dimensions.
 It does not certify the Rust verifier or the registration
 authority.
 
+[GroupReplay.lean](GroupReplay.lean) covers a different
+execution order for the same graph. A row carries its
+activation through every stripe. Each stripe carries its
+own history through the positions of every group. `peel`
+extracts the first complete chronological row from a set
+of successful stripe computations. `replay` composes the
+result for any partition, including short groups. It uses
+the history produced by each preceding group at the same
+stripe. It does not impose a time order between operations
+on disjoint stripes.
+
+`matched` and `failure` then handle greedy feedback.
+The supplied prompt runs through the reference sequence.
+The last prompt position starts the continuation. Each
+next row is formed from the preceding result and the last
+winner never becomes an extra input. A mismatch in any
+result or the final history yields the same
+`CausalEvaluation.Failure` for the whole log. This uses
+identical stripe operations and a deterministic input
+map in both orders. It assumes the actual history transfers,
+feedback comparisons and receipt checks. It does not
+model thread scheduling or prove that workers terminate.
+
 [AuthenticatedGraph.lean](AuthenticatedGraph.lean) extends
 the event of `CausalEvaluation.bound`. It includes a collision
 anywhere on the selected raw tape, inconsistent values on
@@ -1537,6 +1560,7 @@ cp formal/RankedFactors.lean "$d/proof/"
 cp formal/AuthenticatedGraph.lean "$d/proof/"
 cp formal/CompactCells.lean formal/CompactPaths.lean "$d/proof/"
 cp formal/SuffixWire.lean formal/LinkedSuffix.lean "$d/proof/"
+cp formal/GroupReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1619,6 +1643,7 @@ lean -DwarningAsError=true -o CompactCells.olean CompactCells.lean
 lean -DwarningAsError=true -o CompactPaths.olean CompactPaths.lean
 lean -DwarningAsError=true -o SuffixWire.olean SuffixWire.lean
 lean -DwarningAsError=true -o LinkedSuffix.olean LinkedSuffix.lean
+lean -DwarningAsError=true -o GroupReplay.olean GroupReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1917,6 +1942,11 @@ leanexport LinkedSuffix -- \
   LinkedSuffix.member LinkedSuffix.known LinkedSuffix.records LinkedSuffix.level \
   LinkedSuffix.finish LinkedSuffix.opening LinkedSuffix.accepted >linkedsuffix.ndjson
 leanchecker-paranoid --from-export linkedsuffix.ndjson
+leanexport GroupReplay -- \
+  GroupReplay.peel GroupReplay.empty GroupReplay.ordered GroupReplay.append \
+  GroupReplay.replay GroupReplay.feedback GroupReplay.count GroupReplay.matched \
+  GroupReplay.failure >groupreplay.ndjson
+leanchecker-paranoid --from-export groupreplay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
