@@ -3091,19 +3091,28 @@ fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_20_indexed_final_digest_substitutions_rejected() {
-    input_slice_opening::indexed::resident_digests(false);
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Fresh);
 }
 
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_23_recycled_frame_rejects_stale_header_mask_and_tail() {
-    input_slice_opening::indexed::resident_digests(true);
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Recycled);
 }
 
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_24_unused_ninth_rank_cannot_hide_a_fold_or_offset() {
     input_slice_opening::indexed::unused_ninth_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_25_interleaved_openings_reject_both_context_swaps() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Interleaved);
 }
 
 #[cfg(feature = "proving")]

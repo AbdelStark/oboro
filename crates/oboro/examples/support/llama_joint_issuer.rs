@@ -35,7 +35,11 @@ enum IndexedTile<'a, 'd> {
     Device(RetainedIndexed<'a, 'd>),
 }
 
-type FramePool = Mutex<Option<Arc<[Vec<u8>]>>>;
+#[derive(Default)]
+struct FramePool {
+    frames: Mutex<Option<Arc<[Vec<u8>]>>>,
+    product: Mutex<()>,
+}
 
 #[allow(clippy::too_many_arguments)]
 fn pack_indexed<'a, 'd>(
@@ -54,7 +58,7 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let mut previous = pool.lock().expect("frame storage").take();
+        let mut previous = pool.frames.lock().expect("frame storage").take();
         let storage = previous.as_mut().and_then(Arc::get_mut).unwrap_or_default();
         let tile = registered
             .try_resident_indexed_claims_into(session, inputs, prepared, limits, storage)?;
@@ -422,6 +426,8 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
+            // A second tile may start only after its predecessor drops the product tables.
+            let mut permit = Some(pool.product.lock().map_err(|_| "product worker panicked")?);
             let (_, plan) = prepare(counts)?;
             let products = pack_indexed(
                 gpu, registered, &plan, prepared, &inputs, &limits, pool, counts,
@@ -434,7 +440,11 @@ impl RegisteredSlot<'_> {
                 let salts = singleton_tiles::successor_salts(anchor)?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
-                    IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
+                    IndexedTile::Device(tile) => {
+                        tile.prove_releasing(&session.groups, gpu, tree, salts, || {
+                            drop(permit.take())
+                        })?
+                    }
                     IndexedTile::Host(frames, sums) => {
                         let cohorts: Vec<_> = inputs
                             .iter()
@@ -458,7 +468,7 @@ impl RegisteredSlot<'_> {
                 })
             })?;
             // Both the writer and the proof have finished reading this tile.
-            *pool.lock().expect("frame storage") = Some(frames);
+            *pool.frames.lock().expect("frame storage") = Some(frames);
             proof
         } else if matches!(session.format, SessionFormat::Windowed) {
             let (expected, plan) = prepare(counts)?;
@@ -1218,8 +1228,10 @@ pub(super) fn run_session(
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // Whole-session reductions hold a tile's products until every request is bound.
-    let (workers, early) = if !matches!(format, SessionFormat::Complete) {
+    // Only the retained issuer overlaps the previous opening with the next product.
+    let (workers, early) = if matches!(format, SessionFormat::Indexed(_, Some(_))) {
+        (2, 0)
+    } else if !matches!(format, SessionFormat::Complete) {
         (1, 0)
     } else {
         (env("OBORO_TILE_WORKERS", 1)?, env("OBORO_EARLY_GROUPS", 0)?)
