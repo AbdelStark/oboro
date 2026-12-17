@@ -2246,3 +2246,16 @@ declarations, export SHA-256
 `b47f7dcc22e6a47d6869cda7dcbebaa7e56f27af1f3baed2fa8c6016cb852c02`).
 It assumes a bound table and a parser at the segment's entry
 point. This is not a complete recorded-game reduction.
+
+### 2026-12-17 · Fix the indexed parser before drawing challenges
+
+[TableShape](../../../formal/TableShape.lean) proves that the
+indexed segment parser depends on the lengths of its three
+coordinate lists. For fixed public data the initial parser
+can use zero placeholders for every subsequent coordinate.
+The clean 35-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (17,964 declarations,
+export SHA-256
+`7c7e35a57b5dbe036d380058e6f1dd9356ed92fde20ee4d20b7d8f64d0c0bb89`).
+Attaching that data to authenticated inputs in the recorded
+oracle is a separate obligation.

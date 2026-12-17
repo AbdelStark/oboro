@@ -557,6 +557,17 @@ data that determines ranks, raw digits, group sums and
 the starting chain still has to be decoded. This proof
 also stops before the terminal event and recursive parser.
 
+[TableShape.lean](TableShape.lean) checks a possible
+circularity in this step. The low, high and position lists
+index the tables and also name later challenges. The
+parser needs only the list lengths. Two triples of equal
+lengths, with the same model data transported across the
+index types, define the same parser on all inputs. In
+particular, `zero` supplies an installation using only
+zero placeholders, before any of those challenges exist.
+The actual terminal equality factors still use the real
+field draws.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1008,6 +1019,7 @@ cp formal/OracleAddress.lean "$d/proof/"
 cp formal/ProductGrammar.lean "$d/proof/"
 cp formal/MixGrammar.lean "$d/proof/"
 cp formal/PointGrammar.lean "$d/proof/"
+cp formal/TableShape.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1056,6 +1068,7 @@ lean -DwarningAsError=true -o OracleAddress.olean OracleAddress.lean
 lean -DwarningAsError=true -o ProductGrammar.olean ProductGrammar.lean
 lean -DwarningAsError=true -o MixGrammar.olean MixGrammar.lean
 lean -DwarningAsError=true -o PointGrammar.olean PointGrammar.lean
+lean -DwarningAsError=true -o TableShape.olean TableShape.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1196,6 +1209,10 @@ leanexport PointGrammar -- \
   PointGrammar.nonzero PointGrammar.constant PointGrammar.residual PointGrammar.before \
   PointGrammar.after >pointgram.ndjson
 leanchecker-paranoid --from-export pointgram.ndjson
+leanexport TableShape -- \
+  TableShape.length TableShape.sameBlocks TableShape.same TableShape.one \
+  TableShape.deterministic TableShape.describes TableShape.causal TableShape.zero >shapes.ndjson
+leanchecker-paranoid --from-export shapes.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
