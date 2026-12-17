@@ -371,36 +371,38 @@ pub(crate) fn hidden_product() {
     let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
-    let issue = |low, source| {
-        tile.prove_indexed_opening(
-            &[&c],
-            &[vec![low, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
-            &backend,
-            source,
-            salts(),
-            &limits,
-        )
-    };
     let honest = reissue(&f, &c[0], Order::Honest);
-    let materialized = || TileSource::Materialized(&f.source);
-    let retained = || TileSource::Streamed(&streamed);
-    assert_eq!(issue(0, materialized()).unwrap(), honest);
-    assert_eq!(issue(0, retained()).unwrap(), honest);
     tile.verify_indexed_opening(&[&c], &honest, &limits)
         .unwrap();
-
     // The omitted low digit changes the terminal but not the reported middle coefficient.
     let forged = reissue(&f, &c[0], Order::HiddenProduct);
     assert!(tile
         .verify_indexed_opening(&[&c], &forged, &limits)
         .is_err());
-    for source in [materialized(), retained()] {
-        assert!(matches!(
-            issue(1, source),
-            Err(OboroError::Verify(
-                VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
-            ))
-        ));
+    for low in [0, 1] {
+        for source in [
+            TileSource::Materialized(&f.source),
+            TileSource::Streamed(&streamed),
+        ] {
+            let result = tile.prove_indexed_opening(
+                &[&c],
+                &[vec![low, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+                &backend,
+                source,
+                salts(),
+                &limits,
+            );
+            if low == 0 {
+                assert_eq!(result.unwrap(), honest);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(OboroError::Verify(
+                        VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+                    ))
+                ));
+            }
+        }
     }
 }
 
