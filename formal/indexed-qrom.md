@@ -219,10 +219,32 @@ For this profile the domain identifies the level, so
 `single` gives a unique interpretation of a seed input.
 The wire encoding and counter convention are those of
 [`squeeze_query_indices`](../crates/oboro-core/src/transcript.rs).
-The exposed set contains the `indices` addresses. The
-ordinary setup record still needs a disjointness proof.
+The exposed set contains the `indices` addresses.
 `same_draws` and `same_endpoint` allow complete paths,
 including merged trajectories, to use the exposed table.
+
+[OracleAddress.lean](OracleAddress.lean) instantiates the
+finite address type with all bit strings shorter than
+$2^{128}$ bits, including the byte-aligned strings used in the
+implementation. Every valid event fits. The transcript
+initialization for the indexed domain is 552 bits long.
+The smallest possible event is 768 bits. The initial address
+is therefore ordinary and its chain output is its raw answer.
+The `indices` and `pcs-queries` tags are also distinct from
+each other and from all other supported tags.
+
+`Chain` starts with this initialization and steps through
+ordinary events. A query seed advances the counter by one plus
+the exact expansion length, and its next link uses the final
+table output. `recover` supplies all prior events to the
+grammar in chronological order, even at a still unassigned
+address. `keep` shows that trimming exposed calls preserves
+every ordinary record. `joint` fixes the encoding, start
+test and backwards walk. It assumes the bounded algorithm
+records the initialization at one fixed log position. The
+grammar must justify every probe after a successful walk,
+including those in partial adversarial databases, and every
+false success without a collision must supply a replay.
 
 `ExpansionMasks.joint` fixes the raw pointers, expansion,
 fiber and table bounds. It assumes an encoding of the index
@@ -926,6 +948,7 @@ cp formal/RowBindings.lean "$d/proof/"
 cp formal/OpeningReplay.lean "$d/proof/"
 cp formal/ProductReplay.lean "$d/proof/"
 cp formal/GroupedPoint.lean "$d/proof/"
+cp formal/OracleAddress.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -970,6 +993,7 @@ lean -DwarningAsError=true -o RowBindings.olean RowBindings.lean
 lean -DwarningAsError=true -o OpeningReplay.olean OpeningReplay.lean
 lean -DwarningAsError=true -o ProductReplay.olean ProductReplay.lean
 lean -DwarningAsError=true -o GroupedPoint.olean GroupedPoint.lean
+lean -DwarningAsError=true -o OracleAddress.olean OracleAddress.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1082,6 +1106,14 @@ leanexport GroupedPoint -- \
   GroupedPoint.table GroupedPoint.point_dot GroupedPoint.product_table GroupedPoint.bounds \
   GroupedPoint.replay GroupedPoint.equality GroupedPoint.outer GroupedPoint.wrong_cell >groups.ndjson
 leanchecker-paranoid --from-export groups.ndjson
+leanexport OracleAddress -- \
+  OracleAddress.faithful OracleAddress.length OracleAddress.fits OracleAddress.start_size \
+  OracleAddress.exact_first OracleAddress.later OracleAddress.disjoint OracleAddress.linked \
+  OracleAddress.signal_valid OracleAddress.unchanged OracleAddress.root OracleAddress.ordinary_frame \
+  OracleAddress.query OracleAddress.budget OracleAddress.not_first OracleAddress.path \
+  OracleAddress.recover OracleAddress.recorded OracleAddress.parsed OracleAddress.keep \
+  OracleAddress.joint >addresses.ndjson
+leanchecker-paranoid --from-export addresses.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -1112,5 +1144,6 @@ The row binding and interlevel replay export passed with 18,111.
 The four-level opening export passed with 19,253.
 The product sumcheck and two terminal factors passed with 10,356.
 The grouped polynomial and product replay passed with 11,100.
+The finite addresses and backward scan passed with 24,006.
 The full game reduction and implementation correspondence
 remain open.

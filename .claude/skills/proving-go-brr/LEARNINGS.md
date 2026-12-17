@@ -2109,3 +2109,19 @@ the supplied schedules, assignments, pads and table contents,
 including the integer spans. The two independent checkers
 accepted 11,100 exported declarations. Fresh replay and a
 clean build of all 30 optional modules passed.
+
+### The indexed QROM initialization precedes every possible framed event
+
+[OracleAddress](../../../formal/OracleAddress.lean) encodes every
+valid transcript frame into the same finite bit-string address
+space of lengths below 2^128. The indexed start is 552 bits,
+versus at least 768 for a framed event. Recorded initialization
+therefore supplies a retained ordinary call. A seed uses one
+ordinary record while the sequence counter advances through
+the public expansion too.
+
+The instantiated reduction includes the backward walk and its
+counter budget. A grammar for the rest of the history and its
+two obligations on partial and accepting traces still have to be
+provided. The joint result stays conditional. The 24,006-declaration
+export, fresh replay and clean build of all 31 modules passed.
