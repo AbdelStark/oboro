@@ -3087,3 +3087,36 @@ Fresh replay and two independent export checks passed for
 13,112, 13,747 and 15,915 declarations respectively in
 DigitSupport, GridScan and ScannedRows. The concrete
 execution and PQ gates remain open.
+
+### 2026-12-17 · Two independent model pins
+
+[TileMap](../../../formal/TileMap.lean) gives an explicit
+bijection between the 336 global indices and all role and
+tile pairs in the weight layout with three digit bits.
+[ModelImage](../../../formal/ModelImage.lean) separates
+the unsalted raw inventory digest from the registry digest
+that fixes the salts' roots. With a clean recorded tape
+a repeated joint message checked under the relevant pins
+cannot be moved to another registry, request or tile.
+The actual construction of a source remains the trusted
+registrar's responsibility.
+
+A three-way host replay used the registry from job
+2955 arm 2 and all four registries from 3471. Rust
+5e1d748, Lean and an independent Python reader agreed on
+1,331,200 norm words and 1,680 ordered anchor payloads.
+The Lean replay supplied Rust's 65 row digests to
+`manifest`. Python recomputed them and hashed the full
+18,669-byte inventory. The same pinned inventory covered
+all five registrations and all 1,685 salted roots were
+distinct. In each registry, 77 projections took five
+digits, 143 took six and five took seven. In one file
+1,078 edits against the registered pin failed, as did
+14 malformed or inventory-changing files tested with
+recomputed file digests.
+
+Both offline Rust exports matched. The comparison passed
+again after unpacking the local supplement. All 85 modules
+compiled from a clean directory, with fresh replay and two
+independent export checks on 1,810 and 8,639 declarations
+for these additions. No hardware or concrete PQ claim.

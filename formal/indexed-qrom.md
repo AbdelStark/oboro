@@ -1262,6 +1262,60 @@ in all eight planes. These are host observations. Neither
 finite replay nor a successful scan establishes membership
 in a logged receipt.
 
+[TileMap.lean](TileMap.lean) fixes the projection lookup
+for the enrolled three-bit weight-plane layout. The
+condition on the weight digit count is $5 \le d \le 8$,
+checked separately for each projection. The public
+registrar uses one grid for the full tensor. Its
+[tiling rule](../crates/oboro/src/public_bf16_model/layout.rs)
+gives 8,192 rows per tile at width 4,096 and 2,048 at
+width 14,336, with a possibly shorter last tile. There
+are ten tiles per layer and sixteen more for the head.
+The proof gives both directions of the lookup between
+the 336 indices and all role and part pairs. Every row
+in a role occurs exactly once. It derives the actual
+dimensions, dyadic extents, first height, distinct
+32-bit identifiers for each of the four levels, and
+disjoint consecutive record offsets from byte 532,624
+up to the end of the 569,653-byte file.
+
+[ModelImage.lean](ModelImage.lean) reads these fields
+directly from the authenticated registry. This includes
+the 65 norm rows, embedding root and all 336 projection
+roots. `weights` separates two uses of SHA-512. With a
+common pinned inventory on a clean log, even registrations
+with different salts agree on the 225 raw projection
+digests, embedding digest and every norm word. With a
+common file pin the entire registry is fixed. Two uses
+of the same checked joint messages cannot switch the
+tile index, image or derived anchor. `dimensions`
+supplies the size bounds for `CanonicalPanels.receive`.
+The sequence of source IDs in the recursive check is
+independent of the salts.
+
+The registries here have the frozen width profile. These
+statements do not require a more general decoder to reject
+other widths. The registry pin must be supplied independently.
+As in the public statement, the registrar is responsible
+for generating the salted commitment from the enrolled raw
+weights. The type `Shape` specifies the metadata only.
+No identity of the underlying tables follows just from
+the bytes of a projection descriptor.
+
+A three-way host replay used the registry from job
+2955 arm 2 and all four registries from 3471. Rust
+5e1d748, Lean and an independent Python reader agreed on
+1,331,200 norm words and 1,680 ordered anchor payloads.
+The Lean replay supplied Rust's 65 row digests to
+`manifest`. Python recomputed them and hashed the full
+18,669-byte inventory. The same pinned inventory covered
+all five registrations and all 1,685 salted roots were
+distinct. In each registry, 77 projections took five
+digits, 143 took six and five took seven. In one file
+1,078 edits against the registered pin failed, as did
+14 malformed or inventory-changing files tested with
+recomputed file digests.
+
 
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
@@ -1853,6 +1907,7 @@ cp formal/FrozenRelease.lean "$d/proof/"
 cp formal/JointFields.lean formal/RequestBindings.lean "$d/proof/"
 cp formal/PositionOrder.lean "$d/proof/"
 cp formal/DigitSupport.lean formal/GridScan.lean formal/ScannedRows.lean "$d/proof/"
+cp formal/TileMap.lean formal/ModelImage.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1950,6 +2005,8 @@ lean -DwarningAsError=true -o PositionOrder.olean PositionOrder.lean
 lean -DwarningAsError=true -o DigitSupport.olean DigitSupport.lean
 lean -DwarningAsError=true -o GridScan.olean GridScan.lean
 lean -DwarningAsError=true -o ScannedRows.olean ScannedRows.lean
+lean -DwarningAsError=true -o TileMap.olean TileMap.lean
+lean -DwarningAsError=true -o ModelImage.olean ModelImage.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2324,6 +2381,18 @@ leanexport ScannedRows -- \
   ScannedRows.decoded ScannedRows.split ScannedRows.ready ScannedRows.support \
   ScannedRows.fromContext >scannedrows.ndjson
 leanchecker-paranoid --from-export scannedrows.ndjson
+leanexport TileMap -- \
+  TileMap.sizes TileMap.right TileMap.injective TileMap.left \
+  TileMap.pitch TileMap.range TileMap.extent TileMap.dyadic \
+  TileMap.covers TileMap.distinct TileMap.idRange TileMap.endpoints \
+  TileMap.nextRole TileMap.disjoint TileMap.region TileMap.byOffset >tilemap.ndjson
+leanchecker-paranoid --from-export tilemap.ndjson
+leanexport ModelImage -- \
+  ModelImage.field ModelImage.pinnedImage ModelImage.gammaWord ModelImage.descriptor \
+  ModelImage.packedSize ModelImage.packedEqual ModelImage.manifestSize ModelImage.weights \
+  ModelImage.routing ModelImage.sources ModelImage.dimensions ModelImage.fixed \
+  ModelImage.installed ModelImage.preimage >modelimage.ndjson
+leanchecker-paranoid --from-export modelimage.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
