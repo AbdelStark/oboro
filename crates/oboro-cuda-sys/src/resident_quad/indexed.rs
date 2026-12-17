@@ -1,7 +1,7 @@
 //! Signed products stay in the alternate quadratic buffer until expansion.
 //! Only public frames with mask offsets and the small folds cross the bus.
 use super::{field, indexed_prefix, CudaDevice, DeviceError, QuadOp, ResidentQuad, F};
-use crate::indexed_claims::{payload_len, Panel, MASKS, MAX_WIDTH, POSITIONS};
+use crate::indexed_claims::{payload_len, Panel, MASKS, MAX_WIDTH, PANEL_POSITIONS, POSITIONS};
 use crate::DiagonalPlan;
 use oboro_core::check_integer_span;
 
@@ -67,8 +67,8 @@ impl IndexedShape {
         // The raw table shares its final three quarters with the expanded pair.
         // Leave room for one reverse stripe above all read-only metadata.
         let scratch = 16 * stored;
-        let pack =
-            (72 + 4 * MASKS + 2 * Panel::pitch(rows as usize, width)) * POSITIONS.min(digits.len());
+        let pack = (72 + 4 * MASKS + 2 * Panel::<POSITIONS>::pitch(rows as usize, width))
+            * POSITIONS.min(digits.len());
         let quarter = stage <= 64 * stored + scratch
             && 4 * start + 64 * stride as usize <= scratch
             && pack <= scratch
@@ -184,6 +184,21 @@ impl ResidentQuad<'_> {
 }
 
 impl<'a> ResidentIndexed<'a> {
+    fn scratch_bytes(&self) -> usize {
+        let [dims, _, _, shape] = self.layout.quad;
+        let prefix = shape & !QUARTER;
+        let stored = if prefix == 0 { 1 << dims } else { prefix } as usize;
+        let scratch = if shape & QUARTER == 0 { 64 } else { 16 };
+        scratch * stored
+    }
+
+    /// Maximum contiguous positions at this tile's worst-case row pitch.
+    pub fn pack_limit(&self) -> usize {
+        let [_, rows, _, width] = self.layout.header;
+        let pitch = Panel::<POSITIONS>::pitch(rows as usize, width as usize);
+        (self.scratch_bytes() / (72 + 4 * MASKS + 2 * pitch)).min(PANEL_POSITIONS)
+    }
+
     /// Pack the next contiguous positions. A ninth distinct mask requires
     /// discarding this whole session before the existing exact retry.
     /// Each layout holds the length, then up to eight relative mask offsets.
@@ -201,7 +216,7 @@ impl<'a> ResidentIndexed<'a> {
             return Err(DeviceError::Shape);
         }
         let entries = &self.directory[self.packed..self.packed + positions.len()];
-        let mut panel = Panel::describe(
+        let mut panel = Panel::<PANEL_POSITIONS>::describe(
             rows,
             positions
                 .iter()
@@ -213,11 +228,7 @@ impl<'a> ResidentIndexed<'a> {
         }
         let slots = panel.pitch * panel.count;
         let bytes = slots + 4 * MASKS * panel.count;
-        let [dims, _, _, shape] = self.layout.quad;
-        let prefix = shape & !QUARTER;
-        let stored = if prefix == 0 { 1 << dims } else { prefix } as usize;
-        let scratch = if shape & QUARTER == 0 { 64 } else { 16 };
-        if slots + bytes + 72 * panel.count > scratch * stored {
+        if slots + bytes + 72 * panel.count > self.scratch_bytes() {
             return Ok(None);
         }
         let buf = &mut self.scratch;

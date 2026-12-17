@@ -67,49 +67,61 @@ impl RegisteredTile<'_> {
         let mut prepared = activations.rows();
         let mut positions = Vec::new();
         let mut schedules = Schedules::default();
-        for &(_, activations) in inputs {
-            let (rows, rest) = prepared
-                .split_at_checked(activations.len())
-                .ok_or_else(|| invalid("missing indexed activation"))?;
-            prepared = rest;
-            let (plans, expanded) = self.indexed_plans(activations, Some(rows), &limits)?;
-            if expanded > cap {
-                session.close()?;
-                return Ok(None);
+        // Keep the 32-position wire boundary independent of the device call.
+        let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
+        for chunk in inputs.chunks(cohorts) {
+            let mut panel = Vec::with_capacity(chunk.len());
+            for &(_, xs) in chunk {
+                let (rows, rest) = prepared
+                    .split_at_checked(xs.len())
+                    .ok_or_else(|| invalid("missing indexed activation"))?;
+                prepared = rest;
+                let (plans, expanded) = self.indexed_plans(xs, Some(rows), &limits)?;
+                if expanded > cap {
+                    session.close()?;
+                    return Ok(None);
+                }
+                panel.push((xs, rows, plans));
             }
-            let bounds: Vec<_> = plans
+            let bounds: Vec<_> = panel
                 .iter()
-                .map(GroupedDiagonals::encoding_bounds)
+                .flat_map(|(_, _, plans)| plans.iter().map(GroupedDiagonals::encoding_bounds))
                 .collect();
-            let mut layout = [[0; 9]; MAX_POSITIONS];
-            let layout = &mut layout[..plans.len()];
-            let Some(payload) = session.pack(self.anchor.rows, &bounds, layout)? else {
+            let mut layout = [[0; 9]; 8 * MAX_POSITIONS];
+            let mut layout = &mut layout[..bounds.len()];
+            let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
                 session.close()?;
                 return Ok(None);
             };
-            let mut frame = wire::begin_frame(CLAIMS, VERSION, payload.len(), cap)?;
-            frame.extend_from_slice(payload);
-            let mut remaining = payload;
-            for (((input, plan), meta), row) in activations.iter().zip(&plans).zip(layout).zip(rows)
-            {
-                let (encoded, rest) = remaining
-                    .split_at_checked(meta[0] as usize)
-                    .ok_or_else(|| invalid("wrong resident position length"))?;
-                remaining = rest;
-                let (ranks, ids) =
-                    read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
-                positions.push(Position {
-                    input,
-                    grid: row.grid(),
-                    ranks,
-                    ids,
-                    lambda: F::ZERO,
-                });
+            for (xs, rows, plans) in panel {
+                let (frame_layout, next) = layout.split_at_mut(xs.len());
+                layout = next;
+                let start = remaining;
+                for (((input, plan), meta), row) in
+                    xs.iter().zip(&plans).zip(frame_layout).zip(rows)
+                {
+                    let (encoded, rest) = remaining
+                        .split_at_checked(meta[0] as usize)
+                        .ok_or_else(|| invalid("wrong resident position length"))?;
+                    remaining = rest;
+                    let (ranks, ids) =
+                        read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
+                    positions.push(Position {
+                        input,
+                        grid: row.grid(),
+                        ranks,
+                        ids,
+                        lambda: F::ZERO,
+                    });
+                }
+                let len = start.len() - remaining.len();
+                let mut frame = wire::begin_frame(CLAIMS, VERSION, len, cap)?;
+                frame.extend_from_slice(&start[..len]);
+                frames.push(frame);
             }
             if !remaining.is_empty() {
                 return Err(invalid("trailing resident claims"));
             }
-            frames.push(frame);
         }
         if !prepared.is_empty() {
             return Err(invalid("extra indexed activation"));

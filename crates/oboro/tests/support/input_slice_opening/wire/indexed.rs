@@ -388,6 +388,92 @@ pub(crate) fn stale_registered_tree() {
     assert_eq!(error.to_string(), "OBR-PCS-005");
 }
 
+/// Move one whole position between two cohorts. The concatenated
+/// activation words and claims payload are unchanged.
+pub(crate) fn panel_boundary() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let groups = [vec![x.clone()], vec![x.clone(); 32], vec![x.clone()]];
+    let shifted = [vec![x.clone()], vec![x.clone(); 31], vec![x; 2]];
+    let frame = |n| envelope(b"OBIC", &mixed(1)[16..].repeat(n));
+    let frames = [frame(1), frame(32), frame(1)];
+    let bad = [frame(1), frame(31), frame(2)];
+    let good = cohorts(&f, &tile, &groups, &frames);
+    let other = cohorts(&f, &tile, &shifted, &bad);
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
+
+    struct Pack(bool, Vec<u8>);
+    impl<'a> IndexedProducts<'a> for Pack {
+        fn pack_limit(&self) -> usize {
+            256
+        }
+        fn pack(
+            &mut self,
+            rows: usize,
+            positions: &[(&[i32], i32)],
+            layout: &mut [[u32; 9]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            assert_eq!((rows, positions.len(), layout.len()), (ROWS, 34, 34));
+            layout.fill([13, 2, 8, 0, 0, 0, 0, 0, 0]);
+            if self.0 {
+                layout[32][0] += 1;
+                layout[33][0] -= 1;
+            }
+            Ok(Some(&self.1))
+        }
+        fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            unreachable!()
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 8]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            unreachable!()
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+
+    let inputs: Vec<_> = good.iter().map(|c| (c.context, c.activations)).collect();
+    let rows: Vec<_> = groups.iter().flatten().map(Vec::as_slice).collect();
+    let prepared = IndexedInputs::pack(&rows).unwrap();
+    let packed = |corrupt| Box::new(Pack(corrupt, mixed(1)[16..].repeat(34)));
+    let issued = tile
+        .try_resident_indexed_claims(packed(false), &inputs, &prepared, &limits)
+        .unwrap()
+        .unwrap();
+    assert_eq!(&issued.frames()[..], &frames);
+    assert!(tile
+        .try_resident_indexed_claims(packed(true), &inputs, &prepared, &limits)
+        .is_err());
+    let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 34];
+    let prove = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[&c[..1], &c[1..]],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |c: &[Cohort<'_>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&c[..1], &c[1..]], proof, &limits)
+            .is_ok()
+    };
+    let proof = prove(&good);
+    assert!(verify(&good, &proof));
+    assert!(verify(&other, &prove(&other)));
+    assert!(!verify(&other, &proof));
+    assert!(!verify(&cohorts(&f, &tile, &groups, &bad), &proof));
+}
+
 pub(crate) fn terminal_bias() {
     let f = fixture(1);
     let tile = tile(&f);
