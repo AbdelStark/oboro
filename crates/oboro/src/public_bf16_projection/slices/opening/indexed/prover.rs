@@ -5,7 +5,7 @@ type RowFold = BTreeMap<DiagonalGroups, [F; MAX_GROUPS]>;
 
 enum Products<'h, 'd> {
     Host(&'h [&'h [i32]]),
-    Device(oboro_cuda::IndexedSession<'d>),
+    Device(oboro_cuda::IndexedSession<'d>, &'h [u8]),
 }
 
 impl RegisteredTile<'_> {
@@ -149,13 +149,44 @@ impl RetainedIndexed<'_, '_> {
         profile::add(profile::ROW_FOLD, started);
         self.tile.open_products(
             (batch, totals),
-            Products::Device(self.session),
+            Products::Device(self.session, self.lanes),
             backend,
             source,
             successor_salts,
             &self.limits,
         )
     }
+}
+
+// The last lane corrects the bias in the original integer contraction.
+// The signed GEMV inverts the bias itself and must not read that lane.
+fn folded_input(
+    backend: &dyn GpuKernelBackend,
+    lanes: &[u8],
+    k: usize,
+    inputs: &[Activation<'_>],
+    powers: &[F],
+) -> Result<Vec<F>, OboroError> {
+    let digits: usize = inputs.iter().map(|(_, _, grid)| grid.len()).sum();
+    if digits > oboro_cuda::MAX_SAFE_INT32_K {
+        return cpu_input(k, inputs, powers);
+    }
+    let started = profile::start();
+    let stride = k.next_power_of_two();
+    if lanes.len() != (digits + 1) * stride {
+        return Err(invalid("wrong indexed terminal lane count"));
+    }
+    let mut scalars = Vec::with_capacity(digits);
+    for &(coeff, _, grid) in inputs {
+        scalars.extend(powers[..grid.len()].iter().map(|&z| coeff * z));
+    }
+    let input =
+        backend.tensor_core_split_gemv_ext16_biased(&scalars, &lanes[..digits * stride], stride)?;
+    if input.len() != stride || input[k..].iter().any(|&v| v != F::ZERO) {
+        return Err(invalid("wrong indexed terminal input padding"));
+    }
+    profile::add(profile::ACTIVATION_FOLD, started);
+    Ok(input)
 }
 
 fn table(n: usize) -> Result<Vec<F>, OboroError> {
@@ -220,8 +251,10 @@ impl Batch<'_> {
         let n = 1 << self.rounds;
         let started = profile::start();
         let mut tables = Vec::new();
+        let mut lanes = None;
         let mut device = match products {
-            Products::Device(session) => {
+            Products::Device(session, packed) => {
+                lanes = Some(packed);
                 let mut scales = vec![[F::ZERO; 8]; self.positions.len()];
                 for (p, weights) in self.positions.iter().zip(&mut scales) {
                     for (&id, w) in p.ids.iter().zip(weights) {
@@ -270,7 +303,11 @@ impl Batch<'_> {
         profile::add(profile::ROUNDING_PROOF, started);
         message.push(terminal);
         drop(tables);
-        Ok((self.finish(a, check, terminal)?, message))
+        let prepared = self.finish(a, check, terminal, |k, inputs, powers| match lanes {
+            Some(data) => folded_input(backend, data, k, inputs, powers),
+            None => cpu_input(k, inputs, powers),
+        })?;
+        Ok((prepared, message))
     }
 
     fn host_pair<'b>(
@@ -333,4 +370,28 @@ impl Batch<'_> {
         }
         Ok(device)
     }
+}
+
+#[test]
+fn signed_terminal_matches_ragged_bf16_and_rejects_bad_padding() {
+    use oboro_cuda::CpuReferenceGpuBackend;
+    use oboro_ir::native_fp::input_slices::IndexedInputs;
+
+    let x = [
+        [0x4480, 0x3f80, 0xbf80, 0, 0x8000],
+        [0xc001, 0, 0x3583, 0x3882, 0xb98f],
+        [0, 0, 0, 0, 0],
+    ];
+    let data = IndexedInputs::pack(&x.each_ref().map(|r| r.as_slice())).unwrap();
+    let z = F::from_m31_limbs(core::array::from_fn(|i| M31::from_i64(i as i64 - 9)));
+    let p = powers(z, MAX_GROUPS);
+    let inputs =
+        core::array::from_fn::<_, 3, _>(|i| (p[i + 1], x[i].as_slice(), data.rows()[i].grid()));
+    let fold = |lanes: &[u8]| folded_input(&CpuReferenceGpuBackend, lanes, 5, &inputs, &p);
+    let expected = cpu_input(5, &inputs, &p).unwrap();
+    assert_eq!(fold(data.lanes()).unwrap(), expected);
+    let mut lanes = data.lanes().to_vec();
+    assert!(fold(&lanes[..lanes.len() - 8]).is_err());
+    lanes[5] = 0;
+    assert!(fold(&lanes).is_err());
 }

@@ -3072,6 +3072,12 @@ fn nc32_16_indexed_rejects_stale_tree_with_identical_weights_and_claims() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_17_indexed_rejects_biased_terminal_and_nonzero_input_padding() {
+    input_slice_opening::indexed::terminal_bias();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

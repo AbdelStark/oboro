@@ -1,6 +1,7 @@
 //! Compute exact contractions for an ordered cohort sharing one authenticated weight tile.
 use oboro::cuda::GpuKernelBackend;
-use oboro::ir::native_fp::{input_slices::GroupedInput, Bf16DigitGrid, Bf16ProjectionContractions};
+pub(super) use oboro::ir::native_fp::input_slices::IndexedInputs;
+use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor};
 use std::borrow::Cow;
 use std::error::Error;
@@ -98,32 +99,19 @@ pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
 }
 
 /// One group of projections with byte-identical inputs in session order.
-pub(super) struct IndexedInputs<'a> {
-    pub(super) rows: Vec<GroupedInput<'a>>,
-    lanes: Vec<u8>,
-    digits: Vec<usize>,
-}
-
-impl<'a> IndexedInputs<'a> {
-    pub(super) fn new(
-        anchor: &Bf16ProjectionAnchor,
-        cohorts: impl IntoIterator<Item = &'a [Vec<u16>]>,
-    ) -> Result<Self> {
-        let mut inputs = Vec::new();
-        for xs in cohorts {
-            anchor.joint_receipt_prefix_bytes(xs)?;
-            inputs.extend(xs.iter().map(Vec::as_slice));
-        }
-        let started = profile::start();
-        let (rows, lanes) = GroupedInput::pack(&inputs)?;
-        let digits = rows.iter().map(|r| r.grid().len()).collect();
-        profile::add(profile::DIGIT_LANES, started);
-        Ok(Self {
-            rows,
-            lanes,
-            digits,
-        })
+pub(super) fn indexed_inputs<'a>(
+    anchor: &Bf16ProjectionAnchor,
+    cohorts: impl IntoIterator<Item = &'a [Vec<u16>]>,
+) -> Result<IndexedInputs<'a>> {
+    let mut inputs = Vec::new();
+    for xs in cohorts {
+        anchor.joint_receipt_prefix_bytes(xs)?;
+        inputs.extend(xs.iter().map(Vec::as_slice));
     }
+    let started = profile::start();
+    let data = IndexedInputs::pack(&inputs)?;
+    profile::add(profile::DIGIT_LANES, started);
+    Ok(data)
 }
 
 pub(super) struct Contraction<'a> {
@@ -194,19 +182,16 @@ fn check_chunks<'a>(
         return Err("incorrect registered weight plane extent".into());
     }
     let (lanes, digits) = if let Some(data) = indexed {
-        if data.rows.len() != activations.len()
+        if data.rows().len() != activations.len()
             || data
-                .rows
+                .rows()
                 .iter()
                 .zip(activations)
                 .any(|(r, x)| !r.matches(x))
         {
             return Err("indexed activation changed".into());
         }
-        (
-            Cow::Borrowed(data.lanes.as_slice()),
-            Cow::Borrowed(data.digits.as_slice()),
-        )
+        (Cow::Borrowed(data.lanes()), Cow::Borrowed(data.digits()))
     } else {
         let grids = activations
             .iter()
@@ -425,12 +410,12 @@ mod tests {
         // Two cohorts share the chunks and come back in their own order and sizes.
         let cohorts = [(&xs[..1], &ys[..1]), (&xs[1..], &ys[1..])];
         // The middle position spans more than the eight indexed planes.
-        assert!(IndexedInputs::new(&anchor, cohorts.iter().map(|c| c.0)).is_err());
-        let prepared = IndexedInputs::new(&anchor, [&xs[..1], &xs[2..]]).unwrap();
+        assert!(indexed_inputs(&anchor, cohorts.iter().map(|c| c.0)).is_err());
+        let prepared = indexed_inputs(&anchor, [&xs[..1], &xs[2..]]).unwrap();
         let other = xs.clone();
         let reused = [(&other[..1], &ys[..1]), (&other[2..], &ys[2..])];
         let plan = prepare(&backend, &anchor, &packed, &reused, Some(&prepared)).unwrap();
-        assert_eq!(plan.lanes.as_ptr(), prepared.lanes.as_ptr());
+        assert_eq!(plan.lanes.as_ptr(), prepared.lanes().as_ptr());
         assert_eq!(
             plan.sums().unwrap().slices(),
             [ds[0].as_slice(), ds[2].as_slice()]
