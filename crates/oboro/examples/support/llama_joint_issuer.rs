@@ -1468,10 +1468,15 @@ pub(super) fn run_session(
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
     let planes = planes.as_deref().unwrap_or_default();
-    // A full 32-position OBIC frame needs at most 32,529,152 aligned bytes.
     #[cfg(feature = "cuda")]
-    if matches!(session.format, SessionFormat::Indexed(..)) {
-        gpu.enable_scratch_arena(32 << 20)?;
+    if let SessionFormat::Indexed(_, retained) = &session.format {
+        // Retained weight GEMV fits 256 MiB of planes, 16 MiB out and two 64 KiB inputs.
+        let bytes = if retained.is_some() {
+            (272 << 20) + (128 << 10)
+        } else {
+            32 << 20 // A full 32-position OBIC frame needs 32,529,152 aligned bytes.
+        };
+        gpu.enable_scratch_arena(bytes)?;
     }
     let result = prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts);
     #[cfg(feature = "cuda")]
