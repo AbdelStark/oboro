@@ -5823,3 +5823,38 @@ existing position, token, vocabulary, capture and grid
 pins. A matching first-request digest is also available
 in the public numerical reference. This diagnostic has
 no issuer, independent receipt replay or milestone.
+
+### 2026-12-17 · Measure capture backpressure separately
+
+**Prediction before building.** In 3360 the enclosed RMSNorm
+arm took 4.148 s for prefill, including a 1.312 s first
+chunk, and 6.462 s for the 511 following steps. One
+separately profiled process spent 1.541 s in prefill kernels.
+A full prefill deletion saves at most 0.830 GPU-s/reply.
+Removing the 2.607 s difference between those clocks would
+save 0.521 if the decode and finalization clocks held fixed.
+That difference includes allocation, device copies, kernel
+launches and scheduling. It does not isolate a cause.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+A capture has 1,023 rows of 5,507,584 bytes. Each prompt
+produces 32 blocks of 16 rows per sink. Once the depth-four
+hash queue fills, the generator must stop or risk overwriting
+a borrowed host slot. A longer prefill queue alone would
+stall at decode. Instead put the already written extents into
+a bounded per-request queue. The original owner must write
+every byte before handing over an extent. Hash all those
+bytes by reading the same private file in order and recheck
+all vocabulary winners. Keep only the original bounded
+ring of pinned storage. Join both threads and propagate
+all read, write and hash errors before publication. Test
+ragged inputs, a stalled consumer, reuse, and incomplete reads.
+
+On top of 2da8902, time both warmup queues, then compare
+eight uninstrumented generations in opposite orders. Require
+all capture, grid, KV, vocabulary and token pins, including
+the original output lengths. Predict at least 0.50 s less
+prefill and 0.30–1.10 s less whole-process time, bounded
+additional host RSS under 1 GiB and no extra device tensors.
+Reject a change that only moves time into finalization.
+No full proving or security claim for this experiment.
