@@ -181,14 +181,55 @@ the bookkeeping query at the output address is needed
 to substantiate an acceptance. No union factor over the
 subsets or stopping times is charged.
 
-This reduction covers an ordinary prover **followed by**
-classical replay. Earlier oracle-dependent setup advice
-and interleaved interactions need their own accounting
-or a simulation in the charged algorithm. The reduction
-also leaves open the correspondence between a real
-acceptance and the checked session and trace structures,
-including the registered data, the actual calls and
-the implementation of arithmetic.
+### Interleaved registration, prover and receiver calls
+
+[Interleaved.lean](Interleaved.lean) treats a separate
+experiment in which classical setup, quantum computation
+and classical verification can alternate. Initialize the
+log at the first address. For each later call, the
+decision to measure may depend on the slot number and
+strictly earlier records. A quantum call performs XOR.
+A classical call measures the address, keeps the other
+registers coherent, records the query and answer, and
+resets only the address. The work isometry can use the
+new record immediately. It needs no reset between
+sessions. Every decision function and work gate is fixed
+independently of the table.
+
+The state of a classical branch is unnormalized.
+For an observed pair $(x,v)$, look at its predecessor
+with the current slot blank. Keep the amplitude at
+$x$ only when $h(x)=v$. A measurement therefore contributes
+its own probability to the squared norm. `genuine` shows
+that every observed pair on a nonzero branch is real.
+`normalized` proves that the branch probabilities sum
+to one, even when an actual call has the same pair as
+a blank slot.
+
+[MeasurementBit.lean](MeasurementBit.lean) implements the
+schedule on the protected-record machine. Add one bit
+to the work register. After a response, swap the old
+decision with the next one. This is a permutation on
+both bit values. The previous decision is unaffected by
+clearing the current slot. The proof of `section_eq`
+identifies the unnormalized branch with exactly the
+slice carrying the correct bit. The other slice is zero.
+`transfer` sums those squared norms and uses the actual
+record support, with no guessing loss for the call order.
+
+[AdaptiveVerification.bound](AdaptiveVerification.lean)
+gives the same strict bound below $2^{-179}$ for a
+false public release on **any** supported subhistory.
+Setup and all interactions share the single budget of
+$2^{101}$ calls. A role choice can depend on previous
+classical records. A free measurement of private work
+to choose the next role is outside that model.
+
+This argument still requires an implementation to
+supply the checked session and trace structures, account
+for its calls and implement the specified arithmetic.
+It does not authenticate a prover-chosen registration
+or establish soundness of any confidential profile.
 
 ## Separate raw collisions and index expansion
 
@@ -2542,6 +2583,7 @@ cp formal/RmsSum.lean formal/RmsFast.lean formal/RmsOperations.lean "$d/proof/"
 cp formal/IntegerRne.lean formal/RmsDivision.lean formal/RmsWord.lean formal/RmsRow.lean "$d/proof/"
 cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicReceiver.lean "$d/proof/"
 cp formal/HistorySupport.lean "$d/proof/"
+cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2681,6 +2723,9 @@ lean -DwarningAsError=true -o RmsRow.olean RmsRow.lean
 lean -DwarningAsError=true -o ClassicalQueries.olean ClassicalQueries.lean
 lean -DwarningAsError=true -o ReplayProbability.olean ReplayProbability.lean
 lean -DwarningAsError=true -o PublicReceiver.olean PublicReceiver.lean
+lean -DwarningAsError=true -o MeasurementBit.olean MeasurementBit.lean
+lean -DwarningAsError=true -o Interleaved.olean Interleaved.lean
+lean -DwarningAsError=true -o AdaptiveVerification.olean AdaptiveVerification.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2924,7 +2969,8 @@ leanexport DecodedProjection -- \
 leanchecker-paranoid --from-export decodedprojection.ndjson
 leanexport LoggedOracle -- \
   LoggedOracle.update_amplitude LoggedOracle.advance LoggedOracle.finalSection LoggedOracle.unmarked \
-  LoggedOracle.marked LoggedOracle.beginning LoggedOracle.normalized LoggedOracle.recorded \
+  LoggedOracle.marked LoggedOracle.beginning LoggedOracle.empty LoggedOracle.unwritten \
+  LoggedOracle.coherentAt LoggedOracle.collapseAt LoggedOracle.normalized LoggedOracle.recorded \
   LoggedOracle.conditional >logged.ndjson
 leanchecker-paranoid --from-export logged.ndjson
 leanexport QueryFrames -- \
@@ -3266,6 +3312,17 @@ leanexport PublicReceiver -- \
   PublicReceiver.allowance PublicReceiver.support PublicReceiver.bound PublicReceiver.correct \
   PublicReceiver.concrete PublicReceiver.earlier PublicReceiver.actual >publicreceiver.ndjson
 leanchecker-paranoid --from-export publicreceiver.ndjson
+leanexport MeasurementBit -- \
+  MeasurementBit.norm_sq MeasurementBit.tagged MeasurementBit.coherent MeasurementBit.classicalCall \
+  MeasurementBit.zero >measurementbit.ndjson
+leanchecker-paranoid --from-export measurementbit.ndjson
+leanexport Interleaved -- \
+  Interleaved.unchanged Interleaved.section_eq Interleaved.genuine Interleaved.included \
+  Interleaved.normalized Interleaved.transfer >interleaved.ndjson
+leanchecker-paranoid --from-export interleaved.ndjson
+leanexport AdaptiveVerification -- \
+  AdaptiveVerification.bound >adaptiveverification.ndjson
+leanchecker-paranoid --from-export adaptiveverification.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

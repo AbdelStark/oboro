@@ -260,6 +260,52 @@ theorem beginning (h : X → Y) (p : 0 < q)
   simpa [i,yes,raw,seed,initial,EuclideanSpace.single,distinct,after,sectionAt,eq] using no
 
 
+open Classical in
+theorem empty (h : X → Y) (t : Tape X Y q) :
+    before save start initialWork g h 0 t =
+    if t = (fun _ => (start,0)) then EuclideanSpace.single (start,0,initialWork) 1 else 0 := by
+  ext ⟨x,y,w⟩
+  by_cases eq : t = fun _ => (start,0) <;>
+    simp [before,sectionAt,raw,seed,initial,EuclideanSpace.single,eq]
+
+theorem unwritten (firstCall : ∀ i : Fin q, i.val = 0 → ∀ w, save i w = true)
+    (h : X → Y) (i : Fin q) (t : Tape X Y q) (x : X) (y : Y) (w : W)
+    (active : (before save start initialWork g h i t).ofLp (x,y,w) ≠ 0) :
+    t i = (start,0) := by
+  have inv := (valid save start initialWork g firstCall h i.val i.isLt.le (x,y,w,t) active).2 i
+  simpa using inv
+
+theorem coherentAt (h : X → Y) (i : Fin q) (t : Tape X Y q)
+    (x : X) (y : Y) (w : W) (no : save i w = false) :
+    (after save start initialWork g h i t).ofLp (x,y,w) =
+    (before save start initialWork g h i t).ofLp (x,y-h x,w) := by
+  have eq := update_amplitude save h i (raw save start initialWork g h i) x y w t
+  rw [ite_eq_right (by simp [no])] at eq
+  exact eq
+
+open Classical in
+/-- Look up a measured address. Leave all other registers coherent. -/
+theorem collapseAt (firstCall : ∀ i : Fin q, i.val = 0 → ∀ w, save i w = true)
+    (h : X → Y) (i : Fin q) (t : Tape X Y q) (x : X) (y : Y) (w : W)
+    (yes : save i w = true) :
+    (after save start initialWork g h i t).ofLp (x,y,w) =
+    if h (t i).1 = (t i).2 ∧ x = start then
+      (before save start initialWork g h i (Function.update t i (start,0))).ofLp ((t i).1,y,w)
+    else 0 := by
+  have eq := update_amplitude save h i (raw save start initialWork g h i) x y w t
+  rw [ite_eq_left yes] at eq
+  refine eq.trans ?_
+  split
+  · rename_i hit
+    rw [hit.2,hit.1,sub_self]
+    rfl
+  · rename_i c
+    by_contra active
+    have blank := unwritten save start initialWork g firstCall h i
+      (Function.update t i (x,(t i).2-h (t i).1)) (t i).1 y w active
+    rw [Function.update_self,Prod.mk.injEq] at blank
+    exact c ⟨(sub_eq_zero.mp blank.2).symm,blank.1⟩
+
 variable (pos : 0 < q)
 
 open Classical in

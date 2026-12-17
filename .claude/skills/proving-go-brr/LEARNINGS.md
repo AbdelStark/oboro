@@ -3821,3 +3821,24 @@ Nanoda, 18,525 declarations for restriction and 40,061
 for the specialized receiver. The implementation and
 interleaved-session correspondence still need separate
 checks. No change to a runtime gate.
+
+### Allow a history-controlled schedule in the public query game
+
+[Interleaved](../../../formal/Interleaved.lean) keeps quantum
+work across a classical call, including at a session boundary.
+The address measurement is a projection followed by a reset.
+Unnormalized branch weights already include the probability
+of taking that branch. A reversible decision bit lets the
+history control the next call without guessing a schedule.
+[AdaptiveVerification](../../../formal/AdaptiveVerification.lean)
+therefore covers setup and repeated checks in the same budget,
+with the same strict conditional error below $2^{-179}$.
+A decision based on an unrecorded private measurement is
+outside this game. The remaining work includes matching
+actual inputs, calls, arithmetic and accepted traces.
+
+All 128 modules compiled cleanly. The changed log, bit,
+schedule and bound exports passed Lean and Nanoda with
+30,902, 19,732, 19,841 and 33,956 declarations respectively
+and each passed fresh replay. No production change or gate
+promotion.
