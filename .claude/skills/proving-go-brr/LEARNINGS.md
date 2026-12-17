@@ -2053,3 +2053,23 @@ and a collision-free functional database. It cannot certify
 an arbitrary verifier execution by itself. Independent export
 checks covered 18,111 declarations, fresh replay passed and
 all 27 modules rebuilt in a clean directory.
+
+### The index draw and the deduplicated verification plan play different roles
+
+[OpeningReplay](../../../formal/OpeningReplay.lean) connects a false
+terminal product to a contradiction through the four actual public
+levels, conditional on the recorded checks. Sampling uses all
+1,500 or 1,000 draws. The verifier takes one symbol and mixing
+scalar per *distinct* position, in ascending order. Every draw
+has a plan entry, including repeats. Replacing the list in the
+probability bound with independent distinct draws would describe
+a different experiment.
+
+The proof instantiates the public E16 field and the four Policy 3
+radii. It uses a known folded word at registration, then authenticated
+column readers with four equality factors in each successor.
+The caller still owes the recorded probes and verified symbols
+for every accepted encoding. This does not close FO-QROM-1.
+The opening export passed both independent kernel checks with
+19,253 declarations, fresh replay passed and all 28 modules
+compiled from source with warnings treated as errors.

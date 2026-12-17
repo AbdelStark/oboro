@@ -571,6 +571,26 @@ rules. They require a recorded checkpoint for each draw,
 the sampled columns, actual scalar terminal checks and a
 functional database without aliases.
 
+[OpeningReplay.lean](OpeningReplay.lean) composes these rules over
+the four public levels. `initial` uses the full registered
+folded codeword. By separation it is the only possible near word
+even if many preimages are missing from the database. A wrong
+product at the end of the algebraic reduction and an accepted
+terminal factor check give a wrong inner product on this source.
+
+`Queries` uses the index table at the public key for the level.
+The seed argument uses every draw, with multiplicity. For the
+symbol checks and mixing, the plan sorts distinct indices and
+takes one coefficient per plan position. `include_all` and
+`only_drawn` justify that change of index set. `bundled` shows
+how a checked successor bundle provides the required row folds.
+`composed` chains three four-round steps and the final check on
+64 coefficients to derive a replay of false. Its inputs still
+include a good expansion table, recorded probes, authentication
+of the queried symbols, and the verifier's equalities. Relating
+these inputs to **all** accepted byte strings and constructing
+a parser whose prefixes satisfy the quantum theorem remain open.
+
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
 terminal level the verifier requires the inner product and
@@ -869,6 +889,7 @@ cp formal/M31Tower.lean formal/ExtProduct.lean formal/PublicCircle.lean formal/C
 cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.lean "$d/proof/"
 cp formal/CircleGenerator.lean formal/CircleTranspose.lean "$d/proof/"
 cp formal/RowBindings.lean "$d/proof/"
+cp formal/OpeningReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -910,6 +931,7 @@ lean -DwarningAsError=true -o ColumnCells.olean ColumnCells.lean
 lean -DwarningAsError=true -o CircleGenerator.olean CircleGenerator.lean
 lean -DwarningAsError=true -o CircleTranspose.olean CircleTranspose.lean
 lean -DwarningAsError=true -o RowBindings.olean RowBindings.lean
+lean -DwarningAsError=true -o OpeningReplay.olean OpeningReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1004,6 +1026,11 @@ leanexport RowBindings -- \
   RowBindings.last RowBindings.descend RowBindings.admitted RowBindings.restart \
   RowBindings.combined RowBindings.successor RowBindings.terminal >rows.ndjson
 leanchecker-paranoid --from-export rows.ndjson
+leanexport OpeningReplay -- \
+  OpeningReplay.Queries.include_all OpeningReplay.Queries.only_drawn OpeningReplay.Queries.miss OpeningReplay.advance \
+  OpeningReplay.close OpeningReplay.recover OpeningReplay.bundled OpeningReplay.distinct \
+  OpeningReplay.initial OpeningReplay.loss OpeningReplay.composed >opening.ndjson
+leanchecker-paranoid --from-export opening.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -1031,5 +1058,6 @@ The Q44 path export passed with 2,415 declarations and the
 successor column export with 8,263. Generator and transpose
 checks passed with 17,422 and 17,191 declarations respectively.
 The row binding and interlevel replay export passed with 18,111.
+The four-level opening export passed with 19,253.
 The full game reduction and implementation correspondence
 remain open.
