@@ -3842,3 +3842,22 @@ schedule and bound exports passed Lean and Nanoda with
 30,902, 19,732, 19,841 and 33,956 declarations respectively
 and each passed fresh replay. No production change or gate
 promotion.
+
+### Allow a private binary readout before a query
+
+[MeasurementBit](../../../formal/MeasurementBit.lean) reserves
+a fresh bit for each decision. Copying a predicate into that
+slot is reversible. [Interleaved](../../../formal/Interleaved.lean)
+now proves the projection formula and normalization for
+separate histories, even when the decision uses an amplitude
+prepared by the preceding work gate. The last call does
+not measure another choice. The old history-only schedule
+is a special case. Deciding when to submit a classical
+request costs no extra oracle call in this model.
+
+The 128-module clean build and finite suite passed. Lean,
+Nanoda and fresh replay checked the changed control,
+conditional state and public bound, with 19,789, 19,893
+and 33,961 declarations in the three exports. The strict
+conditional $2^{-179}$ bound is unchanged. No promotion
+of the concrete runtime gate.

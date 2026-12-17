@@ -187,11 +187,13 @@ subsets or stopping times is charged.
 experiment in which classical setup, quantum computation
 and classical verification can alternate. Initialize the
 log at the first address. For each later call, the
-decision to measure may depend on the slot number and
-strictly earlier records. A quantum call performs XOR.
-A classical call measures the address, keeps the other
-registers coherent, records the query and answer, and
-resets only the address. The work isometry can use the
+next work gate may depend on strictly earlier records
+and all earlier decision bits. Measure a binary
+predicate of the query, answer and work registers
+in the basis that gate prepares. Zero selects XOR.
+One selects a classical call. Measure the address, keep the other
+registers coherent, record the query and answer, and
+reset only the address. The work isometry can use the
 new record immediately. It needs no reset between
 sessions. Every decision function and work gate is fixed
 independently of the table.
@@ -207,23 +209,29 @@ to one, even when an actual call has the same pair as
 a blank slot.
 
 [MeasurementBit.lean](MeasurementBit.lean) implements the
-schedule on the protected-record machine. Add one bit
-to the work register. After a response, swap the old
-decision with the next one. This is a permutation on
-both bit values. The previous decision is unaffected by
-clearing the current slot. The proof of `section_eq`
-identifies the unnormalized branch with exactly the
-slice carrying the correct bit. The other slice is zero.
+schedule with a protected bit per decision. XOR the
+binary predicate into its unused slot. This operation
+is its own inverse. The earlier outcomes stay fixed.
+`projection` shows that each branch is obtained by
+retaining exactly the matching amplitudes of its parent.
+The opposite outcome is orthogonal even if both branches
+subsequently ask the same question. After the last
+call, `finish` leaves no pending measurement.
+
+`section_eq` identifies this unnormalized branch with
+the slice carrying its classical log and decision string.
 `transfer` sums those squared norms and uses the actual
-record support, with no guessing loss for the call order.
+record support. There is no guessing loss for deciding
+when to submit an answer.
 
 [AdaptiveVerification.bound](AdaptiveVerification.lean)
 gives the same strict bound below $2^{-179}$ for a
 false public release on **any** supported subhistory.
 Setup and all interactions share the single budget of
-$2^{101}$ calls. A role choice can depend on previous
-classical records. A free measurement of private work
-to choose the next role is outside that model.
+$2^{101}$ calls. Measuring the decision costs no extra
+oracle call. Choosing a predicate constant on the private
+basis recovers the schedule controlled by earlier public
+records alone.
 
 This argument still requires an implementation to
 supply the checked session and trace structures, account
@@ -3313,12 +3321,12 @@ leanexport PublicReceiver -- \
   PublicReceiver.concrete PublicReceiver.earlier PublicReceiver.actual >publicreceiver.ndjson
 leanchecker-paranoid --from-export publicreceiver.ndjson
 leanexport MeasurementBit -- \
-  MeasurementBit.norm_sq MeasurementBit.tagged MeasurementBit.coherent MeasurementBit.classicalCall \
-  MeasurementBit.zero >measurementbit.ndjson
+  MeasurementBit.flip_twice MeasurementBit.norm_sq MeasurementBit.switched MeasurementBit.coherent \
+  MeasurementBit.classicalCall >measurementbit.ndjson
 leanchecker-paranoid --from-export measurementbit.ndjson
 leanexport Interleaved -- \
-  Interleaved.unchanged Interleaved.section_eq Interleaved.genuine Interleaved.included \
-  Interleaved.normalized Interleaved.transfer >interleaved.ndjson
+  Interleaved.section_eq Interleaved.genuine Interleaved.projection Interleaved.finish \
+  Interleaved.included Interleaved.normalized Interleaved.transfer >interleaved.ndjson
 leanchecker-paranoid --from-export interleaved.ndjson
 leanexport AdaptiveVerification -- \
   AdaptiveVerification.bound >adaptiveverification.ndjson
