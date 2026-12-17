@@ -1417,6 +1417,53 @@ output in the same order and the same final histories
 for each layer. This makes the grouping explicit.
 The theorem still depends on the specified layer graphs.
 
+[TensorRows.lean](TensorRows.lean) connects a complete
+logical projection to the receipt edges. Each registered
+output row lies in one live tile. The physical padded row
+and the actual input give the requested edge. Summing
+over the padded width gives the same integer dot as
+summing exactly K products at the original file offsets.
+Projection requests visit all rows in increasing order.
+Success gives that length and the corresponding finite
+BF16 result at every index. No reduction modulo 65,536
+can hide an out-of-range answer to an exact edge.
+
+[ProjectionBlock.lean](ProjectionBlock.lean) instantiates
+the seven projections of `block_rows`. Q, K and V use
+the same input normalization. The output projection uses
+the causal context. Gate and up share the normalization
+of the first residual. Down receives the SiLU product.
+The next residual uses that same first residual and down.
+Each layer uses gamma slots 2l and 2l+1 from the registry.
+The head alone uses the final normalization at slot 64.
+A successful step appends exactly one rotated key and the
+current value. At position zero rotation is the identity.
+An undefined operator is represented by a rejected graph
+leaf. Its width is impossible for an archive answer and
+its exact result overflows. It generates no successful
+query or extra hash obligation.
+
+[LayerSchedule.lean](LayerSchedule.lean) groups layers
+0 through 31 by fours and appends the head after layer
+31. The reference `infer` evaluates the original tensor
+files directly. There are no frame, tile or schedule
+arguments to its matrix evaluations. Run 511 prompt
+positions and then 512 greedy steps starting with the
+last prompt token. `ordered` identifies the observed
+vectors with this reference, including every vocabulary
+word, and gives 32 final histories with 1,023 entries
+each. `bound` specializes the same conditional error
+budget to the resulting five traces and all group
+claims, with no union factor for layers or output rows.
+
+This program takes RMS normalization, SiLU, rotation and
+attention as fixed partial functions. It fixes binary
+addition and multiplication on the integer BF16 grid
+including the sign of a zero result. Matrix dots use
+their own zero rule. Relating the remaining operators,
+machine arithmetic and every accepted archive to these
+graphs still requires separate proofs.
+
 [DirectBF16.lean](DirectBF16.lean) treats the final
 conversion in `public_bf16_singleton::arithmetic::nearest`
 on values exactly representable in binary64 on the product
@@ -2157,6 +2204,7 @@ cp formal/ScaledScore.lean "$d/proof/"
 cp formal/RoundedTree.lean formal/CertifiedWord.lean "$d/proof/"
 cp formal/DotWindow.lean "$d/proof/"
 cp formal/MagnitudeWords.lean formal/MagnitudeRound.lean "$d/proof/"
+cp formal/TensorRows.lean formal/ProjectionBlock.lean formal/LayerSchedule.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2272,6 +2320,9 @@ lean -DwarningAsError=true -o CertifiedWord.olean CertifiedWord.lean
 lean -DwarningAsError=true -o DotWindow.olean DotWindow.lean
 lean -DwarningAsError=true -o MagnitudeWords.olean MagnitudeWords.lean
 lean -DwarningAsError=true -o MagnitudeRound.olean MagnitudeRound.lean
+lean -DwarningAsError=true -o TensorRows.olean TensorRows.lean
+lean -DwarningAsError=true -o ProjectionBlock.olean ProjectionBlock.lean
+lean -DwarningAsError=true -o LayerSchedule.olean LayerSchedule.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2738,6 +2789,21 @@ leanexport MagnitudeRound -- \
   MagnitudeRound.exactWord MagnitudeRound.endpoint MagnitudeRound.same MagnitudeRound.rawValue \
   MagnitudeRound.result MagnitudeRound.resolve >maground.ndjson
 leanchecker-paranoid --from-export maground.ndjson
+leanexport TensorRows -- \
+  TensorRows.localRow TensorRows.packed TensorRows.locateRow TensorRows.dot \
+  TensorRows.finite TensorRows.readRows TensorRows.output TensorRows.bindRow >tensorrows.ndjson
+leanchecker-paranoid --from-export tensorrows.ndjson
+leanexport ProjectionBlock -- \
+  ProjectionBlock.slots ProjectionBlock.dimensions ProjectionBlock.inventory ProjectionBlock.projection \
+  ProjectionBlock.rejected ProjectionBlock.required ProjectionBlock.unreachable ProjectionBlock.advance \
+  ProjectionBlock.block ProjectionBlock.progress ProjectionBlock.logits ProjectionBlock.output >projectionblock.ndjson
+leanchecker-paranoid --from-export projectionblock.ndjson
+leanexport LayerSchedule -- \
+  LayerSchedule.single LayerSchedule.advance LayerSchedule.flatten LayerSchedule.layers \
+  LayerSchedule.order LayerSchedule.startEmpty LayerSchedule.rowEval LayerSchedule.tick \
+  LayerSchedule.many LayerSchedule.loop LayerSchedule.manyTick LayerSchedule.loopTick \
+  LayerSchedule.finalSize LayerSchedule.ordered LayerSchedule.correct LayerSchedule.bound >layerschedule.ndjson
+leanchecker-paranoid --from-export layerschedule.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

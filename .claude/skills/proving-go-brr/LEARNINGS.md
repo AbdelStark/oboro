@@ -3459,3 +3459,26 @@ not a workload frequency estimate.
 Fresh replays passed for both modules. Independent exports
 checked 4,145 and 5,211 declarations respectively. All
 101 modules rebuilt and the finite suite passed.
+
+### Derive the projection schedule from the registered tensors
+
+[TensorRows](../../../formal/TensorRows.lean) lowers a live
+logical row to a padded edge. [ProjectionBlock](../../../formal/ProjectionBlock.lean)
+counts the seven matrix calls in a layer, using exactly
+two normalized inputs shared by Q/K/V and gate/up.
+The same input word string appears on the checked edge.
+Residual arithmetic uses signed zero. An exact dot with
+sum zero uses positive zero.
+[LayerSchedule](../../../formal/LayerSchedule.lean)
+expands the actual eight groups of four, including the
+head only in the final group. Every accepted modeled
+run outside the logged error event returns the original
+file computation and has 1,023 stored pairs in each of
+32 histories, independently for every request.
+
+The three exports checked 19,566, 19,580 and 33,668
+declarations. Fresh kernel replay and the clean 104-module
+build passed. Keep the concrete gate open. Normalization,
+SiLU, rotation and attention are still parameters of this
+theorem. The event also assumes the immutable registry and
+the accepted-trace mapping in the [game](../../../formal/indexed-qrom.md).
