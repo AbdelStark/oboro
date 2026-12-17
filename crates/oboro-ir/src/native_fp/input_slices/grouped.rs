@@ -45,9 +45,32 @@ pub struct GroupedInput<'a> {
     norms: Vec<PlaneNorm>,
 }
 
-impl<'a> GroupedInput<'a> {
+/// Immutable activation data shared by contraction and terminal verification.
+/// The unit lane belongs only to the initial biased contraction.
+pub struct IndexedInputs<'a> {
+    rows: Vec<GroupedInput<'a>>,
+    lanes: Vec<u8>,
+    digits: Vec<usize>,
+}
+
+impl<'a> IndexedInputs<'a> {
+    /// Activations in the same order as the packed lanes.
+    pub fn rows(&self) -> &[GroupedInput<'a>] {
+        &self.rows
+    }
+
+    /// Biased, padded digit planes followed by one unit lane.
+    pub fn lanes(&self) -> &[u8] {
+        &self.lanes
+    }
+
+    /// Live digit counts in position order.
+    pub fn digits(&self) -> &[usize] {
+        &self.digits
+    }
+
     /// Pack rows in order with dyadic K padding and a final unit lane.
-    pub fn pack(inputs: &[&'a [u16]]) -> Result<(Vec<Self>, Vec<u8>), NativeFpError> {
+    pub fn pack(inputs: &[&'a [u16]]) -> Result<Self, NativeFpError> {
         let k = inputs.first().ok_or(NativeFpError::Shape)?.len();
         if !(1..=super::MAX_NATIVE_DOT_LEN).contains(&k) || inputs.iter().any(|x| x.len() != k) {
             return Err(NativeFpError::Shape);
@@ -78,12 +101,19 @@ impl<'a> GroupedInput<'a> {
                         norm
                     })
                     .collect();
-                Self { words, grid, norms }
+                GroupedInput { words, grid, norms }
             })
-            .collect();
-        Ok((rows, lanes))
+            .collect::<Vec<_>>();
+        let digits = rows.iter().map(|r| r.grid.len()).collect();
+        Ok(Self {
+            rows,
+            lanes,
+            digits,
+        })
     }
+}
 
+impl GroupedInput<'_> {
     /// Compare the original words, including the sign of each zero.
     pub fn matches(&self, words: &[u16]) -> bool {
         std::ptr::eq(self.words, words) || self.words == words
@@ -374,7 +404,9 @@ mod tests {
             let zero = vec![0x8000; x.len()];
             let weight = Bf16DigitGrid::from_words(x).unwrap();
             let norms = PlaneNorm::from_tile(weight, x, x.len()).unwrap();
-            let (rows, bytes) = GroupedInput::pack(&[x, &zero]).unwrap();
+            let packed = IndexedInputs::pack(&[x, &zero]).unwrap();
+            let (rows, bytes) = (packed.rows(), packed.lanes());
+            assert_eq!(packed.digits(), [weight.len(), rows[1].grid().len()]);
             let stride = x.len().next_power_of_two();
             let mut planes = bytes.chunks_exact(stride);
             assert_eq!(rows.len(), 2);
@@ -416,10 +448,10 @@ mod tests {
             &[1, 0x7f7f],
             &vec![0; 16_385],
         ] {
-            assert!(GroupedInput::pack(&[bad]).is_err());
+            assert!(IndexedInputs::pack(&[bad]).is_err());
         }
-        assert!(GroupedInput::pack(&[]).is_err());
-        assert!(GroupedInput::pack(&[&[0], &[1, 2]]).is_err());
+        assert!(IndexedInputs::pack(&[]).is_err());
+        assert!(IndexedInputs::pack(&[&[0], &[1, 2]]).is_err());
     }
 
     fn compare_rows(p: &GroupedDiagonals, diagonals: &[i32]) {

@@ -98,6 +98,8 @@ enum Order {
     WrongTerminal,
     NonzeroPadding,
     FirstFoldAlias,
+    BiasedInput,
+    BiasedPadding,
 }
 
 struct Query {
@@ -126,7 +128,11 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     }
     let selected = usize::from(matches!(
         order,
-        Order::Honest | Order::NonzeroPadding | Order::FirstFoldAlias
+        Order::Honest
+            | Order::NonzeroPadding
+            | Order::FirstFoldAlias
+            | Order::BiasedInput
+            | Order::BiasedPadding
     ));
     let mut q = [F::ZERO; 29];
     let mut low = [F::ZERO; 8];
@@ -233,6 +239,19 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     message.push(value);
     let mut input = [F::ZERO; 8];
     input[..3].copy_from_slice(&[eight * z, F::ONE, -F::ONE]);
+    if order == Order::BiasedInput {
+        // Treat digit+128 as i8 without undoing the bias. Keep the
+        // padded column at zero. The low digit at index 2 is -1.
+        for value in &mut input[..K] {
+            *value -= F::from_i64(128) * (F::ONE + z);
+        }
+        input[2] += F::from_i64(256);
+    }
+    if order == Order::BiasedPadding {
+        // A zero pad byte decodes to -128. Its registered weight is zero,
+        // so the dot alone cannot distinguish this forged input.
+        input[K] = F::from_i64(-128) * (F::ONE + z);
+    }
     Query {
         tr,
         rows: row_equality(&point[1..]),
@@ -252,7 +271,10 @@ fn reissue(f: &Fixture, c: &Cohort<'_>, order: Order) -> Vec<u8> {
         }
     }
     let truth = F::dot(&folded, &q.columns);
-    assert_eq!(q.value == truth, order != Order::WrongTerminal);
+    assert_eq!(
+        q.value == truth,
+        !matches!(order, Order::WrongTerminal | Order::BiasedInput)
+    );
     let statement = claim(&f.registry, &q.rows, &q.columns, truth);
     let proof = statement
         .open(
@@ -364,6 +386,28 @@ pub(crate) fn stale_registered_tree() {
         .verify_indexed_opening(&[&second], &forged, &limits)
         .unwrap_err();
     assert_eq!(error.to_string(), "OBR-PCS-005");
+}
+
+pub(crate) fn terminal_bias() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let honest = reissue(&f, &c[0], Order::Honest);
+    let offset = 16 + 64 * query(&f, &c[0], Order::Honest).message.len();
+    let limits = WireLimits::default();
+    tile.verify_indexed_opening(&[&c], &honest, &limits)
+        .unwrap();
+    for fault in [Order::BiasedInput, Order::BiasedPadding] {
+        let forged = reissue(&f, &c[0], fault);
+        assert_eq!(&forged[16..offset], &honest[16..offset]);
+        assert_ne!(&forged[offset..], &honest[offset..]);
+        let err = tile
+            .verify_indexed_opening(&[&c], &forged, &limits)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "OBR-VRFY-001");
+    }
 }
 
 pub(crate) fn nonzero_padding() {
@@ -1136,8 +1180,7 @@ fn reject_resident(fault: Fault, why: &str) {
     if matches!(fault, Fault::StaleInput) {
         previous[3] = 0x8000;
     }
-    let (prepared, _) =
-        oboro::ir::native_fp::input_slices::GroupedInput::pack(&[&previous]).unwrap();
+    let prepared = oboro::ir::native_fp::input_slices::IndexedInputs::pack(&[&previous]).unwrap();
     let err = match tile.try_resident_indexed_claims(
         Box::new(Forged(fault, mixed(1))),
         &parts,
@@ -1175,7 +1218,7 @@ pub(crate) fn resident_claim_shift() {
 
 pub(crate) fn changed_activation() {
     // The biased lanes and all the norms coincide. The original words do not.
-    use oboro::ir::native_fp::input_slices::GroupedInput;
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
     reject_resident(Fault::StaleInput, "indexed activation changed");
     let f = fixture(1);
     let tile = tile(&f);
@@ -1183,8 +1226,8 @@ pub(crate) fn changed_activation() {
     let mut other = inputs.clone();
     other[0][0][3] = 0x8000;
     assert_eq!(
-        GroupedInput::pack(&[&inputs[0][0]]).unwrap().1,
-        GroupedInput::pack(&[&other[0][0]]).unwrap().1
+        IndexedInputs::pack(&[&inputs[0][0]]).unwrap().lanes(),
+        IndexedInputs::pack(&[&other[0][0]]).unwrap().lanes()
     );
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);

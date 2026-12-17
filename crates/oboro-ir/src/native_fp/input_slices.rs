@@ -8,7 +8,7 @@ use super::{accumulator::round_dyadic, Bf16DigitGrid, NativeFpError, MAX_NATIVE_
 use oboro_core::check_integer_span;
 
 mod grouped;
-pub use grouped::{DiagonalGroups, GroupedDiagonals, GroupedInput};
+pub use grouped::{DiagonalGroups, GroupedDiagonals, GroupedInput, IndexedInputs};
 mod selector;
 pub use selector::SliceSchedule;
 const MAX_CUT: u8 = 40;

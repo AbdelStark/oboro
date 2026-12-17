@@ -7,7 +7,7 @@ use crate::carry_collapse::{
 use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
-use oboro_cuda_sys::{CarryCollapseMeta, CudaDevice, DeviceError};
+use oboro_cuda_sys::{CarryCollapseMeta, CudaDevice, DeviceError, GemvRows};
 use oboro_pcs::circle::CircleFftPlan;
 
 /// A process-local reservation arena for explicit device-buffer payloads. Clones
@@ -126,12 +126,12 @@ impl CudaKernelBackend {
     fn gemv<F: ExtensionField, const D: usize>(
         &self,
         x: &[F],
-        weights: &[i8],
+        weights: GemvRows<'_>,
         cols: usize,
         to_limbs: fn(F) -> [M31; D],
         from_limbs: fn([M31; D]) -> F,
     ) -> Result<Vec<F>, CudaError> {
-        check_shape(x.len(), weights.len(), cols)?;
+        check_shape(x.len(), weights.byte_len(), cols)?;
         let output_words = cols.checked_mul(D).ok_or(CudaError::AllocationFailed)?;
         let mut coordinates = Redacted::new(reserved_vec(x.len() * D)?);
         for &value in x {
@@ -141,7 +141,7 @@ impl CudaKernelBackend {
         }
         let raw = Redacted::new(
             self.device
-                .gemv(coordinates.expose_secret(), weights, cols, D)
+                .gemv_rows(coordinates.expose_secret(), weights, cols, D)
                 .map_err(device_error)?,
         );
         let raw = raw.expose_secret();
@@ -171,7 +171,7 @@ impl GpuKernelBackend for CudaKernelBackend {
     ) -> Result<Vec<Ext12M31>, CudaError> {
         self.gemv(
             x,
-            weights,
+            GemvRows::Signed(weights),
             cols,
             Ext12M31::to_m31_limbs,
             Ext12M31::from_m31_limbs,
@@ -185,7 +185,22 @@ impl GpuKernelBackend for CudaKernelBackend {
     ) -> Result<Vec<Ext16M31>, CudaError> {
         self.gemv(
             x,
-            weights,
+            GemvRows::Signed(weights),
+            cols,
+            Ext16M31::to_m31_limbs,
+            Ext16M31::from_m31_limbs,
+        )
+    }
+
+    fn tensor_core_split_gemv_ext16_biased(
+        &self,
+        x: &[Ext16M31],
+        rows: &[u8],
+        cols: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        self.gemv(
+            x,
+            GemvRows::Biased(rows),
             cols,
             Ext16M31::to_m31_limbs,
             Ext16M31::from_m31_limbs,

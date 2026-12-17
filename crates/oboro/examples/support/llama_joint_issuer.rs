@@ -39,7 +39,7 @@ fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
     registered: &'a RegisteredTile<'a>,
     plan: &joint_contractions::Contraction<'d>,
-    prepared: &joint_contractions::IndexedInputs<'_>,
+    prepared: &'a joint_contractions::IndexedInputs<'a>,
     inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
     counts: &mut IssuanceCounts,
@@ -50,8 +50,7 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let tile =
-            registered.try_resident_indexed_claims(session, inputs, &prepared.rows, limits)?;
+        let tile = registered.try_resident_indexed_claims(session, inputs, prepared, limits)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
         if let Some(tile) = tile {
@@ -842,7 +841,7 @@ fn prove_reply(
         let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
         let indexed = if member.is_some() {
             let start = Instant::now();
-            let inputs = joint_contractions::IndexedInputs::new(
+            let inputs = joint_contractions::indexed_inputs(
                 anchor,
                 cohorts.iter().map(|c| c.activations.as_slice()),
             )?;
