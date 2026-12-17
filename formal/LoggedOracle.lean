@@ -199,6 +199,67 @@ private theorem valid (firstCall : ∀ (i : Fin q), i.val = 0 → ∀ w, save i 
         have earlier : j.val < n ↔ j.val < n + 1 := by omega
         simpa only [earlier] using prior
 
+/-- Amplitudes at a fixed classical record, just before a query or
+after its exchange but before the work gate. -/
+def before (h : X → Y) (n : ℕ) (t : Tape X Y q) :=
+  sectionAt (raw save start initialWork g h n) t
+
+def after (h : X → Y) (n : ℕ) (t : Tape X Y q) :=
+  sectionAt (perm save n true (valueOracle addStep h
+    (perm save n false (raw save start initialWork g h n)))) t
+
+theorem advance (h : X → Y) (n : ℕ) (t : Tape X Y q) :
+    before save start initialWork g h (n+1) t =
+    g n t (after save start initialWork g h n t) := rfl
+
+theorem finalSection (h : X → Y) (t : Tape X Y q) (x : X) (y : Y) (w : W) :
+    ((program save start initialWork g).runAt addStep h q).ofLp (x,y,w,t) =
+    (before save start initialWork g h q t).ofLp (x,y,w) := by
+  rw [run,perm_apply,dite_eq_right (lt_irrefl q)]
+  rfl
+
+theorem unmarked (h : X → Y) (i : Fin q) (t : Tape X Y q) (none : ∀ w, save i w = false) :
+    after save start initialWork g h i t =
+    valueOracle addStep h (before save start initialWork g h i t) := by
+  ext ⟨x,y,w⟩
+  rw [valueOracle_apply,addStep_apply]
+  have a := update_amplitude save h i (raw save start initialWork g h i) x y w t
+  simp only [none w,Bool.false_eq_true,↓reduceIte] at a
+  exact a
+
+theorem marked (h : X → Y) (i : Fin q) (t : Tape X Y q) (x : X) (y : Y) (w : W)
+    (yes : save i w = true) (blank : t i = (start,0)) :
+    (after save start initialWork g h i (Function.update t i (x,h x))).ofLp (start,y,w) =
+    (before save start initialWork g h i t).ofLp (x,y,w) := by
+  have a := update_amplitude save h i (raw save start initialWork g h i)
+    start y w (Function.update t i (x,h x))
+  simp only [yes,↓reduceIte,Function.update_self,sub_self,Function.update_idem,
+    ← blank,Function.update_eq_self] at a
+  exact a
+
+open Classical in
+theorem beginning (h : X → Y) (p : 0 < q)
+    (yes : ∀ w, save ⟨0,p⟩ w = true) :
+    after save start initialWork g h 0
+      (Function.update (fun _ => (start,0)) ⟨0,p⟩ (start,h start)) =
+      EuclideanSpace.single (start,0,initialWork) 1 := by
+  let i : Fin q := ⟨0,p⟩
+  ext ⟨x,y,w⟩
+  by_cases eq : x = start
+  · subst x
+    have a := marked save start initialWork g h i (fun _ => (start,0)) start y w (yes w) rfl
+    change (after save start initialWork g h i _).ofLp _ = _
+    rw [a]
+    simp [i,before,sectionAt,raw,seed,EuclideanSpace.single,initial]
+  have no := update_amplitude save h i (raw save start initialWork g h i)
+    x y w (Function.update (fun _ => (start,0)) i (start,h start))
+  have distinct : Function.update (fun _ => (start,(0 : Y))) i (x,0) ≠ fun _ => (start,0) := by
+    intro he
+    exact eq (by simpa using congrArg (fun t => (t i).1) he)
+  simp only [i] at distinct
+  simpa [i,yes,raw,seed,initial,EuclideanSpace.single,distinct,after,sectionAt,eq] using no
+
+
 variable (pos : 0 < q)
 
 open Classical in

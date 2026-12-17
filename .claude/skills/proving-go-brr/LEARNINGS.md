@@ -3746,3 +3746,25 @@ malformed inputs. The local bundle has SHA-256
 `3bf4d6e977ee03d8735a3588b01520ff0527948e3b8d3676982b611590215b30`.
 These tests do not establish the remaining receipt or
 machine correspondence obligations.
+
+### An ordinary quantum prover and classical queries after measurement
+
+[The transfer](../../../formal/indexed-qrom.md#measuring-the-prover-before-classical-replay)
+now covers arbitrary finite Cslib workspace and normalized
+initial state. A classical verifier picks addresses from
+the measured output and its own earlier calls. Exactly two
+extra oracle calls suffice. Keeping the last address in
+the second slot used for bookkeeping gives an injective
+encoding of outcomes even when all other registers agree.
+No clean address, nonzero digest, distinct-call or basis
+initialization assumption is needed.
+
+Lean and Nanoda checked 30,898 declarations for the query
+slices, 29,514 for the embedding, 29,552 for the ordinary
+probability transfer and 40,037 for its application to
+the five-reply rule. The 124-module clean build and finite
+checks passed. The strict conditional bound remains below
+2⁻¹⁷⁹ for this experiment. This step does not put a
+registration oracle in the initial state, simulate prior
+sessions or prove the correspondence of actual acceptance
+to the formal session. Keep the concrete PQ gate open.

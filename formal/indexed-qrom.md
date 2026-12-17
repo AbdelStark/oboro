@@ -117,15 +117,59 @@ has the same answer, even when the digest itself is zero.
 `conditional` specializes the decoded-claim bound to this
 program. No authenticity, initialization or norm premise remains.
 
-Ordinary adversarial quantum queries can run without being
-copied. The classical registration and receiver calls needed
-for replay must be recorded. A shorter computation can use
-the remaining calls at the initial address with a blank
-response. There is no need to reserve two calls at each
-possible switch of roles. One must still show that the
-implementation uses the budget, that its classical checks
-can be represented by this program and that a false
-acceptance supplies the relevant records.
+### Measuring the prover before classical replay
+
+[ClassicalQueries.lean](ClassicalQueries.lean) starts with
+an ordinary Cslib quantum algorithm. It may have any finite
+workspace and any normalized table-independent initial state.
+Measure all its registers after $r$ XOR queries. A classical
+receiver chooses its next address as a function of this
+outcome and the list of its own earlier queries and replies.
+It sees no intermediate quantum registers.
+
+`quantum` embeds this algorithm without saving any of its
+queries. One extra query initializes the record table. An
+isometry taking a basis vector to the given initial state
+extends to the whole finite-dimensional space. The second
+extra query stores the final address $x$ and its answer.
+This frees the active address register without identifying
+outputs that differ only at $x$. Neither extra answer goes
+to the classical decision function. Each subsequent work
+gate permutes the fixed address with the address requested
+by the decision function. Its controls remain unchanged
+during the permutation.
+
+`branch` proves by induction that for every fixed oracle,
+outcome and prefix length, that branch retains exactly the
+original amplitude. `injective` recovers the outcome from
+the final registers and the saved address. Summing over
+the image of any event gives `transfer`, with no factor
+for measuring a query index or guessing the outcome.
+
+[ReplayProbability.lean](ReplayProbability.lean) identifies
+the full list read by the earlier proof. It starts with
+$r+1$ copies of the initialization record and one record
+for $x$. The rest is exactly the chronological list of
+$q-r-2$ classical calls. Repeated addresses, zero answers
+and queries at the initialization address are covered.
+A terminated receiver can keep asking the initial address.
+
+[PublicReceiver.lean](PublicReceiver.lean) applies this
+transfer to `LayerSchedule.Error`. The bound below
+$2^{-179}$ now applies to the probability in the ordinary
+game, averaged over the single random function. `concrete`
+specializes all four operators, with one rotary table and
+one unary table for all five replies. `allowance` checks
+the stated budget including the two extra calls.
+
+This reduction covers an ordinary prover **followed by**
+classical replay. Earlier oracle-dependent setup advice
+and interleaved interactions need their own accounting
+or a simulation in the charged algorithm. The reduction
+also leaves open the correspondence between a real
+acceptance and the checked session and trace structures,
+including the registered data, the actual calls and
+the implementation of arithmetic.
 
 ## Separate raw collisions and index expansion
 
@@ -2477,6 +2521,7 @@ cp formal/UnaryRuns.lean "$d/proof/"
 cp formal/SparseOrder.lean formal/RmsGrid.lean formal/RmsEndpoint.lean "$d/proof/"
 cp formal/RmsSum.lean formal/RmsFast.lean formal/RmsOperations.lean "$d/proof/"
 cp formal/IntegerRne.lean formal/RmsDivision.lean formal/RmsWord.lean formal/RmsRow.lean "$d/proof/"
+cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicReceiver.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2612,6 +2657,9 @@ lean -DwarningAsError=true -o IntegerRne.olean IntegerRne.lean
 lean -DwarningAsError=true -o RmsDivision.olean RmsDivision.lean
 lean -DwarningAsError=true -o RmsWord.olean RmsWord.lean
 lean -DwarningAsError=true -o RmsRow.olean RmsRow.lean
+lean -DwarningAsError=true -o ClassicalQueries.olean ClassicalQueries.lean
+lean -DwarningAsError=true -o ReplayProbability.olean ReplayProbability.lean
+lean -DwarningAsError=true -o PublicReceiver.olean PublicReceiver.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2854,7 +2902,9 @@ leanexport DecodedProjection -- \
   DecodedProjection.error DecodedProjection.integer DecodedProjection.chosen DecodedProjection.trace DecodedProjection.conditional >decodedprojection.ndjson
 leanchecker-paranoid --from-export decodedprojection.ndjson
 leanexport LoggedOracle -- \
-  LoggedOracle.update_amplitude LoggedOracle.normalized LoggedOracle.recorded LoggedOracle.conditional >logged.ndjson
+  LoggedOracle.update_amplitude LoggedOracle.advance LoggedOracle.finalSection LoggedOracle.unmarked \
+  LoggedOracle.marked LoggedOracle.beginning LoggedOracle.normalized LoggedOracle.recorded \
+  LoggedOracle.conditional >logged.ndjson
 leanchecker-paranoid --from-export logged.ndjson
 leanexport QueryFrames -- \
   QueryFrames.query QueryFrames.bundled QueryFrames.level QueryFrames.finish \
@@ -3175,6 +3225,17 @@ leanexport RmsRow -- \
   RmsRow.shape RmsRow.conditional RmsRow.agree RmsRow.exact \
   RmsRow.mapped RmsRow.served RmsRow.concrete >rmsrow.ndjson
 leanchecker-paranoid --from-export rmsrow.ndjson
+leanexport ClassicalQueries -- \
+  ClassicalQueries.quantum ClassicalQueries.early ClassicalQueries.output ClassicalQueries.unused \
+  ClassicalQueries.replies ClassicalQueries.branch ClassicalQueries.injective ClassicalQueries.amplitude \
+  ClassicalQueries.transfer >classicalqueries.ndjson
+leanchecker-paranoid --from-export classicalqueries.ndjson
+leanexport ReplayProbability -- \
+  ReplayProbability.aligned ReplayProbability.bound >replayprobability.ndjson
+leanchecker-paranoid --from-export replayprobability.ndjson
+leanexport PublicReceiver -- \
+  PublicReceiver.allowance PublicReceiver.bound PublicReceiver.concrete >publicreceiver.ndjson
+leanchecker-paranoid --from-export publicreceiver.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
