@@ -7743,3 +7743,27 @@ The gain includes effects outside the final drain.
 Carry this forward to a full-session test. The next
 constraint is the ordered SHA-512 pass over complete
 capture bytes. No receipt, CO-9 time or milestone.
+
+### 2026-12-17 · Five archived tiles through nine device ranks, job 3483
+
+[Device replay](../../../docs/measurements/llama31-8b-h100-indexed-rank-nine-3483.json)
+ran 5f837bc on one H100. Each of five tiles from 2955 ran
+four times with panel sizes 256, 32, 32, 256. Checked
+all model shard hashes and activation pins. Each pass over
+the five tiles matched all 759,915,347 frame bytes by
+SHA-512, all 255,750 directory words and the three ninth
+rank positions. Reconstructed grouped folds from the raw
+rank folds and masks. With diagnostic challenges, checked
+the final sumcheck identity using the independently decoded
+116,540,160 ranks. All 2,762,100 fold values, 125 pairs
+and five terminals matched by digest across the four passes.
+Every run released the full allocation. All 234 negative
+controls, 24 host library tests, five resident CUDA tests
+and the device parity check passed. The resident tests
+include constructed nine- and ten-rank cases.
+
+**Reflection.** This confirms eligibility at the three
+known fallback positions. It leaves the cost of the
+extra fold channel across all 336 tiles open. Reprice
+after measuring frame reuse. The remaining whole-session
+coverage, CO-9 time, verifier and PQ gates are unverified.

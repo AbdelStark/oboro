@@ -3026,3 +3026,18 @@ Map a completely written range for one iteration, then
 drop all views before close. A mutable path that could
 be truncated during verification would require a
 different lifetime guarantee.
+
+### Replay a ragged product with two different reduction lengths
+
+[3483](../../../docs/measurements/llama31-8b-h100-indexed-rank-nine-3483.json)
+passed the real ninth-rank cases and the synthetic tenth
+rank retry. The earlier diagnostic 3479 stopped at the
+first down projection. The probe passed live K to
+`resident_indexed` after packing activations with a
+dyadic stride. Match the production caller. Pass padded
+K (16,384) to contraction, zero-pad the packed weights
+row by row and use live K (14,336) for integer bounds.
+Only the probe changed. A width of 4,096 would have
+hidden this error. The largest allocation was
+6,033,899,712 bytes. Capacity 32 and 256 produced
+identical digests through the final fold.
