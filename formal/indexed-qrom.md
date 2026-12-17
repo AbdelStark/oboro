@@ -1457,6 +1457,30 @@ including for a negative input that rounds to zero. This lemma
 starts with a finite, already rounded dot. It does not certify
 the floating-point fast path that supplies that word.
 
+[RoundedTree](RoundedTree.lean) and
+[CertifiedWord](CertifiedWord.lean) cover the fast endpoint
+test in the public attention dot. Represent exact products,
+signed sums and sums of absolute products as integers in units
+of 2⁻²⁶⁶. The rounded margin uses `4*n*f64::EPSILON`, or
+`n*2^-50`. Keep it and both rounded endpoints on the finer
+2⁻³¹⁶ grid. For 1–16,384 terms, any binary addition tree
+of height at most the term count gives the strict enclosure
+when the exact mass is positive. Both trees must follow the
+same additions on signed and absolute products. The magnitude
+bounds keep every binary64 operation inside the normal range
+or at zero. This applies to every subtree under the same cap.
+
+The test returns positive zero when the computed mass is zero.
+Otherwise equal finite endpoint encodings imply the correctly
+rounded exact dot, including the zero sign. Exact cancellation
+of nonzero products falls through to the integer path. A
+binary64 endpoint at or above the half-subnormal cut is on
+the coarse grid, and the tiny case rounds to signed zero.
+This assumes IEEE nearest-even operations with the indicated
+order. It specifies the separate integer fallback by its
+exact result. It does not derive that implementation or the
+input order of each SIMD call from Rust.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2066,6 +2090,7 @@ cp formal/ArchiveTape.lean formal/ArchiveReplay.lean formal/ArchiveSession.lean 
 cp formal/FourLayers.lean formal/DirectBF16.lean "$d/proof/"
 cp formal/ResidualAdd.lean "$d/proof/"
 cp formal/ScaledScore.lean "$d/proof/"
+cp formal/RoundedTree.lean formal/CertifiedWord.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2176,6 +2201,8 @@ lean -DwarningAsError=true -o FourLayers.olean FourLayers.lean
 lean -DwarningAsError=true -o DirectBF16.olean DirectBF16.lean
 lean -DwarningAsError=true -o ResidualAdd.olean ResidualAdd.lean
 lean -DwarningAsError=true -o ScaledScore.olean ScaledScore.lean
+lean -DwarningAsError=true -o RoundedTree.olean RoundedTree.lean
+lean -DwarningAsError=true -o CertifiedWord.olean CertifiedWord.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2608,6 +2635,17 @@ leanexport ScaledScore -- \
   ScaledScore.stops ScaledScore.below ScaledScore.loop ScaledScore.rounds \
   ScaledScore.unique ScaledScore.midpoint ScaledScore.correct ScaledScore.table >scaledscore.ndjson
 leanchecker-paranoid --from-export scaledscore.ndjson
+leanexport RoundedTree -- \
+  RoundedTree.half RoundedTree.relative RoundedTree.error RoundedTree.unsigned \
+  RoundedTree.triangle RoundedTree.nonneg RoundedTree.size RoundedTree.bound \
+  RoundedTree.totals RoundedTree.positive RoundedTree.zero RoundedTree.padding \
+  RoundedTree.enclosure RoundedTree.product RoundedTree.represented RoundedTree.capacity \
+  RoundedTree.range >roundedtree.ndjson
+leanchecker-paranoid --from-export roundedtree.ndjson
+leanexport CertifiedWord -- \
+  CertifiedWord.aligned CertifiedWord.small CertifiedWord.direct CertifiedWord.rescale \
+  CertifiedWord.between CertifiedWord.sound CertifiedWord.cancellation CertifiedWord.correct >certifiedword.ndjson
+leanchecker-paranoid --from-export certifiedword.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

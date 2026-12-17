@@ -3363,3 +3363,31 @@ All 96 modules rebuilt. Fresh replay, both export checks
 on 12,340 declarations and the finite suite passed. This
 starts from a rounded dot and leaves the enclosure for an
 optimized attention dot separate. No PQ gate change.
+
+### 2026-12-17 · Enclose a binary64 sum before accepting a BF16 result
+
+[RoundedTree](../../../formal/RoundedTree.lean) bounds the
+accumulated error of the signed sum and the absolute mass
+for binary addition trees of height at most the term count.
+Four times binary64 epsilon times the count is exactly
+the count times 2⁻⁵⁰. Bound the rounding of the margin and
+of both endpoints on the resulting 2⁻³¹⁶ grid.
+[CertifiedWord](../../../formal/CertifiedWord.lean) shows
+that matching finite endpoint encodings imply the exact
+single-rounded dot. Only zero mass permits bypassing the
+test with positive zero. Exact cancellation of nonzero
+products goes to the integer fallback.
+
+Two independent source exports and the extracted replay
+bundle agreed over 14,912 cases and 2,678,680 products.
+Covered 18 lengths, scalar and four-lane trees and all four
+outputs of the grouped score kernel. Recomputed all 74,560
+binary64 values including both endpoints. All 370 retries,
+273 overflows and 31 nonzero-mass cancellations matched.
+An offline comparison also checked the Rust integer dot.
+Finite CPU evidence only. The proof still assumes IEEE
+operations in the specified order and the exact fallback.
+
+All 98 modules rebuilt. Fresh replays and both export
+checkers accepted 4,001 and 4,169 declarations. The finite
+suite passed. No change to concrete PQ status.
