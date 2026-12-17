@@ -390,7 +390,7 @@ pub(crate) fn stale_registered_tree() {
 
 /// Move one whole position between two cohorts. The concatenated
 /// activation words and claims payload are unchanged.
-pub(crate) fn panel_boundary() {
+pub(crate) fn panel_boundary(split: bool) {
     let f = fixture(1);
     let tile = tile(&f);
     let limits = WireLimits::default();
@@ -405,10 +405,26 @@ pub(crate) fn panel_boundary() {
     use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
     use oboro::ir::native_fp::input_slices::IndexedInputs;
 
-    struct Pack(bool, Vec<u8>);
-    impl<'a> IndexedProducts<'a> for Pack {
+    use std::cell::Cell;
+
+    enum Fault<'a> {
+        Clean,
+        Corrupt,
+        Retry(&'a Cell<bool>),
+    }
+    struct Pack<'a> {
+        split: bool,
+        call: usize,
+        fault: Fault<'a>,
+        data: Vec<u8>,
+    }
+    impl<'a> IndexedProducts<'a> for Pack<'_> {
         fn pack_limit(&self) -> usize {
-            256
+            if self.split {
+                32
+            } else {
+                256
+            }
         }
         fn pack(
             &mut self,
@@ -416,13 +432,24 @@ pub(crate) fn panel_boundary() {
             positions: &[(&[i32], i32)],
             layout: &mut [[u32; 9]],
         ) -> Result<Option<&[u8]>, CudaError> {
-            assert_eq!((rows, positions.len(), layout.len()), (ROWS, 34, 34));
+            let n = if self.split {
+                [1, 32, 1][self.call]
+            } else {
+                34
+            };
+            assert_eq!((rows, positions.len(), layout.len()), (ROWS, n, n));
+            self.call += 1;
             layout.fill([13, 2, 8, 0, 0, 0, 0, 0, 0]);
-            if self.0 {
-                layout[32][0] += 1;
-                layout[33][0] -= 1;
+            match self.fault {
+                Fault::Corrupt if !self.split => {
+                    layout[32][0] += 1;
+                    layout[33][0] -= 1;
+                }
+                Fault::Corrupt if self.call == 3 => layout[0][2] = 9,
+                Fault::Retry(_) if self.call == 3 => return Ok(None),
+                _ => {}
             }
-            Ok(Some(&self.1))
+            Ok(Some(&self.data[..13 * n]))
         }
         fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
             unreachable!()
@@ -435,6 +462,10 @@ pub(crate) fn panel_boundary() {
             unreachable!()
         }
         fn close(self: Box<Self>) -> Result<(), CudaError> {
+            if let Fault::Retry(closed) = self.fault {
+                assert_eq!(self.call, 3);
+                closed.set(true);
+            }
             Ok(())
         }
     }
@@ -442,15 +473,30 @@ pub(crate) fn panel_boundary() {
     let inputs: Vec<_> = good.iter().map(|c| (c.context, c.activations)).collect();
     let rows: Vec<_> = groups.iter().flatten().map(Vec::as_slice).collect();
     let prepared = IndexedInputs::pack(&rows).unwrap();
-    let packed = |corrupt| Box::new(Pack(corrupt, mixed(1)[16..].repeat(34)));
+    let closed = Cell::new(false);
+    let packed = |fault| {
+        Box::new(Pack {
+            split,
+            call: 0,
+            fault,
+            data: mixed(1)[16..].repeat(34),
+        })
+    };
     let issued = tile
-        .try_resident_indexed_claims(packed(false), &inputs, &prepared, &limits)
+        .try_resident_indexed_claims(packed(Fault::Clean), &inputs, &prepared, &limits)
         .unwrap()
         .unwrap();
     assert_eq!(&issued.frames()[..], &frames);
     assert!(tile
-        .try_resident_indexed_claims(packed(true), &inputs, &prepared, &limits)
+        .try_resident_indexed_claims(packed(Fault::Corrupt), &inputs, &prepared, &limits)
         .is_err());
+    if split {
+        assert!(tile
+            .try_resident_indexed_claims(packed(Fault::Retry(&closed)), &inputs, &prepared, &limits)
+            .unwrap()
+            .is_none());
+        assert!(closed.get());
+    }
     let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 34];
     let prove = |c: &[Cohort<'_>]| {
         tile.prove_indexed_opening(

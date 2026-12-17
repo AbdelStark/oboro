@@ -3079,7 +3079,13 @@ fn nc32_17_indexed_rejects_biased_terminal_and_nonzero_input_padding() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_18_indexed_panel_boundary_shift_rejected_at_identical_flat_payload() {
-    input_slice_opening::indexed::panel_boundary();
+    input_slice_opening::indexed::panel_boundary(false);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
+    input_slice_opening::indexed::panel_boundary(true);
 }
 
 #[cfg(feature = "proving")]
