@@ -9062,3 +9062,26 @@ under 1% fewer signed values by joining groups, under
 changing the format on its own. This is a local arithmetic
 diagnostic. No new accepted statement, wire change, timing
 claim or security promotion.
+
+### 2026-12-17 · Same cuts, fewer signed values
+
+[Local counts on the five pinned tiles](../../../docs/measurements/llama31-8b-indexed-claim-counts-2955.json).
+All 116,540,160 BF16 endpoints matched. Recomputed the
+plane bounds and both spans from the paired inputs.
+`evidence_class: "cpu_host_surrogate"`. The proposed counts
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Metadata is free in the model.
+
+| Choice | Signed values saved out of 293,258,012 | Fraction |
+| --- | ---: | ---: |
+| Join any disjoint subsets | 0 | 0% |
+| Two sums, nearest multipliers | 1,412,548 | 0.4817% |
+| Two sums, any integral multipliers | 2,081,288 | 0.7097% |
+
+**Reflection.** Both savings were below forecast ceilings.
+80.32% of the second search's savings came from the
+vocabulary tile alone. Keep the current sums. A new
+format with the same cuts and bounds would pay for
+more schedules with little room to save. Changing
+the bounds or deleting the per-row claims themselves
+could still matter. No change to a verifier or a gate.

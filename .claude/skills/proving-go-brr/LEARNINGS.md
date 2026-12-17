@@ -4058,3 +4058,25 @@ uses the earlier `public-tile-audit-2955.tar.gz` sample.
 Its SHA-256 is
 `af4ccbc40669bb0262feced553591bddf2e1ffeb74b11a856b01cf4b80e64b28`.
 No measured speed follows from these counts.
+
+### Limits on rearranging whole groups at fixed cuts
+
+[Five public tiles from 2955](../../../docs/measurements/llama31-8b-indexed-claim-counts-2955.json)
+had 58,175,191 rows with at least three groups. Let
+qᵢ be each group's relative power, Bᵢ its norm bound
+and H = HALF_M31. To send two sums with integral
+multipliers lᵢ + T hᵢ = qᵢ, even at zero reported
+values one needs Σ qᵢ Bᵢ ≤ (1+T) H for T ≥ 0.
+Where the first prefix exceeding H ends at j, T ≥ 2 qⱼ
+would force |lᵢ| ≥ qᵢ for that prefix. This pair of
+tests excluded 37,480,822 rows. Every remaining row
+had three groups and T ≤ 255. Actual zero-claim
+bounds excluded another 16,624,723. The signed
+checks left 2,081,288. This does not cover changing
+cuts, splitting a diagonal or tightening norms.
+
+The C++20 scalar search and its ASan/UBSan build
+matched the recorded output pins and each other.
+131,072 brute force checks cover the last coefficient.
+Local replay `claim-counts-2955.tar.gz` uses the
+paired sample in `public-tile-audit-2955.tar.gz`.
