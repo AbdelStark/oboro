@@ -1215,6 +1215,53 @@ caller-supplied digest at $b$ and checked group number $g$.
 Proving that the production receiver supplies these arguments
 remains a separate obligation.
 
+[DigitSupport.lean](DigitSupport.lean) connects both layouts
+of a BF16 digit pair. A fast normal path can begin a plane
+earlier with a zero low digit. For **each** of the eight
+planes the signed digit is nevertheless the signed base-128
+digit of the same absolute numerator. Valid decoding at
+any two trailing-bit offsets therefore gives the same
+planes. The proof also derives successful decoding and zero
+digits beyond the declared width from the occupied bits.
+
+[GridScan.lean](GridScan.lean) models the two scans in
+[`Bf16DigitGrid::from_words`](../crates/oboro-ir/src/native_fp/digit_grid.rs).
+Exponents in the proof have 133 added. The first pass finds
+the maximum magnitude and minimum nonzero magnitude,
+using 65,535 for an absent nonzero minimum. Empty rows and
+nonfinite inputs fail. Signed zeros alone give grid $(133,1)$.
+A nonzero minimum supplies the first estimate $l$ of the
+low bit. No candidate with magnitude at least $128(l+1)$
+can lower it. The threshold fits in 16 bits, and skipping
+the second pass when the initial shift already equals $l$
+preserves the answer. The final low and high bits are both
+attained. Any covering grid starts no higher and needs at
+least as many digits. The scan can return more than eight
+digits. The indexed reader still requires the separate cap.
+
+[ScannedRows.lean](ScannedRows.lean) uses this result at an
+authenticated context and raw input row. When the scanned
+descriptor with the signed exponent agrees with the recorded
+one, the exact BF16 words imply the reader's readiness checks.
+The decoder stripping all trailing bits and the one stripping
+the minimum necessary number produce identical planes. The
+higher planes vanish even on implicit padding. Checking the
+execution of the scan, hashes and other receiver obligations
+on every possible acceptance remains a correspondence task.
+
+For the five archived tiles from job 2955 the Rust
+`pack_lanes` and scalar `digits` encoders matched on every
+live word. Padding and unit lanes also passed. Executing
+the Lean scan and both decoders on the same little-endian
+inputs reproduced all 25,575 descriptors and 1,257,062,400
+signed plane values across 157,132,800 words. An additional
+four synthetic rows for each 16-bit pattern produced
+260,864 successful scans and 1,280 nonfinite rejections on
+both sides. Eligible synthetic rows checked 782,336 words
+in all eight planes. These are host observations. Neither
+finite replay nor a successful scan establishes membership
+in a logged receipt.
+
 
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
@@ -1805,6 +1852,7 @@ cp formal/CanonicalPanels.lean "$d/proof/"
 cp formal/FrozenRelease.lean "$d/proof/"
 cp formal/JointFields.lean formal/RequestBindings.lean "$d/proof/"
 cp formal/PositionOrder.lean "$d/proof/"
+cp formal/DigitSupport.lean formal/GridScan.lean formal/ScannedRows.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1899,6 +1947,9 @@ lean -DwarningAsError=true -o FrozenRelease.olean FrozenRelease.lean
 lean -DwarningAsError=true -o JointFields.olean JointFields.lean
 lean -DwarningAsError=true -o RequestBindings.olean RequestBindings.lean
 lean -DwarningAsError=true -o PositionOrder.olean PositionOrder.lean
+lean -DwarningAsError=true -o DigitSupport.olean DigitSupport.lean
+lean -DwarningAsError=true -o GridScan.olean GridScan.lean
+lean -DwarningAsError=true -o ScannedRows.olean ScannedRows.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2256,6 +2307,23 @@ leanexport PositionOrder -- \
   PositionOrder.covers PositionOrder.locate PositionOrder.stable PositionOrder.words \
   PositionOrder.receipt PositionOrder.binding >position.ndjson
 leanchecker-paranoid --from-export position.ndjson
+leanexport DigitSupport -- \
+  DigitSupport.absolute DigitSupport.extract DigitSupport.determines DigitSupport.same \
+  DigitSupport.supported DigitSupport.decoded DigitSupport.scale DigitSupport.inactive \
+  DigitSupport.align >digitsupport.ndjson
+leanchecker-paranoid --from-export digitsupport.ndjson
+leanexport GridScan -- \
+  GridScan.raw GridScan.zero GridScan.finite GridScan.exactly \
+  GridScan.highest GridScan.high_mono GridScan.width GridScan.small \
+  GridScan.maximal GridScan.first GridScan.upper GridScan.lower \
+  GridScan.limit GridScan.second GridScan.finite_iff GridScan.accepted \
+  GridScan.valid GridScan.minimal GridScan.upperWord GridScan.fits \
+  GridScan.planes >gridscan.ndjson
+leanchecker-paranoid --from-export gridscan.ndjson
+leanexport ScannedRows -- \
+  ScannedRows.decoded ScannedRows.split ScannedRows.ready ScannedRows.support \
+  ScannedRows.fromContext >scannedrows.ndjson
+leanchecker-paranoid --from-export scannedrows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

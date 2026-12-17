@@ -3057,3 +3057,33 @@ location and enrollment checks remain hypotheses.
 All 80 modules compiled, the finite suite passed, and
 fresh replay and both export checks passed for the new
 proof, with 20,338 declarations. No PQ promotion.
+
+### 2026-12-17 · Two BF16 digit layouts can encode identical planes
+
+[GridScan](../../../formal/GridScan.lean) proves tightness
+of the two scans including signed zeros and the threshold
+shortcut. [DigitSupport](../../../formal/DigitSupport.lean)
+and [ScannedRows](../../../formal/ScannedRows.lean) show
+why stripping all trailing bits and retaining a low zero
+lead to the same signed planes. Compare planes, not the
+offsets. Require the eight-plane limit separately.
+
+For the five archived tiles from job 2955 the Rust
+`pack_lanes` and scalar `digits` encoders matched on every
+live word. Padding and unit lanes also passed. Executing
+the Lean scan and both decoders on the same little-endian
+inputs reproduced all 25,575 descriptors and 1,257,062,400
+signed plane values across 157,132,800 words. An additional
+four synthetic rows for each 16-bit pattern produced
+260,864 successful scans and 1,280 nonfinite rejections on
+both sides. Eligible synthetic rows checked 782,336 words
+in all eight planes. These are host observations. Neither
+finite replay nor a successful scan establishes membership
+in a logged receipt.
+
+The Rust supplement used 5f837bc. Two host runs produced
+identical streams. All 83 Lean modules compiled together.
+Fresh replay and two independent export checks passed for
+13,112, 13,747 and 15,915 declarations respectively in
+DigitSupport, GridScan and ScannedRows. The concrete
+execution and PQ gates remain open.
