@@ -16,6 +16,7 @@ import hashlib
 import importlib
 import json
 import math
+import mmap
 import os
 import queue
 import shutil
@@ -1181,7 +1182,10 @@ class Sink:
 
     def _write(self, rows):
         # A raw write is short past about 2 GiB on Linux; continue until complete.
-        view = memoryview(rows).cast("B")
+        view = memoryview(rows)
+        if not view.nbytes:  # Zero-length mmap would map the whole file.
+            return
+        view = view.cast("B")
         extent = self.stream.tell(), len(view)
         while view:
             written = self.stream.write(view)
@@ -1192,12 +1196,14 @@ class Sink:
 
     def _hash(self, extent):
         offset, size = extent
-        data = os.pread(self.stream.fileno(), size, offset)
-        if len(data) != size:
-            raise OSError("incomplete capture read")
-        self.hash.update(data)
-        rows = np.frombuffer(data, dtype=np.uint16).reshape(-1, WORDS)
-        logits = rows[:, OFFSETS[-2] // 2 + 4096 :]
+        skip = offset % mmap.ALLOCATIONGRANULARITY
+        # The writer publishes only complete extents and never rewrites them.
+        with mmap.mmap(self.stream.fileno(), skip + size, access=mmap.ACCESS_READ,
+                       offset=offset - skip) as block, memoryview(block)[skip:] as data:
+            self.hash.update(data)
+            logits = np.frombuffer(data, dtype=np.uint16).reshape(-1, WORDS)[
+                :, OFFSETS[-2] // 2 + 4096 :
+            ].copy()
         for row in logits:
             self.digests.append(hashlib.sha512(row).hexdigest())
             self.winners.append(

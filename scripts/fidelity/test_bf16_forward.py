@@ -107,6 +107,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_sink_hashes_completed_extents_before_releasing_results(self):
         import hashlib
+        import mmap
         import tempfile
         import threading
         from unittest.mock import patch
@@ -116,21 +117,28 @@ class CaptureTests(unittest.TestCase):
         rows[:, 0] = np.arange(len(rows))
         rows[np.arange(len(rows)), 4096 + np.arange(len(rows)) % 8] = 0x3f80
         release = threading.Event()
-        pread = os.pread
+        make_map = mmap.mmap
+        mappings = []
 
-        def delayed(*args):
+        def delayed(fd, length, *, access, offset):
+            self.assertEqual(access, mmap.ACCESS_READ)
+            self.assertEqual(offset % mmap.ALLOCATIONGRANULARITY, 0)
+            self.assertLessEqual(offset + length, os.fstat(fd).st_size)
             if not release.wait(5):
                 raise TimeoutError("writer depended on an incomplete hash")
-            return pread(*args)
+            block = make_map(fd, length, access=access, offset=offset)
+            mappings.append(block)
+            return block
 
         with (tempfile.TemporaryDirectory() as d,
               patch.object(self.gen, "OFFSETS", [0, 0]),
               patch.object(self.gen, "WORDS", rows.shape[1])):
             path = Path(d) / "capture"
-            with patch.object(os, "pread", delayed):
+            with patch.object(mmap, "mmap", delayed):
                 sink = self.gen.Sink(path)
                 ring = np.zeros((10, rows.shape[1]), dtype=np.uint16)
                 try:
+                    sink.put(rows[:0])
                     sink.put(rows[:3])
                     for j in range(3, len(rows)):
                         i = j % len(ring)
@@ -143,10 +151,12 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(sink.hash.digest(), hashlib.sha512(rows).digest())
             self.assertEqual(sink.winners, [i % 8 for i in range(len(rows))])
             self.assertEqual(sink.digests, [hashlib.sha512(r[4096:]).hexdigest() for r in rows])
-            with patch.object(os, "pread", return_value=b""):
+            self.assertEqual(len(mappings), 1 + len(rows) - 3)
+            self.assertTrue(all(block.closed for block in mappings))
+            with patch.object(mmap, "mmap", side_effect=OSError("cannot map")):
                 short = self.gen.Sink(Path(d) / "short")
                 short.put(rows[-1:])
-                with self.assertRaises(OSError):
+                with self.assertRaisesRegex(OSError, "cannot map"):
                     short.finish()
             self.assertTrue(short.stream.closed)
             self.assertTrue(all(not t.is_alive() for t in short.threads))
