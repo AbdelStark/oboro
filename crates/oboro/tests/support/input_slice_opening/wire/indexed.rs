@@ -1418,3 +1418,123 @@ pub(crate) fn retained_sum_differs_from_wire() {
         }
     }
 }
+
+/// Four same-sized frames and one final frame with its own mask and context.
+/// Every raw digit, product evaluation and folded claim is zero.
+pub(crate) fn resident_digests() {
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
+
+    #[derive(Default)]
+    struct Zero(usize);
+    impl<'a> IndexedProducts<'a> for Zero {
+        fn pack(
+            &mut self,
+            _: usize,
+            xs: &[(&[i32], i32)],
+            layout: &mut [[u32; 9]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            assert_eq!(xs.len(), 1);
+            layout[0] = [4, 1, 0, 0, 0, 0, 0, 0, 0];
+            self.0 += 1;
+            Ok(Some(if self.0 == 5 {
+                &[0, 2, 0, 0]
+            } else {
+                &[0, 4, 0, 0]
+            }))
+        }
+        fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            Ok(vec![F::ZERO; self.0 * 9 * 3])
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 8]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            Ok(self)
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+    impl QuadSession for Zero {
+        fn round(&mut self, _: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
+            Ok(vec![[F::ZERO; 2]])
+        }
+        fn terminals(&mut self, _: F) -> Result<Vec<F>, CudaError> {
+            Ok(vec![F::ZERO])
+        }
+        fn combine(&mut self, _: &[F]) -> Result<Vec<F>, CudaError> {
+            unreachable!()
+        }
+    }
+
+    let limits = WireLimits::default();
+    let f = fixture(3);
+    let tile = tile(&f);
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    let zero = [vec![0; K]];
+    let mut inputs: Vec<_> = (0..5)
+        .map(|i| {
+            (
+                PublicProjectionContext {
+                    registry_sha512,
+                    source_slot,
+                    output_row_offset,
+                    request_sha512: sha512(&[i]),
+                },
+                zero.as_slice(),
+            )
+        })
+        .collect();
+    let data = IndexedInputs::pack(&[zero[0].as_slice(); 5]).unwrap();
+    let issued = tile
+        .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
+        .unwrap()
+        .unwrap();
+    let frames = issued.frames().clone();
+    let proof = issued
+        .prove(
+            &[2, 3],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+        )
+        .unwrap();
+    let mut refs: Vec<_> = inputs
+        .iter()
+        .zip(frames.iter())
+        .map(|(&(context, activations), frame)| Cohort {
+            context,
+            activations,
+            frame,
+        })
+        .collect();
+    let batch = [&refs[..2], &refs[2..]];
+    let independent = tile
+        .prove_indexed_opening(
+            &batch,
+            &vec![vec![0; ROWS * 3]; 5],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(proof, independent);
+    let verify = |r: &[Cohort<'_>]| {
+        tile.verify_indexed_opening(&[&r[..2], &r[2..]], &proof, &limits)
+            .is_ok()
+    };
+    assert!(verify(&refs));
+    refs[4].frame = &frames[0];
+    assert!(!verify(&refs));
+    refs[4].frame = &frames[4];
+    refs[4].context.request_sha512 = inputs[0].0.request_sha512;
+    assert!(!verify(&refs));
+
+    inputs[4].0.output_row_offset += 1;
+    assert!(tile
+        .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
+        .is_err());
+}

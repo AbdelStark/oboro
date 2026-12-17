@@ -3090,6 +3090,12 @@ fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_20_indexed_final_digest_substitutions_rejected() {
+    input_slice_opening::indexed::resident_digests();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
