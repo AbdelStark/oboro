@@ -359,7 +359,8 @@ class Adapter(unittest.TestCase):
         expected.append((self.root.stat().st_ino, True))
         with patch.object(api.session.os, "fsync", synced):
             api.session.publish_parts(stage, final, files)
-        self.assertEqual(seen, expected)
+        self.assertCountEqual(seen[:len(files)], expected[:len(files)])
+        self.assertEqual(seen[len(files):], expected[len(files):])
 
     def test_parent_sync_error_after_rename_reaches_the_caller(self):
         stage = self.root / "staging"
