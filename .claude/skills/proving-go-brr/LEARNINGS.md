@@ -2429,3 +2429,30 @@ links. The 43-module rebuild, finite checks, fresh replay,
 leanchecker-paranoid and nanoda passed (18,198 declarations,
 SHA-256 `9d7b1c9a1b1e9f2ecb00d995b1d394a7c25f23d6d323933634c7d76052b7fd73`).
 Installing this decoder at every transition is a separate step.
+
+### 2026-12-17 · Where a retained indexed issuer spends time
+
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+records 336 per-tile spans, each with elapsed microseconds,
+coordinator CPU microseconds and Linux process CPU ticks. The
+last clock includes any active helper or writer and is coarse.
+Total worker time excluding request waits was 655.279 s,
+versus 52.358 s of queue wall. The simple greedy 16/23 replay
+of the observed worker durations gives 45.329 s. Account for
+the difference when estimating returns.
+
+* Of 150.28 worker s encoding, 92.55 were pack calls and
+  49.70 copying and validating results. Binding plus draws
+  consumed 52.92 of 85.01 row-fold seconds.
+* Product rounds cost 61.80 of 67.18 s for the polynomial
+  proof. The 55.19 s terminal construction includes 23.71 s
+  for activation folding. The dot before the PCS cost 5.57 s.
+* Of 145.39 s in the PCS, successor commitment took 37.62,
+  draws 13.80, predecessor opening 57.30 including 36.27
+  selecting L0, symbols 2.67 and reduction 32.13.
+* Overlapped append spans sum to 167.32 s. Exposed publication
+  in workers was 22.30 s. Charging both double counts time.
+  The timings are diagnostic and depend on concurrent work.
+  Removing all packing, unpacking or L0 selection separately
+  is worth at most 1.228, 0.870 or 0.450 GPU-s/reply in the
+  fixed-duration queue replay. Those are derived projections.

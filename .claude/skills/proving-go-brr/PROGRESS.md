@@ -17,6 +17,7 @@
 | Indexed, publish during opening | **18.590 median**, 53.44 GB for five replies | 7.92 time, PQ unverified | [3114, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3114.json) |
 | Indexed, 16 workers | **18.472 median**, 53.44 GB for five replies | 7.97× time, PQ unverified | [3249, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3249.json) |
 | Indexed, model-only graph preload | **16.666 median**, 53.44 GB for five replies | 8.84× time, PQ unverified | [3308, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3308.json) |
+| Indexed, instrumented combined prototype | **14.272** single arm | 10.32× time, PQ unverified | [3363, diagnostic only](../../../docs/measurements/llama31-8b-h100-indexed-3363.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6547,3 +6548,31 @@ opposite-order comparison after repricing the measured
 control. Exercise malformed late directories, worker errors
 and late whole-tile fallback. Check every ordered claim,
 capture, negative test and receipt control. No PQ claim.
+
+### 2026-12-17 · Indexed issuer profile on one H100 SXM
+
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+ran `84aed1b` once with all three provisional changes and
+instrumentation. The 71.36 s session cost **14.272 GPU-s/reply**.
+Generation used 2.980, issuance 11.096 (10.472 in lanes,
+0.624 after the last lane), durability 0.164, other 0.032.
+Setup cost 163.58 s and registration through release 234.95 s.
+One instrumented arm cannot separate retention, direct terminal
+folding, wider device panels, instrumentation and job noise.
+
+Independent verification took 304.57 s. All 5,115 positions,
+163,680 graph blocks, 53,760 ordered claims and 336 fresh
+openings passed. All 14 changes were rejected and 230 negative
+tests passed. The 66 workers retained 336 sources, with zero
+rebuilt and zero timed weight reads. Their RSS sum at registration
+was 120,764,356 KiB, which can count shared pages more than once.
+The public session still has an **unverified** PQ gate.
+
+The 16/23 queue replay predicted 44.132 s plus 4–10 s overhead.
+The measured lanes took 52.358 s. The wall forecast missed high
+by 0.072 GPU-s/reply, with 3.122 s charged after the last lane.
+Summed pack calls were 92.55 s, below the predicted 100–175.
+L0 queries (36.27 s) and the extra dot (5.57 s) met their
+forecasts. Keep the paired tests. The next candidate is the
+checked panel pipeline above. The dot is worth only 0.062
+GPU-s/reply even if free in this model.
