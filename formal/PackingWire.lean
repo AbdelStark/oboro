@@ -42,12 +42,12 @@ def fixed (n width : Nat) (minimal : Bool := true) : Read (Array Nat) := do
   if minimal then guard (peak ≥ 1 <<< (width-1))
   return out
 
-private def unary : Read Nat := do
+def unary : Read Nat := do
   for q in [0:8] do
     if (← bits 1) = 1 then return q
   return 8
 
-private def extend (lows ix : Array Nat) (k width base : Nat) : Read (Array Nat) := do
+def extend (lows ix : Array Nat) (k width base : Nat) : Read (Array Nat) := do
   guard (k + width ≤ 32)
   let high ← fixed ix.size width
   let mut out := lows
@@ -121,7 +121,7 @@ structure Position where
   groups : Array Group
   deriving Inhabited, DecidableEq
 
-private def position (rows : Nat) : Read Position := do
+def position (rows : Nat) : Read Position := do
   let ranks ← matrix rows 1
   let mut counts := Array.replicate rows 0
   let mut offsets := Array.emptyWithCapacity rows

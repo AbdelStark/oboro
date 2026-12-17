@@ -2918,3 +2918,18 @@ extents and 36.13 and 35.35 hashing them across five
 request threads. Writer totals were 13.90 and 13.45 s.
 All three overlap with generation. Diagnose final
 completion and first-result latency separately.
+
+### Derive the minimum OBIC size from the successful decoder
+
+[The machine-checked cursor proof](../../../formal/PackingCost.lean)
+counts the 128-bit header and every rank block tag.
+The rank loop never exits early on success. All five
+column branches including escape reads can only advance
+the cursor. The minimum at 31 positions and 1,024 rows
+is 140 bytes. This separates these frames from the
+122–124 byte query keys independently of sample sizes.
+All 75 modules rebuilt together. Fresh kernel replay
+and both independent export checks passed for the new
+theorem (3,000 declarations). Rust and Lean matched on
+26 matrices and rejected all 130 malformed fixtures.
+This local parsing result does not close the PQ gate.

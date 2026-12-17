@@ -1088,6 +1088,20 @@ field and inference operations remain correspondence
 obligations. No claim about that mapping follows from
 decoding sample frames.
 
+[PackingCost.lean](PackingCost.lean) proves directly on
+the executable `PackingWire.frame` that a successful decode
+of n positions and h rows consumes at least
+`16 + n * (h / 256)` bytes with integer division. Every
+successful column reads a tag and no later operation can
+move the cursor backwards, including the conditional
+exception and Rice loops. The fixed rank matrix cannot
+break out of its block loop early. Even at 31 positions
+and 1,024 rows this is 140 bytes, enough to exclude every
+exposed query address. The proof uses no fixture counts or
+assumed lower bound on the wire. The three parser helpers
+now have names accessible to the proof. Their bodies are
+unchanged.
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1672,6 +1686,7 @@ cp formal/GroupReplay.lean "$d/proof/"
 cp formal/EmbeddingPaths.lean formal/ReplyFeedback.lean formal/LowestWinner.lean "$d/proof/"
 cp formal/OrdinaryCalls.lean "$d/proof/"
 cp formal/ReceiptLog.lean "$d/proof/"
+cp formal/PackingCost.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1760,6 +1775,7 @@ lean -DwarningAsError=true -o ReplyFeedback.olean ReplyFeedback.lean
 lean -DwarningAsError=true -o LowestWinner.olean LowestWinner.lean
 lean -DwarningAsError=true -o OrdinaryCalls.olean OrdinaryCalls.lean
 lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
+lean -DwarningAsError=true -o PackingCost.olean PackingCost.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2092,6 +2108,9 @@ leanexport ReceiptLog -- \
   ReceiptLog.product ReceiptLog.exactBytes ReceiptLog.decoded ReceiptLog.verified \
   ReceiptLog.row ReceiptLog.correct ReceiptLog.bound >receiptlog.ndjson
 leanchecker-paranoid --from-export receiptlog.ndjson
+leanexport PackingCost -- \
+  PackingCost.frame_lower >packingcost.ndjson
+leanchecker-paranoid --from-export packingcost.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
