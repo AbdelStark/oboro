@@ -2877,3 +2877,24 @@ replays passed. The two exports checked with both the Lean
 kernel and Nanoda (19,197 and 32,615 declarations), SHA-256
 `9791b60dca30c98a768b09e78402e5a7a34d8c679de2e55f662f00ff32f5d7f9`
 and `ed1b819b0ab73e2318558067c3d10abbff40b9fee810ba247c8ab0ca5f9a6c71`.
+
+### The wider panel moves work across timers
+
+[Job 3463](../../../docs/measurements/llama31-8b-h100-indexed-3463.json)
+reduced aggregate encoding from 204.840 to 144.237
+summed worker s. Encoding coordinator CPU fell from
+59.646 to 57.466. Openings rose from 364.540 to
+388.994 and exposed publication from 20.349 to
+30.736 s. Appends overlap openings. End-to-end
+timing was mixed even though issue improved twice.
+Keep both tests and separate issue from durability.
+
+The 66 intervals from dispatch marker to result
+timestamp exceeded worker time by 80.44, 91.21,
+82.61 and 78.14 summed s. Adding the per-range gaps
+to the lane simulation gives 50.05, 54.07, 54.81
+and 53.84 s against 50.07, 54.09, 51.76 and 53.86 s
+on the measured clock. The mismatch on arm 2 shows
+the sensitivity to admission order. Instrument the
+boundary directly. Last finisher was range 193 in
+all four sessions.

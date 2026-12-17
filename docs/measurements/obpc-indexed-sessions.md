@@ -833,3 +833,27 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=13c6412995c3b4162213d0bd05cfbb93b37ef394` and
 `rev2=a0d7144a7ed8d39760c9ef3685871ed71ca754d7`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Verifying 32-position cohorts packed in wider panels
+
+[Job 3463](llama31-8b-h100-indexed-3463.json) tests 256
+positions in arms 0 and 3 against 32 positions. All
+four use the same ordered independent receiver.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 3161409 | 164.05 | 14.51 | 69.37 | 13.874 | 208.86 | 109.82 | 64,528 |
+| 1 | 40e8d60 | 164.31 | 14.49 | 71.74 | 14.348 | 209.41 | 111.36 | 68,840 |
+| 2 | 40e8d60 | 164.87 | 14.48 | 71.38 | 14.276 | 210.86 | 111.40 | 74,596 |
+| 3 | 3161409 | 165.94 | 14.63 | 72.02 | 14.404 | 210.91 | 110.92 | 63,643 |
+
+Median CO-9 fell 1.209% to **14.139 GPU-s/reply**.
+One order won 3.304%, the other lost 0.897%. Both pairs
+improved issue time. All tokens, vocabulary and frame
+pins matched. Four receipts verified and all 56
+mutations rejected. Concrete PQ remains open.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=31614095ec4f7b8f5473df50154470cccceba44c` and
+`rev2=40e8d603a5dac5246e1adcabe97b4e464a4babe3`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

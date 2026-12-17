@@ -20,6 +20,7 @@
 | Indexed, instrumented combined prototype | **14.272** single arm | 10.32× time, PQ unverified | [3363, diagnostic only](../../../docs/measurements/llama31-8b-h100-indexed-3363.json) |
 | Indexed, retained sources | **14.696 median**, 53.44 GB for five replies | 10.02× time, PQ unverified | [3368, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3368.json) |
 | Indexed, signed terminal fold | **14.610 median**, 53.44 GB for five replies | 10.08× time, PQ unverified | [3406, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3406.json) |
+| Indexed, wider panels | **14.139 median**, 53.44 GB for five replies | 10.41× time, PQ unverified | [3463, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3463.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -7388,3 +7389,69 @@ over `8fb700d`. Both sides will include the same
 backend timing. This follows the repeated phase
 improvement. The second wider-panel run still needs
 the receiver controls and release clock adjudication.
+
+### 2026-12-17 · Wider panels, job 3463
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3463.json)
+ran 3161409, 40e8d60, 40e8d60, 3161409 on one H100.
+Both used the ordered receiver from 3438, signed input
+folds and 16/23 scheduling. Only the resident packing
+panel limit differed, 256 versus 32 positions.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3161409 | 2.914 | 10.775 | 0.418 | 0.032 | 14.139 | 209.885 |
+| 40e8d60 | 2.897 | 11.113 | 0.273 | 0.029 | 14.312 | 210.135 |
+
+All four had 5,115 positions, 163,680 block results and
+the ordered pin over 53,760 frames. All matched. All four
+honest receipts accepted, all 56 controls rejected, 922
+negative tests passed. Each arm reused 336 sources with
+fresh registration. All 1,344 openings were distinct.
+Median receiver wall fell 0.119%. Time ratio 10.41×,
+**unverified**. No milestone while concrete PQ is open.
+
+**Reflection.** Summed encoding fell 29.59%, beyond
+10–22%. Total CO-9 fell 0.173, below 0.25–0.80. One
+pair won 0.474, the reverse lost 0.128. The issue
+clock improved in both pairs, but the reverse paid
+2.48 s more for durability. Treat the full clock as
+inconclusive. Registration through release fell
+from 236.155 to 235.695 s.
+
+**Fresh profile and ranking.** During seconds 15–59 the
+two 256-position runs used 8.84–11.16 CPU-s/s out of 15
+and 50.8–91.6% sampled GPU activity in 15 s windows.
+In the last window those figures were 0.90 and 4.07,
+1.8% and 21.8%. The following isolated ceilings in
+GPU-s/reply use the 16/23 queue on measured services,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+They are dependent and cannot be summed.
+
+1. Deleting all 14.57 s of generation saves 2.914.
+   Interleave producing and proving disjoint prefixes
+   only if the resulting challenges and release checks
+   stay causal. First test overlap within capture.
+2. Deleting encoding saves 2.109–2.168. Test overlap
+   with validation and hash, then reuse the frame pages.
+   Prior isolated diagnostics also favor avoiding the
+   three whole-tile CPU retries.
+3. Deleting Ligerito saves 1.578–1.671. Any replacement
+   must still authenticate the complete statement.
+   The row fold alone is worth 1.308–1.328. Hashing
+   in parallel with encoding is cheaper to test.
+4. Deleting time outside the worker (go and result file
+   timestamps) is worth 1.237–1.248. Measure process
+   and backend cost separately before pinning ranges
+   to fewer long-lived owners. Deleting the rounding
+   proof would save 0.881–1.015.
+5. The remaining exposed publication is worth
+   0.212–0.733 before final flush and release. A
+   delayed write can lose an otherwise better pair.
+
+Even zero issue and zero durability leave generation
+alone above the target. Conversely, cutting generation
+alone cannot deliver 100×. A different architecture
+needs to reduce repeated proof traffic and generation
+together. Keep all current checks while testing the
+cause of the elapsed-time gaps.
