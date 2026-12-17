@@ -340,9 +340,46 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
 
             tick = Mock()
             tick.wait.side_effect = [False, True]
+            tick.is_set.return_value = False
             with patch.object(os, "fsync", sync):
                 driver.write_back(parts, tick)
             self.assertCountEqual(seen, [p.stat().st_ino for p in parts])
+
+    def test_writeback_joins_started_calls_and_skips_pending_parts_on_stop(self):
+        stop = threading.Event()
+        seen = []
+
+        def sync(part):
+            stop.set()
+            seen.append(part)
+            raise OSError("in-flight sync failed")
+
+        with patch.object(stop, "wait", side_effect=[False, True]), patch.object(driver, "sync_part", sync):
+            with self.assertRaisesRegex(OSError, "in-flight sync failed"):
+                driver.write_back(range(161), stop)
+        self.assertTrue(seen)
+        self.assertLessEqual(len(seen), 8)
+
+    def test_final_sync_waits_for_a_slow_failure_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = driver.stage_parts(Path(tmp), 1)
+            parts = sorted(stage.rglob("*.tar"))
+            release = Path(tmp) / "parts"
+            last = threading.Event()
+
+            def sync(part):
+                if part == parts[0]:
+                    self.assertTrue(last.wait(3), "file syncs ran serially")
+                    raise OSError("final sync failed")
+                if part == parts[-1]:
+                    last.set()
+
+            with patch.object(driver, "sync_part", sync), patch.object(driver, "sync_directory") as folder:
+                with self.assertRaisesRegex(OSError, "final sync failed"):
+                    driver.publish_parts(stage, release, parts)
+                folder.assert_not_called()
+            self.assertTrue(stage.is_dir())
+            self.assertFalse(release.exists())
 
     def test_startup_and_pin_failures_stop_started_lanes(self):
         for fault in ("start", "pin", "stop"):
@@ -476,6 +513,7 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
             def failed_sync(parts, done):
                 tick = Mock()
                 tick.wait.side_effect = [False, True]
+                tick.is_set.return_value = False
                 last = parts[-1].stat().st_ino
 
                 def fail_last(fd):
