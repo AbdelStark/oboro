@@ -7634,3 +7634,24 @@ two different statements with identical claims bytes and
 zero products, crossed openings, late errors, strict resource
 accounting and the full hosted controls. Reprice the paired
 run after the rank and release experiments.
+
+### 2026-12-17 · Reprice overlapping hashes on the measured rank pipeline
+
+The first and last 3471 arms have complete worker telemetry.
+The last independent receipt check is still underway. Both
+show faster encoding than their sequential partners. Summed
+encoding is 122.056 versus 142.556 s, within the forecast.
+Publication exposed in those workers is 45.719 versus 37.283 s.
+A full win remains uncertain. Keep the two-stage pipeline as
+the common control for measuring the third stage separately.
+
+Measured row-fold times on the pipeline are 80.188 and
+82.810 summed seconds. A 16/23 queue replay using parent
+handoffs prices deleting this work at 1.213 and 1.123
+GPU-s/reply. Cutting 30–55% prices at 0.395–0.726 and
+0.336–0.617. Using only worker service gives 0.396–0.665
+and 0.333–0.611. With two extra CPU tasks per active
+issuer and the measured publication interference, retain
+the prior prediction of 0.12–0.43 GPU-s/reply for 67669bd
+over 71b22ad. Recheck every committed byte and late failure.
+Prices are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
