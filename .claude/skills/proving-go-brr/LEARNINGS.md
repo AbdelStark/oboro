@@ -2178,3 +2178,14 @@ ambiguous results to exact bins. Total prefill self CUDA time
 fell from 2.549 to 1.547 s, while uninstrumented prefill wall
 fell by 0.782 s. Step 700 used 13.016 and 13.014 self ms.
 The remaining decode time belongs to different kernels.
+
+### 2026-12-17 · Model graph before prompt handoff
+
+In 3236, model pin checks, graph creation and device sync
+could overlap catalog registration. On 15 CPUs, adding the
+7.473 s graph cost 0.101 s median in the enrollment window.
+Sequential catalog plus generation was 7.466 s slower. The
+overlap is possible here because the norm catalog is an
+independent model-only computation. These five trials used
+a known registration, so measure fresh commitment, issuer
+and final durability too before projecting to CO-9.

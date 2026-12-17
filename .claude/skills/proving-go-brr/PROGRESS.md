@@ -6211,3 +6211,31 @@ out to 0.151 s per reply. Keep the kernel candidate for
 a later full comparison. First remove duplicated model
 work. The load profile places the serial checkpoint uploads
 on the critical path.
+
+### 2026-12-17 · Reuse the model graph across five replies, job 3236
+
+[H100 catalog and generation test](../../../docs/measurements/llama31-8b-h100-indexed-preload-3236.json).
+The input registry was the public pin of 2955 arm 0. Every
+trial rebuilt its catalog from all four shards and compared
+the complete bytes. All five fresh generations reproduced
+every capture, grid, full logit digest and winner. Both
+concurrent trials finished verifying the model and building
+the five-request graph without producing any capture. No
+request was supplied before the generation clock. All 227
+negative controls and 24 forward tests passed.
+
+| Seconds, excluding the warmup | 27fcea3 sequential | a0750a4 concurrent |
+| --- | ---: | ---: |
+| Catalog plus wait | 86.182 | 86.282 |
+| Generation through process exit | 22.079 | 14.511 |
+| Entire measured interval | 108.324 | 100.858 |
+
+**Reflection.** The 14.0–15.5 s generation forecast held.
+Model readiness took 7.473 s within registration, with
+22 µs median wait at its end. The complete window saved
+7.487 and 7.445 s in opposite orders. No proof, verification
+or full CO-9 result. Unverified. Test this in isolation
+after worker admission with the original 1.35–1.65 GPU-s
+per reply forecast and setup-through-release condition.
+Then compare holding the registered sources on the same
+graph schedule.
