@@ -8243,3 +8243,58 @@ the receiver within 5%. Prepare this independently over
 the bounded context variant. Both use a fresh frame
 allocation. Keep every final file sync, close, directory
 sync, rename and parent sync, with all errors propagated.
+
+
+### 2026-12-17 · Shorter decoder L2 reductions
+
+Before building, use the separate call totals from 3450.
+At step 700 the 64 unfused L2 kernels used 0.857273 ms
+of 11.277 ms self CUDA time, after attention took 2.136 ms
+and the 65 fused residual kernels took 1.275 ms. Deleting
+all 64 would save 0.438 s over 511 decode steps if all
+had that cost, or 0.0876 GPU-s/reply before overlap.
+The complete mapped generator in 3482 had a 5.796 s
+median decode. The projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each output or down projection has only five activation
+rows. Use 1,024 rather than 256 threads per long row,
+reducing the longest serial accumulation from 56 to 14
+and the last 32 parts by a warp. Keep every operation
+upward, every nonfinite check, the original exact retry
+and all grid, capture and inference checks. Leave
+registered weights and prefill on the current launch.
+No protocol change. Predict 35–65% less self time in
+the 64 calls, 0.13–0.28 s less decode for five replies
+and no more than 0.10 s process regression. Test both
+orders twice over e8250f8. This is a generation
+diagnostic, separate from CO-9.
+
+
+### 2026-12-17 · Compare eight independent frame hashes per host vector
+
+Across the 800 archived OBIC frames from 2955, groups of
+four share complete SHA-512 blocks for 748,503,040 bytes
+of 759,915,347. Groups of eight cover 743,453,696.
+This is 98.50% and 97.83% respectively. Each stream still
+needs its own length, tail, padding and digest. Compare
+eight lanes of AVX-512 to two four-lane calls on the
+allocated Xeon, including the remaining single-chain work.
+
+Before building, the first two traces of 3687 have 146.039
+and 153.376 s in overlapping encoding workers. Removing all
+of that phase from parent handoffs would save 1.918–2.118
+GPU-s/reply on the 16/23 queue. Removing only CPU charged
+to the encoding caller prices at 0.387–0.543. This charge
+includes other work and can miss the parallel thread.
+A 10% shorter phase would save 0.215–0.247.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Forecast 20–40% lower host hash time, 0.05–0.20 GPU-s/reply
+if the work is exposed. First measure a private benchmark
+over the exact lengths and deterministic bytes of the five
+tiles. Check every digest against scalar, deliberately vary
+unaligned lengths and verify asymmetric last blocks and
+padding. Do not change production dispatch, absorption order
+or digest pins for this experiment. Keep a portable fallback.
+A host test cannot establish either CO-9 or verifier time.
