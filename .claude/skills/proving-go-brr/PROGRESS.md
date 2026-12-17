@@ -7093,3 +7093,23 @@ additional memory stayed below 10 GiB. Keep three groups
 in flight per reply when 15 CPUs are available for five
 replies. Use this receiver in both arms of the panel test.
 There is no CO-9 saving here. The PQ gate stays open.
+
+### 2026-12-17 · Isolate the trace output path
+
+The first instrumented arm of 3443 already exceeded the
+15% perturbation limit. On 4,096 rows several 256-position
+calls spent under 0.4 ms in the kernel, yet more than 11 ms
+between the input upload and return from dispatch, including
+the diagnostic print. Several trials needed over 2.5 s for
+packing versus 115 ms on 3405. Attribute no precise phase
+cost to that run. Preserve its controls and report it.
+
+**Before changing output placement.** Redirect each arm's
+stdout and stderr to one file inside the node-local job
+directory. Copy it to the Slurm log only after that arm
+exits. Keep the two builds, hashes, timers, fixture, affinity
+and order unchanged. Predict that the wide pack overhead
+drops below 15% for both wide shapes and the 4,096-row pack
+falls below 160 ms. Keep the original kernel and cycle
+predictions. Moving diagnostics alone has zero projected
+production saving. No receipt or rung claim.
