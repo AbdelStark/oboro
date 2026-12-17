@@ -1158,6 +1158,45 @@ stripes or that the Rust entry point always supplies the
 required checks.
 
 
+[JointFields.lean](JointFields.lean) reads the registry,
+zero epoch, group digest, slot, offset, anchor and row
+count from the byte strings of the joint contexts. For
+each 73-byte descriptor it recovers the local index,
+the 32-bit exponent, digit count and input digest. The
+decoder uses those exact bits, with the exponent shifted
+by 133 modulo $2^{32}$. It also recovers the little-endian
+word at any position in a hashed activation. If two such
+observations point to the same context and claims messages,
+absence of a raw alias suffices to identify every descriptor,
+ordered input, anchor and frame.
+
+[RequestBindings.lean](RequestBindings.lean) connects this
+observation to the public OBRQ request. On the fixed shape
+it proves both directions for a 4,112-byte encoding including
+the last output token. All 1,024 indices must be below
+128,256. The 174-byte group preimage binds the registry
+digest, request digest and group number in $[0,32)$.
+Two accepted uses of the same joint messages on a clean
+log agree on the model, token sequence, slot, offset and
+group. The `binding` theorem uses the same event as
+`FrozenRelease`. It assumes the registered location check
+and recorded group and request calls. It does not infer a
+particular group number just from its place in a tar file.
+
+A separate host replay of the five
+[2955](../docs/measurements/llama31-8b-indexed-transcript-host-2955.json)
+requests captured the request and group calls before opening
+verification. The 165 OBRQ hashes included one decode and
+32 repeats per request. All 160 group preimages matched the
+Lean encoding. Rust and Lean each rejected 110 mutations
+covering every header byte, truncation, extension and
+out-of-range tokens at indices 0, 511, 512 and 1023.
+Independent reconstruction of the grids from the highest
+and lowest occupied bits of the original BF16 operands
+matched all 25,575 descriptors on the five tiles, including
+the local indices, row digests and context fields.
+
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1745,6 +1784,7 @@ cp formal/ReceiptLog.lean "$d/proof/"
 cp formal/PackingCost.lean "$d/proof/"
 cp formal/CanonicalPanels.lean "$d/proof/"
 cp formal/FrozenRelease.lean "$d/proof/"
+cp formal/JointFields.lean formal/RequestBindings.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1836,6 +1876,8 @@ lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
 lean -DwarningAsError=true -o PackingCost.olean PackingCost.lean
 lean -DwarningAsError=true -o CanonicalPanels.olean CanonicalPanels.lean
 lean -DwarningAsError=true -o FrozenRelease.olean FrozenRelease.lean
+lean -DwarningAsError=true -o JointFields.olean JointFields.lean
+lean -DwarningAsError=true -o RequestBindings.olean RequestBindings.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2178,6 +2220,16 @@ leanchecker-paranoid --from-export canonicalpanels.ndjson
 leanexport FrozenRelease -- \
   FrozenRelease.ordered FrozenRelease.correct FrozenRelease.bound >frozenrelease.ndjson
 leanchecker-paranoid --from-export frozenrelease.ndjson
+leanexport JointFields -- \
+  JointFields.number JointFields.word JointFields.header JointFields.located \
+  JointFields.grid JointFields.decoded JointFields.same JointFields.immutable \
+  JointFields.epoch JointFields.rowSize JointFields.input >jointfields.ndjson
+leanchecker-paranoid --from-export jointfields.ndjson
+leanexport RequestBindings -- \
+  RequestBindings.size RequestBindings.roundtrip RequestBindings.back RequestBindings.consumed \
+  RequestBindings.decoded RequestBindings.canonical RequestBindings.groupSize RequestBindings.unique \
+  RequestBindings.lengths RequestBindings.shared RequestBindings.binding >requestbindings.ndjson
+leanchecker-paranoid --from-export requestbindings.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

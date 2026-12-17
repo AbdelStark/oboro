@@ -2959,3 +2959,27 @@ graph and the supplied checks. The executable verifier still needs
 a correspondence proof. All 77 modules built from clean sources.
 The generalized receipt transfer and the new theorem passed fresh
 replay plus both independent kernels (32,616 and 32,746 declarations).
+
+### 2026-12-17 · Connect request pins to every context field
+
+[JointFields](../../../formal/JointFields.lean) derives the
+little-endian context and activation values read by the frozen
+decoder. [RequestBindings](../../../formal/RequestBindings.lean)
+proves both directions of the full OBRQ parser and ties the
+174-byte group preimage to the joint digest. A clean release
+log precludes a switch of model, group, request, slot, offset,
+frame, anchor or ordered inputs on the same pair of joint
+messages. Theorem scope still assumes actual membership and
+the location check. No PQ promotion.
+
+In the 2955 host replay, all 25,575 input grids agreed with
+independent minimum and maximum occupied bits. Instrumenting
+Rust before it created the contexts recorded 165 request and
+160 group SHA-512 calls. Python reconstructed every one. Lean
+and Rust agreed on 5,120 token words and 160 group messages
+and each rejected 110 malformed inputs. Rust also rejected
+five wrong pins and five out-of-range groups. The local
+request supplement reproduced those results from an isolated
+export. All 79 modules compiled together. Both additions passed
+fresh replay and two independent export checks over 8,443 and
+19,501 declarations respectively.
