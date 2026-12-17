@@ -6630,3 +6630,21 @@ the gain. Forecast 30–55% lower summed row-fold time and
 receiver wall within 5%. Test the exact committed context
 and final short frame, cross-boundary substitution, fallback
 and immutable data ownership. Reprice before a full trial.
+
+### 2026-12-17 · Compare validated digests with the independent transcript
+
+Prototype `67669bd` uses a second bounded queue after checking
+the rank directories. Only the issuer can supply the two saved
+digests, tied to the original immutable frame and its checked
+input. Both queues join before a retry. The ordinary verifier
+recomputes the context and claims for every frame.
+
+[Host replay of 2955](../../../docs/measurements/llama31-8b-indexed-digests-host-2955.json)
+matched all 1,594 digests and 756,792,901 frame bytes per
+panel capacity. The 30 corrupted directories and six complete
+fallbacks behaved as expected. `nc32_20` reproduced the
+independent CPU proof byte for byte and rejected substitutions
+of either the last frame or its context with identical outputs.
+All 32 repeats passed. Fast and full local CI passed in 380
+and 654 s. This checks equivalence. The predicted speedup
+still needs a paired session and the PQ gate remains open.

@@ -2505,3 +2505,15 @@ and the derivation of the typed false trace from actual
 accepted verifier bytes remain open, including the decoder
 and authenticated public model inputs. This is separate
 from World B or a security certificate for the implementation.
+
+### 2026-12-17 · The indexed digest boundary is per cohort
+
+Job 2955 supplies an independent oracle for both SHA-512 digests.
+Read the ordered `joint-context` and `joint-claims` messages
+from the verifier transcript and check the hash query multiset
+before replay. Combining four neighboring frames across replies
+for SHA-512 preserved all 797 eligible pairs at both 32 and 256
+positions per panel. Cohorts rejected for nine ranks were tested
+as whole-session retries separately. The test only omits them
+when exercising the positive digest path. For a late bad location
+the issuer now returns an error during packing, before any draw.
