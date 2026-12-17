@@ -1443,6 +1443,20 @@ cancellation gives positive zero except for two negative zeros.
 This uses IEEE nearest-even addition and the same bit and
 conversion assumptions as the product proof.
 
+[ScaledScore](ScaledScore.lean) checks the finite BF16 attention
+score divided by the square root of the head width. The ordered
+search uses the lower word's parity at exact midpoints. Squaring
+on a common grid of 2⁻²⁶⁸ turns every comparison into an integer
+one. The upper endpoint can start at the input magnitude, so
+15 halvings suffice. For widths through 16,384 the widened
+addition, midpoint, square and scaled threshold are exactly
+representable under the same IEEE assumptions. The result at
+every cut agrees with nearest-even on the real quotient. The
+128-wide lookup can restore the sign after indexing by magnitude,
+including for a negative input that rounds to zero. This lemma
+starts with a finite, already rounded dot. It does not certify
+the floating-point fast path that supplies that word.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2051,6 +2065,7 @@ cp formal/WeightRows.lean "$d/proof/"
 cp formal/ArchiveTape.lean formal/ArchiveReplay.lean formal/ArchiveSession.lean "$d/proof/"
 cp formal/FourLayers.lean formal/DirectBF16.lean "$d/proof/"
 cp formal/ResidualAdd.lean "$d/proof/"
+cp formal/ScaledScore.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2160,6 +2175,7 @@ lean -DwarningAsError=true -o ArchiveSession.olean ArchiveSession.lean
 lean -DwarningAsError=true -o FourLayers.olean FourLayers.lean
 lean -DwarningAsError=true -o DirectBF16.olean DirectBF16.lean
 lean -DwarningAsError=true -o ResidualAdd.olean ResidualAdd.lean
+lean -DwarningAsError=true -o ScaledScore.olean ScaledScore.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2586,6 +2602,12 @@ leanexport ResidualAdd -- \
   ResidualAdd.extent ResidualAdd.close ResidualAdd.ordered ResidualAdd.residual \
   ResidualAdd.signedZero >residualadd.ndjson
 leanchecker-paranoid --from-export residualadd.ndjson
+leanexport ScaledScore -- \
+  ScaledScore.code ScaledScore.limit ScaledScore.next ScaledScore.increasing \
+  ScaledScore.increasingMid ScaledScore.significand ScaledScore.exact ScaledScore.ordered \
+  ScaledScore.stops ScaledScore.below ScaledScore.loop ScaledScore.rounds \
+  ScaledScore.unique ScaledScore.midpoint ScaledScore.correct ScaledScore.table >scaledscore.ndjson
+leanchecker-paranoid --from-export scaledscore.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -3341,3 +3341,25 @@ checks complement the proof under IEEE arithmetic.
 All 95 modules compiled cleanly. Fresh replay, both
 independent export checks on 13,272 declarations and the
 finite suite passed. No change to PQ gate status.
+
+### 2026-12-17 · Scaled attention scores
+
+[ScaledScore](../../../formal/ScaledScore.lean) connects
+the midpoint search to the exact real quotient of a finite
+score by the square root of the width. The raw comparison
+fits binary64 for widths 1–16,384. Start at the score
+magnitude, halve the interval at most 15 times and restore
+the sign after looking up the 128-wide entry.
+
+Two independent source exports of 5251a5c and the extracted
+reproduction bundle matched for every finite BF16 pattern
+at 16 selected widths, including 1, 128 and 16,384. Lean
+checked 1,044,480 signed answers, 1,280 signed midpoint
+ties, 522,240 squares and 522,224 thresholds. The Rust probe
+called the production score lookup and repeated the
+intermediate arithmetic separately. CPU evidence only.
+
+All 96 modules rebuilt. Fresh replay, both export checks
+on 12,340 declarations and the finite suite passed. This
+starts from a rounded dot and leaves the enclosure for an
+optimized attention dot separate. No PQ gate change.
