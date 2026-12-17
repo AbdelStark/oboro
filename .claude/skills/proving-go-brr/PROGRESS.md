@@ -8075,3 +8075,40 @@ size. Compare repeated orders on one H100 with the same
 weights, input, claims, rank metadata and fold checks.
 No CO-9 inference from the tile times. Require a clear
 win before taking this to a full session.
+
+### 2026-12-17 · Reuse the indexed terminal in the recursive claim
+
+**Before prototyping.** After subtracting the five timed
+opening components (activation fold, row fold, weight GEMV,
+recursive opening and product proof), job 3510 has 44.470
+summed opening seconds left. The two 3484 pipeline arms
+have 44.812 and 44.474. The first three 3547 arms have
+44.407, 42.769 and 44.712. This includes allocation, masks,
+auxiliary message construction and proof encoding. It also
+includes recomputing the full scalar product after the
+weight GEMV. For each of 336 tiles the dot reads two
+262,144-element extension vectors and may launch 15
+workers. This is 88,080,384 more extension products and
+up to 5,040 thread starts in the session.
+
+The 16/23 queue with timestamp gaps prices deleting all
+unassigned time at 0.445 in 3510, 0.636–0.666 in 3484
+and 0.433–0.674 in 3547. Removing half instead gives
+0.217–0.337 across these traces. All estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Only OBIO has just checked the product terminal against
+the running sum and absorbed that same word. Open that
+value against the registered source. Still compute the
+full weight GEMV, evaluate the actual PCS polynomials
+and reject the first inconsistent sumcheck relation.
+Keep the source dot in all other formats. In particular
+the retained grouped and joint paths need it. No change
+to the independent verifier or any challenge.
+
+Exercise a changed low product hidden by the cut, matching
+honest proof bytes with fixed test salts and rejection by
+the recursive prover and independent verifier. Predict
+25–60% less unattributed opening time, 0.10–0.35
+GPU-s/reply saved, receiver within 5%. Reject a gate
+regression. Test without a new wire or arithmetic mode.
