@@ -911,20 +911,33 @@ fn stream_offset(slot: usize) -> Result<u64> {
     Ok(offset)
 }
 
-pub(super) fn load_stream(
-    file: &mut File,
-    position: usize,
-    slot: usize,
-) -> Result<(Vec<u16>, Vec<u16>)> {
-    use std::io::{Read, Seek, SeekFrom};
+type StreamRow = (Vec<u16>, Vec<u16>);
+
+/// Resolve the layout once per projection. Each call rereads one complete row.
+fn stream_reader(slot: usize) -> Result<impl FnMut(&mut File, usize) -> Result<StreamRow>> {
     let (rows, k) = projection_shape(projection_role(slot)?)?;
     let stride = stream_offset(PROJECTION_COUNT)?;
-    file.seek(SeekFrom::Start(
-        position as u64 * stride + stream_offset(slot)?,
-    ))?;
+    let offset = stream_offset(slot)?;
     let mut data = vec![0; 2 * (rows + k)];
-    file.read_exact(&mut data)?;
-    Ok((words(&data[..2 * k]), words(&data[2 * k..])))
+    Ok(move |file: &mut File, position: usize| {
+        let start = (position as u64)
+            .checked_mul(stride)
+            .and_then(|v| v.checked_add(offset))
+            .ok_or("capture position overflow")?;
+        #[cfg(unix)]
+        std::os::unix::fs::FileExt::read_exact_at(file, &mut data, start)?;
+        #[cfg(not(unix))]
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            file.seek(SeekFrom::Start(start))?;
+            file.read_exact(&mut data)?;
+        }
+        Ok((words(&data[..2 * k]), words(&data[2 * k..])))
+    })
+}
+
+pub(super) fn load_stream(file: &mut File, position: usize, slot: usize) -> Result<StreamRow> {
+    stream_reader(slot)?(file, position)
 }
 
 pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
@@ -1042,10 +1055,14 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         source_read += t.elapsed();
         let t = Instant::now();
         let mut cohorts = Vec::with_capacity(targets.len());
+        let mut reader = match &mut stream {
+            Some(file) => Some((file, stream_reader(slot)?)),
+            None => None,
+        };
         for ((_, group, first, n), receipts) in targets.iter().zip(&receipt_dirs) {
             let (activations, outputs) = (0..*n)
-                .map(|p| match &mut stream {
-                    Some(file) => load_stream(file, first + p, slot),
+                .map(|p| match &mut reader {
+                    Some((file, read)) => read(file, first + p),
                     None => load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k),
                 })
                 .collect::<Result<Vec<_>>>()?
@@ -1348,10 +1365,11 @@ pub(super) fn run_session(
         let mut pass = Vec::with_capacity(slots.len());
         for slot in slots.clone() {
             let mut rows = Vec::with_capacity(index.len());
+            let mut read = stream_reader(slot)?;
             for &(b, g) in &index {
                 let first = g * REPLY_GROUP_POSITIONS;
                 let (activations, outputs) = (first..first + REPLY_GROUP_POSITIONS)
-                    .map(|p| load_stream(&mut streams[b], p, slot))
+                    .map(|p| read(&mut streams[b], p))
                     .collect::<Result<Vec<_>>>()?
                     .into_iter()
                     .unzip();
@@ -1455,6 +1473,7 @@ pub(super) fn run_session(
     let mut session_cohorts = Vec::with_capacity(slots.len());
     for (slot, early_cohorts) in slots.clone().zip(&mut cohorts) {
         let mut all = Vec::with_capacity(targets.len());
+        let mut read = stream_reader(slot)?;
         for &(b, g, first, n) in &targets {
             let context = Some(registry.reply_group_context(&requests[b], g, slot as u32, 0)?);
             if g < early {
@@ -1465,7 +1484,7 @@ pub(super) fn run_session(
                 continue;
             }
             let (activations, outputs) = (0..n)
-                .map(|p| load_stream(&mut streams[b], first + p, slot))
+                .map(|p| read(&mut streams[b], first + p))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .unzip();
@@ -1571,6 +1590,38 @@ mod tests {
         let (x, y) = load_stream(&mut File::open(&path).unwrap(), 1, 2).unwrap();
         assert_eq!((x.len(), y.len(), x[0], y[0]), (4096, 1024, 7, 9));
         assert!(load_stream(&mut File::open(&path).unwrap(), 2, 0).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn stream_reader_rereads_and_rejects_short_or_wrapped_positions() {
+        let path = std::env::temp_dir().join(format!("oboro-stream-short-{}", std::process::id()));
+        let mut bytes = vec![0u8; 2 * (4096 + 4096)];
+        bytes[..2].copy_from_slice(&0x45abu16.to_le_bytes());
+        bytes[2 * (4096 + 4096) - 2..].copy_from_slice(&0x8000u16.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let mut read = stream_reader(0).unwrap();
+        let (x, y) = read(&mut file, 0).unwrap();
+        assert_eq!((x[0], y[4095]), (0x45ab, 0x8000));
+        assert!(read(&mut file, usize::MAX).is_err());
+        #[cfg(target_pointer_width = "64")]
+        {
+            let position = 1usize << 55;
+            assert_eq!(
+                stream_offset(PROJECTION_COUNT)
+                    .unwrap()
+                    .wrapping_mul(position as u64),
+                0
+            );
+            assert!(read(&mut file, position).is_err());
+        }
+        assert!(stream_reader(PROJECTION_COUNT).is_err());
+        fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(read(&mut file, 0).is_err());
+        fs::write(&path, vec![0; bytes.len()]).unwrap();
+        let (x, y) = read(&mut File::open(&path).unwrap(), 0).unwrap();
+        assert!(x.into_iter().chain(y).all(|v| v == 0));
         fs::remove_file(path).unwrap();
     }
 
