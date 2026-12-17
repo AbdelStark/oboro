@@ -8565,3 +8565,27 @@ on device, nonzero cleanup accounting, loss of a
 retained frame or mismatch. Check all 66 choices,
 abort, resource errors and the original proof gates.
 Reprice after the intervening pipeline measurements.
+
+### 2026-12-17 · Reprice listed BF16 rows for the retained path
+
+Before porting 97160e0 onto the queued 2201b88 pipeline,
+the four 3960 traces show 6.168 and 6.061 s prefill
+with early context startup, 4.865 and 4.723 without.
+The median gap on the first chunk alone is 1.177 s.
+The other three chunks cost 3.403 and 3.299 s or 3.253
+and 3.161 s. Removing the full median control prefill
+could save only 0.959 GPU-s/reply. Removing all
+decode and finalize could save 1.395. The 3235 generator
+trial saved 0.782 s prefill without a decode change.
+These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Keep the first 15 contexts in both arms. Port only
+the directed binary64 interval check for listed dot
+products with exact bins on every ambiguous result.
+Expect 0.55–0.90 s less prefill, 0.08–0.20 GPU-s/reply
+overall and within 5% for both decode and independent
+verification. Reprice at the first timed handoff of
+the integrated pipeline. Require all listed-row tests,
+capture bits, pins and release gates including the
+proof over those exact captures.
