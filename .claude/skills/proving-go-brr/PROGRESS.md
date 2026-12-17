@@ -7818,3 +7818,22 @@ allocation. Check the original pins and KV stream on both
 sides. Keep overlap only with consistent total savings and
 no hidden increase in retained buffers. These extrapolations
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Reprice one reusable public frame set
+
+**Before integration.** In the first pair of 3484, 87b7a72
+spent 155.081 summed seconds in encoding against 118.909
+for 71b22ad. Row folding fell from 81.754 to 35.549.
+The reverse pair is pending. Replaying the 16/23 weighted
+queue on the new pipeline gives ceilings of 2.141 and
+2.060 GPU-s/reply for deleting encoding, using worker
+service and parent handoffs respectively. A 6–16% cut
+saves 0.122–0.322 and 0.147–0.392 in these models.
+The unmodified partner prices at 0.126–0.336 and
+0.126–0.335. Keep the 3461 frame-recycling prediction
+for 5602013 over 87b7a72 at 6–16% less summed encoding
+and 0.10–0.35 GPU-s/reply, receiver within 5%. The second
+pipeline stage competes for the same cores. Unchanged
+bytes and the usual independent receiver are mandatory.
+Queue projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
