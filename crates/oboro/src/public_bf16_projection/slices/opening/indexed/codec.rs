@@ -70,6 +70,7 @@ impl RegisteredTile<'_> {
         // Keep the 32-position wire boundary independent of the device call.
         let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
         for chunk in inputs.chunks(cohorts) {
+            let setup_clock = profile::start();
             let mut panel = Vec::with_capacity(chunk.len());
             for &(_, xs) in chunk {
                 let (rows, rest) = prepared
@@ -89,10 +90,15 @@ impl RegisteredTile<'_> {
                 .collect();
             let mut layout = [[0; 9]; 8 * MAX_POSITIONS];
             let mut layout = &mut layout[..bounds.len()];
-            let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
+            profile::add(profile::BOUNDS, setup_clock);
+            let call = profile::start();
+            let payload = session.pack(self.anchor.rows, &bounds, layout)?;
+            profile::add(profile::PACK_CALL, call);
+            let Some(mut remaining) = payload else {
                 session.close()?;
                 return Ok(None);
             };
+            let host = profile::start();
             for (xs, rows, plans) in panel {
                 let (frame_layout, next) = layout.split_at_mut(xs.len());
                 layout = next;
@@ -119,6 +125,7 @@ impl RegisteredTile<'_> {
                 frame.extend_from_slice(&start[..len]);
                 frames.push(frame);
             }
+            profile::add(profile::UNPACK, host);
             if !remaining.is_empty() {
                 return Err(invalid("trailing resident claims"));
             }

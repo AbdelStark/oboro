@@ -36,7 +36,7 @@ mod joint;
 pub mod obrs_packed;
 pub mod obry_packed;
 mod packed;
-pub mod profile;
+pub use oboro_pcs::public_profile as profile;
 pub mod slices;
 pub mod stage_b;
 pub mod stage_b_batch;
@@ -537,6 +537,7 @@ impl Prepared {
         // The claimed value is what the weights open to, rows^T W columns. The
         // verifier computes it from the published claims and rejects any difference,
         // so the prover need not fold its own claims.
+        let dot = profile::start();
         let value = if !cfg!(miri) && folded.len() >= 16_384 {
             let workers = std::thread::available_parallelism()
                 .map_or(1, |n| n.get())
@@ -563,6 +564,7 @@ impl Prepared {
         } else {
             F::dot(&folded, &weights)
         };
+        profile::add(profile::DOT, dot);
         let started = profile::start();
         let proof = open_with_backend(
             &anchor.claim(&rows, &weights, value),

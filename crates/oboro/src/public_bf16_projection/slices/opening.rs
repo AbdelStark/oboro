@@ -643,6 +643,7 @@ impl TileSource<'_> {
                 prepared.open_selected(a, backend, packed, tree, &(s, backend), successor_salts)
             }
         }?;
+        let encoded = profile::start();
         for v in message {
             out.extend(v.to_le_bytes());
         }
@@ -654,6 +655,7 @@ impl TileSource<'_> {
             &nested,
         )?);
         check_size(out.len(), cap)?;
+        profile::add(profile::ENCODE_PROOF, encoded);
         let size = (out.len() - HEADER_BYTES) as u64;
         out[8..16].copy_from_slice(&size.to_le_bytes());
         Ok(out)

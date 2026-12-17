@@ -342,6 +342,12 @@ impl RegisteredSlot<'_> {
     ) -> Result<()> {
         let limits = WireLimits::default();
         let (_, k) = self.joint_shape(cohorts)?;
+        let initial = [
+            profile::snapshot_us(),
+            profile::snapshot_cpu_us(),
+            profile::snapshot_ticks(),
+        ];
+        let scope = profile::start();
         let row_offset = u32::try_from(tile.start)?;
         let name = receipt_name(slot, row_offset);
         let inputs = cohorts
@@ -422,7 +428,8 @@ impl RegisteredSlot<'_> {
                 IndexedTile::Host(frames, _) => frames,
             });
             append_during_opening(&session.parts, &name, &frames, counts, || {
-                let salts = singleton_tiles::successor_salts(anchor)?;
+                let salts =
+                    profile::timed(profile::SALTS, || singleton_tiles::successor_salts(anchor))?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
                     IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
@@ -526,6 +533,21 @@ impl RegisteredSlot<'_> {
         append_member(&session.openings, &name, &opening)?;
         counts.receipts_published += 1;
         counts.publish += start.elapsed();
+        profile::add(profile::TILE, scope);
+        let now = [
+            profile::snapshot_us(),
+            profile::snapshot_cpu_us(),
+            profile::snapshot_ticks(),
+        ];
+        for (i, (a, b)) in initial.iter().zip(now).enumerate() {
+            let measures = a
+                .iter()
+                .zip(b)
+                .map(|((name, x), (_, y))| format!("{name}={}", y - x))
+                .collect::<Vec<_>>()
+                .join(" ");
+            eprintln!("timing {slot} {row_offset} {i} {measures}");
+        }
         Ok(())
     }
 }
