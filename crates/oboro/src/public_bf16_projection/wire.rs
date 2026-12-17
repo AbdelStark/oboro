@@ -61,11 +61,23 @@ pub(super) fn begin_frame(
     payload: usize,
     cap: usize,
 ) -> Result<Vec<u8>, OboroError> {
+    begin_frame_into(Vec::new(), magic, version, payload, cap)
+}
+
+pub(super) fn begin_frame_into(
+    mut out: Vec<u8>,
+    magic: [u8; 4],
+    version: u8,
+    payload: usize,
+    cap: usize,
+) -> Result<Vec<u8>, OboroError> {
     let size = payload
         .checked_add(HEADER_BYTES)
         .ok_or_else(|| invalid("projection frame size overflow"))?;
     check_size(size, cap)?;
-    let mut out = Vec::with_capacity(size);
+    out.clear();
+    out.try_reserve_exact(size)
+        .map_err(|_| invalid("projection frame allocation failed"))?;
     out.extend(magic);
     out.extend([version, 0, 0, 0]);
     out.extend((payload as u64).to_le_bytes());

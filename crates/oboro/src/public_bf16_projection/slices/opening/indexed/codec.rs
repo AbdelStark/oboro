@@ -92,10 +92,23 @@ impl RegisteredTile<'_> {
     /// assignments. Do not publish a partial tile if a cohort needs a retry.
     pub fn try_resident_indexed_claims<'a, 'd>(
         &'a self,
+        session: oboro_cuda::IndexedSession<'d>,
+        inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
+        activations: &'a IndexedInputs<'_>,
+        limits: &WireLimits,
+    ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        self.try_resident_indexed_claims_into(session, inputs, activations, limits, &mut [])
+    }
+
+    /// Take spare public frame storage in cohort order. The encoder ignores
+    /// previous contents and may consume buffers even on retry or error.
+    pub fn try_resident_indexed_claims_into<'a, 'd>(
+        &'a self,
         mut session: oboro_cuda::IndexedSession<'d>,
         inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
         activations: &'a IndexedInputs<'_>,
         limits: &WireLimits,
+        storage: &mut [Vec<u8>],
     ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
             return Err(invalid("wrong indexed group count"));
@@ -136,6 +149,7 @@ impl RegisteredTile<'_> {
         // Keep CUDA on the caller. Only immutable final frames cross the queue.
         let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
         let pack = |emit: &mut Emit<'_, PackedFrame<'a>>| {
+            let mut spare = storage.iter_mut();
             let mut prepared = activations.rows();
             let cap = cap(&limits);
             for chunk in inputs.chunks(cohorts) {
@@ -170,7 +184,8 @@ impl RegisteredTile<'_> {
                             .ok_or_else(|| invalid("wrong resident position length"))?;
                     }
                     let len = start.len() - remaining.len();
-                    let mut bytes = wire::begin_frame(CLAIMS, VERSION, len, cap)?;
+                    let buffer = spare.next().map(std::mem::take).unwrap_or_default();
+                    let mut bytes = wire::begin_frame_into(buffer, CLAIMS, VERSION, len, cap)?;
                     bytes.extend_from_slice(&start[..len]);
                     emit(PackedFrame {
                         inputs: xs,

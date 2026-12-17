@@ -3091,7 +3091,13 @@ fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_20_indexed_final_digest_substitutions_rejected() {
-    input_slice_opening::indexed::resident_digests();
+    input_slice_opening::indexed::resident_digests(false);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_23_recycled_frame_rejects_stale_header_mask_and_tail() {
+    input_slice_opening::indexed::resident_digests(true);
 }
 
 #[cfg(feature = "proving")]
