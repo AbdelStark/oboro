@@ -25,7 +25,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         rows <= stride / 2u || !count || count > 8192u || p.stored % stride ||
         count <= (p.rows / stride) / 2u || count > p.stored / stride ||
         !powers || powers > 15u || words > UINT32_MAX / 4u ||
-        4ull * words > p.table || weights + 512ull * count > 4ull * words) return LAUNCH;
+        4ull * words > p.table || weights + 64ull * OBIC_MASKS * count > 4ull * words) return LAUNCH;
 
     CUcontext previous;
     int result = push_context(s, &previous);
@@ -62,7 +62,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         if (!nx || nx % 72 || nx > OBIC_RESIDENT_POSITIONS * 72u || ny || nz) goto done;
         uint32_t n = nx / 72;
         // Eight offsets per position follow the existing length directory.
-        size_t offsets = 32u * n;
+        size_t offsets = 4u * OBIC_MASKS * n;
         if (bytes <= offsets || bytes % n || bytes / n > (1u << 20) + 32u) goto done;
         size_t slots = bytes - offsets;
         if (nx + bytes + slots > p.scratch) goto done;
@@ -77,7 +77,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
     }
     case INDEX_FOLD: {
         if (nx != 64ull * stride || ny != 12ull * count || nz != 4 ||
-            bytes != 9ull * 64 * count * powers || bytes > p.scratch) goto done;
+            bytes != 64ull * (OBIC_MASKS + 1u) * count * powers || bytes > p.scratch) goto done;
         void *args[] = { &b, &w, &a, &words, (void *)z };
         if (s->h2d(b, q->header, 16u) != CUDA_SUCCESS ||
             s->h2d(b + 16u, x, nx) != CUDA_SUCCESS ||
@@ -88,7 +88,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         break;
     }
     case INDEX_EXPAND: {
-        if (nx != 64ull * powers || ny != 512ull * count || nz || bytes) goto done;
+        if (nx != 64ull * powers || ny != 64ull * OBIC_MASKS * count || nz || bytes) goto done;
         CUdeviceptr dst = p.quarter ? arena + p.scratch : arena;
         uint32_t end = p.stored / stride, step = end, first;
         if (p.quarter) {

@@ -169,12 +169,12 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
         memcpy(q.quad, shape, 16);
         memcpy(q.header, in, 16);
         size_t scale = 4 + 16 * (in[0] + in[3]) + 3 * in[2];
-        if (scale + 128 * in[2] > ni) abort();
+        if (scale + 144 * in[2] > ni) abort();
         CUcontext previous;
         if (push_context(&s, &previous) || resident_allocate(&s, &base, bytes, &bytes, charge) ||
             s.h2d(base + p.controls, in, ni * 4) || restore(&s, previous)) abort();
         return oboro_hopper_indexed(&s, &base, bytes, &q, INDEX_EXPAND,
-                                    in + 4 + 16 * in[0], 64 * in[3], in + scale, 512 * in[2],
+                                    in + 4 + 16 * in[0], 64 * in[3], in + scale, 576 * in[2],
                                     NULL, 0, NULL, 0, &bytes, charge);
     }
     int rc = op == 6 ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
@@ -317,15 +317,15 @@ class ResidentQuadTests(unittest.TestCase):
         alpha = [sc.rand_ext(rng) for _ in range(stride)]
         data = [stride, rows, count, width] + sc.flatten_exts(alpha + [zero] * width)
         directory = len(data)
-        data += [0] * ((3 + 128) * count)
+        data += [0] * ((3 + 144) * count)
         first = len(data)
-        expected = [zero] * (count * 9 * width)
+        expected = [zero] * (count * 10 * width)
         grouped = [0] * first
         limit = (1 << 29) - 1
         for pos, d in enumerate((width, 1)):
             at = directory + 3 * pos
             data[at:at + 3] = [len(data), d, 0]
-            ranks = [(5 * i + pos) % 8 for i in range(rows)]
+            ranks = [(5 * i + pos) % 9 for i in range(rows)]
             data.extend(ranks)
             grouped.extend([0] * rows)
             for i, rank in enumerate(ranks):
@@ -334,15 +334,15 @@ class ResidentQuadTests(unittest.TestCase):
                     data.append(v)
                     g = [-limit, 0, limit, -127, 128][(2*i + j) % 5]
                     grouped.append(g)
-                    k = (9 * pos + 8) * width + j
+                    k = (10 * pos + 9) * width + j
                     expected[k] = add(expected[k], sc.ext_scale(alpha[i], g % sc.P))
-                    k = (9 * pos + rank) * width + j
+                    k = (10 * pos + rank) * width + j
                     expected[k] = add(expected[k], sc.ext_scale(alpha[i], v % sc.P))
         out = words([sc.P] * (16 * len(expected)))
         run = lambda: self.lib.rank_fold(words(data), words(grouped), out, len(data), bound)
         self.assertEqual(run(), 0)
         self.assertEqual(list(out), sc.flatten_exts(expected))
-        for index, value in [(first, 8), (first + rows, -bound - 1), (first + rows, bound + 1),
+        for index, value in [(first, 9), (first + rows, -bound - 1), (first + rows, bound + 1),
                              (4, sc.P), (directory, first - 1), (directory + 1, width + 1)]:
             old, data[index] = data[index], value
             self.assertNotEqual(run(), 0)
@@ -466,9 +466,9 @@ class ResidentQuadTests(unittest.TestCase):
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_reverse_stripes_and_in_place_pairs_match_dense(self):
-        # The last raw position ends 525 words before the end of the slab's
+        # The last raw position ends 391 words before the end of the slab's
         # first table. Most positions overlap the output addresses.
-        dims, stride, count, rows, width, stored = 13, 64, 67, 63, 13, 4352
+        dims, stride, count, rows, width, stored = 13, 64, 67, 62, 13, 4352
         self.shape = words([dims, 1, 0, (1 << 31) | stored])
         plan = self.lib.oboro_hopper_quad_bytes
         self.assertEqual(plan(self.shape), 192 + 144 * stored)
@@ -476,7 +476,7 @@ class ResidentQuadTests(unittest.TestCase):
         rng = random.Random(323)
         alpha = [sc.rand_ext(rng) for _ in range(stride)]
         powers = [sc.rand_ext(rng) for _ in range(width)]
-        scales = [sc.rand_ext(rng) for _ in range(8 * count)]
+        scales = [sc.rand_ext(rng) for _ in range(9 * count)]
         data = [stride, rows, count, width] + sc.flatten_exts(alpha + powers)
         directory = len(data)
         data.extend([0] * (count * 3))
@@ -486,7 +486,7 @@ class ResidentQuadTests(unittest.TestCase):
         for pos in range(count):
             at = directory + pos * 3
             data[at:at + 3] = [len(data), width, 0]
-            ranks = [(pos + j) % 8 for j in range(rows)]
+            ranks = [(pos + j) % 9 for j in range(rows)]
             data.extend(ranks)
             for i, rank in enumerate(ranks):
                 right = zero
@@ -494,10 +494,10 @@ class ResidentQuadTests(unittest.TestCase):
                     x = rng.randint(-2**31, 2**31 - 1)
                     data.append(x)
                     right = add(right, sc.ext_scale(power, x % sc.P))
-                state[pos * stride + i] = mul(alpha[i], scales[8 * pos + rank]), right
-        self.assertEqual(16 * stored - len(data), 525)
+                state[pos * stride + i] = mul(alpha[i], scales[9 * pos + rank]), right
+        self.assertEqual(16 * stored - len(data), 391)
         self.step(4, fields=data, fail=True)
-        for idx, value in [(directory, header + 1), (directory + 2, 1), (header, 8)]:
+        for idx, value in [(directory, header + 1), (directory + 2, 1), (header, 9)]:
             bad = data.copy()
             bad[idx] = value
             self.step(7, fields=bad, fail=True)

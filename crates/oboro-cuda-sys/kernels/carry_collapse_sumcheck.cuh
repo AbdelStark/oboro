@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "ext16_pcs.cuh"
+#include "obic_limits.cuh"
 
 // GPU HBM kernels for RFC-0015 Carry-Collapse Stage A & Stage B:
 //   1. oboro_cc_expand_eq_sm90         - LSB-first Ext16M31 multilinear eq(r, .) expansion
@@ -1423,7 +1424,7 @@ struct ProductPair {
 };
 }  // namespace oboro_cc_sc_detail
 
-// RFC 0023. A resident directory has eight multipliers per position
+// RFC 0023. A resident directory has OBIC_MASKS multipliers per position
 // together after the directory, then disjoint [ranks, signed products]
 // per position. The host-uploaded layout interleaves all three.
 extern "C" __global__ __launch_bounds__(128)
@@ -1440,14 +1441,14 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
     const unsigned directory = 4u + 16u * (stride + powers);
     if (!rows || rows > stride || stride > 8192u || count != gridDim.y ||
         count > 8192u || powers != gridDim.x || powers > 15u ||
-        directory + (3u + 128u) * count > words) {
+        directory + (3u + 16u * OBIC_MASKS) * count > words) {
         asm volatile("trap;");
         return;
     }
     const unsigned pos = blockIdx.y, j = blockIdx.x;
     const uint32_t* entry = src + directory + 3u * pos;
     const unsigned base = entry[0], width = entry[1];
-    if (entry[2] || !width || width > powers || base < directory + 131u * count ||
+    if (entry[2] || !width || width > powers || base < directory + (3u + 16u * OBIC_MASKS) * count ||
         uint64_t{base} + rows * (1u + width) > words) {
         asm volatile("trap;");
         return;
@@ -1457,8 +1458,9 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
     const uint32_t* cells = ranks + rows;
     // Each half-warp owns one row at a time. Rank zero is the modal
     // case and accumulates in a register. No atomics or wide lazy sums.
-    __shared__ uint32_t bins[9][128];
-    for (unsigned r = 1; r < 8; ++r) bins[r][t] = 0;
+    constexpr unsigned channels = OBIC_MASKS + 1u;
+    __shared__ uint32_t bins[channels][128];
+    for (unsigned r = 1; r < OBIC_MASKS; ++r) bins[r][t] = 0;
     uint32_t first = 0, claimed = 0;
     if (j < width) {
         for (unsigned row = local; row < rows; row += 8u) {
@@ -1468,7 +1470,7 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
             check_canonical(x);
             // |g| <= span and span + |g| <= HALF_M31 by construction.
             constexpr unsigned max_group = (1u << 29) - 1;
-            if (rank >= 8u || raw + bound > 2u * bound || g + max_group > 2u * max_group) {
+            if (rank >= OBIC_MASKS || rank >= rows || raw + bound > 2u * bound || g + max_group > 2u * max_group) {
                 asm volatile("trap;");
                 continue;
             }
@@ -1481,15 +1483,15 @@ void oboro_cc_quad_rank_fold_sm90(const uint32_t* src, const uint32_t* grouped,
         }
     }
     bins[0][t] = first;
-    bins[8][t] = claimed;
+    bins[OBIC_MASKS][t] = claimed;
     __syncthreads();
-    for (unsigned rank = local; rank < 9u; rank += 8u) {
+    for (unsigned rank = local; rank < channels; rank += 8u) {
         uint32_t sum = 0;
         for (unsigned r = 0; r < 8; ++r) sum = add(sum, bins[rank][16u * r + limb]);
-        dst[((pos * 9u + rank) * powers + j) * 16u + limb] = sum;
+        dst[((pos * channels + rank) * powers + j) * 16u + limb] = sum;
     }
     __syncthreads();
-    cc_volatile_zero_u32<9u * 128u>(bins);
+    cc_volatile_zero_u32<channels * 128u>(bins);
 }
 
 // RFC 0023. Each half-warp builds one product row from the rank-selected
@@ -1523,10 +1525,10 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
     if (live) {
         const uint32_t* entry = z + 16u * powers + 3u * pos;
         const uint32_t base = entry[0], width = entry[1], local_groups = entry[2];
-        const uint32_t groups = local_groups ? local_groups : 8u;
+        const uint32_t groups = local_groups ? local_groups : (rows < OBIC_MASKS ? rows : OBIC_MASKS);
         const uint32_t directory_end = 4u + 16u * (stride + powers) + 3u * count;
         // A striped expansion may alias retired raw positions only.
-        const uint32_t header = directory_end + 128u * count;
+        const uint32_t header = directory_end + 16u * OBIC_MASKS * count;
         if (!width || width > powers || groups > rows ||
             (!local_groups && base < header) ||
             (gridDim.y != n / stride &&
@@ -1539,7 +1541,7 @@ void oboro_cc_quad_indexed_sm90(const uint32_t* src, uint32_t* dst, uint32_t n,
             const uint32_t* ranks = src + base + 16u * local_groups;
             const uint32_t rank = ranks[row];
             if (rank >= groups) asm volatile("trap;");
-            const uint32_t weights = local_groups ? base : directory_end + 128u * pos;
+            const uint32_t weights = local_groups ? base : directory_end + 16u * OBIC_MASKS * pos;
             const uint32_t* weight = src + weights + 16u * (rank < groups ? rank : 0u);
             const uint32_t x = alpha[16u * row + limb];
             check_canonical(x);

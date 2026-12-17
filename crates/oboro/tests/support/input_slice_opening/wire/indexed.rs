@@ -430,7 +430,7 @@ pub(crate) fn panel_boundary(split: bool) {
             &mut self,
             rows: usize,
             positions: &[(&[i32], i32)],
-            layout: &mut [[u32; 9]],
+            layout: &mut [[u32; 10]],
         ) -> Result<Option<&[u8]>, CudaError> {
             let n = if self.split {
                 [1, 32, 1][self.call]
@@ -439,7 +439,7 @@ pub(crate) fn panel_boundary(split: bool) {
             };
             assert_eq!((rows, positions.len(), layout.len()), (ROWS, n, n));
             self.call += 1;
-            layout.fill([13, 2, 8, 0, 0, 0, 0, 0, 0]);
+            layout.fill([13, 2, 8, 0, 0, 0, 0, 0, 0, 0]);
             match self.fault {
                 Fault::Corrupt if !self.split => {
                     layout[32][0] += 1;
@@ -457,7 +457,7 @@ pub(crate) fn panel_boundary(split: bool) {
         fn expand(
             self: Box<Self>,
             _: &[F],
-            _: &[[F; 8]],
+            _: &[[F; 9]],
         ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
             unreachable!()
         }
@@ -1257,24 +1257,24 @@ fn reject_resident(fault: Fault, why: &str) {
             &mut self,
             rows: usize,
             positions: &[(&[i32], i32)],
-            layout: &mut [[u32; 9]],
+            layout: &mut [[u32; 10]],
         ) -> Result<Option<&[u8]>, CudaError> {
             assert_eq!((rows, positions.len(), layout.len()), (ROWS, 1, 1));
-            layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0];
+            layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0, 0];
             if let Fault::Directory(i, v) = self.0 {
                 layout[0][i] = v;
             }
             Ok(Some(&self.1[16..]))
         }
         fn fold(&mut self, alpha: &[F], _: usize) -> Result<Vec<F>, CudaError> {
-            let mut out = vec![F::ZERO; 18];
+            let mut out = vec![F::ZERO; 20];
             for (row, &weight) in alpha[..ROWS].iter().enumerate() {
                 let rank = usize::from(row == 1);
                 out[2 * rank + 1] += weight * F::from_i64(8);
             }
             out[2] = alpha[1] * F::from_i64(2);
-            out[16] = alpha[1] * F::from_i64(1026);
-            out[17] = out[1];
+            out[18] = alpha[1] * F::from_i64(1026);
+            out[19] = out[1];
             // Keep each raw column total or the total of both grouped claims.
             match self.0 {
                 Fault::Rank(rank) => {
@@ -1282,8 +1282,8 @@ fn reject_resident(fault: Fault, why: &str) {
                     out[2 * rank] += F::ONE;
                 }
                 Fault::Claims => {
-                    out[16] += F::ONE;
-                    out[17] -= F::ONE;
+                    out[18] += F::ONE;
+                    out[19] -= F::ONE;
                 }
                 Fault::Directory(..) | Fault::StaleInput => {
                     panic!("invalid input reached the fold")
@@ -1294,7 +1294,7 @@ fn reject_resident(fault: Fault, why: &str) {
         fn expand(
             self: Box<Self>,
             _: &[F],
-            _: &[[F; 8]],
+            _: &[[F; 9]],
         ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
             panic!("a forged fold reached the post-coefficient challenge")
         }
@@ -1339,6 +1339,12 @@ fn reject_resident(fault: Fault, why: &str) {
 pub(crate) fn resident_rank_shift() {
     reject_resident(Fault::Rank(0), "indexed middle coefficient mismatch");
     reject_resident(Fault::Rank(2), "wrong indexed rank count");
+}
+
+pub(crate) fn unused_ninth_rank() {
+    // The total raw column is unchanged, but rank eight owns no rows.
+    reject_resident(Fault::Rank(8), "wrong indexed rank count");
+    reject_resident(Fault::Directory(9, 8), "invalid resident mask directory");
 }
 
 pub(crate) fn resident_claim_shift() {
@@ -1432,10 +1438,10 @@ pub(crate) fn resident_digests(reuse: bool) {
             &mut self,
             _: usize,
             xs: &[(&[i32], i32)],
-            layout: &mut [[u32; 9]],
+            layout: &mut [[u32; 10]],
         ) -> Result<Option<&[u8]>, CudaError> {
             assert_eq!(xs.len(), 1);
-            layout[0] = [4, 1, 0, 0, 0, 0, 0, 0, 0];
+            layout[0] = [4, 1, 0, 0, 0, 0, 0, 0, 0, 0];
             self.0 += 1;
             Ok(Some(if self.0 == 5 {
                 &[0, 2, 0, 0]
@@ -1444,12 +1450,12 @@ pub(crate) fn resident_digests(reuse: bool) {
             }))
         }
         fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
-            Ok(vec![F::ZERO; self.0 * 9 * 3])
+            Ok(vec![F::ZERO; self.0 * 10 * 3])
         }
         fn expand(
             self: Box<Self>,
             _: &[F],
-            _: &[[F; 8]],
+            _: &[[F; 9]],
         ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
             Ok(self)
         }

@@ -3102,6 +3102,12 @@ fn nc32_23_recycled_frame_rejects_stale_header_mask_and_tail() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_24_unused_ninth_rank_cannot_hide_a_fold_or_offset() {
+    input_slice_opening::indexed::unused_ninth_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

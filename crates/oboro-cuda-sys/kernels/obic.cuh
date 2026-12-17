@@ -1,11 +1,12 @@
 // RFC 0023 public claims. One block plans and packs one position.
 #pragma once
 #include "obpc.cuh"
+#include "obic_limits.cuh"
 
 namespace obic {
 using Wide = __int128;
 using Magnitude = unsigned __int128;
-constexpr unsigned LIMIT = 8; // Larger dictionaries use the general host encoder.
+constexpr unsigned LIMIT = OBIC_MASKS; // Larger dictionaries use the general host encoder.
 constexpr unsigned INVALID = 0xffffffffu;
 constexpr int64_t HALF_M31 = (int64_t(1) << 30) - 1;
 

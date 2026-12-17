@@ -2,6 +2,8 @@
 //! one mask and one packed matrix per rank, in order of original rows.
 use super::*;
 #[cfg(feature = "proving")]
+use oboro_cuda::INDEXED_RANKS;
+#[cfg(feature = "proving")]
 use oboro_ir::native_fp::input_slices::{GroupedInput, IndexedInputs};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -26,7 +28,7 @@ struct PackedFrame<'a> {
     inputs: &'a [Vec<u16>],
     rows: &'a [GroupedInput<'a>],
     plans: Vec<GroupedDiagonals>,
-    layout: Vec<[u32; 9]>,
+    layout: Vec<[u32; INDEXED_RANKS + 1]>,
     bytes: Vec<u8>,
 }
 
@@ -169,7 +171,7 @@ impl RegisteredTile<'_> {
                     .iter()
                     .flat_map(|(_, _, plans)| plans.iter().map(GroupedDiagonals::encoding_bounds))
                     .collect();
-                let mut layout = [[0; 9]; 8 * MAX_POSITIONS];
+                let mut layout = [[0; INDEXED_RANKS + 1]; 8 * MAX_POSITIONS];
                 let mut layout = &mut layout[..bounds.len()];
                 let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
                     return Ok(false);
@@ -356,7 +358,7 @@ fn read_layout(
     let prefix = encoded.get(..offsets[0] as usize).ok_or_else(bad)?;
     let mut r = WireCursor::new(prefix);
     let mut ranks = Vec::with_capacity(rows);
-    let mut counts = [0usize; 8];
+    let mut counts = [0usize; INDEXED_RANKS];
     let mut used = 0;
     for v in packed::read(&mut r, rows, 1)? {
         let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;

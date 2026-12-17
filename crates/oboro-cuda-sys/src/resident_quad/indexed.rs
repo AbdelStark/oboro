@@ -199,9 +199,9 @@ impl<'a> ResidentIndexed<'a> {
         (self.scratch_bytes() / (72 + 4 * MASKS + 2 * pitch)).min(PANEL_POSITIONS)
     }
 
-    /// Pack the next contiguous positions. A ninth distinct mask requires
+    /// Pack the next contiguous positions. A tenth distinct mask requires
     /// discarding this whole session before the existing exact retry.
-    /// Each layout holds the length, then up to eight relative mask offsets.
+    /// Each layout holds the length, then up to nine relative mask offsets.
     pub fn pack(
         &mut self,
         rows: usize,
@@ -251,7 +251,7 @@ impl<'a> ResidentIndexed<'a> {
         Ok(Some(&buf[..len]))
     }
 
-    /// Per position return eight raw rank folds, then the grouped
+    /// Per position return nine raw rank folds, then the grouped
     /// fold by start column. All rows are zero padded to the widest grid.
     pub fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, DeviceError> {
         let [stride, _, count, width] = self.layout.header;
@@ -329,7 +329,7 @@ fn product_and_rank_ranges_partition_the_alternate_buffer() {
     assert_eq!(layout.quad, [13, 1, 0, 4224]);
     assert_eq!(layout.header, [64, 39, 65, 4]);
     assert_eq!(plan.table[lanes..], pitches);
-    let mut next = 4 + 16 * (64 + 4) + (3 + 128) * 65;
+    let mut next = 4 + 16 * (64 + 4) + (3 + 144) * 65;
     let mut offsets = plan.table[..lanes].iter();
     for (&g, desc) in digits.iter().zip(directory) {
         assert_eq!(desc, [next, (g + 1) as u32, 0]);
