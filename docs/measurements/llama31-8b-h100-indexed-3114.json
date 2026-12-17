@@ -85,7 +85,8 @@
     "log_sha512": "aa9ff3fec078fe48389a9a7959de120c939a9ba454f76d1f16cca588f3e84cacf1f07eaefa2f41596c8493911bb17823036adc133ad28e63d3a21d85e64a8763",
     "publication": "On the candidate revision publication includes writer launch and join, all opening appends and final flushes. The append profile includes both archive writes, including the time overlapped with proving. Opening computation uses the original coordinating thread. Compare the joint clock, not the sum of those counters.",
     "worker_intervals_us": "Each array follows order, the prioritized first slot of each worker. The scheduler takes the first pending range that fits. For a queue replay, use excluding_request_wait as the service times. Fields overlap. CPU counters cover the calling thread only. See crates/oboro/src/public_bf16_projection/profile.rs.",
-    "cgroup_cpu": "Sum of generation and issuance cgroup CPU counter differences at one-second sampling, divided by five. Does not cover the separate verification clock."
+    "cgroup_cpu": "Sum of generation and issuance cgroup CPU counter differences at one-second sampling, divided by five. Does not cover the separate verification clock.",
+    "sample": "After proving and the independent honest check in arm 3, CPU 16 created hard links to the 161 public parts during rejection tests for a separate receiver benchmark. This operation was outside all honest prove and verifier clocks."
   },
   "observations": [
     {
