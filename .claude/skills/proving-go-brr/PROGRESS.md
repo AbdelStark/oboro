@@ -6576,3 +6576,21 @@ L0 queries (36.27 s) and the extra dot (5.57 s) met their
 forecasts. Keep the paired tests. The next candidate is the
 checked panel pipeline above. The dot is worth only 0.062
 GPU-s/reply even if free in this model.
+
+### 2026-12-17 · Reconstruct real frames through the panel pipeline
+
+Prototype `edb0370` keeps the resident device context and frame
+copy on the caller. A helper checks the stored ranks and
+directories in original order with a queue bounded to one
+panel. A partial failure joins before any retry or publication.
+`nc32_19` crosses the one, 32, one split and checks an altered
+late directory, retry and cross-panel claim substitution.
+
+[CPU replay of 2955](../../../docs/measurements/llama31-8b-indexed-panels-host-2955.json)
+matched all 797 eligible frames (756,792,901 bytes) per panel
+capacity, rejected 30 malformed directories and confirmed six
+whole-session closes for unsupported ranks. All 32 repeats
+of the cross-panel test passed. Fast and full local CI passed
+in 380 and 683 s. The test double supplies archived bytes.
+No CUDA timing or milestone follows. Measure after isolating
+the other changes in 3363.

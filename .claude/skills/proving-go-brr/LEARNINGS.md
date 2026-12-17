@@ -2456,3 +2456,15 @@ the difference when estimating returns.
   Removing all packing, unpacking or L0 selection separately
   is worth at most 1.228, 0.870 or 0.450 GPU-s/reply in the
   fixed-duration queue replay. Those are derived projections.
+
+### 2026-12-17 · Archived payload and directory parity
+
+A mask offset above the declared position extent produces
+`VerifyError::MalformedPayload` with reason
+`invalid resident mask directory`. The external debug form
+redacts that reason. Check the variant in tests. With
+[archived panels](../../../docs/measurements/llama31-8b-indexed-panels-host-2955.json)
+three of 800 real cohorts each contained a single ninth-rank
+position. Require fallback of the full retained session there.
+Omitting those cohorts only in the positive CPU differential
+leaves 25,479 positions at each of the 32 and 256 limits.
