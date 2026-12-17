@@ -3996,3 +3996,21 @@ all 65,519 keys and all 143 positions. Local supplement
 `ba25d66f794dcfe409069c620c57125c21999a72d5c3df7936886845633fb8b4`.
 This leaves implementation correspondence open, including
 the supplied folds and byte operations. No gate change.
+
+### Match capture reads to the projection loop
+
+Resolve the stride and slot offset once. A reused
+scratch buffer must still be filled completely on
+each call. 8d56bb9 checks offset arithmetic including
+the position 2⁵⁵ that wraps exactly to zero at a
+stride of 5,507,584 bytes. The test changes and
+truncates the input between calls. It checks signed
+zero and rejects invalid slots.
+
+On the M4 Max the combined change saved 33.01% on
+a warm deterministic 32-position scan. Positional
+reads alone saved 9.79% versus a seek with the
+same loop. The Linux shared memory cost remains
+unmeasured. [Reader data](../../../docs/measurements/llama31-8b-capture-slot-reader-host-4135.json)
+includes the paired timings and replay checksum.
+These are CPU diagnostics only.

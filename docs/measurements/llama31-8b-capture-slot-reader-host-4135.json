@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_session_capture_reader",
+  "date_utc": "2026-12-17",
+  "evidence_class": "cpu_host_surrogate",
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "profile_source_job": 4135,
+  "control": "f3a783fba099282415b171226bec2b0a26643d25",
+  "candidate": "8d56bb928906a26018414aecdb13788f5a6c6204",
+  "source_file": "crates/oboro/examples/support/llama_joint_issuer.rs",
+  "candidate_source_sha256": "ba8af1e5ad80fbfe0744a090e3ec29bedb54e5baad65eb797b162410f86d6653",
+  "method": {
+    "build": "Rust 1.95.0 release, prove_llama_singleton with cuda,simd-sha512,parallel-reply, no GPU use",
+    "input": "Deterministic warm regular file on local disk. Each byte at row i and column j is (17*i + 31*j + floor(j/167)) mod 256.",
+    "slots": 225,
+    "positions": 32,
+    "bytes_per_position": 5507584,
+    "read_calls": 7200,
+    "bytes_per_scan": 176242688,
+    "checked_words": 88121344,
+    "verification": "Compare every u16 in reverse position order against the little-endian generating rule. Check each timed byte total.",
+    "timing": "Forward scans. Exclude one warmup of each arm. Four BAAB cycles per invocation. Each pair is [control_ns, candidate_ns]. Median over retained arm times.",
+    "scope": "Read and split input and output words only. No GPU work, proof, verifier or durable release. Timings are local diagnostics.",
+    "script_bundle": "capture-compare-4135.tar.gz",
+    "bundle_sha256": "1069e6326f55ac72e67adc1cd6385d89cf511b44e6dd63f13de1bbe926942255"
+  },
+  "comparisons": {
+    "parent_against_parent": {
+      "control_median_ns": 62190583.5,
+      "candidate_median_ns": 62275875.0,
+      "reduction_pct": -0.13715,
+      "faster_pairs": 5,
+      "paired_ns": [
+        [
+          62127166,
+          62415708
+        ],
+        [
+          62175209,
+          62406041
+        ],
+        [
+          62710708,
+          62625125
+        ],
+        [
+          62887250,
+          62577667
+        ],
+        [
+          62061208,
+          62093584
+        ],
+        [
+          62089417,
+          62057042
+        ],
+        [
+          62205958,
+          62126167
+        ],
+        [
+          62241917,
+          62145709
+        ]
+      ]
+    },
+    "parent_against_hoisted_layout_and_buffer": {
+      "control_median_ns": 62958083.0,
+      "candidate_median_ns": 47806458.0,
+      "reduction_pct": 24.06621,
+      "faster_pairs": 8,
+      "paired_ns": [
+        [
+          62699084,
+          48091667
+        ],
+        [
+          62722708,
+          47430458
+        ],
+        [
+          64379917,
+          48380792
+        ],
+        [
+          64195125,
+          47840833
+        ],
+        [
+          63261834,
+          47993500
+        ],
+        [
+          62557458,
+          47647041
+        ],
+        [
+          62681167,
+          47643417
+        ],
+        [
+          63193458,
+          47772083
+        ]
+      ]
+    },
+    "hoisted_seek_against_positional": {
+      "control_median_ns": 44580271.0,
+      "candidate_median_ns": 40216667.0,
+      "reduction_pct": 9.7882,
+      "faster_pairs": 16,
+      "paired_ns": [
+        [
+          45768791,
+          40747292
+        ],
+        [
+          45540292,
+          40713792
+        ],
+        [
+          45585333,
+          41204708
+        ],
+        [
+          45613042,
+          41826583
+        ],
+        [
+          45599041,
+          40931875
+        ],
+        [
+          45636667,
+          42518500
+        ],
+        [
+          44995250,
+          40950708
+        ],
+        [
+          45548875,
+          41312500
+        ],
+        [
+          41921291,
+          38767500
+        ],
+        [
+          41983875,
+          38903458
+        ],
+        [
+          43388083,
+          39431375
+        ],
+        [
+          42972167,
+          39137791
+        ],
+        [
+          42045500,
+          38983292
+        ],
+        [
+          42406917,
+          39719542
+        ],
+        [
+          42469500,
+          39132333
+        ],
+        [
+          44165292,
+          39663625
+        ]
+      ]
+    },
+    "parent_against_final": {
+      "control_median_ns": 57249750.0,
+      "candidate_median_ns": 38350125.5,
+      "reduction_pct": 33.01259,
+      "faster_pairs": 24,
+      "paired_ns": [
+        [
+          57175708,
+          37956875
+        ],
+        [
+          57269000,
+          37953917
+        ],
+        [
+          56831667,
+          37785541
+        ],
+        [
+          56895917,
+          38044292
+        ],
+        [
+          57301959,
+          38319416
+        ],
+        [
+          57161917,
+          38283167
+        ],
+        [
+          56756416,
+          38552250
+        ],
+        [
+          57230500,
+          37687584
+        ],
+        [
+          57023459,
+          38344542
+        ],
+        [
+          57578750,
+          38194333
+        ],
+        [
+          57336125,
+          38355709
+        ],
+        [
+          56804167,
+          42412875
+        ],
+        [
+          57193500,
+          40840417
+        ],
+        [
+          57526750,
+          39973167
+        ],
+        [
+          56848209,
+          38800584
+        ],
+        [
+          57180042,
+          38100666
+        ],
+        [
+          57164208,
+          38341291
+        ],
+        [
+          57317167,
+          38470458
+        ],
+        [
+          58251500,
+          39037917
+        ],
+        [
+          57369375,
+          38203750
+        ],
+        [
+          57349292,
+          38447709
+        ],
+        [
+          58434083,
+          38451584
+        ],
+        [
+          57521625,
+          38438959
+        ],
+        [
+          58146750,
+          38490042
+        ]
+      ]
+    }
+  },
+  "replay": {
+    "condition": "Separate fresh export while rebuilding Lean. Excluded from the original medians.",
+    "parent_against_final": {
+      "control_median_ns": 61807917.0,
+      "candidate_median_ns": 43889083.0,
+      "reduction_pct": 28.99116,
+      "faster_pairs": 8
+    },
+    "hoisted_seek_against_positional": {
+      "control_median_ns": 46904854.5,
+      "candidate_median_ns": 42293188.0,
+      "reduction_pct": 9.83196,
+      "faster_pairs": 8
+    }
+  },
+  "tests": {
+    "example": 11,
+    "verifier_only": 93,
+    "negative_controls": 237,
+    "ci_fast_passed": true,
+    "ci_full_passed": true
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false
+}

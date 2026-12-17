@@ -8937,3 +8937,32 @@ scan in a direct comparison. The first Amdahl
 ceiling is unchanged and the two effects overlap.
 Use the shorter portable implementation if the
 extra change cannot clear this screen.
+
+### 2026-12-17 · Resolve capture layout once, 8d56bb9
+
+[Local reader comparison](../../../docs/measurements/llama31-8b-capture-slot-reader-host-4135.json)
+on an Apple M4 Max. These are warm-file diagnostics,
+`evidence_class: "cpu_host_surrogate"`. The file has
+32 positions, 225 slots per position and 176,242,688 bytes.
+
+| Control and candidate | Control ms | Candidate ms | Faster pairs |
+| --- | ---: | ---: | ---: |
+| Parent and parent | 62.191 | 62.276 | 5/8 |
+| Parent and hoisted layout | 62.958 | 47.806 | 8/8 |
+| Hoisted layout with seek and positional read | 44.580 | 40.217 | 16/16 |
+| f3a783f and 8d56bb9 | 57.250 | 38.350 | 24/24 |
+
+The 33.01% reduction fell just short of 35–70%.
+The positional read alone cleared 5% in both runs.
+A separate replay during the Lean rebuild saved 28.99%
+against the parent and 9.83% against seek, all eight
+pairs each. Every comparison checked 88,121,344 words.
+The release example, verifier-only and negative suites
+passed 11, 93 and 237 tests. Fast and full CI passed
+in 321 and 538 seconds. No session result or milestone.
+
+Keep the Unix positional read with exact reads on
+other hosts. The trace ceiling on SXM was below
+0.37 GPU-s/reply even for free reads. Return to the
+product and generator schedules before tuning this
+loop further.
