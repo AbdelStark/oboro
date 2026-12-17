@@ -6184,3 +6184,30 @@ The comparison must use identical graph setup on both
 sides. Report a slower complete clock as such. This is
 model-only reuse under [CO-9](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
 No cross-session retention or milestone claim.
+
+### 2026-12-17 · Resolve pending BF16 rows by enclosure, job 3235
+
+[H100 generation only](../../../docs/measurements/llama31-8b-h100-indexed-pending-3235.json)
+compared 97160e0 to 5a6fa2f in two opposite orders, four
+timed runs each. Two warmups and two profiler runs are
+excluded from the medians. Each binary passed all 25 device
+tests, including forced ambiguous cases. All twelve fresh
+generations reproduced every capture, grid, full distribution
+and winner. The 226 negative controls passed. No proof,
+verifier or CO-9 result. Unverified.
+
+| Median seconds | Directed sums first | Exact bins first |
+| --- | ---: | ---: |
+| Setup | 6.473 | 6.467 |
+| Four prefill chunks | 4.148 | 4.929 |
+| Decode and finalize | 7.043 | 7.000 |
+| Whole process | 21.399 | 22.155 |
+
+**Reflection.** Both targets held. The listed rows used
+0.777 versus 1.775 self CUDA s, and prefill was within
+3.65–4.30 s. All four bounded runs finished sooner than
+the fastest control. The whole-process difference works
+out to 0.151 s per reply. Keep the kernel candidate for
+a later full comparison. First remove duplicated model
+work. The load profile places the serial checkpoint uploads
+on the critical path.

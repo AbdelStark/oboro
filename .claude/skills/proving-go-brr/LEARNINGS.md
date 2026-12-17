@@ -2163,3 +2163,18 @@ export, fresh replay and clean build of all 31 modules passed.
   verified still cost 4.03 s/session, compared with 4.56
   in 3107 when starting immediately. Having enough wall
   time does not imply enough CPU or memory bandwidth.
+
+### 2026-12-17 · Separate pin verification from device loading
+
+Job 3235 narrowed the setup diagnosis in 3107. Measured from
+hash-pool setup, the last of five pin checks finished by
+3.601 and 3.604 s in the two profiler runs. The last of
+four consecutive uploads finished at 6.538 and 6.314 s.
+A timestamp recorded on joining the hash workers after the
+uploads cannot tell which was slower. Retain all pin checks.
+
+For listed rows the outward binary64 endpoints route only
+ambiguous results to exact bins. Total prefill self CUDA time
+fell from 2.549 to 1.547 s, while uninstrumented prefill wall
+fell by 0.782 s. Step 700 used 13.016 and 13.014 self ms.
+The remaining decode time belongs to different kernels.

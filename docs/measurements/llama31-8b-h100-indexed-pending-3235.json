@@ -1,0 +1,356 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3235,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "97160e009776fca9936586a881e3e18825f2ba67",
+  "elapsed_seconds": 460,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "d0a866e8c63f451d61269c79c9df22e72905bd8d1879df0b802f6d657181c1b8",
+  "stage_sha256": {
+    "interval.sh": "cc85745c6a5cb885cf24759b428c28c9b587e9ba639b48de5d9a683c3cd7291d",
+    "interval.py": "eb0cef12321df0d82006e50e2fa85273b15effa8dd021ad5d0a4db1a2a4edc33"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "5a6fa2ff8cc81d8784dd02d9eecbd0ad0f2c1a45",
+  "checks": {
+    "negative_controls": 226,
+    "forward_each": 25
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/fidelity/bf16_forward.cu:resolve_listed_bounded",
+    "note": "Two warmups, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Each profile adds shard copy and hash events and the original PyTorch profiler. Exclude warmups and profiles from timing medians. Wall starts at e2e.generate and ends on return. No proof, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "profile",
+      "wall",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes"
+    ],
+    "values": [
+      [
+        0,
+        "bounded",
+        false,
+        21.432308843010105,
+        6.480186089000199,
+        1.2819413609686308,
+        4.085669099993538,
+        7.0084014289896,
+        19.618419261998497,
+        43278376960
+      ],
+      [
+        1,
+        "lattice",
+        false,
+        22.3375804060488,
+        6.5004274870152585,
+        1.6639697770006023,
+        5.117820194980595,
+        6.99845092499163,
+        20.662662872986402,
+        43278376960
+      ],
+      [
+        2,
+        "bounded",
+        false,
+        21.432263469032478,
+        6.456521948974114,
+        1.2784110600478016,
+        4.1874822080135345,
+        7.069687427952886,
+        19.765297649020795,
+        43278376960
+      ],
+      [
+        3,
+        "lattice",
+        false,
+        22.06453912804136,
+        6.459684822009876,
+        1.6245234850212,
+        4.904101235035341,
+        6.995727967005223,
+        20.40365004504565,
+        43278376960
+      ],
+      [
+        4,
+        "lattice",
+        false,
+        22.19189296697732,
+        6.445109061023686,
+        1.566179243964143,
+        4.940034687984735,
+        7.114931664022151,
+        20.555326520989183,
+        43278376960
+      ],
+      [
+        5,
+        "bounded",
+        false,
+        21.36482486501336,
+        6.489238371956162,
+        1.2924568540183827,
+        4.1075690040015616,
+        7.072444655990694,
+        19.715279681957327,
+        43278376960
+      ],
+      [
+        6,
+        "lattice",
+        false,
+        22.11863047600491,
+        6.474809275998268,
+        1.619160621019546,
+        4.918224816035945,
+        7.004851641017012,
+        20.444376630010083,
+        43278376960
+      ],
+      [
+        7,
+        "bounded",
+        false,
+        21.262633042002562,
+        6.43007054697955,
+        1.2972007910138927,
+        4.1021224450087175,
+        7.016338485991582,
+        19.59329914301634,
+        43278376960
+      ],
+      [
+        8,
+        "bounded",
+        false,
+        21.45456878497498,
+        6.493081486027222,
+        1.3627207200042903,
+        4.239061334985308,
+        7.002519671048503,
+        19.780441757000517,
+        43278376960
+      ],
+      [
+        9,
+        "lattice",
+        false,
+        22.45346408599289,
+        6.771562107023783,
+        1.6277019580011256,
+        5.010584753006697,
+        6.9793385730008595,
+        20.804392214049585,
+        43278376960
+      ],
+      [
+        10,
+        "bounded",
+        true,
+        23.44533500401303,
+        6.779650487005711,
+        1.870136324025225,
+        5.76096411497565,
+        7.139767558022868,
+        21.765437980007846,
+        43278376960
+      ],
+      [
+        11,
+        "lattice",
+        true,
+        24.12554082099814,
+        6.559188834973611,
+        2.133350494026672,
+        6.632379573013168,
+        7.184354239958338,
+        22.452927185979206,
+        43278376960
+      ]
+    ]
+  },
+  "timed_medians": {
+    "bounded": {
+      "wall": 21.398544,
+      "setup_seconds": 6.47288,
+      "first_prefill_chunk_seconds": 1.294829,
+      "prefill_seconds": 4.147526,
+      "decode_and_finalize_seconds": 7.043013,
+      "total_seconds": 19.740289,
+      "peak_tensor_bytes": 43278376960.0
+    },
+    "lattice": {
+      "wall": 22.155262,
+      "setup_seconds": 6.467247,
+      "first_prefill_chunk_seconds": 1.621842,
+      "prefill_seconds": 4.92913,
+      "decode_and_finalize_seconds": 7.00029,
+      "total_seconds": 20.499852,
+      "peak_tensor_bytes": 43278376960.0
+    }
+  },
+  "change": {
+    "wall": -0.756718,
+    "setup_seconds": 0.005633,
+    "first_prefill_chunk_seconds": -0.327013,
+    "prefill_seconds": -0.781604,
+    "decode_and_finalize_seconds": 0.042723,
+    "total_seconds": -0.759563,
+    "peak_tensor_bytes": 0.0
+  },
+  "profile_accounting": "Setup events are relative to the generator timer. Pin and upload times share their own origin immediately before setting up the hash pool. Both use the same generator source in a disposable export. Self times use every second profiler table, excluding inclusive parent counts.",
+  "profiles": [
+    {
+      "ordinal": 10,
+      "variant": "bounded",
+      "setup_seconds": {
+        "model_start": 3.711000317707658e-05,
+        "model_loaded": 6.594241011014674,
+        "graph_ready": 6.702000415010843,
+        "pins_verified": 6.727598118013702,
+        "generate": 6.752603228029329,
+        "finalizers": 21.737825162999798
+      },
+      "pins": {
+        "tokenizer.json": {
+          "bytes": 17209920,
+          "start_seconds": 0.001164,
+          "end_seconds": 0.016218
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 0.002431,
+          "end_seconds": 0.847569
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 0.001996,
+          "end_seconds": 3.560901
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 0.001748,
+          "end_seconds": 3.581809
+        },
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.001463,
+          "end_seconds": 3.600989
+        }
+      },
+      "uploads": {
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.002628,
+          "end_seconds": 2.178812
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 2.189402,
+          "end_seconds": 4.129837
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 4.142447,
+          "end_seconds": 6.035187
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 6.049254,
+          "end_seconds": 6.537604
+        }
+      },
+      "prefill_self_ms": [394.43, 364.009, 382.968, 405.531],
+      "resolve_listed_bounded_self_ms": [217.951, 193.858, 184.886, 179.849],
+      "decode_700_self_ms": 13.014
+    },
+    {
+      "ordinal": 11,
+      "variant": "lattice",
+      "setup_seconds": {
+        "model_start": 3.7696969229727983e-05,
+        "model_loaded": 6.374574045999907,
+        "graph_ready": 6.481897292018402,
+        "pins_verified": 6.50774494901998,
+        "generate": 6.531636436993722,
+        "finalizers": 22.426093476009555
+      },
+      "pins": {
+        "tokenizer.json": {
+          "bytes": 17209920,
+          "start_seconds": 0.00114,
+          "end_seconds": 0.016171
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 0.002525,
+          "end_seconds": 0.849557
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 0.002022,
+          "end_seconds": 3.512834
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 0.001714,
+          "end_seconds": 3.571715
+        },
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.001425,
+          "end_seconds": 3.604073
+        }
+      },
+      "uploads": {
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.002615,
+          "end_seconds": 1.967757
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 1.981093,
+          "end_seconds": 3.915508
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 3.929072,
+          "end_seconds": 5.813409
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 5.82724,
+          "end_seconds": 6.314314
+        }
+      },
+      "prefill_self_ms": [674.483, 615.489, 621.51, 637.087],
+      "resolve_listed_bounded_self_ms": [497.258, 444.655, 422.8, 410.169],
+      "decode_700_self_ms": 13.016
+    }
+  ]
+}
