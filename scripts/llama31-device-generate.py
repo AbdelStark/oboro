@@ -1158,8 +1158,9 @@ class Sink:
     def __init__(self, path):
         self.hash = hashlib.sha512()
         self.digests, self.winners = [], []
-        self.stream = path.open("xb", buffering=0)
-        self.queues = [queue.Queue(4), queue.Queue(4)]
+        self.stream = path.open("x+b", buffering=0)
+        # Only the writer borrows pinned buffers. Hash completed byte ranges in order.
+        self.queues = [queue.Queue(4), queue.Queue(single.STEPS)]
         self.errors = []
         self.threads = [
             threading.Thread(target=self._run, args=(q, fn), daemon=True)
@@ -1181,14 +1182,21 @@ class Sink:
     def _write(self, rows):
         # A raw write is short past about 2 GiB on Linux; continue until complete.
         view = memoryview(rows).cast("B")
+        extent = self.stream.tell(), len(view)
         while view:
             written = self.stream.write(view)
             if not written:
                 raise OSError("capture write made no progress")
             view = view[written:]
+        self.queues[1].put(extent)
 
-    def _hash(self, rows):
-        self.hash.update(memoryview(rows).cast("B"))
+    def _hash(self, extent):
+        offset, size = extent
+        data = os.pread(self.stream.fileno(), size, offset)
+        if len(data) != size:
+            raise OSError("incomplete capture read")
+        self.hash.update(data)
+        rows = np.frombuffer(data, dtype=np.uint16).reshape(-1, WORDS)
         logits = rows[:, OFFSETS[-2] // 2 + 4096 :]
         for row in logits:
             self.digests.append(hashlib.sha512(row).hexdigest())
@@ -1197,13 +1205,11 @@ class Sink:
             )
 
     def put(self, rows):
-        for q in self.queues:
-            q.put(rows)
+        self.queues[0].put(rows)
 
     def finish(self):
-        for q in self.queues:
+        for q, thread in zip(self.queues, self.threads, strict=True):
             q.put(None)
-        for thread in self.threads:
             thread.join()
         self.stream.close()
         if self.errors:

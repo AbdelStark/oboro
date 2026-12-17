@@ -206,6 +206,52 @@ class DeviceTests(unittest.TestCase):
             np.testing.assert_array_equal(self.host(out), expected)
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_sink_hashes_completed_extents_before_releasing_results(self):
+        import hashlib
+        import tempfile
+        import threading
+        from unittest.mock import patch
+
+        # Keep the first read stalled while the writer reuses a short ring.
+        rows = np.zeros((23, 4104), dtype=np.uint16)
+        rows[:, 0] = np.arange(len(rows))
+        rows[np.arange(len(rows)), 4096 + np.arange(len(rows)) % 8] = 0x3f80
+        release = threading.Event()
+        pread = os.pread
+
+        def delayed(*args):
+            if not release.wait(5):
+                raise TimeoutError("writer depended on an incomplete hash")
+            return pread(*args)
+
+        with (tempfile.TemporaryDirectory() as d,
+              patch.object(self.gen, "OFFSETS", [0, 0]),
+              patch.object(self.gen, "WORDS", rows.shape[1])):
+            path = Path(d) / "capture"
+            with patch.object(os, "pread", delayed):
+                sink = self.gen.Sink(path)
+                ring = np.zeros((10, rows.shape[1]), dtype=np.uint16)
+                try:
+                    sink.put(rows[:3])
+                    for j in range(3, len(rows)):
+                        i = j % len(ring)
+                        ring[i] = rows[j]
+                        sink.put(ring[i:i + 1])
+                finally:
+                    release.set()
+                    sink.finish()
+            self.assertEqual(path.read_bytes(), rows.tobytes())
+            self.assertEqual(sink.hash.digest(), hashlib.sha512(rows).digest())
+            self.assertEqual(sink.winners, [i % 8 for i in range(len(rows))])
+            self.assertEqual(sink.digests, [hashlib.sha512(r[4096:]).hexdigest() for r in rows])
+            with patch.object(os, "pread", return_value=b""):
+                short = self.gen.Sink(Path(d) / "short")
+                short.put(rows[-1:])
+                with self.assertRaises(OSError):
+                    short.finish()
+            self.assertTrue(short.stream.closed)
+            self.assertTrue(all(not t.is_alive() for t in short.threads))
+
     def test_prefill_handoff_retains_ragged_rows_in_request_order(self):
         # Hold every view as a slow sink would, including the final short
         # block of each request. Reusing an in-flight allocation corrupts it.
