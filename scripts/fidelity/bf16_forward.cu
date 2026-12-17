@@ -1207,16 +1207,15 @@ __global__ void swiglu_rows(const uint16_t *gate, int ldg, const uint16_t *up, i
 
 // Fused optional residual-add + exact ascending-order RMSNorm + 1..3-slot capture fanout
 // + optional upward-rounded L2 norm of the BF16 normalized output.
-// Preserves exact ascending binary64 sum order of rms_rows / canonical_ops.py::norm.
-// Uses negated `<` on `!(fabs(y) < limit)` so NaN/Inf/saturation all fail closed.
+// Certify the words of the ascending binary64 sum in rms_rows / canonical_ops.py::norm.
+// Fixed launch of 256 threads, with at most 16 BF16 elements per thread.
 __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t *b, int ldb,
                                      uint16_t *res_out, int ldres, const uint16_t *gamma,
                                      uint16_t *out0, int ldo0, uint16_t *out1, int ldo1,
                                      uint16_t *out2, int ldo2, double *l2_out, int h,
                                      double epsilon, uint32_t *errors) {
-    extern __shared__ double squares[];
-    __shared__ uint16_t smem_w[4096];
-    __shared__ double divisor;
+    __shared__ uint16_t smem_w[4096], candidate[4096];
+    __shared__ double parts[8], inv_lo, inv_hi, divisor;
     __shared__ unsigned row_err_flag;
     int p = blockIdx.x;
     const uint16_t *ar = a + size_t(p) * size_t(lda);
@@ -1225,6 +1224,7 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
     if (threadIdx.x == 0) row_err_flag = 0u;
     __syncthreads();
     unsigned local_err = 0u;
+    double sum = 0.0;
     for (int i = threadIdx.x; i < h; i += blockDim.x) {
         uint16_t w = ar[i];
         if (br) {
@@ -1236,38 +1236,73 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
         }
         smem_w[i] = w;
         double f = widen(w);
-        squares[i] = __dmul_rn(f, f);
+        sum = __dadd_rn(sum, __dmul_rn(f, f));
     }
     if (local_err) atomicExch(&row_err_flag, 1u);
+    for (int delta = 16; delta; delta /= 2)
+        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, delta));
+    if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sum;
     __syncthreads();
     if (threadIdx.x == 0) {
-        double sum = 0.0;
-        int i = 0;
-        for (; i + 8 <= h; i += 8) {
-            double s[8];
+        sum = parts[0];
 #pragma unroll
-            for (int u = 0; u < 8; ++u) s[u] = squares[i + u];
-#pragma unroll
-            for (int u = 0; u < 8; ++u) sum = __dadd_rn(sum, s[u]);  // strictly ascending order
-        }
-        for (; i < h; ++i) sum = __dadd_rn(sum, squares[i]);
-        divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+        for (int i = 1; i < 8; ++i) sum = __dadd_rn(sum, parts[i]);
+        // BF16 squares are exact. Positive sums of depth d lie within
+        // factors 1-d*u and 1/(1-d*u) of the real sum (u=2^-53).
+        // Tree depth <= 16+5+7 and sequential depth <= 4096, so
+        // 1 +/- 8192*u brackets the sequential sum relative to this tree.
+        double lo = __dmul_rd(sum, 1.0 - 0x1p-40);
+        double hi = __dmul_ru(sum, 1.0 + 0x1p-40);
+        lo = __dsqrt_rn(__dadd_rn(__ddiv_rn(lo, double(h)), epsilon));
+        hi = __dsqrt_rn(__dadd_rn(__ddiv_rn(hi, double(h)), epsilon));
+        inv_lo = __ddiv_rd(1.0, hi);
+        inv_hi = __ddiv_ru(1.0, lo);
     }
     __syncthreads();
     double limit = widen(0x7f7f);
+    bool retry = !(inv_lo > 0.0 && inv_hi < CUDART_INF && inv_lo <= inv_hi);
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        double n = __dmul_rn(widen(smem_w[i]), widen(gamma[i]));
+        double lo = __dmul_rd(n, n < 0.0 ? inv_hi : inv_lo);
+        double hi = __dmul_ru(n, n < 0.0 ? inv_lo : inv_hi);
+        if (!(lo > -limit && hi < limit)) {
+            retry = true;
+        } else {
+            candidate[i] = round_bf16(lo);
+            if (candidate[i] != round_bf16(hi)) retry = true;
+        }
+    }
+    // A single uncertain lane restores the original order for the row.
+    retry = __syncthreads_or(retry);
+    if (retry) {
+        if (threadIdx.x == 0) {
+            sum = 0.0;
+            for (int i = 0; i < h; ++i) {
+                double f = widen(smem_w[i]);
+                sum = __dadd_rn(sum, __dmul_rn(f, f));
+            }
+            divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+        }
+        __syncthreads();
+    }
     double sq_out = 0.0;
     unsigned pass2_err = 0u;
     uint16_t *o0 = out0 + size_t(p) * size_t(ldo0);
     uint16_t *o1 = out1 ? out1 + size_t(p) * size_t(ldo1) : nullptr;
     uint16_t *o2 = out2 ? out2 + size_t(p) * size_t(ldo2) : nullptr;
     for (int i = threadIdx.x; i < h; i += blockDim.x) {
-        double y = __ddiv_rn(__dmul_rn(widen(smem_w[i]), widen(gamma[i])), divisor);
-        if (!(fabs(y) < limit)) {
-            atomicAdd(errors, 1);
-            pass2_err = 1u;
-            y = 0.0;
+        uint16_t ow;
+        if (retry) {
+            double y = __ddiv_rn(__dmul_rn(widen(smem_w[i]), widen(gamma[i])), divisor);
+            if (!(fabs(y) < limit)) {
+                atomicAdd(errors, 1);
+                pass2_err = 1u;
+                y = 0.0;
+            }
+            ow = round_bf16(y);
+        } else {
+            ow = candidate[i];
         }
-        uint16_t ow = round_bf16(y);
         o0[i] = ow;
         if (o1) o1[i] = ow;
         if (o2) o2[i] = ow;
@@ -1280,7 +1315,6 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
     if (pass2_err) atomicExch(&row_err_flag, 1u);
     for (int delta = 16; delta; delta /= 2)
         sq_out = __dadd_ru(sq_out, __shfl_down_sync(0xffffffffu, sq_out, delta));
-    __shared__ double parts[32];
     if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq_out;
     __syncthreads();
     if (threadIdx.x != 0) return;
@@ -2884,7 +2918,7 @@ extern "C" int oboro_bf16_residual_rmsnorm_l2(const uint16_t *a, int lda, const 
         ldo0 < h || (b && ldb < h) || (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) ||
         (out2 && ldo2 < h))
         return cudaErrorInvalidValue;
-    residual_rms_l2_rows<<<positions, 256, h * sizeof(double), stream>>>(
+    residual_rms_l2_rows<<<positions, 256, 0, stream>>>(
         a, lda, b, ldb, res_out, ldres, gamma, out0, ldo0, out1, ldo1, out2, ldo2, l2_out, h,
         epsilon, errors);
     return cudaGetLastError();
