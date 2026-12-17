@@ -8637,3 +8637,25 @@ to sync after trailers, all directory and parent syncs,
 the same pinned claims, exact capture hashes, fresh
 opening checks, unchanged negative suite and verifier
 within 5%. Compare in both orders on the same board.
+
+### 2026-12-17 · Reprice certified RMS on the integrated generator
+
+Before integrating 3703848 over 35d7f2b, the first 4135
+arm took 7.042 s for 511 decode steps plus finalization.
+The same interval in 3960 was 6.975–7.022 s. Removing
+all decode would save 1.408 GPU-s/reply. Removing all
+65 calls at the measured step-700 price of 2.294 ms
+from 3360 would save 0.234. The measured interval kernel
+at 1.271 ms suggests a 0.105 reduction over 511 steps.
+These estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one change on identical weights, directed dot
+resolution, queue and archives. Bound the exact ordered sum
+in parallel and force sequential accumulation on ambiguous
+rows. Require the constructed opposite-order results for
+both signs, exact capture hashes, all pinned claims and
+the usual release gates. Predict 0.45–0.63 s less decode,
+0.06–0.16 GPU-s/reply lower CO-9 and independent verification
+within 5%. Compare again with the then-current parent
+before measuring. This change only affects generation.
