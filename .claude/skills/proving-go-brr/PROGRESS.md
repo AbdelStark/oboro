@@ -8202,3 +8202,24 @@ Per-reply ceilings from replaying recorded handoffs on the
    0.368–0.930. Removing the entire unassigned opening
    interval including the repeated dot prices at
    0.499–0.674. Test these without a verifier change.
+
+### 2026-12-17 · Fresh allocation as the matched control
+
+Drop recycling after job 3547. It added 10.775 summed
+encoding seconds and lost 0.102 GPU-s/reply in the median.
+Keep the stale frame rejection directly on the receiver.
+Remove the extra API and pool from the issuer. Use the
+same fresh allocator for **both** arms of the next paired
+experiment. No gain will be attributed to this reversal.
+
+Before integrating 762e005, reprice prewarming at depth
+four on 3547. The two candidate traces predict 0.930
+and 0.368 GPU-s/reply before extra context contention.
+The first 15 contexts alone price at 0.251 and 0.243.
+These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original 0.25–0.65 prediction, no more than
+0.55 s generation interference per session and within
+5% median verification. Recheck service times against
+the nine-mask trial before submission. All owners must
+wait for the capture barrier and dispose on failure.
