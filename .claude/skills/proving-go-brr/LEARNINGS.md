@@ -2757,3 +2757,16 @@ packing kernel 5.843. On the synthetic 8,192-row shape
 these were 130.926, 50.776 and 10.259 ms respectively.
 The host phase includes first writes to newly allocated
 pages. Test reuse separately from the cost of the copies.
+
+### Read all four compact walks from the opening
+
+[SuffixWire.lean](../../../formal/SuffixWire.lean) and
+[LinkedSuffix.lean](../../../formal/LinkedSuffix.lean)
+supply the opening premise from the compact walks, the
+recorded queries and the scalar and row checks. All 68
+modules compiled from source. Fresh kernel replay took
+5m48s and 5m56s. Lean and Nanoda checked 17,694 and 18,750
+declarations. The first read now starts directly from
+the product coordinates on an honest or erroneous tile.
+The caller still supplies the registration, successful
+walks and checks in this log. No PQ gate change.

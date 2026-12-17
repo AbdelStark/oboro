@@ -923,6 +923,36 @@ coefficients and 64 terminal coefficients per opening
 exhausted each suffix. This is a sample check of the
 layout, separate from the Lean theorems.
 
+[SuffixWire.lean](SuffixWire.lean) composes those four
+segments with three successor roots, twelve field words per
+reduction and 64 terminal coefficients. Its code consumes
+the complete suffix under the counts for a successful walk.
+The header and suffix determine the original bits exactly.
+This is a statement about consumption after deriving the
+plans. It does not let the verifier choose the queries before
+absorbing their barriers. `messages` partitions the twelve
+words into four ordered triples. `steps` checks the running
+sum against each pair of endpoints and obtains the updated
+value after the recorded reduction draw. `batch` uses each
+query slot in order, even when two slots read the same leaf.
+
+[LinkedSuffix.lean](LinkedSuffix.lean) assembles the
+four recorded walks. The first uses the authenticated
+registration and the actual product coordinates, with
+no discrepancy hypothesis. The other three use the
+preceding row weights and recovered extension words.
+Each step uses the next root from the decoded bytes and
+checks the recorded calls for the barrier, query, symbols,
+mixing and quadratic rows. The last step takes its vector
+from the actual 64 coefficients, checks the final dot and
+compares every queried word. `accepted` supplies the exact
+suffix and the `QueryFrames.Opening` needed for the
+handoff. The product check must supply its initial state,
+digest and counter. The theorem needs the logged calls,
+comparisons, registered matrix and correct dimensions.
+It does not certify the Rust verifier or the registration
+authority.
+
 [AuthenticatedGraph.lean](AuthenticatedGraph.lean) extends
 the event of `CausalEvaluation.bound`. It includes a collision
 anywhere on the selected raw tape, inconsistent values on
@@ -1506,6 +1536,7 @@ cp formal/OpeningWire.lean "$d/proof/"
 cp formal/RankedFactors.lean "$d/proof/"
 cp formal/AuthenticatedGraph.lean "$d/proof/"
 cp formal/CompactCells.lean formal/CompactPaths.lean "$d/proof/"
+cp formal/SuffixWire.lean formal/LinkedSuffix.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1586,6 +1617,8 @@ lean -DwarningAsError=true -o RankedFactors.olean RankedFactors.lean
 lean -DwarningAsError=true -o AuthenticatedGraph.olean AuthenticatedGraph.lean
 lean -DwarningAsError=true -o CompactCells.olean CompactCells.lean
 lean -DwarningAsError=true -o CompactPaths.olean CompactPaths.lean
+lean -DwarningAsError=true -o SuffixWire.olean SuffixWire.lean
+lean -DwarningAsError=true -o LinkedSuffix.olean LinkedSuffix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1876,6 +1909,14 @@ leanexport CompactPaths -- \
   CompactPaths.distinct CompactPaths.scheduled CompactPaths.at_slot CompactPaths.restored \
   CompactPaths.unique CompactPaths.base CompactPaths.successor CompactPaths.folded >compactpaths.ndjson
 leanchecker-paranoid --from-export compactpaths.ndjson
+leanexport SuffixWire -- \
+  SuffixWire.length SuffixWire.canonical SuffixWire.suffix SuffixWire.messages \
+  SuffixWire.steps SuffixWire.batch >suffixwire.ndjson
+leanchecker-paranoid --from-export suffixwire.ndjson
+leanexport LinkedSuffix -- \
+  LinkedSuffix.member LinkedSuffix.known LinkedSuffix.records LinkedSuffix.level \
+  LinkedSuffix.finish LinkedSuffix.opening LinkedSuffix.accepted >linkedsuffix.ndjson
+leanchecker-paranoid --from-export linkedsuffix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
