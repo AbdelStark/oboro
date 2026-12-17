@@ -654,6 +654,18 @@ counter through the entire expansion. The caller must still
 supply the checked state preimage, the installed probe and
 its localization.
 
+[PcsMix.lean](PcsMix.lean) reads one mixing scalar per
+distinct predecessor column in the sorted plan. It recovers
+the first address and all rejection retries from the recorded
+field streams. The probe for column `i` depends only on
+earlier coordinates. Every completed assignment supplies
+the draws required by `OpeningReplay.Step.mix`. For a partial
+assignment, `wrong` and `start` give the next probe's
+precondition from the previous false claim, the recorded
+query and authenticated symbols. These results still require
+the grammar to recognize this segment at the right boundary
+and make the successor root visible there.
+
 At each level consider the physical folded predecessor with
 unavailable columns retained as unavailable. In an unmarked
 prefix either it is far or the coefficients of its unique
@@ -1104,6 +1116,7 @@ cp formal/JointPrefix.lean "$d/proof/"
 cp formal/IndexedRoute.lean "$d/proof/"
 cp formal/TerminalGrammar.lean "$d/proof/"
 cp formal/PcsFrames.lean "$d/proof/"
+cp formal/PcsMix.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1158,6 +1171,7 @@ lean -DwarningAsError=true -o JointPrefix.olean JointPrefix.lean
 lean -DwarningAsError=true -o IndexedRoute.olean IndexedRoute.lean
 lean -DwarningAsError=true -o TerminalGrammar.olean TerminalGrammar.lean
 lean -DwarningAsError=true -o PcsFrames.olean PcsFrames.lean
+lean -DwarningAsError=true -o PcsMix.olean PcsMix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1331,6 +1345,11 @@ leanexport PcsFrames -- \
   PcsFrames.symbols PcsFrames.columns PcsFrames.pair PcsFrames.single \
   PcsFrames.key_exact PcsFrames.receipt >pcsfr.ndjson
 leanchecker-paranoid --from-export pcsfr.ndjson
+leanexport PcsMix -- \
+  PcsMix.causal PcsMix.valid PcsMix.seen PcsMix.advance \
+  PcsMix.append PcsMix.ready PcsMix.replay PcsMix.start \
+  PcsMix.received PcsMix.complete PcsMix.visible PcsMix.wrong >pcsmix.ndjson
+leanchecker-paranoid --from-export pcsmix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

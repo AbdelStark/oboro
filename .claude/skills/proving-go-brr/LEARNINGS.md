@@ -2357,3 +2357,16 @@ chain through an authorized query and its expansion. The
 and nanoda passed (9,503 exported declarations, SHA-256
 `aa063717fcfa58e8957c76979e3e1d5072f9056eac547445caa3c9737f2de759`).
 The result is a replay component and does not settle the PQ gate.
+
+### 2026-12-17 · Mixing probes use a prefix of unique columns
+
+`formal/PcsMix.lean` checks the sorted distinct-column traversal
+and each little-endian eight-byte field label. Rejected limbs
+consume additional addresses without advancing the index.
+Only already assigned coordinates can affect a probe. A full
+traversal yields the draws required by the recursive transition.
+This assumes a correctly installed segment and authenticated
+symbols. The 41-module clean build, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,511 declarations,
+SHA-256 `11961284113d497ea81f2fc0c54ca005a734fb816a6b57325214514ef3749b20`).
+The concrete PQ obligation remains open.
