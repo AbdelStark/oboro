@@ -1,10 +1,11 @@
 # A candidate compressed-oracle argument for the public indexed session
 
-**Status.** This is an argument for review. It gives a conditional
-inequality, not an assurance level for the implementation. The
-quantum transfer for an abstract predicate is checked in Lean.
-The interpretation of that predicate and its correspondence
-to replay remain paper arguments. [Finite checks](finite_checks/indexed_qrom.py)
+**Status.** Lean proves a conditional bound below $2^{-179}$
+for the [indexed message game](IndexedParser.lean). It checks
+the quantum transfer, the deterministic parser, all prefix
+obligations and replay from a false accepted message trace.
+Showing that every false receipt accepted by the implementation
+gives such a trace in the modeled game remains open. [Finite checks](finite_checks/indexed_qrom.py)
 cover small cases and arithmetic. The [formal registry](obligations.json)
 keeps FO-QROM-1 and FO-PCS-3 open.
 
@@ -633,8 +634,40 @@ database. When the prefix decoder returns the disputed data,
 it derives a false inner product and extends the recorded
 chain through the exact `indexed-terminal` event. A zero
 factor is allowed and the argument never divides by it.
-This still needs a decoder for the claim bytes and the
-recursive events after that boundary.
+[PcsAddresses.lean](PcsAddresses.lean) checks disjointness
+for the entire recursive branch, including partial logs.
+[Handoff.lean](Handoff.lean) shows that the terminal record
+has a unique position. The coordinates and the two earlier
+arrays fix the initial 18-bit column index space and both
+inner-product vectors. A successful parse with a different
+suffix cannot change these values. The grammar uses classical
+choice only after proving this uniqueness. It is a mathematical
+test on recorded oracle inputs, not an algorithm for the verifier.
+
+[IndexedParser.lean](IndexedParser.lean) installs the two branches
+under the same tile and address. Its `before` theorem proves the
+incoming invariant for **every** successfully parsed prefix
+in a functional database without aliases. Its `after` theorem
+uses a `Trace` containing the 331 initial records, the digests
+and attached preimages for every position and cohort, the
+decoded discrepancy, accepted algebraic messages, three
+interlevel reductions and the final accepted check. These
+supply a replay of false. Neither theorem assumes that the
+challenger sampled field elements directly or recorded a
+probe at each correct position.
+
+`IndexedParser.conditional` applies the quantum theorem to
+one fixed public source map and prefix decoder. The decoder
+gets a tile number, header history and attached bytes. It
+cannot depend on any later challenge. The remaining success
+premise is explicit. For every good expansion table and
+nonzero-amplitude winning outcome without a raw collision
+or an effective alias, the trimmed classical records must
+contain a `Trace` for that decoder. The oracle experiment
+must also have a normalized initial state, an authentic
+classical log and a known position for the initialization
+address. These are assumptions on the reduction. The bound
+does not by itself certify the Rust verifier.
 
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
@@ -855,9 +888,9 @@ how a checked successor bundle provides the required row folds.
 64 coefficients to derive a replay of false. Its inputs still
 include a good expansion table, recorded probes, authentication
 of the queried symbols, and the verifier's equalities. The message replay above
-supplies the recorded probes. Relating the remaining inputs
-to **all** accepted byte strings and integrating the initial
-algebraic boundary remain open.
+and the handoff above supply the recorded probes and integrate
+the algebraic boundary. The reduction of **all** accepted byte
+strings to these messages remains open.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -975,9 +1008,9 @@ contradiction gives a recorded mark. For a partial parse in
 a good database, replay yields the incoming invariant and
 the local cover. This permits reasoning on the full database
 for the invariant. The positive test on a slice is covered
-by the same list. The concrete decoder, replay construction
-for every reachable prefix and reduction of accepted false
-logs to complete replays remain to be verified.
+by the same list. The indexed parser supplies these replays
+once given the authenticated input decoder and a successful
+message trace.
 
 [CheckpointReplay.lean](CheckpointReplay.lean) gives step
 rules for this construction. Starting with a wrong group it
@@ -1175,6 +1208,7 @@ cp formal/PcsRows.lean "$d/proof/"
 cp formal/PcsSymbols.lean "$d/proof/"
 cp formal/PcsLevel.lean "$d/proof/"
 cp formal/PcsBarrier.lean formal/PcsTransition.lean formal/PcsReplay.lean "$d/proof/"
+cp formal/PcsAddresses.lean formal/Handoff.lean formal/IndexedParser.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1236,6 +1270,9 @@ lean -DwarningAsError=true -o PcsLevel.olean PcsLevel.lean
 lean -DwarningAsError=true -o PcsBarrier.olean PcsBarrier.lean
 lean -DwarningAsError=true -o PcsTransition.olean PcsTransition.lean
 lean -DwarningAsError=true -o PcsReplay.olean PcsReplay.lean
+lean -DwarningAsError=true -o PcsAddresses.olean PcsAddresses.lean
+lean -DwarningAsError=true -o Handoff.olean Handoff.lean
+lean -DwarningAsError=true -o IndexedParser.olean IndexedParser.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1440,6 +1477,19 @@ leanexport PcsReplay -- \
   PcsReplay.decoded PcsReplay.localVector PcsReplay.finalPrefix PcsReplay.finish \
   PcsReplay.before PcsReplay.visible PcsReplay.beforeInitial PcsReplay.complete >pcsreplay.ndjson
 leanchecker-paranoid --from-export pcsreplay.ndjson
+leanexport PcsAddresses -- \
+  PcsAddresses.mix PcsAddresses.row PcsAddresses.barrier PcsAddresses.levelOutside \
+  PcsAddresses.step PcsAddresses.whole >pcsaddresses.ndjson
+leanchecker-paranoid --from-export pcsaddresses.ndjson
+leanexport Handoff -- \
+  Handoff.transfer Handoff.low Handoff.high Handoff.positions \
+  Handoff.boundaryEq Handoff.replay Handoff.captured Handoff.unique \
+  Handoff.parsed >handoff.ndjson
+leanchecker-paranoid --from-export handoff.ndjson
+leanexport IndexedParser -- \
+  IndexedParser.ready IndexedParser.before IndexedParser.after IndexedParser.uniqueEntries \
+  IndexedParser.uniqueLog IndexedParser.conditional >indexedparser.ndjson
+leanchecker-paranoid --from-export indexedparser.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -1471,5 +1521,6 @@ The four-level opening export passed with 19,253.
 The product sumcheck and two terminal factors passed with 10,356.
 The grouped polynomial and product replay passed with 11,100.
 The finite addresses and backward scan passed with 24,006.
-The full game reduction and implementation correspondence
-remain open.
+The message game export for the indexed parser passed both
+kernels with 30,802 declarations. The experiment reduction
+and implementation correspondence remain open.

@@ -2486,3 +2486,22 @@ passed. This removes the per-probe recording premise from the
 opening trace result. A typed trace and a good expansion table
 are still premises. No claim about all Rust receipts, no PQ
 promotion and no benchmark change.
+
+### 2026-12-17 · Indexed parser and conditional message game
+
+[IndexedParser.conditional](../../../formal/IndexedParser.lean)
+now derives the $2^{-179}$ bound from an explicit success
+interpretation, initialized authentic log and normalized
+finite quantum algorithm. This removes the earlier hypotheses
+about all adversarial prefixes and a recorded mark at each
+successful outcome. The local successor map, source numbers
+and the decoder from attached earlier bytes must be fixed
+consistently.
+
+The new export passed the Lean and Nanoda checks with 30,802
+declarations. The three fresh kernel replays, the 50-module
+build and the finite checks passed. The experiment reduction
+and the derivation of the typed false trace from actual
+accepted verifier bytes remain open, including the decoder
+and authenticated public model inputs. This is separate
+from World B or a security certificate for the implementation.
