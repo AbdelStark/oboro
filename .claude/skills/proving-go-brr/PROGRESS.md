@@ -5826,3 +5826,34 @@ The comparison must use identical graph setup on both
 sides. Report a slower complete clock as such. This is
 model-only reuse under [CO-9](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
 No cross-session retention or milestone claim.
+
+### 2026-12-17 · Fuse terminal input folding with the retained digit lanes
+
+**Prediction before integrating the 3232 kernel.** In 3114
+the two overlap arms spent 60.50 worker-s (median) on
+the CPU activation fold. Deleting it would save 0.90 and
+0.67 GPU-s/reply in the 12-worker queue replay. At 80%
+savings the model gives 0.71 and 0.55. For the first two
+3249 arms at their actual worker counts, deleting it saves
+0.63 and 1.06, or 0.48 and 0.88 at 80% savings.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The isolated H100 fold ran 5.04–9.13× faster including
+transfers. Repeat after testing model-only reuse first.
+
+Borrow the exact immutable activation bytes already prepared
+for retained OBIC contractions. Multiply each position's
+equality weight by its digit powers. Exclude the final
+unit lane, reverse the byte bias in the existing signed
+GEMV path and preserve the signed INT32 cap. The selector
+factor still uses its separate rank and position weights.
+Keep the independent verifier on the direct BF16 input.
+Test a bad terminal column claim with a real opening,
+including a zeroed padding lane. Preserve the CPU path for
+unsupported dimensions and report any fallback.
+
+Predict at least 60% lower summed activation fold time,
+0.35–0.90 GPU-s/reply lower CO-9 and median independent
+verification within 5% in an opposite-order comparison
+using the selected schedule and identical registration
+on both sides. Reprice the exposed time from the latest
+profile before scheduling. No PQ or milestone claim.
