@@ -14,7 +14,7 @@ mod device_tests;
 mod prover;
 
 pub(super) const CLAIMS: [u8; 4] = *b"OBIC";
-const OPENING: [u8; 4] = *b"OBIO";
+pub(super) const OPENING: [u8; 4] = *b"OBIO";
 const MIDDLE: usize = MAX_GROUPS - 1;
 const COEFFICIENTS: usize = 2 * MIDDLE + 1;
 

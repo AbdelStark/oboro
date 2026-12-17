@@ -3114,6 +3114,12 @@ fn nc32_24_unused_ninth_rank_cannot_hide_a_fold_or_offset() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
+    input_slice_opening::indexed::hidden_product();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

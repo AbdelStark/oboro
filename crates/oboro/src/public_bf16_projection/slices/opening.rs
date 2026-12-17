@@ -656,13 +656,26 @@ impl TileSource<'_> {
         if message.len() != count {
             return Err(invalid("incorrect auxiliary message extent"));
         }
+        let terminal = (magic == indexed::OPENING).then_some(prepared.value);
         let proof = match self {
-            TileSource::Materialized(s) => {
-                prepared.open(a, backend, packed, tree, &s.columns, successor_salts)
-            }
-            TileSource::Streamed(s) => {
-                prepared.open_selected(a, backend, packed, tree, &(s, backend), successor_salts)
-            }
+            TileSource::Materialized(s) => prepared.open(
+                a,
+                terminal,
+                backend,
+                packed,
+                tree,
+                &s.columns,
+                successor_salts,
+            ),
+            TileSource::Streamed(s) => prepared.open_selected(
+                a,
+                terminal,
+                backend,
+                packed,
+                tree,
+                &(s, backend),
+                successor_salts,
+            ),
         }?;
         for v in message {
             out.extend(v.to_le_bytes());

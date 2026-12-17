@@ -96,6 +96,7 @@ enum Order {
     EarlyRound,
     WrongSum,
     WrongTerminal,
+    HiddenProduct,
     NonzeroPadding,
     FirstFoldAlias,
     BiasedInput,
@@ -129,6 +130,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     let selected = usize::from(matches!(
         order,
         Order::Honest
+            | Order::HiddenProduct
             | Order::NonzeroPadding
             | Order::FirstFoldAlias
             | Order::BiasedInput
@@ -146,6 +148,9 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
             high[o] = alpha[o];
         } else {
             low[o] = alpha[o] * gamma;
+        }
+        if o == 0 && order == Order::HiddenProduct {
+            constant[o] = F::ONE;
         }
         if o == 1 {
             constant[o] = F::from_i64(2);
@@ -273,7 +278,10 @@ fn reissue(f: &Fixture, c: &Cohort<'_>, order: Order) -> Vec<u8> {
     let truth = F::dot(&folded, &q.columns);
     assert_eq!(
         q.value == truth,
-        !matches!(order, Order::WrongTerminal | Order::BiasedInput)
+        !matches!(
+            order,
+            Order::WrongTerminal | Order::BiasedInput | Order::HiddenProduct
+        )
     );
     let statement = claim(&f.registry, &q.rows, &q.columns, truth);
     let proof = statement
@@ -340,6 +348,59 @@ pub(crate) fn challenge_order() {
         assert!(tile
             .verify_indexed_opening(&[&bad], &forged, &limits)
             .is_err());
+    }
+}
+
+pub(crate) fn hidden_product() {
+    use oboro::prover::native_projection::Bf16ResidentSource;
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let a = &f.registry.anchor;
+    let backend = CpuReferenceGpuBackend;
+    let streamed = Bf16ResidentSource::from_planes(
+        &backend,
+        f.source.packed.clone(),
+        &a.levels[0],
+        a.source_ids[0],
+        (0..32u8).map(|i| sha512(&[16, i])).collect(),
+    )
+    .unwrap();
+    let limits = WireLimits::default();
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let issue = |low, source| {
+        tile.prove_indexed_opening(
+            &[&c],
+            &[vec![low, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+            &backend,
+            source,
+            salts(),
+            &limits,
+        )
+    };
+    let honest = reissue(&f, &c[0], Order::Honest);
+    let materialized = || TileSource::Materialized(&f.source);
+    let retained = || TileSource::Streamed(&streamed);
+    assert_eq!(issue(0, materialized()).unwrap(), honest);
+    assert_eq!(issue(0, retained()).unwrap(), honest);
+    tile.verify_indexed_opening(&[&c], &honest, &limits)
+        .unwrap();
+
+    // The omitted low digit changes the terminal but not the reported middle coefficient.
+    let forged = reissue(&f, &c[0], Order::HiddenProduct);
+    assert!(tile
+        .verify_indexed_opening(&[&c], &forged, &limits)
+        .is_err());
+    for source in [materialized(), retained()] {
+        assert!(matches!(
+            issue(1, source),
+            Err(OboroError::Verify(
+                VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+            ))
+        ));
     }
 }
 
