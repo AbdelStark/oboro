@@ -5908,3 +5908,28 @@ and under 4 GiB extra host RSS. Confirm the full 50 KV
 checksums, all captures and greedy feedback. Reconsider
 overlap only after the drain shrinks. Analytical prices
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Shorter decoder L2 reductions
+
+Before building, use the separate call totals from 3450.
+At step 700 the 64 unfused L2 kernels used 0.857273 ms
+of 11.277 ms self CUDA time, after attention took 2.136 ms
+and the 65 fused residual kernels took 1.275 ms. Deleting
+all 64 would save 0.438 s over 511 decode steps if all
+had that cost, or 0.0876 GPU-s/reply before overlap.
+The complete mapped generator in 3482 had a 5.796 s
+median decode. The projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each output or down projection has only five activation
+rows. Use 1,024 rather than 256 threads per long row,
+reducing the longest serial accumulation from 56 to 14
+and the last 32 parts by a warp. Keep every operation
+upward, every nonfinite check, the original exact retry
+and all grid, capture and inference checks. Leave
+registered weights and prefill on the current launch.
+No protocol change. Predict 35–65% less self time in
+the 64 calls, 0.13–0.28 s less decode for five replies
+and no more than 0.10 s process regression. Test both
+orders twice over e8250f8. This is a generation
+diagnostic, separate from CO-9.
