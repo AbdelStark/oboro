@@ -21,6 +21,7 @@
 | Indexed, retained sources | **14.696 median**, 53.44 GB for five replies | 10.02× time, PQ unverified | [3368, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3368.json) |
 | Indexed, signed terminal fold | **14.610 median**, 53.44 GB for five replies | 10.08× time, PQ unverified | [3406, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3406.json) |
 | Indexed, wider panels | **14.139 median**, 53.44 GB for five replies | 10.41× time, PQ unverified | [3463, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3463.json) |
+| Indexed, concurrent validation | **14.195 median**, 53.44 GB for five replies | 10.37× time, PQ unverified | [3471, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3471.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -7655,3 +7656,65 @@ issuer and the measured publication interference, retain
 the prior prediction of 0.12–0.43 GPU-s/reply for 67669bd
 over 71b22ad. Recheck every committed byte and late failure.
 Prices are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Concurrent validation and the process boundary, job 3471
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3471.json)
+compared 71b22ad, 8fb700d, 8fb700d, 71b22ad. Both
+used 256-position panels with ordered 32-position
+frames and timed parent handoffs on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 71b22ad | 2.937 | 10.312 | 0.916 | 0.030 | 14.195 | 209.690 |
+| 8fb700d | 2.927 | 10.633 | 0.400 | 0.031 | 13.991 | 208.850 |
+
+All four matched 5,115 positions, 163,680 block results
+and 53,760 ordered claims frames each. All four fresh
+receipts accepted, all 56 controls rejected, 926 negative
+tests passed. The 1,344 fresh openings were distinct.
+Receiver time rose 0.402%. Registration through release
+took 235.055 vs 233.955 s. Time ratio 10.37×,
+**unverified**. No milestone while concrete PQ is open.
+
+**Reflection.** Summed encoding fell 14.38%, within
+12–23%. The projected 0.25–0.65 GPU-s/reply win missed.
+CO-9 rose 0.204 (+1.458%). One order lost 0.414 and the
+reverse won 0.006. Extra exposed write time, higher
+opening time and final sync absorbed the phase gain.
+Keep this as an experimental control for testing hash
+overlap. Compare the combined pipeline directly with
+the simpler control before choosing an implementation.
+
+**Reprofile.** Seconds 15–59 in the two concurrent
+arms used 8.62–11.10 CPU-s/s out of 15, with sampled GPU
+activity averaging 56.0–87.6% per 15 s window. By 60 s,
+56 of 66 ranges had finished in each. The tail used only
+1.43–1.50 CPU-s/s and 9.2–16.0% GPU activity. Maximum
+sampled dirty memory reached 7.58 and 7.56 GB.
+
+**Ranking.** Per-reply ceilings below use observed
+handoffs on the 16/23 queue. They are dependent,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Eliminate generation, 2.920–2.954 GPU-s/reply.
+   Its floor alone is too high for the current sequential
+   plan. Recheck exact prefill, decode and capture together.
+2. Eliminate recursive opening, 1.638–1.799. Overlap
+   opening with the next tile after freeing the product
+   table. Keep the same number of live product tables.
+3. Eliminate encoding, 1.518–1.817. Measure combined
+   binding and validation against this control, then
+   reuse frame storage. Removing only the row fold
+   would save 1.123–1.213.
+4. Remove all time outside the worker during handoff,
+   1.040–1.106. CUDA lifecycle costs dominate. Measure
+   bounded overlap with generation and remaining work.
+5. Removing rounding proof saves 0.761–0.925,
+   contraction 0.637–0.779, exposed publication
+   0.270–0.596. Durability must still finish.
+
+An architecture with a smaller receipt could cut writes,
+CPU hashes and final drain together. It would also need
+a new accounting of binding and the complete verifier.
+Keep the same wire and controls for the overlap tests.

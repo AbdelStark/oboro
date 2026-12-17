@@ -857,3 +857,27 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=31614095ec4f7b8f5473df50154470cccceba44c` and
 `rev2=40e8d603a5dac5246e1adcabe97b4e464a4babe3`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Validating one panel while the next is packed
+
+[Job 3471](llama31-8b-h100-indexed-3471.json) compares
+concurrent validation in arms 0 and 3 with validation
+on the packing thread. All four runs record handoff time.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 71b22ad | 164.28 | 14.60 | 72.26 | 14.452 | 209.68 | 110.66 | 53,856 |
+| 1 | 8fb700d | 164.04 | 14.59 | 70.19 | 14.038 | 208.63 | 109.64 | 61,740 |
+| 2 | 8fb700d | 163.97 | 14.68 | 69.72 | 13.944 | 209.07 | 109.24 | 65,968 |
+| 3 | 71b22ad | 163.89 | 14.77 | 69.69 | 13.938 | 209.70 | 110.60 | 74,596 |
+
+Median CO-9 increased by 1.458% to **14.195 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 926 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=71b22ad16bc495f7bdd6f9e9af660d56b4b94473` and
+`rev2=8fb700db629b2cad1ed6e1546c1bda2820cb0ba8`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

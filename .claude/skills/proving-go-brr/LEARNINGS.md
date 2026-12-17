@@ -2983,3 +2983,31 @@ request supplement reproduced those results from an isolated
 export. All 79 modules compiled together. Both additions passed
 fresh replay and two independent export checks over 8,443 and
 19,501 declarations respectively.
+
+### Concurrent validation and the cost of opening an issuer
+
+[Job 3471](../../../docs/measurements/llama31-8b-h100-indexed-3471.json)
+cut median summed encoding from 142.556 to 122.056
+worker seconds. Coordinator CPU for claims encoding
+fell from 57.091 to 24.218 s, excluding the new helper.
+Cgroup CPU increased from 109.44 to 110.63 s per reply.
+Openings took 389.998 vs 386.328 summed s. Exposed
+publication took 45.719 vs 37.283. Summed worker
+service fell 1.25%, while full elapsed time rose 1.46%.
+Separate the coordinator's clock from the CPU bill.
+
+| Arm | Summed outside worker s | Open | Close | Registry | Open + close share | Queue replay s | Measured lanes s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 81.386 | 53.565 | 22.236 | 0.575 | 93.14% | 50.482 | 50.507 |
+| 1 | 76.847 | 51.270 | 20.834 | 0.578 | 93.83% | 49.838 | 49.864 |
+| 2 | 75.067 | 49.050 | 21.024 | 0.603 | 93.35% | 49.308 | 49.336 |
+| 3 | 84.960 | 55.283 | 24.517 | 0.610 | 93.93% | 48.807 | 48.864 |
+
+The parent times dispatch through worker exit. CUDA
+open and close exceed the 50% prediction in every run.
+Catalog and registry checks stay below 1% in every run.
+The remainder includes dispatch, host teardown and
+reaping. A replay with 15 warm owners and four extra
+queued preparations predicts 0.675, 0.602, 0.533 and
+0.447 GPU-s/reply saved. These are queue estimates.
+Charge all setup, allocation and shutdown to CO-9.
