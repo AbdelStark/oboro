@@ -8966,3 +8966,41 @@ other hosts. The trace ceiling on SXM was below
 0.37 GPU-s/reply even for free reads. Return to the
 product and generator schedules before tuning this
 loop further.
+
+### 2026-12-17 · Price the information inside the claims before a new format
+
+Use all 800 archived public frames from job 2955 arm 2,
+759,915,347 bytes for 116,540,160 outputs. Measure
+ranks, mask words, block headers and actual signed
+sums on the five tiles separately. At the session
+scale 4135 had 51,139,964,587 bytes of claims.
+Even 25% off those bytes would leave about 40.65 GB
+including the other parts. At the target clock this
+would still require about 5.52 GB/s. The observed
+encoding deletion ceiling was 1.878–1.910 GPU-s/reply,
+and final file sync plus shutdown cost 1.703–1.742.
+These effects overlap. Each cost projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Before designing a replacement, ask how many bits
+could disappear just by coding the same integers.
+Give the decoder every ZigZag length free and omit
+the leading one. This optimistic expense only prices
+that family of codes, with no universal entropy claim.
+Then test two *reversible* transformations per group.
+Factor out common powers of two. Separately split
+adjacent sums into base-128 remainders and signed
+carries and check inverse reconstruction. Price a
+literal fixed-width representation per column with
+the old bytes available at a one-bit selection cost.
+Keep every rank and mask in both estimates. Discarding
+the carries would lose authenticated information.
+
+Predict under 20% off even with free lengths, under
+5% with either reversible fixed-width choice and
+under 10% of all bytes for ranks and masks. Require
+all signed sums and raw frame digests to match the
+recorded files. Check ragged blocks and negative
+values explicitly. This is a local size diagnostic.
+Do not change the protocol, issue a new format, alter
+a pin or infer measured throughput from these counts.
