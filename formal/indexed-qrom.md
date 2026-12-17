@@ -62,8 +62,7 @@ answers and decision in private registers. Defer measurement and
 use the copies to control later operations. Allow arbitrary
 quantum queries in between. Pad the computation to $q$ calls with
 a uniform XOR target. Pad the log to $q$ records by repeating a
-setup record. The proof assumes this representation. In particular
-it requires the following for the chosen game.
+setup record. The following conditions suffice.
 
 1. For **every** function table and every final classical outcome
    with nonzero amplitude, all logged input-answer pairs match the
@@ -93,9 +92,28 @@ T(\delta)=6q^2\delta+2q/M.
 $$
 
 The formal result covers this transfer, including its constants.
-The representation of the game, definition of a successful
-replay and verification of the three hypotheses for Oboro are
-outside the theorem.
+
+[LoggedOracle.lean](LoggedOracle.lean) constructs such an
+experiment with a fixed schedule of saved and unsaved calls.
+Start in one basis state. Query the initialization frame first.
+An unsaved call has the usual quantum XOR action. On a saved
+call swap the active response with an unused zero slot before
+the query, then swap the address and response into that slot.
+Later arbitrary work isometries may be controlled by all the
+records but may not overwrite them. The program spends one
+oracle call in either case. Unused slots read back the initial
+record. `recorded` proves by induction on the supported basis
+states that every saved answer is correct on every table, even
+with adaptive addresses and coherent work. `conditional`
+specializes the decoded-row bound to this program. There is
+no log authenticity, initialization or norm premise left.
+
+This does not show that an arbitrary schedule can be padded to
+a fixed schedule under the budget, that a given implementation
+matches the program, or that its acceptance implies the
+requisite decoded trace. In particular copying an arbitrary
+adversarial quantum query would change the experiment. Only
+the designated transcript and authentication calls are saved.
 
 ## Separate raw collisions and index expansion
 
@@ -715,6 +733,26 @@ trace. It still requires a fixed decoder and the correspondence
 of its accepted traces, sources and authenticated inputs to the
 concrete game. The bound is conditional on those obligations.
 
+[QueryFrames.lean](QueryFrames.lean) removes the external
+table from the **event**. For a fixed decoder and source list
+it asks whether the saved records contain a false decoded row
+with the accepted message sequence. `Blocks` checks the
+individual `indices` preimages and answers, including the
+short last block. `query` recovers the ordered distinct
+columns and endpoint on every agreeing table. The authenticated
+symbols must replay independently of the expander layout.
+`bundled` derives such a symbol from a Q44 bundle. The three
+levels and the final check then give `PcsReplay.Sent`.
+
+`QueryFrames.bound` is a probability bound below $2^{-179}$
+on **this log event** in the fixed-schedule program. The
+decoder and source list may be arbitrary but must be fixed
+before the oracle. The event is existential across all 336
+tiles. It has no premise about a verifier translating success
+to a log. Applying the theorem to a production acceptance
+still requires that translation, including the decoder,
+registration, execution graph and query schedule.
+
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
 directory after compilation below. It runs Rust from a temporary
@@ -1266,6 +1304,8 @@ cp formal/PcsBarrier.lean formal/PcsTransition.lean formal/PcsReplay.lean "$d/pr
 cp formal/PcsAddresses.lean formal/Handoff.lean formal/IndexedParser.lean "$d/proof/"
 cp formal/PlaneBounds.lean formal/GroupEnvelope.lean formal/BinaryRounding.lean formal/Bf16Grid.lean "$d/proof/"
 cp formal/DecodedProjection.lean "$d/proof/"
+cp formal/LoggedOracle.lean "$d/proof/"
+cp formal/QueryFrames.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1335,6 +1375,8 @@ lean -DwarningAsError=true -o GroupEnvelope.olean GroupEnvelope.lean
 lean -DwarningAsError=true -o BinaryRounding.olean BinaryRounding.lean
 lean -DwarningAsError=true -o Bf16Grid.olean Bf16Grid.lean
 lean -DwarningAsError=true -o DecodedProjection.olean DecodedProjection.lean
+lean -DwarningAsError=true -o LoggedOracle.olean LoggedOracle.lean
+lean -DwarningAsError=true -o QueryFrames.olean QueryFrames.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1576,6 +1618,13 @@ leanchecker-paranoid --from-export bf16grid.ndjson
 leanexport DecodedProjection -- \
   DecodedProjection.error DecodedProjection.chosen DecodedProjection.trace DecodedProjection.conditional >decodedprojection.ndjson
 leanchecker-paranoid --from-export decodedprojection.ndjson
+leanexport LoggedOracle -- \
+  LoggedOracle.normalized LoggedOracle.recorded LoggedOracle.conditional >logged.ndjson
+leanchecker-paranoid --from-export logged.ndjson
+leanexport QueryFrames -- \
+  QueryFrames.query QueryFrames.bundled QueryFrames.level QueryFrames.finish \
+  QueryFrames.opened QueryFrames.trace QueryFrames.bound >queryframes.ndjson
+leanchecker-paranoid --from-export queryframes.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

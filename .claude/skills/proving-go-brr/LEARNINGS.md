@@ -2536,3 +2536,23 @@ Changing one result in either file failed the comparison.
 The reduction still needs the actual byte decoder, authenticated
 sources, graph semantics and concrete oracle experiment. No PQ
 promotion or timing claim.
+
+### 2026-12-17 · Restrict the quantum event to saved hash calls
+
+[LoggedOracle](../../../formal/LoggedOracle.lean) proves
+authenticity and initialization on every supported output of
+a fixed schedule of saved reads and arbitrary unsaved quantum
+queries. [QueryFrames](../../../formal/QueryFrames.lean)
+derives all four distinct column plans from the individual
+expansion records. The log event in `QueryFrames.bound`
+has a checked bound below 2⁻¹⁷⁹ for a fixed prefix decoder
+and public source IDs. This statement concerns a false
+decoded row with the required message records. It makes no
+claim about an unmodeled receiver success.
+
+The clean 57-module build, finite checks, two independent
+exports and two fresh kernel replays passed. The larger
+export checked 31,407 declarations. Still need the faithful
+decoder, registration and execution trace, query count and
+implementation correspondence. No change to the security
+floor or public benchmark status.
