@@ -5933,3 +5933,17 @@ the 64 calls, 0.13–0.28 s less decode for five replies
 and no more than 0.10 s process regression. Test both
 orders twice over e8250f8. This is a generation
 diagnostic, separate from CO-9.
+
+### 2026-12-17 · Constrain the L2 change to widths over 4,096
+
+Keep the exact fused/standalone comparison. The only
+eligible calls in this generator are now 32 down
+projections at width 14,336, half of 64 calls and
+77.78% of terms. Applying a 50–77.78% cost share to
+0.857273 ms per step and the original forecast gives
+0.077–0.221 s over 511 steps for five replies.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Predict 18–50% less self time overall in the 64
+calls, 0.07–0.22 s less decode, at most 0.10 s process
+regression. Compare on the same captured generation
+gates with the full 29 tests on both builds first.
