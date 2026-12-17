@@ -8223,3 +8223,25 @@ Keep the original 0.25–0.65 prediction, no more than
 5% median verification. Recheck service times against
 the nine-mask trial before submission. All owners must
 wait for the capture barrier and dispose on failure.
+
+### 2026-12-17 · Two tiles after closing the product table, fresh buffers
+
+Before porting 4592726, replay the 3687 candidate handoffs.
+Arms 0 and 3 measured 45.745 and 46.363 s from first
+release to last report. Removing the entire modeled tail
+after releasing product memory saves 3.331 and 3.191
+GPU-s/reply. With two tiles per activation member this
+shrinks to 1.641 and 1.671. Slowing the overlapping tail
+by 25% gives 1.235 and 1.188. Use the same slot shapes
+and queue as the original forecast. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 60–67 s window of arm 3 had no sampled GPU activity
+and up to 8.07 GB of dirty pages. Keep the 0.40–1.10
+forecast and check end-to-end including release.
+
+Prepare on bf76a12 with no reused frame storage. Share
+only a product permit. Keep one activation member and
+one product table live until its checked last round and
+wipe. Keep the original fallback serialized. Rerank
+after the matched release comparisons. No throughput
+claim from the port or a host test.
