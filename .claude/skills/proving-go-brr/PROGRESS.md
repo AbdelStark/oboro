@@ -8112,3 +8112,34 @@ the recursive prover and independent verifier. Predict
 25–60% less unattributed opening time, 0.10–0.35
 GPU-s/reply saved, receiver within 5%. Reject a gate
 regression. Test without a new wire or arithmetic mode.
+
+### 2026-12-17 · Right-size the CPU work in interlevel rounds
+
+Before a host probe, use the two newest candidate service
+traces, 3547 arms 0 and 3. Ligerito used 157.441 and
+144.157 summed seconds. Removing all of it from measured
+parent service times saves 1.695 and 1.788 GPU-s/reply in
+a 16/23 queue replay. A 15% reduction saves 0.244 and
+0.288. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The first three interlevel tables use 16 rows of widths
+16,384, 1,024 and 64. With 15 available CPUs the six
+candidate grain sizes give the following thread starts
+for a round sum and two folds across 336 openings.
+
+| Elements per worker | 8,192 | 16,384 | 32,768 | 65,536 | 131,072 | 262,144 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starts | 42,336 | 30,240 | 14,112 | 6,048 | 2,016 | 0 |
+
+The first round splits each of eight pairs across
+two workers even with a nominal limit of 15. Test on
+the actual 15-core allocation with the same AVX-512
+kernels. Use fixed inputs, four successive rounds per
+width, all three polynomial evaluations and both folded
+vectors. Reverse the order of the variants. Check against
+a serial reference after timing. At 8 and 16 concurrent
+issuers I predict 10–30% higher throughput at 65,536
+than at 8,192. At one issuer expect a loss of at least
+15%. This is a CPU diagnostic only. Do not worsen all
+single-request proofs on the strength of a busy queue.
