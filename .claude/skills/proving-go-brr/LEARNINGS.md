@@ -2580,3 +2580,16 @@ The 59-module build, finite checks, two fresh kernel replays,
 both independent exports and both Nanoda checks passed.
 The release theorem export checked 31,380 declarations.
 No speed or milestone claim.
+
+### 2026-12-17 · Price the memory retained across registration
+
+[3368](../../../docs/measurements/llama31-8b-h100-indexed-3368.json)
+eliminated the second read and setup of 336 registered
+tiles. At 16/23, issuing took 56.82 versus 67.74 s, while
+durability rose 0.745 s and generation fell 0.095 s. This
+saved 2.052 GPU-s/reply at 107.5 GiB logical host cost.
+Across 66 sleeping owners, RSS sums overcount shared pages.
+Measure both. Do not mix this with retaining a complete L0
+codeword. The second transform and salted openings remain.
+No state carried between sessions. All arms shared the same
+380 GiB Slurm reservation and ran serially.

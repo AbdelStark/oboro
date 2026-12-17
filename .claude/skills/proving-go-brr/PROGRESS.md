@@ -18,6 +18,7 @@
 | Indexed, 16 workers | **18.472 median**, 53.44 GB for five replies | 7.97× time, PQ unverified | [3249, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3249.json) |
 | Indexed, model-only graph preload | **16.666 median**, 53.44 GB for five replies | 8.84× time, PQ unverified | [3308, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3308.json) |
 | Indexed, instrumented combined prototype | **14.272** single arm | 10.32× time, PQ unverified | [3363, diagnostic only](../../../docs/measurements/llama31-8b-h100-indexed-3363.json) |
+| Indexed, retained sources | **14.696 median**, 53.44 GB for five replies | 10.02× time, PQ unverified | [3368, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3368.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6715,3 +6716,58 @@ attribute either saving. Retain the 16/23 queue, model-only
 preload and registered sources on both sides. Start an
 opposite-order repeat only if the retention comparison
 holds. Keep all security gates open pending verification.
+
+### 2026-12-17 · Retain registered sources, job 3368
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3368.json)
+compared a0d7144 and e4b32f5 in both orders, each with
+16 workers, 23 admission units and model-only graph preload.
+The prove reductions were 10.90% and 13.60%.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| a0d7144 | 2.917 | 11.364 | 0.384 | 0.031 | 14.696 | 308.630 |
+| e4b32f5 | 2.936 | 13.548 | 0.235 | 0.029 | 16.748 | 308.415 |
+
+Both candidate sessions used all 336 retained sources, with
+zero weight reads or reconstructions during issuance. The
+controls spent 175.40 and 175.16 summed worker s on those
+operations. Setup took 168.880 versus 179.880 s, registration
+through release 242.365 versus 263.620 s. The per-reply
+CPU charge fell from 157.07 to 123.21 s. Account for 107.5
+GiB logical registration state on the host. Summed process
+RSS was 115.0 and 115.4 GiB, including shared pages.
+
+Every reference and ordered claim pin matched. Four honest
+accepts, 56 rejections, 910 passing negative tests and 1,344
+fresh openings. The median time ratio to job 10116 is 10.02×.
+**Unverified.** No rung pending the concrete PQ proof.
+
+**Reflection.** Saving 2.052 GPU-s/reply met 1.25–2.25.
+The complete clock saved 21.255 s, including 11.000 s in
+setup. Only credit the timed reduction to CO-9. Verification
+changed by +0.070%. Issuance remains 77.3% of elapsed prove.
+
+**Reprice after retention.** Fixed-service replay of arms 0
+and 3 takes 51.795 and 48.377 s. Isolated deletion caps
+in GPU-s/reply, with `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`:
+
+| Removed work | Arm 0 | Arm 3 |
+| --- | ---: | ---: |
+| Generation | 2.940 | 2.894 |
+| Claims encoding | 2.830 | 2.420 |
+| Recursive opening | 1.724 | 1.442 |
+| Row fold | 1.418 | 1.008 |
+| Rounding proof | 0.894 | 0.668 |
+| Terminal activation fold | 0.579 | 0.780 |
+| Contractions | 0.727 | 0.604 |
+| Weight GEMV | 0.429 | 0.393 |
+| Publication | 0.301 | 0.363 |
+
+Keep the earlier signed terminal prediction of 0.35–0.90
+saved on the 14.696 reference. Its inputs also enable the
+wider panels. Over the longer term, deleting the entire
+issuer would still leave 14.585 s of generation for five
+requests, nearly twice the 7.3625 s budget. Both the exact
+generator and the proof path have to change. The panels
+alone cannot deliver the target.

@@ -782,3 +782,30 @@ with `rev1=e4b32f5789d262da0d91b531281b17e05063866a`
 and `rev2=553f78c57b2e9157a68d798702b66644023414ae`. Set
 `--lanes 16` on both arms and
 `export ARMS="$c;$d;$d;$c"`.
+
+## Reusing the authenticated model sources
+
+[Job 3368](llama31-8b-h100-indexed-3368.json) kept the weights,
+planes, salts and Merkle trees in their registering processes
+in arms 0 and 3. Every arm builds its own fresh registry,
+preloads the generator during setup and uses the same queue.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | a0d7144 | 169.84 | 14.70 | 74.40 | 14.880 | 312.46 | 126.04 | 68,840 |
+| 1 | e4b32f5 | 176.41 | 14.63 | 83.50 | 16.700 | 307.81 | 157.12 | 71,177 |
+| 2 | e4b32f5 | 183.35 | 14.73 | 83.98 | 16.796 | 309.02 | 157.02 | 48,354 |
+| 3 | a0d7144 | 167.92 | 14.47 | 72.56 | 14.512 | 304.80 | 120.38 | 58,882 |
+
+Median CO-9 fell **12.25% to 14.696 GPU-s/reply**. Median
+registration through release was 242.365 versus 263.620 s.
+The 107.5 GiB of logical state excludes the L0 codeword.
+Both retained runs reused exactly 336 sources. All 56
+mutations rejected. Every token, full-vocabulary digest and
+ordered claims pin matched. Verification changed by +0.07%.
+Concrete PQ security remains unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=a0d7144a7ed8d39760c9ef3685871ed71ca754d7` and
+`rev2=e4b32f5789d262da0d91b531281b17e05063866a`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
