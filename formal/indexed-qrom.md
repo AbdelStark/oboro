@@ -677,6 +677,15 @@ the dependent `Checks` relation and its outgoing chain. The
 partial-stream theorem assumes an installed reader and an
 incoming discrepancy for the current row.
 
+[PcsSymbols.lean](PcsSymbols.lean) implements the additional
+symbol check as a deterministic decoder. A successful read
+requires a correctly framed raw preimage, a path for every
+distinct sampled column and equal values after the preceding
+folds. The same check works on the localized slice when
+the symbol event and predecessor reader are visible there.
+A checked Merkle bundle and matching symbol payload suffice
+for the full traversal.
+
 At each level consider the physical folded predecessor with
 unavailable columns retained as unavailable. In an unmarked
 prefix either it is far or the coefficients of its unique
@@ -1129,6 +1138,7 @@ cp formal/TerminalGrammar.lean "$d/proof/"
 cp formal/PcsFrames.lean "$d/proof/"
 cp formal/PcsMix.lean "$d/proof/"
 cp formal/PcsRows.lean "$d/proof/"
+cp formal/PcsSymbols.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1185,6 +1195,7 @@ lean -DwarningAsError=true -o TerminalGrammar.olean TerminalGrammar.lean
 lean -DwarningAsError=true -o PcsFrames.olean PcsFrames.lean
 lean -DwarningAsError=true -o PcsMix.olean PcsMix.lean
 lean -DwarningAsError=true -o PcsRows.olean PcsRows.lean
+lean -DwarningAsError=true -o PcsSymbols.olean PcsSymbols.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1368,6 +1379,10 @@ leanexport PcsRows -- \
   PcsRows.extend PcsRows.seen PcsRows.advance PcsRows.returnStep \
   PcsRows.replay PcsRows.received PcsRows.unpack PcsRows.complete >pcsrows.ndjson
 leanchecker-paranoid --from-export pcsrows.ndjson
+leanexport PcsSymbols -- \
+  PcsSymbols.required PcsSymbols.verified PcsSymbols.decoded PcsSymbols.guarded \
+  PcsSymbols.localize PcsSymbols.folded PcsSymbols.bundled >pcssym.ndjson
+leanchecker-paranoid --from-export pcssym.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

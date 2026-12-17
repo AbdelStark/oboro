@@ -2418,3 +2418,14 @@ The measured timing includes fallback. It supplies no
 per-row hardware retry count. On the host, all four
 constructed halfway cases required retry and 50 ordinary
 test rows took the fast path.
+
+### 2026-12-17 · Resolve the symbol digest and every required column
+
+`formal/PcsSymbols.lean` checks the exact 14-byte prefix, the
+encoded list and its raw preimage link. A later mixing or row
+probe uses the supplied symbols only after reading every distinct
+sampled value. Folded readers preserve visibility along the same
+links. The 43-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,198 declarations,
+SHA-256 `9d7b1c9a1b1e9f2ecb00d995b1d394a7c25f23d6d323933634c7d76052b7fd73`).
+Installing this decoder at every transition is a separate step.
