@@ -59,7 +59,7 @@ class RegisteredRanges:
 
     def register(self, issuer, reg, shards, pair, log):
         first, end = pair
-        env = dict(os.environ, OBORO_EARLY_GROUPS="0", OBORO_TILE_WORKERS="1",
+        env = dict(os.environ, OBORO_DRIVER_TIMING="1", OBORO_EARLY_GROUPS="0", OBORO_TILE_WORKERS="1",
                    GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
         with log.with_suffix(".stderr").open("xb") as err:
             worker = subprocess.Popen(

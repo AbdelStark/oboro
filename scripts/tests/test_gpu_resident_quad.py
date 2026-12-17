@@ -109,9 +109,12 @@ static int charge_columns(void *ticket, size_t n, int release, int (*fn)(void *)
     if (!rc) *live = release ? *live - n : *live + n;
     return rc;
 }
+static size_t observed[7];
+size_t column_stat(unsigned i) { return observed[i]; }
 int evaluate_columns(uint32_t w, uint32_t h, uint32_t n, uint32_t points,
                      const uint32_t **cols, uint32_t *eq, size_t fields, uint32_t *out) {
     struct session s = {
+        .timing = 1,
         .current=cuCtxGetCurrent, .push=cuCtxPushCurrent, .pop=cuCtxPopCurrent,
         .alloc=cuMemAlloc, .release=cuMemFree, .sync=cuCtxSynchronize,
         .h2d=cuMemcpyHtoD, .d2h=cuMemcpyDtoH, .clear=cuMemsetD8, .launch=cuLaunchKernel,
@@ -123,6 +126,15 @@ int evaluate_columns(uint32_t w, uint32_t h, uint32_t n, uint32_t points,
                               out, 64ull * n * points, w, h, n, points, NULL, 0, 4ull * w * h * n,
                               &live, charge_columns);
     if (g_cur_ctx || g_ctx_depth || (!rc && live)) abort();
+    observed[0] = s.traffic[UPLOAD][CC_EVAL_M31_POINTS].bytes;
+    observed[1] = s.traffic[DOWNLOAD][CC_EVAL_M31_POINTS].bytes;
+    observed[2] = s.traffic[SYNC][CC_EVAL_M31_POINTS].calls;
+    observed[3] = s.traffic[SYNC][WIPE].calls;
+    observed[4] = s.traffic[ALLOCATE][STORAGE].calls;
+    observed[5] = s.traffic[FREE_BUFFER][STORAGE].calls;
+    observed[6] = 0;
+    for (unsigned i = 0; i < TRANSFERS; ++i)
+        for (unsigned j = 0; j < SITES; ++j) observed[6] += s.traffic[i][j].errors;
     cuCtxDestroy(s.context);
     return rc;
 }
@@ -232,6 +244,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.lib.oboro_hopper_quad_bytes.argtypes = [p]
         cls.lib.oboro_hopper_quad_bytes.restype = size
         cls.lib.mock_get_h2d_bytes.restype = size
+        cls.lib.column_stat.restype = size
         cls.lib.download_bytes.restype = size
         cls.lib.uploaded_image.restype = p
 
@@ -292,6 +305,11 @@ class ResidentQuadTests(unittest.TestCase):
             self.assertEqual(self.evaluate_columns(w, h, columns, count, factors), expected)
             self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(columns) * w * h + 64 * len(factors))
             self.assertEqual(self.lib.download_bytes(), 64 * count * len(columns))
+            self.assertEqual(
+                [self.lib.column_stat(i) for i in range(7)],
+                [self.lib.mock_get_h2d_bytes(), self.lib.download_bytes(), 1, 1,
+                 self.lib.mock_get_alloc_calls(), self.lib.mock_get_free_calls(), 0],
+            )
             self.assertEqual(self.lib.mock_get_launch_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 3)
 

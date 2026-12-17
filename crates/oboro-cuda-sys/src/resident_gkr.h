@@ -58,7 +58,7 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
     CUdeviceptr control = *base + 2ull * n * field;
     CUdeviceptr acc = control + 27u * field;
     const CUdeviceptr q = acc + 9u * field;
-    if (input_fields && s->h2d(control, input, input_fields * field) != CUDA_SUCCESS) goto done;
+    if (input_fields && measured_upload(s, OTHER, control, input, input_fields * field) != CUDA_SUCCESS) goto done;
 
     // Internal layers use [2N-8w,2N-4w) for the current 4w child
     // fields, and [2N-4w,2N-2w) for the first fold. At the leaf all
@@ -78,7 +78,7 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
     CUdeviceptr read_from = 0;
     switch (op) {
     case GKR_BUILD:
-        if (s->h2d(q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS ||
+        if (measured_upload(s, OTHER, q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS ||
             resident_dispatch(s, CC_GKR_LEAF_JOIN, q, control, *base, n / 2u, 1, 0) != CUDA_SUCCESS) goto done;
         read_from = control - 4u * field;
         break;
@@ -119,7 +119,7 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
     }
     // Same-context default stream orders all launches. Only synchronous
     // message/endpoint downloads and slab teardown have to wait for results.
-    if (out_fields && s->d2h(out, read_from, out_fields * field) != CUDA_SUCCESS) goto done;
+    if (out_fields && measured_download(s, OTHER, out, read_from, out_fields * field) != CUDA_SUCCESS) goto done;
     result = OK;
 done: {
     int restored = restore(s, previous);

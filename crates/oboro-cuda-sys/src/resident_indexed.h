@@ -48,10 +48,10 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         size_t plane = (size_t)k * rows;
         CUdeviceptr buffers[5] = { a, a + nx, b, a + nx + plane * planes, 0 };
         size_t sizes[5] = { nx, plane * planes, 4ull * words, nz, 0 };
-        if (s->h2d(buffers[0], x, nx) != CUDA_SUCCESS ||
-            s->h2d(buffers[3], z, nz) != CUDA_SUCCESS) goto done;
+        if (measured_upload(s, INPUTS, buffers[0], x, nx) != CUDA_SUCCESS ||
+            measured_upload(s, LAYOUT, buffers[3], z, nz) != CUDA_SUCCESS) goto done;
         for (unsigned d = 0; d < planes; ++d)
-            if (s->h2d(buffers[1] + d * plane, (const uint8_t *)y + (size_t)d * k * stride,
+            if (measured_upload(s, WEIGHTS, buffers[1] + d * plane, (const uint8_t *)y + (size_t)d * k * stride,
                        plane) != CUDA_SUCCESS) goto done;
         if (dispatch(s, DIAGONALS, buffers, sizes, k, rows, lanes,
                      k | ((uint64_t)planes << 32)) != CUDA_SUCCESS ||
@@ -69,22 +69,22 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         uint32_t pitch = slots / n;
         CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, w };
         size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
-        if (s->h2d(a, x, nx) != CUDA_SUCCESS ||
+        if (measured_upload(s, BOUNDS, a, x, nx) != CUDA_SUCCESS ||
             dispatch(s, INDEXED_CLAIMS, buffers, sizes, rows, n, pitch, 0) != CUDA_SUCCESS ||
             download_obic(s, buffers[2], buffers[3], slots, n, pitch, out) != CUDA_SUCCESS ||
-            s->d2h((uint8_t *)out + slots, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
+            measured_download(s, OFFSETS, (uint8_t *)out + slots, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_FOLD: {
         if (nx != 64ull * stride || ny != 12ull * count || nz != 4 ||
             bytes != 64ull * (OBIC_MASKS + 1u) * count * powers || bytes > p.scratch) goto done;
         void *args[] = { &b, &w, &a, &words, (void *)z };
-        if (s->h2d(b, q->header, 16u) != CUDA_SUCCESS ||
-            s->h2d(b + 16u, x, nx) != CUDA_SUCCESS ||
-            s->h2d(b + directory, y, ny) != CUDA_SUCCESS ||
+        if (measured_upload(s, FOLD, b, q->header, 16u) != CUDA_SUCCESS ||
+            measured_upload(s, FOLD, b + 16u, x, nx) != CUDA_SUCCESS ||
+            measured_upload(s, FOLD, b + directory, y, ny) != CUDA_SUCCESS ||
             s->launch(s->cc_quad_rank_fold, powers, count, 1, 128, 1, 1, 0, NULL,
                       args, NULL) != CUDA_SUCCESS ||
-            s->d2h(out, a, bytes) != CUDA_SUCCESS) goto done;
+            measured_download(s, FOLD, out, a, bytes) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_EXPAND: {
@@ -100,8 +100,8 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
             step = (uint32_t)((p.scratch - header) / row);
         }
         void *args[] = { &b, &dst, &p.stored, &words, &first };
-        if (s->h2d(b + 16u + 64ull * stride, x, nx) != CUDA_SUCCESS ||
-            s->h2d(b + weights, y, ny) != CUDA_SUCCESS) goto done;
+        if (measured_upload(s, EXPAND, b + 16u + 64ull * stride, x, nx) != CUDA_SUCCESS ||
+            measured_upload(s, EXPAND, b + weights, y, ny) != CUDA_SUCCESS) goto done;
         while (end) {
             first = end > step ? end - step : 0;
             if (s->launch(s->cc_quad_indexed, stride / 8u, end - first, 1,

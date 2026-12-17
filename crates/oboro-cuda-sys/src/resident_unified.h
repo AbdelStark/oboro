@@ -84,7 +84,7 @@ int oboro_hopper_unified(void *handle, CUdeviceptr *base, size_t capacity,
     CUdeviceptr buffers[] = { *base + p.first, *base + p.second };
     CUdeviceptr src = buffers[round & 1u], dst = buffers[(round & 1u) ^ 1u];
     const uint32_t half = (p.rows >> round) / 2u;
-    if (input_fields && s->h2d(params, input, 64u * input_fields) != CUDA_SUCCESS) goto done;
+    if (input_fields && measured_upload(s, OTHER, params, input, 64u * input_fields) != CUDA_SUCCESS) goto done;
 
     switch (op) {
     case UNIFIED_BUILD: {
@@ -92,10 +92,10 @@ int oboro_hopper_unified(void *handle, CUdeviceptr *base, size_t capacity,
         CUdeviceptr tau = params + 64ull * d;
         CUdeviceptr z = tau + 64ull * d;
         CUdeviceptr linear = z + 64ull * depth;
-        if (s->h2d(desc, cells, 8ull * live) != CUDA_SUCCESS) goto done;
+        if (measured_upload(s, OTHER, desc, cells, 8ull * live) != CUDA_SUCCESS) goto done;
         size_t pitch = 4ull * p.rows;
         for (unsigned c = 0; c < cols; ++c) {
-            if (s->h2d(raw + pitch * c, columns[c], pitch) != CUDA_SUCCESS) goto done;
+            if (measured_upload(s, OTHER, raw + pitch * c, columns[c], pitch) != CUDA_SUCCESS) goto done;
         }
         if (resident_expand_eq(s, params, src, d) != CUDA_SUCCESS ||
             resident_expand_eq(s, tau, src + 7ull * p.rows * 64u, d) != CUDA_SUCCESS ||
@@ -126,7 +126,7 @@ int oboro_hopper_unified(void *handle, CUdeviceptr *base, size_t capacity,
         acc = src;
         break;
     }
-    if (out_fields && s->d2h(out, acc, 64u * out_fields) != CUDA_SUCCESS) goto done;
+    if (out_fields && measured_download(s, OTHER, out, acc, 64u * out_fields) != CUDA_SUCCESS) goto done;
     result = OK;
 done: {
     int restored = restore(s, previous);

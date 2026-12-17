@@ -84,7 +84,7 @@ static size_t quad_index_words(const uint32_t *src, size_t words, const struct q
 static int quad_index_upload(struct session *s, CUdeviceptr dst, const uint32_t *src,
                              size_t words, const uint32_t *lengths,
                              const uint32_t *const *products, size_t blocks) {
-    if (!blocks) return s->h2d(dst, src, 4ull * words) == CUDA_SUCCESS ? OK : LAUNCH;
+    if (!blocks) return measured_upload(s, QUAD, dst, src, 4ull * words) == CUDA_SUCCESS ? OK : LAUNCH;
     const size_t limit = 1u << 19; // 2 MiB
     const size_t capacity = words < limit ? words : limit;
     uint32_t *batch = malloc(4u * capacity);
@@ -97,7 +97,7 @@ static int quad_index_upload(struct session *s, CUdeviceptr dst, const uint32_t 
         size_t next = end + lengths[i];
         if (next - at > capacity) goto done;
         if (next - start > capacity) {
-            if (s->h2d(dst + 4ull * start, batch, 4u * (at - start)) != CUDA_SUCCESS) goto done;
+            if (measured_upload(s, QUAD, dst + 4ull * start, batch, 4u * (at - start)) != CUDA_SUCCESS) goto done;
             start = at;
         }
         memcpy(batch + (at - start), src + host, 4u * (end - at));
@@ -105,7 +105,7 @@ static int quad_index_upload(struct session *s, CUdeviceptr dst, const uint32_t 
         host += end - at;
         at = next;
     }
-    if (at == words && s->h2d(dst + 4ull * start, batch, 4u * (at - start)) == CUDA_SUCCESS)
+    if (at == words && measured_upload(s, QUAD, dst + 4ull * start, batch, 4u * (at - start)) == CUDA_SUCCESS)
         result = OK;
 done:
     for (size_t j = 0; j < capacity; ++j) ((volatile uint32_t *)batch)[j] = 0;
@@ -196,7 +196,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     // The round accumulator is cleared before launch. The previous
     // challenge occupies the next field, within the retired controls.
     if (op == QUAD_ROUND && round) upload += 128ull * windows;
-    if (input_count && s->h2d(upload, input, 64ull * input_count) != CUDA_SUCCESS) goto done;
+    if (input_count && measured_upload(s, QUAD, upload, input, 64ull * input_count) != CUDA_SUCCESS) goto done;
 
     if (op == QUAD_BUILD) {
         if (!cols) {
@@ -210,7 +210,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
             CUdeviceptr eq = a + 64ull * w * p.rows, batched = original + 64ull * w * p.rows;
             CUdeviceptr high = low + 64ull * terms * p.low;
             for (unsigned j = 0; j < count; ++j) {
-                if (s->h2d(b + pitch * j, columns[col++], pitch) != CUDA_SUCCESS) goto done;
+                if (measured_upload(s, QUAD, b + pitch * j, columns[col++], pitch) != CUDA_SUCCESS) goto done;
             }
             void *batch[] = { &b, &controls, &batched, &p.rows, &count };
             void *mix[] = { &low, &high, &eq, &p.low, &p.high, &terms };
@@ -254,7 +254,7 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
                 != CUDA_SUCCESS) goto done;
         }
     }
-    if (out_fields && s->d2h(out, read_from, 64u * out_fields) != CUDA_SUCCESS) goto done;
+    if (out_fields && measured_download(s, QUAD, out, read_from, 64u * out_fields) != CUDA_SUCCESS) goto done;
     result = OK;
 done: {
     int restored = restore(s, previous);

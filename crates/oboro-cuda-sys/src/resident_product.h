@@ -65,7 +65,7 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
     CUdeviceptr alpha = *base + (uint64_t)n * field;
     CUdeviceptr param = alpha + 2u * field;
     CUdeviceptr q = param + 28u * field;
-    if (input_fields && s->h2d(op == GKR_BUILD ? alpha : param, input, input_fields * field) != CUDA_SUCCESS)
+    if (input_fields && measured_upload(s, OTHER, op == GKR_BUILD ? alpha : param, input, input_fields * field) != CUDA_SUCCESS)
         goto done;
 
     // At depth d the 2w unconsumed children occupy [N-4w,N-2w).
@@ -94,7 +94,7 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         void *args[] = { &q, &alpha, &bind, &dst, &count };
         if (build) {
             const size_t bytes = query_words * sizeof(uint32_t);
-            if (s->h2d(q, queries, bytes) != CUDA_SUCCESS) goto done;
+            if (measured_upload(s, OTHER, q, queries, bytes) != CUDA_SUCCESS) goto done;
             if (prefix && s->clear(q + bytes, 0, (n - query_words) * sizeof(uint32_t)) != CUDA_SUCCESS)
                 goto done;
         }
@@ -147,7 +147,7 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
             launch(s, first_leaf ? s->cc_product_leaf : s->cc_product_round,
                    blocks, first_leaf ? 128u : 64u, args) != CUDA_SUCCESS)
             goto done;
-        if (s->d2h(sums, acc, words * sizeof(uint64_t)) == CUDA_SUCCESS)
+        if (measured_download(s, OTHER, sums, acc, words * sizeof(uint64_t)) == CUDA_SUCCESS)
             result = product_reduce(sums, out, words, blocks);
         for (size_t i = 0; i < words; ++i) ((volatile uint64_t *)sums)[i] = 0;
         goto done;
@@ -156,7 +156,7 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         download = state[cur];
         break;
     }
-    if (out_fields && s->d2h(out, download, out_fields * field) != CUDA_SUCCESS) goto done;
+    if (out_fields && measured_download(s, OTHER, out, download, out_fields * field) != CUDA_SUCCESS) goto done;
     result = OK;
 done: {
     int restored = restore(s, previous);

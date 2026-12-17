@@ -7,10 +7,22 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <time.h>
+
+// Diagnostic build. Sites below 40 are enum kernel values.
+enum transfer_kind { UPLOAD, DOWNLOAD, SYNC, ALLOCATE, FREE_BUFFER, TRANSFERS };
+enum transfer_site { INPUTS = 40, WEIGHTS, LAYOUT, BOUNDS, LENGTHS, OFFSETS,
+    BODIES, FOLD, EXPAND, QUAD, OTHER, WIPE, STORAGE, SITES };
+struct traffic { uint64_t calls, bytes, ns, errors; };
+
 
 // Resolve stable versioned driver ABI names. ctx_create and sync explicitly
 // select signatures that predate cuCtxCreate_v4 and cuCtxSynchronize_v2.
 struct session {
+    int timing;
+    struct traffic traffic[TRANSFERS][SITES];
     void *lib;
     CUcontext context;
     CUmodule module;
@@ -58,11 +70,67 @@ struct session {
 
 enum { OK, UNAVAILABLE, ARCH, IMAGE, ALLOCATION, LAUNCH, CONTEXT_UNCERTAIN, DIRECT_IO };
 
+// Time the original calls without inserting a stream or context barrier.
+// In particular, a download can also wait for an earlier launch.
+static uint64_t tick(struct session *s) {
+    struct timespec t;
+    if (!s->timing || clock_gettime(CLOCK_MONOTONIC, &t)) return 0;
+    return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static CUresult measured(struct session *s, unsigned kind, unsigned site,
+                         size_t bytes, uint64_t start, CUresult rc) {
+    if (s->timing) {
+        uint64_t end = tick(s);
+        struct traffic *t = &s->traffic[kind][site < SITES ? site : OTHER];
+        __atomic_fetch_add(&t->calls, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&t->bytes, bytes, __ATOMIC_RELAXED);
+        if (!start || end < start || rc != CUDA_SUCCESS)
+            __atomic_fetch_add(&t->errors, 1, __ATOMIC_RELAXED);
+        else
+            __atomic_fetch_add(&t->ns, end - start, __ATOMIC_RELAXED);
+    }
+    return rc;
+}
+
+static CUresult measured_upload(struct session *s, unsigned site, CUdeviceptr dst, const void *src, size_t n) {
+    uint64_t t = tick(s);
+    return measured(s, UPLOAD, site, n, t, s->h2d(dst, src, n));
+}
+
+static CUresult measured_download(struct session *s, unsigned site, void *dst, CUdeviceptr src, size_t n) {
+    uint64_t t = tick(s);
+    return measured(s, DOWNLOAD, site, n, t, s->d2h(dst, src, n));
+}
+
+static CUresult measured_barrier(struct session *s, unsigned site) {
+    uint64_t t = tick(s);
+    return measured(s, SYNC, site, 0, t, s->sync());
+}
+
+static CUresult measured_free(struct session *s, CUdeviceptr ptr, size_t bytes) {
+    uint64_t t = tick(s);
+    return measured(s, FREE_BUFFER, STORAGE, bytes, t, s->release(ptr));
+}
+
+static void report_traffic(const struct session *s) {
+    if (!s->timing) return;
+    for (unsigned i = 0; i < TRANSFERS; ++i) {
+        for (unsigned j = 0; j < SITES; ++j) {
+            const struct traffic *t = &s->traffic[i][j];
+            if (t->calls)
+                fprintf(stderr, "traffic %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                        i, j, t->calls, t->bytes, t->ns, t->errors);
+        }
+    }
+    fputs("traffic end\n", stderr);
+}
+
 // A successful enqueue alone is insufficient to return storage to CUDA's
 // allocator. Even after an enqueue error, drain any earlier submitted writes.
 static int wipe_confirmed(struct session *s, CUdeviceptr ptr, size_t bytes) {
     const int cleared = s->clear(ptr, 0, bytes) == CUDA_SUCCESS;
-    return s->sync() == CUDA_SUCCESS && cleared;
+    return measured_barrier(s, WIPE) == CUDA_SUCCESS && cleared;
 }
 
 int oboro_hopper_close(void *handle) {
@@ -74,7 +142,7 @@ int oboro_hopper_close(void *handle) {
         int pushed = (s->current(&previous) == CUDA_SUCCESS && s->push(s->context) == CUDA_SUCCESS);
         if (pushed) {
             if (!wipe_confirmed(s, s->scratch_base, s->scratch_capacity) ||
-                s->release(s->scratch_base) != CUDA_SUCCESS) wipe_ok = 0;
+                measured_free(s, s->scratch_base, s->scratch_capacity) != CUDA_SUCCESS) wipe_ok = 0;
             CUcontext popped = NULL;
             (void)s->pop(&popped);
         } else {
@@ -84,6 +152,7 @@ int oboro_hopper_close(void *handle) {
         s->scratch_capacity = 0;
     }
     const int confirmed = s->context == NULL || s->destroy(s->context) == CUDA_SUCCESS;
+    report_traffic(s);
     if (s->lib != NULL) dlclose(s->lib);
     free(s);
     return (confirmed && wipe_ok) ? OK : LAUNCH;
@@ -161,6 +230,7 @@ static int push_context(struct session *s, CUcontext *previous) {
 int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, uint32_t *sm_out, uint32_t *sm_count_out, unsigned char *name, unsigned char *pci) {
     struct session *s = calloc(1, sizeof(*s));
     if (s == NULL) return ALLOCATION;
+    s->timing = getenv("OBORO_DRIVER_TIMING") != NULL;
     int result = UNAVAILABLE;
     s->lib = dlopen("libcuda.so.1", RTLD_LOCAL | RTLD_NOW);
     if (!s->lib || resolve(s) != OK || s->init(0) != CUDA_SUCCESS) goto fail;
@@ -298,6 +368,8 @@ enum kernel {
     PACKED_DIAGONALS,
     INDEXED_CLAIMS,
 };
+
+_Static_assert((unsigned)INDEXED_CLAIMS < INPUTS, "overlapping traffic counters");
 
 static unsigned grid(uint64_t blocks) {
     // All Circle kernels use grid strides, including the block-per-tile ones.
@@ -484,7 +556,7 @@ static CUresult eval_m31_points(struct session *s, CUdeviceptr b[5], const size_
     const size_t pitch = 4ull * width * height;
     for (unsigned c = 0; c < cols; ++c) {
         if (!columns[c]) return CUDA_ERROR_INVALID_VALUE;
-        CUresult rc = s->h2d(b[4] + c * pitch, columns[c], pitch);
+        CUresult rc = measured_upload(s, CC_EVAL_M31_POINTS, b[4] + c * pitch, columns[c], pitch);
         if (rc != CUDA_SUCCESS) return rc;
     }
     CUresult rc = s->clear(b[2], 0, sizes[2]);
@@ -517,7 +589,7 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
     for (uint32_t first = 0; first < live; first += tile) {
         uint32_t active = live - first < tile ? live - first : (uint32_t)tile;
         for (uint32_t i = 0; i < active; ++i) {
-            CUresult rc = s->h2d(b[4] + i * row_bytes, strips[first + i], row_bytes);
+            CUresult rc = measured_upload(s, op, b[4] + i * row_bytes, strips[first + i], row_bytes);
             if (rc != CUDA_SUCCESS) return rc;
         }
         CUresult rc = source_fft(s, b[4], b[1], codeword, log_n, active, width, 1,
@@ -968,11 +1040,12 @@ struct buffer_change {
 };
 static int allocate_buffer(void *arg) {
     struct buffer_change *c = arg;
-    return c->s->alloc(c->ptr, c->bytes);
+    uint64_t t = tick(c->s);
+    return measured(c->s, ALLOCATE, STORAGE, c->bytes, t, c->s->alloc(c->ptr, c->bytes));
 }
 static int free_buffer(void *arg) {
     struct buffer_change *c = arg;
-    return c->s->release(*c->ptr);
+    return measured_free(c->s, *c->ptr, c->bytes);
 }
 typedef int (*account_change)(void *, size_t, int, int (*)(void *), void *);
 
@@ -1042,7 +1115,7 @@ static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr 
     if (!count || count > OBIC_RESIDENT_POSITIONS || pitch < 8) return CUDA_ERROR_INVALID_VALUE;
     uint32_t lengths[OBIC_RESIDENT_POSITIONS];
     size_t dir = count * sizeof(uint32_t), total = 0;
-    CUresult rc = s->d2h(lengths, slots, dir);
+    CUresult rc = measured_download(s, LENGTHS, lengths, slots, dir);
     if (rc != CUDA_SUCCESS) return rc;
     // Rust checks the whole directory. A rejected row is not a driver failure.
     memcpy(out + (size_t)count * (pitch - 4), lengths, dir);
@@ -1050,10 +1123,10 @@ static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr 
         if (!lengths[i] || lengths[i] > pitch - 4) return CUDA_SUCCESS;
         total += lengths[i];
     }
-    if (total <= capacity) return s->d2h(out, packed, total);
+    if (total <= capacity) return measured_download(s, BODIES, out, packed, total);
     // A tiny raw matrix can be smaller than its valid masks and rank stream.
     for (unsigned i = 0; i < count; ++i) {
-        rc = s->d2h(out, slots + dir + (size_t)i * (pitch - 4), lengths[i]);
+        rc = measured_download(s, BODIES, out, slots + dir + (size_t)i * (pitch - 4), lengths[i]);
         if (rc != CUDA_SUCCESS) return rc;
         out += lengths[i];
     }
@@ -1134,12 +1207,12 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
             buffers[i] = buffer;
         }
     }
-    if (!borrowed && a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (!borrowed && a_bytes && measured_upload(s, op, buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
     for (size_t d = 0; b_chunk && d < b_copies; ++d) {
-        if (s->h2d(buffers[1] + d * b_chunk, (const uint8_t *)b + d * b_pitch,
+        if (measured_upload(s, op, buffers[1] + d * b_chunk, (const uint8_t *)b + d * b_pitch,
                    b_chunk) != CUDA_SUCCESS) goto cleanup;
     }
-    if (c_bytes && s->h2d(buffers[3], c, c_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (c_bytes && measured_upload(s, op, buffers[3], c, c_bytes) != CUDA_SUCCESS) goto cleanup;
 
     CUresult rc;
     if (op == CC_EVAL_M31_POINTS)
@@ -1148,19 +1221,19 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         rc = witness_strips(s, op, buffers, sizes, x, y, z, first_index, a, a_bytes);
     else
         rc = dispatch(s, op, buffers, sizes, x, y, z, first_index);
-    if (rc != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) goto cleanup;
+    if (rc != CUDA_SUCCESS || measured_barrier(s, op) != CUDA_SUCCESS) goto cleanup;
     if (op == INDEXED_CLAIMS) {
         if (download_obic(s, buffers[2], buffers[0], sizes[0], y, z, out) != CUDA_SUCCESS)
             goto cleanup;
         out_bytes = 0;
     } else if (op == PACKED_DIAGONALS) {
         uint32_t used;
-        if (s->d2h(&used, buffers[2], sizeof(used)) != CUDA_SUCCESS ||
+        if (measured_download(s, op, &used, buffers[2], sizeof(used)) != CUDA_SUCCESS ||
             used > out_bytes || (used && used < sizeof(used))) goto cleanup;
         // A zero extent requests a retry. The full allocation is still wiped below.
         out_bytes = used ? used : sizeof(used);
     }
-    if (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (out_bytes && measured_download(s, op, out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;
 cleanup:
     // Unconditionally zeroize all live/touched device buffers (including secret
@@ -1169,7 +1242,7 @@ cleanup:
         if (arena_used > 0 && s->clear(s->scratch_base, 0, arena_used) != CUDA_SUCCESS) {
             result = LAUNCH;
         }
-        if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
+        if (measured_barrier(s, WIPE) != CUDA_SUCCESS) result = LAUNCH;
     } else {
         // A failed clear quarantines that allocation. A failed barrier
         // quarantines the entire batch. Skipping the free callback keeps
@@ -1180,7 +1253,7 @@ cleanup:
                 result = LAUNCH;
             }
         }
-        if (s->sync() != CUDA_SUCCESS) {
+        if (measured_barrier(s, WIPE) != CUDA_SUCCESS) {
             result = LAUNCH;
         } else {
             for (unsigned i = 0; i < 5; ++i) {
