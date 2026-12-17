@@ -812,6 +812,10 @@ fn indexed_session_requires_pinned_norms_and_the_same_claims_on_both_passes() {
             offset: u32,
             bound: usize,
         ) -> Result<Vec<u8>, OboroError> {
+            assert_eq!(
+                slot, 0,
+                "consumed later projections before checking the first opening"
+            );
             let tiles = self.registry.tiles(projection_role(slot as usize)?)?;
             let mut first = 0;
             for tile in tiles {
@@ -885,6 +889,9 @@ fn indexed_session_requires_pinned_norms_and_the_same_claims_on_both_passes() {
             .unwrap();
         (passes, openings.0, err)
     };
+    // A bad opening and an equal-output substitution both fail at the entry projection.
+    let (passes, openings, _) = check(&catalog, [16, 16]);
+    assert_eq!((passes, openings), (2, 1));
     let (passes, openings, err) = check(&catalog, [16, 8]);
     assert_eq!(passes, 2);
     assert!(openings >= 1);
