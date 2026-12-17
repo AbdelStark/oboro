@@ -2898,3 +2898,13 @@ on the measured clock. The mismatch on arm 2 shows
 the sensitivity to admission order. Instrument the
 boundary directly. Last finisher was range 193 in
 all four sessions.
+
+### Last offset of a nine-mask directory
+
+The [2955 replay](../../../docs/measurements/llama31-8b-indexed-rank-nine-host-2955.json)
+checked all 25,575 position directories per capacity.
+Corrupt the last offset even when it should be zero.
+Check both actual ninth ranks and unused ones. CUDA
+host harnesses copy `.cu` and `.cuh` headers by suffix.
+Use the same kernel header in C and CUDA, and explicitly
+include it in harnesses that copy a fixed list.

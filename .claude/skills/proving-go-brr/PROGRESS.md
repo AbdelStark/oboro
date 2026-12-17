@@ -7493,3 +7493,21 @@ indexed GPU interface change size, the wire does not.
 Predict 53,760 resident frames, 0.20–0.65 GPU-s/reply
 saved and receiver wall within 5%. Reject a correctness
 change or a time loss. Reprice with the combined pipeline.
+
+### 2026-12-17 · Nine-rank host replay
+
+[Archived cohorts from 2955](../../../docs/measurements/llama31-8b-indexed-rank-nine-host-2955.json)
+on `f469761` reproduced every one of the
+759,915,347 frame bytes and all 1,600 reference digests at
+each of 32 and 256 positions per panel. This includes the
+three previously excluded cohorts. All 36 corrupt last
+offsets rejected. `nc32_24` catches a shift that moves
+a real contribution to the unused ninth rank while
+preserving the total. The prior check failed with eight
+ranks. This host test supplies the packed data. It leaves
+device output and CO-9 for the hardware tests.
+
+**Reflection.** The extra rank removes the need to retry
+the archived cohorts at this boundary. The timing risk
+is the extra multiplier and bin for every other position.
+Measure the real device fold, then the total clock.

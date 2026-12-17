@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "source_node": "h100-sxm-1",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "source_job": 2955,
+  "source_arm": 2,
+  "registry_sha512": "1c440b020657e019f70bf55950b0f7775d864a3f88b98f2ace631e7578743927e3fbfb455f88fa5744f6516dfd931339f54cfa091f810ed7a7c61cb69b3be6d6",
+  "catalog_sha512": "935f0cf49b2d8160414dc5aa93e6ca38a1ebd406a45184f9ac8befce3987aecb671d940db4447fcd7d1373a11934863871174aef11dd197aed2e78ff7c7b6aa6",
+  "candidate": "f46976156bd769316cc29665bef6dc485b5cf41b",
+  "purpose": "Compare all archived frame bytes and bound digest pairs with nine ranks, including the three previously excluded cohorts.",
+  "source_audit": "llama31-8b-indexed-transcript-host-2955.json",
+  "processes": 1,
+  "co9_gpu_s_per_reply": null,
+  "procedure": [
+    "Recompute the original SHA-512 ordered claims and inputs pins. Derive per-position lengths and mask offsets from the archived on-wire data with the independent C++ decoder.",
+    "Supply only the payload and directory through an IndexedProducts test double. Reconstruct the original immutable frame buffers in Rust while checking all positions on the scoped helper. Compare each complete frame including header against the archive. For each eligible cohort compare both ordered digests returned by a test accessor with the joint-context and joint-claims records from the independently instrumented verifier, matched by its SHA-512 query multiset.",
+    "Require success for every cohort with both 32 and 256 positions per panel. Compare every frame and its two digests with the original replay.",
+    "At each panel limit corrupt the last offset at the first, middle and last positions and at every position with nine ranks. Require a malformed mask error without returning a claim."
+  ],
+  "scope": "Host-only structural replay, without GPU calls. No claim about runtime or the full fallback prover. Timing values from the mock were discarded.",
+  "adapter_sha512": {
+    "layout.cc": "001b785e71daf40793ec152c8df2f4a25a5443a6a7f4da29cff7df062099b23644a9770f05f9b964b67cc9bb8e574b2f823821b022892f2b158e68499c05f4d4",
+    "audit_decoded_frames": "26a6e5347a689f27824fe1f44ef1f50c6e66a4e9ab1413fe83577ce2dd801e044b07c25c30bb4e1f7d5d6d1fddf98d1cd60d2a5b59e08f3aa38c8ea2d2b91d16",
+    "decode-pairs.py": "c038f8d97a3daa4f6e48d1566775c0fc7493ccc80e494341dff2c7bec2c5d2540892eb58b7cc44fd5426f3aceb6205d5c983b52814a871c25898d41a34de6067"
+  },
+  "tiles": [
+    {
+      "tile": "006-000000",
+      "digest_pairs_sha512": "cd0f31c4a6098103cf1c751e6c44aa7835912c5b36ef169cdf88c374fdeebadbe90f5388a8ce574eead6bb66d494ba2b772edb8dbd0cb1f0524c4b1252227d68",
+      "verifier_query_multiset_sha512": "7d7c91d49ef788a1fea65b1d7806e81c289ae3b9870b8327713c644158605911a30ff4dc3af6ab0380d8d0abf52e614583f7453767934d899f80d4e924f5b9ad",
+      "layout_sha512": "cad49c5c889d04aa57391dd62425058f7f64a622bc7609ab5571d68d6b5ad362584e2f102af47c07ae32360e36b7e498ea0e68f0208ec77f27f91bf343a86602",
+      "claims_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "eligible_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 81227391,
+      "zero_based_ninth_positions": []
+    },
+    {
+      "tile": "008-000000",
+      "digest_pairs_sha512": "4b4245c72b4b5d4b296a243ed297c17fbfce379bec8eee06b99f81238f606279a404f922146e7829097e889cf7a234623640f3ce34b259ec870ef30159ecbbcf",
+      "verifier_query_multiset_sha512": "724f8f856c5e1ad2515a76979e450d596c2e26da66bf5ada8a223822115471d6e0296c12398f28f215bef4b64758021579b368d342784b5fd4fd8e4910314eed",
+      "layout_sha512": "1b1fb8d6edf8f96aedb82117f2413da24e6ae1b77a367d3049328b541dd522eace48660568131e42c5aaf989f8bf4ef12c2745e45666dd73d57b3b0cfc96d7e1",
+      "claims_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "eligible_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 34775453,
+      "zero_based_ninth_positions": [
+        3951
+      ]
+    },
+    {
+      "tile": "082-008192",
+      "digest_pairs_sha512": "a0d51254cef0170f5740dad9ef20b728b15a7788f14a723b05b4d0208aa9169d664fda1bb4a16a6482e91054ca583743f6fd2bc7a5b178c7d9631686b66bbf0e",
+      "verifier_query_multiset_sha512": "5d1e3c845eaf78b4827a6415bca187376867d3b37eff14cbd907030207ffcf35d44941c492c891404670a174fd6b2b31b1a4664f60677660ff7b53d5cfa16319",
+      "layout_sha512": "7567c83c1dafb82d29c96f4e40c951040f68a48569d7e176f377582263286498d8b7c6c9613b25bc4b12e1e09896504bfaa08186932011c4bbeb0f48fe38bcbe",
+      "claims_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "eligible_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 196313778,
+      "zero_based_ninth_positions": [
+        4582
+      ]
+    },
+    {
+      "tile": "193-000000",
+      "digest_pairs_sha512": "64f3bc46e3b8ea1713fb229a0e6c43148578972a42eb2bb14e4f4e104f65ad9e7ecbcf93bb44c3ff27e8677f9ebfc62c922abbad405f0412bcec7a96afad122c",
+      "verifier_query_multiset_sha512": "d1a4634879d3ef05eab1a8006faa3087a763db1aa78627eed4408309d3840888e128723a345e22890ba7fabdae4e6a5278bb2b75a4e5d7040594f10eb7739ba2",
+      "layout_sha512": "1dee3207814ff1d9e0de47179783d459b3b23285efe617d4059610642833f276827856926a4945f43d6ed0e7db957d5c40d4e0776913909ee42c1db5857884d8",
+      "claims_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "eligible_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 265209759,
+      "zero_based_ninth_positions": [
+        4046
+      ]
+    },
+    {
+      "tile": "224-122880",
+      "digest_pairs_sha512": "eb412fa11e6764018c0552e0152bea0bb7417a46111dc67ddb8149c3f75e39befb4204dd3e7a0a1614934ecaaff71c64d236c1cb925da1c5816fa1a533194663",
+      "verifier_query_multiset_sha512": "13362d7620c53f4f3611dbf11453169916d9e7bc2dd79b43ff394b6902928bb7b367a6cbddc03abbb38cff10f17b456c9d0e13f4ac8d63f9b6616df5b1c4c81a",
+      "layout_sha512": "92cfc815ad757c65995511ca95406145a86178dc169bc3bc926a3cc94d68bc67b803debad1c52ee30a40d00f0717bec5f44798e28ad51a05fed0f89aaa707df2",
+      "claims_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "eligible_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 182388966,
+      "zero_based_ninth_positions": []
+    }
+  ],
+  "per_panel_capacity": {
+    "eligible_frames": 800,
+    "eligible_positions": 25575,
+    "eligible_bytes": 759915347
+  },
+  "capacities": [
+    32,
+    256
+  ],
+  "changed_directories_rejected": 36,
+  "closed_for_fallback": 0,
+  "eligible_match": true,
+  "digests_checked_per_capacity": 1600
+}
