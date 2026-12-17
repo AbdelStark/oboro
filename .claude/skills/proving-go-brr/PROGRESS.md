@@ -7992,3 +7992,34 @@ that shares live operand storage across phases, subject
 to strict HBM accounting and confirmed wiping. A tighter
 format or different proof would be needed to remove
 the per-output work.
+
+### 2026-12-17 · Reuse the largest retained weight product allocation
+
+**Prediction before building.** In 3510 the 66 ranges made
+8,066 CUDA allocations and 8,066 frees after generation.
+The two calls took 40.279 summed host seconds. Removing
+all of this wait prices at 0.592 GPU-s/reply in the 16/23
+queue, versus 0.090 for all initial weight uploads.
+These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Use the existing checked and wiped arena for the retained
+issuer only. The largest weight GEMV fits 256 MiB of
+planes, 16 MiB of output, and two 64 KiB inputs including
+the packed copy. The 336 products split 208/64/64 across
+272.125, 144.0625 and 48.0078125 MiB. All 1,280 allocations
+should fit. Matching per-range digit totals to the driver
+byte counts and bounding each activation length between
+5,115 and 40,920 predicts a further 540–1,216 avoided
+allocations, 1,088 at the per-shape means. Other kernel
+buffers may also fit. Keep fallback for larger calls and
+retain all wipe barriers, error reporting and accounting.
+
+The added maximum for 16 simultaneous lanes is 3,842 MiB,
+taking a 74,596 MiB sample to 78,438 before any savings
+from fewer temporaries. Check the observed high water.
+Predict 28–42% fewer allocation pairs and 20–40% less
+summed allocator wait on the instrumented build, then
+0.08–0.27 GPU-s/reply saved, receiver within 5%, if
+comparing full sessions. Require all gates. Discard if
+it costs time or oversubscribes the card.
