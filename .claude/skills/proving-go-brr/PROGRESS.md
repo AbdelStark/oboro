@@ -8916,3 +8916,24 @@ host test excludes group contexts, device work,
 network storage and release. A separate NVL prediction
 requires the baseline. This is a small follow-up to
 the interleaved product trial.
+
+### 2026-12-17 · Separate layout cost and seek cost
+
+An initial A/A check of the previous reader over all
+225 slots and 32 positions on this Mac gave medians
+62.191 and 62.276 ms. Resolving each slot once and
+reusing the exact-read buffer gave 47.806 versus
+62.958 ms. That is 24.07% lower, short of the 35–70%
+forecast. The remaining reads, allocation and word
+conversion still matter. These are warm-file CPU
+diagnostics, `evidence_class: "cpu_host_surrogate"`.
+All 88,121,344 decoded words matched the generating
+function. No GPU score or new security claim.
+
+Try one positional exact read on Unix to remove
+7,200 seeks from this scan without dropping the
+non-Unix fallback. Require another 5% off the new
+scan in a direct comparison. The first Amdahl
+ceiling is unchanged and the two effects overlap.
+Use the shorter portable implementation if the
+extra change cannot clear this screen.
