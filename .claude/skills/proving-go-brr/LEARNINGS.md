@@ -2125,3 +2125,23 @@ counter budget. A grammar for the rest of the history and its
 two obligations on partial and accepting traces still have to be
 provided. The joint result stays conditional. The 24,006-declaration
 export, fresh replay and clean build of all 31 modules passed.
+
+### 2026-12-17 · Writing while opening, H100 job 3114
+
+* The two overlap arms spent 132.07 and 162.74 summed
+  seconds appending frames. Only 18.98 and 33.24 seconds
+  of publication remained on the worker path. The controls
+  exposed 143.38 and 128.30. Time the join separately.
+  Counting an overlapped append as an extra phase would
+  double-count most of its cost.
+* For the same 51,139,964,587-byte payload in each run,
+  median encoding rose 24.10 worker-s while rounding proof
+  fell 23.65 and row folds fell 10.65. On-CPU claims encoding
+  moved only 1.46. Avoid inferring faster device kernels
+  from these mixed service times. The wall saving was
+  9.895 s per five replies and the CPU saving was 1.68
+  CPU-s/reply. Independent verification moved 0.010 s.
+* Observed 48,882 and 53,912 MiB peaks with overlap and
+  70,020 and 70,054 without at identical allocation sizes.
+  Three-second sampling misses short peaks. Use worst-case
+  live ranges and charged context space for admission.

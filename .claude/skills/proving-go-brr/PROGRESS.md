@@ -14,6 +14,7 @@
 | Indexed, grouped values on device | **23.838**, 53.44 GB for five replies | 6.18 time, PQ unverified | [2810, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2810.json) |
 | Indexed, twelve workers by row stride | **21.433 median**, 53.44 GB for five replies | 6.87 time, PQ unverified | [2861, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2861.json) |
 | Indexed, shared activation preparation | **21.111 median**, 53.44 GB for five replies | 6.98 time, PQ unverified | [2955, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2955.json) |
+| Indexed, publish during opening | **18.590 median**, 53.44 GB for five replies | 7.92 time, PQ unverified | [3114, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3114.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6016,3 +6017,79 @@ revisions and require all 14 original mutations to reject
 on the new one. Predict below 10 s native per early
 first-projection rejection and honest wall within 5%.
 Do not count this as an issuance or soundness result.
+
+### 2026-12-17 · Publish claims during the opening, job 3114
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3114.json)
+on h100-sxm-1, one SXM, 15 of 16 CPUs, 12 lanes, 18 stride
+units. The two orders improved 10.65% and 8.58%. Both beat
+the 19.0–20.6 forecast for the overlapping writer.
+
+| Revision | Generation | Issuance | Durability | Other | GPU-s/reply | CPU verify, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 568ebe4 | 4.409 | 13.891 | 0.259 | 0.031 | 18.590 | 308.675 |
+| 12317ab | 4.454 | 15.825 | 0.260 | 0.030 | 20.569 | 308.665 |
+
+Each arm matched all tokens, all 5,115 positions, 163,680
+vocabulary blocks and the ordered SHA-512 of 53,760 frames.
+The independent verifier accepted four times and rejected
+56 mutations. All 904 negative tests passed. All 1,344
+opening digests were distinct. The numerical 7.92× ratio to
+10116 stays **unverified**. The public interactive calculation
+still needs the full noninteractive argument.
+
+Summed appends took 147.40 seconds. Exposed publication,
+including launch, join and opening publication, took 26.11. The time waiting for encoding grew while the time
+opening shrank. The net 109.53 worker-s saving was almost
+exactly the change in exposed publication. Both receivers
+stayed within 0.04% of their paired controls.
+
+### Re-rank after jobs 2861, 2955 and 3114
+
+Re-read all 264 traces in 3114. Median overlap worker time
+was 750.39 s, down from 859.92 s. Replaying the first-fit
+queue from time zero gives 65.08 versus 74.94 s. The actual
+median issuance intervals were 69.46 versus 79.13 s.
+The following savings remove one cost at a time from the two
+overlap traces, leaving other service times fixed. They are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The subrows overlap and cannot be added.
+
+| Operation | Median summed worker s | Zero-cost saving, GPU-s/reply |
+| --- | ---: | ---: |
+| All openings | 323.50 | 5.46 |
+| Ligerito inside openings | 102.66 | 1.59 |
+| Row fold inside openings | 63.40 | 1.15 |
+| Terminal activation fold inside openings | 60.50 | 0.79 |
+| Claims encoding | 167.62 | 2.83 |
+| Read weights and reconstruct | 149.29 | 2.60 |
+| Read weights and form planes only | 78.31 | 1.37 |
+| Contractions | 52.98 | 0.85 |
+| Capture reads | 25.15 | 0.47 |
+| Exposed publication | 26.11 | 0.35 |
+
+1. Select the already specified **16 processes / 23 units**
+   comparison. The full four traces give queue times 53.42,
+   60.67, 61.33 and 55.33 s at those limits. On the two
+   overlap traces the ceiling drops to 2.14 GPU-s/reply.
+   A 10%, 15% or 20% slowdown leaves 1.05, 0.51 or −0.04.
+   At 15/23 the same traces predict 53.72 s on average,
+   a difference of 0.13 GPU-s/reply. Keep the 16th slot
+   available. Avoid 24 units while the two wide dense
+   retries and independent contexts share HBM. Keep the
+   16.7–18.3 forecast, all 227 tests and 80,000 MiB limit.
+2. Run the predeclared isolated generator, model preparation
+   and terminal tests before integrating any of them. The
+   6.475 s model load alone costs 1.295 GPU-s/reply within
+   generation. A reusable model-only graph must save time
+   across registration and proving together. The 256-position
+   packer still touches the same 51.14 GB and only affects
+   part of claims encoding.
+3. For a larger gain, consider moving all *model-only* work
+   into a reusable, authenticated prepared model. Account
+   for retained planes and tree data, local reload, setup
+   and every prompt-dependent operation. Even free issuance
+   leaves generation at 4.409 GPU-s/reply. Even free
+   generation leaves 14.181. A 100× result needs both a
+   different opening or release architecture and faster
+   exact generation. A queue change alone cannot reach it.

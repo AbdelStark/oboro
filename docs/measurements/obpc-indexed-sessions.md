@@ -694,3 +694,34 @@ with `rev1=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`
 and `rev2=30f378b9b59297319fa0366ec8099d9ab1550e39`. Set
 `--lanes 12` on both C and D, then
 `export ARMS="$c;$d;$d;$c"`.
+
+## Writing claims while computing the opening
+
+[Job 3114](llama31-8b-h100-indexed-3114.json) measured
+the same indexed proof on one H100 SXM with 15 prover CPUs.
+After constructing immutable frames for a tile, the issuer
+can append them to their original destinations while the
+opening reads them. It joins the writer and checks both
+outcomes before publishing the opening or starting a new
+tile. A write failure prevents a receipt.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 568ebe4 | 176.19 | 22.12 | 92.24 | 18.448 | 308.76 | 153.68 | 48,882 |
+| 1 | 12317ab | 177.14 | 22.43 | 103.24 | 20.648 | 308.66 | 155.44 | 70,020 |
+| 2 | 12317ab | 177.15 | 22.11 | 102.45 | 20.490 | 308.67 | 155.36 | 70,054 |
+| 3 | 568ebe4 | 173.72 | 21.97 | 93.66 | 18.732 | 308.59 | 153.76 | 53,912 |
+
+The median prove clock fell from **20.569 to 18.590
+GPU-s/reply**. Both pairs improved. Each receiver read the
+payload twice, checked the full 5,115-position output, and
+rejected all 14 mutations. Median receiver wall time was
+308.675 s with overlap and 308.665 s without it. The public
+interactive argument is unchanged. The post-quantum gate
+remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=568ebe4dd68185d7bbae38a906d4bdfe9567e653`
+and `rev2=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`. Set
+`--lanes 12` on both C and D, then
+`export ARMS="$c;$d;$d;$c"`.
