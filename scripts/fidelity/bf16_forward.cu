@@ -2114,55 +2114,33 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
     dst[head * 128 + j] = word;
 }
 
-// Fail-closed exact-certified attention dot product catching NaN/Inf even when paired with 0.0
-// and using explicit __dadd_rn/__dmul_rn (preventing FMA contraction).
+// Every finite BF16 product is exact in binary64. Enclose each partial
+// sum and each warp merge, including values multiplied by zero probability.
 struct FlashAttentionDot {
-    // Finite product exponents are at most 254 + 254. A larger sentinel
-    // propagates through the same max reduction, including nonfinite * 0.
-    static constexpr int nonfinite = 512;
-    double sum = 0.0;
-    int least = 512, greatest = -1;
+    double lo = 0.0, hi = 0.0;
 
     __device__ void add(uint16_t a, uint16_t b) {
-        if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
-            greatest = nonfinite;
-            return;
-        }
-        if ((a & 0x7fffu) && (b & 0x7fffu)) {
-            int e = max(1, int((a >> 7) & 255u)) + max(1, int((b >> 7) & 255u));
-            least = min(least, e);
-            greatest = max(greatest, e);
-            sum = __dadd_rn(sum, __dmul_rn(widen(a), widen(b)));
-        }
+        double product = __dmul_rn(widen(a), widen(b));
+        lo = __dsub_rd(lo, -product);
+        hi = __dadd_ru(hi, product);
     }
 
     __device__ void merge_down(int step) {
-        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
-        least = min(least, __shfl_down_sync(0xffffffffu, least, step));
-        greatest = max(greatest, __shfl_down_sync(0xffffffffu, greatest, step));
+        lo = __dsub_rd(lo, -__shfl_down_sync(0xffffffffu, lo, step));
+        hi = __dadd_ru(hi, __shfl_down_sync(0xffffffffu, hi, step));
     }
 
     __device__ void reduce_warp() {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-        least = __reduce_min_sync(0xffffffffu, least);
-        greatest = __reduce_max_sync(0xffffffffu, greatest);
-#pragma unroll
-        for (int step = 16; step; step /= 2)
-            sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
-#else
 #pragma unroll
         for (int step = 16; step; step /= 2) merge_down(step);
-#endif
     }
 
     __device__ uint16_t resolved(const uint16_t *x, const uint16_t *w, int stride, int n) const {
-        if (greatest == nonfinite) return 0xffffu;
-        if (greatest < 0) return 0u;
-        int nbits = n > 1 ? (32 - __clz(n - 1)) : 0;
-        if (greatest - least + 16 + nbits <= 53)
-            return round_bf16(sum == 0.0 ? 0.0 : sum);
-        uint16_t word = certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
-        return word == unresolved_word ? lattice::dot(x, w, stride, n) : word;
+        if (!(lo > -CUDART_INF && lo <= hi && hi < CUDART_INF)) return 0xffffu;
+        // Exact cancellation is +0. A nonzero negative underflow still rounds to -0.
+        uint16_t lower = round_bf16(lo == 0.0 ? 0.0 : lo);
+        uint16_t upper = round_bf16(hi == 0.0 ? 0.0 : hi);
+        return lower == upper ? lower : lattice::dot(x, w, stride, n);
     }
 };
 
