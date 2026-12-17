@@ -8344,3 +8344,24 @@ fresh buffers in both. Predict 0.25–0.65 GPU-s/reply
 saved, ≤0.55 s generation interference and within 5%
 on independent verification. Require the exact same
 claim digest and all 53,760 retained device frames.
+
+### 2026-12-17 · Combining identical masks within a warp, job 3850
+
+[Eight arms with alternating order](../../../docs/measurements/llama31-8b-h100-indexed-warp-3850.json)
+compared 0f9c1c1 and 5251a5c on one H100. Both passed
+235 negative controls, device parity and retained
+contraction, packing and fold tests. Each of the 24
+five-tile sweeps reproduced the 759,915,347 claim
+bytes, including three ninth-rank positions. Each arm
+ran panel sizes 256, 32, 256.
+
+| Median over five tiles | Combined | Unchanged | Reduction |
+| --- | ---: | ---: | ---: |
+| Pack at 256, ms | 263.971 | 264.884 | 0.345% |
+| Pack at 32, ms | 499.162 | 502.299 | 0.625% |
+| Full probe at 256, ms | 1,225.939 | 1,204.603 | −1.771% |
+
+**Reflection.** Missed the 4–15% pack forecast. The last
+256 trials differed by only 0.007% at the median.
+Keep the simpler per-row update. No CO-9 measurement
+or security promotion from this device diagnostic.

@@ -3534,3 +3534,14 @@ Exposed publication varied from 14.189 to 76.366 worker
 seconds. Isolate that separately and include all final
 syncs in the score. Do not time by the gap between
 sampled stage markers. That includes post-issuance checks.
+
+### Fewer mask insertions did little for pack latency
+
+[Job 3850](../../../docs/measurements/llama31-8b-h100-indexed-warp-3850.json)
+combined equal keys within a warp on five recorded tiles.
+The static count falls from 116,540,160 to 7,041,770
+mask updates. At panel 256 the measured pack changes in
+paired order were +0.465%, −0.086%, +0.174% and +0.419%
+where positive means faster. The entire pack wait includes
+other kernels and synchronization. Profile those directly
+before spending more on counting masks.
