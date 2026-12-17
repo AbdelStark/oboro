@@ -238,6 +238,28 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 held.close()
                 self.assertEqual(child.poll(), 1 if fault == "issue" else 0)
 
+    def test_only_first_wave_keeps_registration_devices(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OBORO_KEEP_DEVICE": "1"}):
+            log = Path(tmp) / "worker.log"
+            for lanes in (1, 12, 16):
+                held = driver.RegisteredRanges(lanes)
+                for i, pair in enumerate(held.ranges):
+                    keep = lanes == 16 and i < 15
+                    with patch.object(driver.subprocess, "Popen") as start:
+                        proc = start.return_value
+                        proc.stdout.readline.return_value = f"registered {pair[0]} {pair[1]} 1 1 1 1\n".encode()
+                        held.register("issuer", tmp, [], pair, log)
+                        self.assertEqual(start.call_args.kwargs["env"]["OBORO_KEEP_DEVICE"], str(int(keep)))
+                        proc.returncode = 0
+                        proc.stdin.closed = False
+                        proc.communicate.return_value = json.dumps({
+                            "base_source_builds": 0, "retained_sources": 1, "retained_backend": not keep
+                        }).encode(), None
+                        with self.assertRaisesRegex(ValueError, "registration device"):
+                            held.issue(pair, [], Path(tmp) / "issue.json")
+                        log.unlink()
+                        log.with_suffix(".stderr").unlink()
+
     def test_prepared_contexts_cannot_release_an_unpinned_range(self):
         for fault in ("generation", "lanes", "issue", None):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:

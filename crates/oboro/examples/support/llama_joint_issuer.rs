@@ -546,8 +546,29 @@ pub(super) struct RegisteredRange {
     pub sources: Sources,
 }
 
+#[cfg(any(feature = "cuda", test))]
+fn ready_to_wait(reserved: u64, live: u64, unconfirmed: u64) -> Result<()> {
+    if reserved != 0 || live != 0 || unconfirmed != 0 {
+        return Err("unreleased registration device buffers".into());
+    }
+    Ok(())
+}
+
 impl RegisteredRange {
-    pub(super) fn serve(&self) -> Result<()> {
+    pub(super) fn serve(&self, gpu: Backend) -> Result<()> {
+        #[cfg(feature = "cuda")]
+        {
+            let usage = gpu.hbm_arena().usage();
+            ready_to_wait(
+                usage.reserved_bytes,
+                usage.live_bytes,
+                usage.unconfirmed_bytes,
+            )?;
+        }
+        // Only the first wave keeps the idle handle. Drop the others before waiting.
+        let saved = (std::env::var_os("OBORO_KEEP_DEVICE").as_deref()
+            == Some(std::ffi::OsStr::new("1")))
+        .then_some(gpu);
         use std::io::Read;
         let words: usize = self.weights.iter().map(|(w, _)| w.len()).sum();
         let planes: usize = self.sources.values().map(|s| s.packed.len()).sum();
@@ -566,7 +587,7 @@ impl RegisteredRange {
             leaves
         );
         std::io::stdout().flush()?;
-        // An empty pipe cancels the worker before it reopens CUDA.
+        // An empty pipe cancels the worker without allocating any session buffers.
         let mut handoff = String::new();
         std::io::stdin().take(65537).read_to_string(&mut handoff)?;
         if handoff.is_empty() {
@@ -576,7 +597,7 @@ impl RegisteredRange {
         if handoff.len() > 65536 || args.len() != 9 || args.iter().any(String::is_empty) {
             return Err("invalid registration handoff".into());
         }
-        run_session(&args, "reply-indexed", Some(self))
+        run_session(&args, "reply-indexed", Some(self), saved)
     }
 }
 
@@ -1077,6 +1098,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
             Duration::ZERO,
         ],
         [Duration::ZERO; 3],
+        false,
     );
     Ok(())
 }
@@ -1094,9 +1116,10 @@ fn report(
     counts: &IssuanceCounts,
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
     [registry, backend_open, backend_close]: [Duration; 3],
+    retained_backend: bool,
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"registry_us":{},"backend_open_us":{},"backend_close_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"registry_us":{},"retained_backend":{retained_backend},"backend_open_us":{},"backend_close_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -1174,6 +1197,7 @@ pub(super) fn run_session(
     args: &[String],
     stage: &str,
     held: Option<&RegisteredRange>,
+    saved: Option<Backend>,
 ) -> Result<()> {
     let entered = Instant::now();
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
@@ -1231,7 +1255,11 @@ pub(super) fn run_session(
     let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
     let opening = Instant::now();
-    let gpu = open_backend()?;
+    let retained_backend = saved.is_some();
+    let gpu = match saved {
+        Some(gpu) => gpu,
+        None => open_backend()?,
+    };
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;
@@ -1484,6 +1512,7 @@ pub(super) fn run_session(
     }
     result?;
     let closing = Instant::now();
+    #[cfg(feature = "cuda")]
     drop(gpu);
     let closed = closing.elapsed();
     report(
@@ -1503,6 +1532,7 @@ pub(super) fn run_session(
             started.duration_since(opening),
             closed,
         ],
+        retained_backend,
     );
     Ok(())
 }
@@ -1514,6 +1544,14 @@ mod tests {
     use oboro::ir::native_fp::Bf16ProjectionContractions;
     use oboro::pcs::LigeritoLevelSpec;
     use oboro::public_bf16_projection::{Bf16ProjectionAnchor, ReplyClaims};
+
+    #[test]
+    fn retained_backend_must_have_reclaimed_all_buffers() {
+        ready_to_wait(0, 0, 0).unwrap();
+        assert!(ready_to_wait(1, 0, 0).is_err());
+        assert!(ready_to_wait(0, 1, 0).is_err());
+        assert!(ready_to_wait(0, 0, 1).is_err());
+    }
 
     #[test]
     fn stream_capture_layout_matches_the_numerical_generator() {
