@@ -273,6 +273,12 @@ impl ModelRegistry {
     }
 }
 
+struct ReplayGroup<'a, S> {
+    tokens: &'a [u32],
+    source: S,
+    entry: Option<(Vec<u8>, [u8; 64])>,
+}
+
 /// One reply of a session: its request and the embedding row of every input.
 pub type SessionReply<'a> = (&'a ReplyRequest, &'a [(Vec<u16>, MerkleAuthPath512)]);
 
@@ -395,8 +401,27 @@ impl ModelRegistry {
         // replies are independent here and take one thread each.
         let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
         for &(b, g, tokens) in &groups {
-            work[b].push((g, tokens, open(b, g).map_err(|e| *e)?));
+            work[b].push(ReplayGroup {
+                tokens,
+                source: open(b, g).map_err(|e| *e)?,
+                entry: None,
+            });
         }
+        let mut second_pass = || {
+            groups
+                .iter()
+                .map(|&(b, g, _)| open(b, g))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| *e)
+        };
+        let entry = if let Some(session) = indexed {
+            let mut sources = second_pass()?;
+            let inputs =
+                session.verify_entry(self, replies, &mut work, &mut sources, openings, limits)?;
+            Some((sources, inputs))
+        } else {
+            None
+        };
         let replay =
             |b: usize, groups| self.replay_reply(&shape, replies[b], groups, limits, indexed);
         let replayed: Vec<_> = if parallelism == 1 || work.len() == 1 {
@@ -433,11 +458,12 @@ impl ModelRegistry {
             frame_digests.extend(reply_digests);
         }
 
-        let mut sources = groups
-            .iter()
-            .map(|&(b, g, _)| open(b, g))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| *e)?;
+        let mut sources = if let Some((sources, expected)) = entry {
+            indexed::check_entry_inputs(&expected, &inputs)?;
+            sources
+        } else {
+            second_pass()?
+        };
         let registry_digest = self.digest();
         let group_digests: Vec<[u8; 64]> = groups
             .iter()
@@ -463,6 +489,9 @@ impl ModelRegistry {
                         .map(|g| std::mem::take(&mut g[slot]))
                         .collect();
                     shared = Some(Arc::new(SharedCohortActivations::new(slot_inputs)?));
+                }
+                if slot == 0 && indexed.is_some() {
+                    continue;
                 }
                 let shared_acts = shared.as_ref().expect("member slot precedes dependents");
                 let slot_index = slot;
@@ -602,7 +631,7 @@ impl ModelRegistry {
         &self,
         shape: &SingletonShape,
         (request, embeddings): SessionReply,
-        groups: Vec<(usize, &[u32], S)>,
+        groups: Vec<ReplayGroup<'_, S>>,
         limits: &WireLimits,
         indexed: Option<&IndexedSession<'_>>,
     ) -> Result<
@@ -617,23 +646,41 @@ impl ModelRegistry {
         let mut results = Vec::with_capacity(embeddings.len());
         let mut inputs = Vec::with_capacity(groups.len());
         let mut digests = Vec::with_capacity(groups.len());
-        for (g, tokens, mut source) in groups {
+        for (
+            g,
+            ReplayGroup {
+                tokens,
+                mut source,
+                mut entry,
+            },
+        ) in groups.into_iter().enumerate()
+        {
             let mut frames = Vec::with_capacity(PROJECTION_COUNT);
             let mut group_digests = Vec::with_capacity(PROJECTION_COUNT);
             let mut remaining = indexed.map(|_| indexed::CLAIM_BYTES);
             for slot in 0..PROJECTION_COUNT {
                 let (mut offset, mut tiles, mut slot_digests) = (0, Vec::new(), Vec::new());
                 for tile in self.tiles(projection_role(slot)?)? {
-                    let bytes = indexed::read_claims(
-                        &mut source,
-                        slot as u32,
-                        offset as u32,
-                        tokens.len(),
-                        tile.rows,
-                        limits,
-                        &mut remaining,
-                    )?;
-                    slot_digests.push(raw_claims_frame_digest(&bytes));
+                    let (bytes, digest) = if slot == 0 && indexed.is_some() {
+                        let frame = entry
+                            .take()
+                            .ok_or_else(|| invalid("missing verified entry"))?;
+                        remaining = Some(indexed::CLAIM_BYTES - frame.0.len());
+                        frame
+                    } else {
+                        let bytes = indexed::read_claims(
+                            &mut source,
+                            slot as u32,
+                            offset as u32,
+                            tokens.len(),
+                            tile.rows,
+                            limits,
+                            &mut remaining,
+                        )?;
+                        let digest = raw_claims_frame_digest(&bytes);
+                        (bytes, digest)
+                    };
+                    slot_digests.push(digest);
                     tiles.push((tile, bytes));
                     offset += tile.rows;
                 }
