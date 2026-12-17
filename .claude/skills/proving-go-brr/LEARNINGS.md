@@ -2289,3 +2289,19 @@ export SHA-256
 `c5ca9cdbd344f8b092bfc004e36e781a8bc1f368091c17caef1069a06b0b526b`).
 A decoder that always fails also meets this prefix condition.
 A complete win implication and PCS parser are still required.
+
+### 2026-12-17 · Price the contention at the new worker count
+
+[Job 3249](../../../docs/measurements/llama31-8b-h100-indexed-3249.json)
+raised the concurrent limit from 12/18 to 16/23 together
+with the quarter-table layout. Summed worker wall time
+rose from 758.06 to 896.58 s. Encoding rose 34.37 s on
+only 1.36 s more CPU time inside claims encoding. Ligerito
+rose 28.32 s and row folding 19.57 s. The queue replay
+at 16/23 took 54.02 s with the old timings and 62.83 s
+with the actual new timings. The 12/18 control replay
+took 66.06 s. The faster schedule in one pair was slower
+in the other. Do not extrapolate fixed-time service to
+a busier GPU. Removing all model reads and reconstruction
+from the actual 16/23 traces would save 2.45 and 2.51
+GPU-s/reply, holding everything else fixed.

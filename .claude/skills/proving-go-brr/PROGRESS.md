@@ -15,6 +15,7 @@
 | Indexed, twelve workers by row stride | **21.433 median**, 53.44 GB for five replies | 6.87 time, PQ unverified | [2861, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2861.json) |
 | Indexed, shared activation preparation | **21.111 median**, 53.44 GB for five replies | 6.98 time, PQ unverified | [2955, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2955.json) |
 | Indexed, publish during opening | **18.590 median**, 53.44 GB for five replies | 7.92 time, PQ unverified | [3114, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3114.json) |
+| Indexed, 16 workers | **18.472 median**, 53.44 GB for five replies | 7.97× time, PQ unverified | [3249, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3249.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6297,3 +6298,46 @@ verification within 5% in an opposite-order comparison
 using the selected schedule and identical registration
 on both sides. Reprice the exposed time from the latest
 profile before scheduling. No PQ or milestone claim.
+
+### 2026-12-17 · Quarter table and 16 workers, job 3249
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3249.json)
+compared 553f78c (16 workers with 23 weight units) against
+1efc068 (12 workers with 18 units) on the same H100 SXM.
+Each used the ordered independent receiver. Arms cost
+18.688, 18.644, 18.850 and 18.256 GPU-s/reply in order.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 553f78c | 4.442 | 13.893 | 0.106 | 0.031 | 18.472 | 305.52 |
+| 1efc068 | 4.453 | 14.169 | 0.093 | 0.032 | 18.747 | 308.19 |
+
+The ordered digest of all 53,760 frames matched in every
+arm. Every position, greedy token and full vocabulary result
+matched. All 1,344 openings were fresh. The four independent
+checks accepted and 56 mutations rejected. All 906 negative
+tests passed. The peak device sample was 65,929 MiB. The
+7.97× ratio to 10116 remains **unverified** because the public
+interactive argument has no complete PQ transfer.
+
+**Reflection.** The 18.472 median missed 16.7–18.3.
+One pair lost 0.24% and one gained 3.15%. The 1.47%
+difference in medians is inconclusive. The 16-worker
+schedule needed 18.3% more worker time. The projected
+queue reduction shrank from 12.04 to 3.24 s using the
+measured service times. Keep the lower median as a fixed
+control while testing larger changes. Generation still
+costs 4.44 GPU-s/reply and issuance costs 13.89.
+
+### 2026-12-17 · Full graph preload comparison
+
+Compare e4b32f5 against 553f78c twice in opposite orders
+at 16 workers / 23 units. The predeclared 3236 change
+removes duplicated startup while model enrollment runs.
+Keep the earlier predicted generation of 14.0–15.5 s
+per session and reduction of 1.35–1.65 GPU-s/reply, or
+16.82–17.12 given the 3249 median. Recheck total setup
+through release, the 3 s setup and 5% receiver budgets,
+every mutation and all 227 tests. The selected H100
+job has a 115-minute limit to fit before the next
+scheduled allocation. The previous comparison took 74:49.

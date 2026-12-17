@@ -725,3 +725,31 @@ with `rev1=568ebe4dd68185d7bbae38a906d4bdfe9567e653`
 and `rev2=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`. Set
 `--lanes 12` on both C and D, then
 `export ARMS="$c;$d;$d;$c"`.
+
+## Smaller tables and more concurrent workers
+
+[Job 3249](llama31-8b-h100-indexed-3249.json) compared
+16 workers with 23 admission units to 12 with 18. The first
+and last arms reduced the scratch region to a quarter of a
+table where the dimensions allowed it. All four arms used
+the same receiver and 15 prover CPUs.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 553f78c | 176.54 | 22.06 | 93.44 | 18.688 | 304.48 | 159.38 | 65,929 |
+| 1 | 1efc068 | 175.83 | 22.34 | 93.22 | 18.644 | 306.08 | 155.02 | 54,704 |
+| 2 | 1efc068 | 177.08 | 22.19 | 94.25 | 18.850 | 310.30 | 157.64 | 50,868 |
+| 3 | 553f78c | 176.65 | 22.36 | 91.28 | 18.256 | 306.56 | 161.20 | 59,791 |
+
+The median was **18.472 versus 18.747 GPU-s/reply**.
+The candidate took 0.24% longer in the first pair and 3.15%
+less time in the second. This does not establish a repeatable
+gain. Every independent verification accepted the honest
+receipt and rejected 14 alterations. Ordered claims and all
+5,115 positions matched the reference. The PQ gate remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=553f78c57b2e9157a68d798702b66644023414ae`
+and `rev2=1efc068a9c5d0658f9788c9c1ca81f4d296eb7a9`. Set
+`--lanes 16` on C and `--lanes 12` on D, then
+`export ARMS="$c;$d;$d;$c"`.
