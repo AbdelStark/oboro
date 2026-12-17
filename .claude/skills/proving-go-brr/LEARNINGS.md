@@ -4038,3 +4038,23 @@ individual padding-bit changes. Local replay bundle
 `unpack-words-4135.tar.gz` has SHA-256
 `1467f4af9ddd9432e5da226b6001a9d94af9d74adc88b0df2f4bb23ead7bbbee`.
 This CPU check leaves the concrete proof gate open.
+
+### How much the signed columns cost
+
+[Five selected public tiles](../../../docs/measurements/llama31-8b-indexed-claim-widths-2955.json)
+carry 748,147,124 bytes of signed sums, of which
+694,766,862 are Rice blocks. The rank and mask bytes
+sum to 11,755,423. There were 1,307,243 sum blocks
+including 237,201 short blocks. Only 33,087 blocks
+had a positive common dyadic shift or were all zero.
+Even a one-bit fallback decision per block costs
+more than the gains in both trials. The 12.29% free
+length estimate is specific to the five tiles and
+one coding model.
+
+Two isolated exports and separate matrix decodes
+matched. Local supplement `claim-widths-2955.tar.gz`
+uses the earlier `public-tile-audit-2955.tar.gz` sample.
+Its SHA-256 is
+`af4ccbc40669bb0262feced553591bddf2e1ffeb74b11a856b01cf4b80e64b28`.
+No measured speed follows from these counts.

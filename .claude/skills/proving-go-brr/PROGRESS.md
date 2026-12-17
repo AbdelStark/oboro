@@ -9004,3 +9004,37 @@ recorded files. Check ragged blocks and negative
 values explicitly. This is a local size diagnostic.
 Do not change the protocol, issue a new format, alter
 a pin or infer measured throughput from these counts.
+
+### 2026-12-17 · Same sums, different widths
+
+[All five 2955 tiles](../../../docs/measurements/llama31-8b-indexed-claim-widths-2955.json)
+gave 116,540,160 rows and 293,258,012 signed sums.
+Rust reconstructed and re-encoded each column exactly.
+An independent C++ decoder matched every signed entry,
+including 173,614,597 negatives. All 800 frame SHA-512
+pins matched before both runs. Local counts only,
+`evidence_class: "cpu_host_surrogate"`.
+
+| Sample | Bytes | Projected saving |
+| --- | ---: | ---: |
+| Original | 759,915,347 | |
+| Free ZigZag lengths, leading bit implicit | 666,512,210 | 12.2913% |
+| Common shift with fallback | 759,962,986 | −0.0063% |
+| Remainder and signed carry with fallback | 759,980,800 | −0.0086% |
+
+All three estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The choice bit is per signed column in each 256-row block.
+Both reversible transforms were checked on every value.
+The last tile shrank by 42,812 and 17,660 bytes. The
+whole sample grew. Ranks and masks took 1.55% of
+the original bytes, below 10%.
+
+**Reflection.** All three savings were below forecast
+ceilings. 176,267,944 of 176,717,852 internal carries
+were nonzero. Omitting them would no longer recover
+the claim. Reject both changes. The free-length model
+prices one family of codes only. Investigate how many
+separate integers the verifier has to authenticate
+before spending more on their coding. No format
+change, GPU score or security promotion.
