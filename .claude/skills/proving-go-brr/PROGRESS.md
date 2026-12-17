@@ -7558,3 +7558,39 @@ and under 4 GiB extra host RSS. Confirm the full 50 KV
 checksums, all captures and greedy feedback. Reconsider
 overlap only after the drain shrinks. Analytical prices
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Prepare fresh contexts ahead of activation
+
+**Prediction before building.** In 3471 arm 0, handoff
+minus worker is 81.386 summed seconds over 66 ranges.
+Opening the backend takes 53.565 s and closing it takes
+22.236 s (93.14% combined). Registry checks take 0.575 s
+(0.71%). Delete only opening in a 16/23 queue replay
+using actual handoff spans. The lane clock falls from
+50.482 to 46.511 s, worth at most 0.794 GPU-s/reply
+assuming other work stays fixed. Also deleting close
+is worth 1.036 total. Regrouping the 66 owners may add
+load imbalance. A first experiment can keep every range
+and the existing pin barrier.
+
+On the retained 16-lane path only, prepare the first
+15 contexts (eight wide, seven narrow) during generation
+**inside CO-9**. Once issuance starts, also prepare up
+to four outstanding contexts in pending order. An owner
+can parse the registry and open CUDA. It must still wait
+for release before opening captures, allocating any
+tile buffers, issuing or writing. At most 16 active
+workers and 23 active stride units. Stop all blocked
+owners and join all started ones on abort.
+
+Replaying the opening and registry times during the
+preceding work saves 0.407, 0.675, 0.680 GPU-s/reply
+for 2, 4 and 6 pending owners, including the first
+wave. Peak contexts including idle preparation are
+18, 20, 22. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Choose four. Predict 0.25–0.65 GPU-s/reply net, no
+more than 0.55 s generation interference and within
+5% median verification. Reject any pin, resource, exit,
+or correctness failure. Reprice on current service times
+before a full comparison.
