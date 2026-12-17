@@ -7007,3 +7007,34 @@ nearly 14.53 s just for generation, versus 7.3625 s for
 the entire target. A faster packer alone cannot bridge
 that gap. Time the generator's hashing separately and
 keep the full receipt check outside the numerator.
+
+### 2026-12-17 · Resolve the two attention products with outward rounding
+
+**Prediction before building.** In
+[3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+the fused attention kernels took 2.840 ms at step 700, behind
+the 6.142 ms decoder matrix products. Treating the sample
+as representative puts the ceiling for eliminating attention
+during all 511 steps at 1.451 s per session or 0.290
+GPU-s/reply. Removing all decode on 3703848 would save
+1.292 GPU-s/reply. These are isolated estimates,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each QK and PV lane currently maintains a sum and extremal
+product exponents. Test two directed binary64 bounds per lane
+and merge the bounds in the same warp layout. Every finite
+BF16 product is exact in binary64, even for two subnormals.
+Preserve the exact lattice fallback on disagreement, the
+positive zero of an exact dot cancellation, nonfinite
+rejection even at zero probability and the one-position
+bit copy. Keep the denominator, exp table and all limits.
+No approximate softmax. This is the generator path alone.
+
+Compare with 3703848 on the same H100. Recheck the one-
+and four-head paths against the host oracle, plus severe
+cancellation, sticky midpoints, signed zero, nonfinite and
+range limits. Require every pin from the generation suite.
+Predict a 15–35% reduction in attention self time at step
+700, a median 0.20–0.48 s reduction in the decode clock,
+and positive savings in at least three of four opposite-
+order whole-process pairs. No receipt or rung claim.
