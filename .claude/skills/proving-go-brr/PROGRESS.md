@@ -7536,3 +7536,25 @@ rose 0.911 s. Peak device tensor allocation rose by
 3,525,312,512 bytes. Host peak RSS changed by −120 KiB.
 Reject the change for now. Reduce capture service time
 before retrying overlap. No proof, receipt or milestone.
+
+### 2026-12-17 · Hash each complete extent through a read-only mapping
+
+**Prediction before building.** In 3470 a blocking
+generator spent 1.460 s per session after decode.
+Eliminating that whole residual is worth at most
+0.292 GPU-s/reply before considering effects on other
+stages. Reading each completed extent into fresh
+storage took 10.04 summed request s or 2.01 s per
+request thread. SHA-512 remains compulsory. Map the
+already written range in the existing capture file,
+release it after consumption, and keep only the
+logits needed for per-row winner checks. Keep ordered
+hashes, exact capture pins, queues, write completion,
+failure propagation and capture lifetime identical.
+Use the blocking `04f383c` as control and two orders
+twice. Predict a reduction of 0.45–1.10 s for the
+residual, 0.30–0.95 s for process wall per five replies
+and under 4 GiB extra host RSS. Confirm the full 50 KV
+checksums, all captures and greedy feedback. Reconsider
+overlap only after the drain shrinks. Analytical prices
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
