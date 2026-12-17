@@ -5778,3 +5778,51 @@ catalog and generation check, if needed, has no proof result.
 The forecast is
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 The open PQ condition still bars every milestone.
+
+### 2026-12-17 · Keep the model sources that registration already builds
+
+A second architecture test after 3232. Loading weights during
+generation competes for bandwidth. During registration the
+issuer already has the authenticated weights, packed planes
+and complete salted Merkle tree for every tile. Today it
+drops all three and rebuilds them during issuance. Retain
+that exact state in the registering process until the five
+requests use it. Keep no L0 codeword. Do not retain GPU
+contexts between registration and admission. No wire,
+transcript, second-pass FFT, salt or verification changes.
+This targets the 149.29 worker-s in weight reads and source
+reconstruction in 3114, including 65.70 s of tree work.
+
+The upper bound from both overlap traces is 2.60 GPU-s/reply
+at 12/18, or 2.08 at 16/23. At 80% effective elimination,
+the 16/23 estimate is 1.66. Keeping all weight words
+(15,009,316,864 B), physical planes (66,571,993,088 B),
+salts (11,274,289,152 B) and Merkle nodes (22,548,556,800 B)
+would consume about 107.5 GiB before allocator overhead.
+The 280 GiB job budget also covers captures,
+the active issuer and generator. Measure held bytes, process
+memory, setup, prove and the entire interval.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+**Hypothesis before implementation.** Keep the existing
+registration output and independent embedding and catalog
+checks. Start one issuer per eventual range, with only four
+registering concurrently. Drop CUDA before signaling readiness.
+No prompt, capture, request pin or fresh successor can be
+supplied until the prove clock and normal admission. Require
+all 336 observed retained roots and exact weight digests
+to match the sealed registry. A mismatch, absent, extra or
+misrouted tile must fail. Build zero replacement sources and
+reuse zero receipts. Protect aborted registration, early
+EOF, malformed handoff and worker failure.
+
+Price against the fastest full scheduler once measured.
+Predict 1.25–2.25 GPU-s/reply lower CO-9 at 16/23 or
+1.65–2.70 at 12/18, up to 5 s extra registration and a
+median reduction of at least 3 s across registration through
+release. Predict independent verifier time within 5%.
+The comparison must use identical graph setup on both
+sides. Report a slower complete clock as such. This is
+model-only reuse under [CO-9](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
+No cross-session retention or milestone claim.
