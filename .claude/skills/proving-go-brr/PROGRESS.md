@@ -7290,3 +7290,58 @@ Predict 6–16% less summed encoding and 0.10–0.35
 GPU-s/reply saved against 67669bd's pipeline, with no
 extra GPU allocation and verifier time within 5%. Reject
 any mismatch. Reprice with the actual pipeline.
+
+### 2026-12-17 · Two isolated prototypes ready for measurement
+
+Frame reuse is on `brr/resident-frame-reuse-16` at
+`5602013` over `67669bd`. The lane takes ownership back
+only after both the writer and the opening have joined.
+A shared frame array cannot be reused. Each recycled vector
+is emptied and its header and payload are rewritten under
+the original byte limits. The new `nc32_23` failed with a
+fresh allocation, then passed 48 times on used, oversized
+storage. It compares all bytes to a fresh issuance, checks
+the transferred allocation, exercises the independent proof
+and rejects mutations of the header, mask and tail. The
+nine issuer tests, 233 negative controls and both local CI
+modes passed (386/631 s). No H100 session claim yet.
+
+### 2026-12-17 · Overlap prompt copies with computation
+
+**Prediction before building.** In 3457 the completed-extent
+generator used 3.035 s for prefill and 0.976 s after decode.
+The first chunk alone took 1.059 s. Four 128-position
+chunks copy 14,099,415,040 B to pinned host buffers. A
+blocking handoff at each boundary stops the next chunk.
+Even free prefill would save at most 0.607 GPU-s/reply.
+Only the first three transfers can overlap the next chunk.
+At 32–55 GB/s of assumed useful copy throughput the
+corresponding transfer budget is 0.192–0.330 s per
+session, plus allocation time. This is a projection under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On top of the measured generator changes through attention
+and capture, compare the existing sequential copy with
+one dedicated stream and at most one preceding chunk in
+flight. Wait for the producer, keep its storage alive
+through completion, join before cache release and propagate
+every transfer failure. Preserve the order, partial blocks,
+all pins and the bounded writer queues. Include the
+final hash drain. On one H100, use two instrumented
+warmups and eight uninstrumented generations, reversing
+order. Predict 0.15–0.50 s less prefill and 0.05–0.30 s
+saved overall per five requests, at most one more device
+capture chunk and less than 4 GiB extra host RSS. Reject
+a pure shift to finalization or any mismatch.
+
+The isolated copy experiment is on `brr/resident-attention-16`
+at `dca6ca7` over `04f383c` (3457's capture with 3450's
+attention). A new thread test holds up the first copy and
+exercises a failing transfer. The device test now dispatches
+two successive distinct chunks, including ragged lengths,
+and drops caller ownership. The host checks passed 96 times,
+as did all six capture kernel checks. Local fast CI passed
+in 326 s and full CI after the first-chunk timer fix in 545 s.
+The arm with transfers enabled records the later of compute
+and copy completion for the first chunk. Only the diagnostic
+warmups time inner sink operations.
