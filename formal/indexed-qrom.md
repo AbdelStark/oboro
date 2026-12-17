@@ -1432,6 +1432,17 @@ The connection assumes IEEE widening, exact multiplication
 of finite BF16 operands and the specified format of the
 binary64 bits.
 
+[ResidualAdd](ResidualAdd.lean) treats the binary64 sum before
+that conversion. For two finite BF16 inputs at most 44 scale
+bits apart the sum is exact in binary64. For a wider gap the
+smaller input and binary64 rounding error together keep the
+result strictly inside the same BF16 cell, including at a change
+of binade. Thus the residual add has the same result or overflow
+as one nearest-even rounding of the exact signed sum. Exact
+cancellation gives positive zero except for two negative zeros.
+This uses IEEE nearest-even addition and the same bit and
+conversion assumptions as the product proof.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2039,6 +2050,7 @@ cp formal/CatalogNorm.lean formal/CatalogWire.lean formal/CatalogRows.lean "$d/p
 cp formal/WeightRows.lean "$d/proof/"
 cp formal/ArchiveTape.lean formal/ArchiveReplay.lean formal/ArchiveSession.lean "$d/proof/"
 cp formal/FourLayers.lean formal/DirectBF16.lean "$d/proof/"
+cp formal/ResidualAdd.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2147,6 +2159,7 @@ lean -DwarningAsError=true -o ArchiveReplay.olean ArchiveReplay.lean
 lean -DwarningAsError=true -o ArchiveSession.olean ArchiveSession.lean
 lean -DwarningAsError=true -o FourLayers.olean FourLayers.lean
 lean -DwarningAsError=true -o DirectBF16.olean DirectBF16.lean
+lean -DwarningAsError=true -o ResidualAdd.olean ResidualAdd.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2567,6 +2580,12 @@ leanexport DirectBF16 -- \
   DirectBF16.correctFloor DirectBF16.subnormal DirectBF16.normal DirectBF16.overflow \
   DirectBF16.correct DirectBF16.fits DirectBF16.product >directbf16.ndjson
 leanchecker-paranoid --from-export directbf16.ndjson
+leanexport ResidualAdd -- \
+  ResidualAdd.fixed ResidualAdd.error ResidualAdd.represented ResidualAdd.bin \
+  ResidualAdd.boundaries ResidualAdd.stable ResidualAdd.actual ResidualAdd.size \
+  ResidualAdd.extent ResidualAdd.close ResidualAdd.ordered ResidualAdd.residual \
+  ResidualAdd.signedZero >residualadd.ndjson
+leanchecker-paranoid --from-export residualadd.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

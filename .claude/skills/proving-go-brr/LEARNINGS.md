@@ -3320,3 +3320,24 @@ All 94 modules compiled from scratch. Fresh replay and
 both export checkers accepted the two additions over
 25,587 and 3,552 declarations. The finite suite passed.
 The PQ gate is still open.
+
+### 2026-12-17 · Residual addition including double rounding
+
+[ResidualAdd](../../../formal/ResidualAdd.lean) connects
+the intermediate binary64 rounding of two finite BF16
+operands to the direct nearest-even result on their exact
+sum. An exponent gap through 44 is covered by exact
+representability. For wider gaps neither the small addend
+nor the intermediate error can cross the closer of the two
+rounding boundaries. Signed zero survives only for two
+negative zero inputs. Nonzero overflow still fails.
+
+Added the actual binary64 intermediate bits of both
+addition and multiplication to the independent integer
+comparison of 3,790,336 operand pairs. Two clean exported
+trees and the extracted reproduction archive agreed.
+All 195,840 boundary cases also agreed. These finite
+checks complement the proof under IEEE arithmetic.
+All 95 modules compiled cleanly. Fresh replay, both
+independent export checks on 13,272 declarations and the
+finite suite passed. No change to PQ gate status.
