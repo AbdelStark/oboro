@@ -458,6 +458,27 @@ on logical tables. Connecting the tables to the byte decoder,
 including the policy for omitting padded cells in memory,
 is a separate step.
 
+[GroupedPoint.lean](GroupedPoint.lean) connects this last step
+to the group claims. The reversed mask stores diagonal $j$ at
+$14-j$, with coefficient $128^{j-g}$ for a schedule that puts
+$j$ in group $g$. An absent diagonal and a member of group
+zero have different representations. `coefficient_raw` expands
+both padded eight-digit vectors, and `middle` selects exactly
+the terms specified by this schedule. `outer` matches the row
+bit product to the low and high equality vectors. Only live
+positions have mixing coordinates. The embedding into the
+padded position table gives every unused entry zero weight.
+
+`point_dot` identifies the evaluation of the honest mixed
+polynomial with the dot product of the selector and value
+tables. `replay` starts with one incorrect cell, uses the
+recorded mixing and polynomial-point draws, and continues
+through all recorded sumcheck rounds. Its result has exactly
+the type consumed by the opening at column width $2^{18}$.
+The model takes the schedules, live position embedding, rank
+assignments and digit vectors as input. It does not derive
+them from an arbitrary accepted sequence of bytes.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -904,6 +925,7 @@ cp formal/CircleGenerator.lean formal/CircleTranspose.lean "$d/proof/"
 cp formal/RowBindings.lean "$d/proof/"
 cp formal/OpeningReplay.lean "$d/proof/"
 cp formal/ProductReplay.lean "$d/proof/"
+cp formal/GroupedPoint.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -947,6 +969,7 @@ lean -DwarningAsError=true -o CircleTranspose.olean CircleTranspose.lean
 lean -DwarningAsError=true -o RowBindings.olean RowBindings.lean
 lean -DwarningAsError=true -o OpeningReplay.olean OpeningReplay.lean
 lean -DwarningAsError=true -o ProductReplay.olean ProductReplay.lean
+lean -DwarningAsError=true -o GroupedPoint.olean GroupedPoint.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1052,6 +1075,13 @@ leanexport ProductReplay -- \
   ProductReplay.separate ProductReplay.first_factor ProductReplay.columns_cell ProductReplay.split_entry \
   ProductReplay.nested ProductReplay.second_factor ProductReplay.terminal >products.ndjson
 leanchecker-paranoid --from-export products.ndjson
+leanexport GroupedPoint -- \
+  GroupedPoint.injective GroupedPoint.scalar GroupedPoint.bound GroupedPoint.at_middle \
+  GroupedPoint.middle GroupedPoint.degree GroupedPoint.coefficient_raw GroupedPoint.value \
+  GroupedPoint.mask GroupedPoint.active GroupedPoint.inactive GroupedPoint.pad \
+  GroupedPoint.table GroupedPoint.point_dot GroupedPoint.product_table GroupedPoint.bounds \
+  GroupedPoint.replay GroupedPoint.equality GroupedPoint.outer GroupedPoint.wrong_cell >groups.ndjson
+leanchecker-paranoid --from-export groups.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -1081,5 +1111,6 @@ checks passed with 17,422 and 17,191 declarations respectively.
 The row binding and interlevel replay export passed with 18,111.
 The four-level opening export passed with 19,253.
 The product sumcheck and two terminal factors passed with 10,356.
+The grouped polynomial and product replay passed with 11,100.
 The full game reduction and implementation correspondence
 remain open.

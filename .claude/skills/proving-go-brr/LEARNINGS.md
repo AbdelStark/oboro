@@ -2090,3 +2090,22 @@ initial value and recorded round probes. No physical buffer
 correspondence or PQ claim follows by itself. Independent export
 checks covered 10,356 declarations, fresh replay passed and all
 29 optional modules rebuilt from source.
+
+### Group and position zero are genuine coordinates
+
+[GroupedPoint](../../../formal/GroupedPoint.lean) connects the
+ranked middle-coefficient check to the logical product tables.
+There are three cases for a diagonal. It can be absent, in a
+group that starts at zero, or in one starting later. The first
+case has no weight. The second uses mixing weight one together
+with the appropriate power of 128. Likewise, a single live
+position has weight one before padding. Unused positions
+contribute zero without drawing fictitious challenges.
+
+The combined replay takes a wrong group and recorded probes
+through the polynomial comparison and all product rounds. It
+ends at the opening's input predicate. The proof still assumes
+the supplied schedules, assignments, pads and table contents,
+including the integer spans. The two independent checkers
+accepted 11,100 exported declarations. Fresh replay and a
+clean build of all 30 optional modules passed.
