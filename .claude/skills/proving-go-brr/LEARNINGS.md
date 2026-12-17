@@ -4080,3 +4080,27 @@ matched the recorded output pins and each other.
 131,072 brute force checks cover the last coefficient.
 Local replay `claim-counts-2955.tar.gz` uses the
 paired sample in `public-tile-audit-2955.tar.gz`.
+
+### The existing greedy cut and groups minimize the count
+
+For fixed true diagonals, bounds and radix in
+[the device scheduler](../../../crates/oboro-cuda-sys/kernels/obic.cuh),
+raising the cut by one changes the center by −128ʲ Cⱼ
+and increases its radius by 128ʲ Nⱼ. The intervals nest
+since |Cⱼ| ≤ Nⱼ. The scheduler tries every legal cut
+from the highest down. Any competing valid schedule
+therefore starts at or below its chosen cut.
+
+Every subinterval of a valid group is valid. Deleting
+a highest term reduces the bound by at least the possible
+increase in absolute sum. Deleting a lowest term does
+the same, then divides the new span by 128. The length
+cap is hereditary too. Trim a competing schedule at the
+chosen cut and discard empty groups. At each following
+boundary the longest valid prefix reaches at least the
+end of the first remaining group. Trimming again loses
+at least one such group. Induction gives the minimum
+number of contiguous sums for every successful row.
+This argument compares counts only. It fixes the
+original integer diagonals and norm bounds and does
+not minimize bit lengths, rank count or throughput.

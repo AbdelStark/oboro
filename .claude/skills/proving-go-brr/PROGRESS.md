@@ -9085,3 +9085,33 @@ format with the same cuts and bounds would pay for
 more schedules with little room to save. Changing
 the bounds or deleting the per-row claims themselves
 could still matter. No change to a verifier or a gate.
+
+### 2026-12-17 · Re-rank after both size trials
+
+Rebuilt both candidate queues from 4135 using the handoff
+records, four pending ranges and 15 prepared workers.
+The measured file intervals were 43.2055 and 42.4426 s.
+Replays gave 43.1715 and 42.3874. The table gives
+overlapping savings in GPU-s/reply at fixed other service
+times. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Change | First | Last |
+| --- | ---: | ---: |
+| Remove all work after product release | 3.159 | 3.371 |
+| Remove recursive checks at issuance | 1.992 | 2.170 |
+| Remove all claim encoding | 1.910 | 1.878 |
+| Two workers sharing a product permit | 1.686 | 1.809 |
+| Same with a 25% slower tail and 20 ms per tile | 1.241 | 1.321 |
+| Remove all reads of captured words | 0.352 | 0.365 |
+
+1. Keep the paired two-worker trial first, using a fresh
+   four-lane baseline on NVL. No occupancy prediction
+   transfers across the boards.
+2. Measure the combined exact generation changes and
+   the indexed terminal. Preserve independent replay.
+3. For a structural change, removing whole per-row proofs
+   or changing how operands are shared has more potential
+   than rearranging their values. More than a faster packer
+   is needed. The 15.63–15.71 s observed generation alone
+   exceeds the 7.3625 s session target. In parallel check
+   the remaining parser obligations, starting with Rice.
