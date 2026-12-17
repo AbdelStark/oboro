@@ -24,6 +24,7 @@
 | Indexed, concurrent validation | **14.195 median**, 53.44 GB for five replies | 10.37× time, PQ unverified | [3471, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3471.json) |
 | Indexed, concurrent hashes | **13.828 median**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3484, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3484.json) |
 | Indexed, transfer profile | **13.824 diagnostic**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3510, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json) |
+| Indexed, frame reuse | **14.215 median**, 53.44 GB for five replies | 10.36× time, PQ unverified | [3547, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3547.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -8143,3 +8144,61 @@ issuers I predict 10–30% higher throughput at 65,536
 than at 8,192. At one issuer expect a loss of at least
 15%. This is a CPU diagnostic only. Do not worsen all
 single-request proofs on the strength of a busy queue.
+
+### 2026-12-17 · Reuse finished public frame allocations, job 3547
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3547.json)
+compared 5e1d748, 87b7a72, 87b7a72, 5e1d748. Both
+used concurrent validation and hashes, 256-position
+panels, 32-position frames and the 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5e1d748 | 2.912 | 10.464 | 0.810 | 0.029 | 14.215 | 209.450 |
+| 87b7a72 | 2.942 | 10.866 | 0.277 | 0.028 | 14.113 | 209.520 |
+
+CO-9 rose by 0.102 GPU-s/reply (+0.723%). Reuse
+lost 0.410 in the first pair and won 0.206 in reverse.
+Registration through release took 235.705 vs 237.070 s.
+All four matched 5,115 positions, 163,680 block results
+and 53,760 ordered claims frames. All receipts accepted,
+56 controls rejected, 934 negative tests passed. All
+1,344 fresh openings were distinct. Time ratio 10.36×,
+**unverified**. No milestone while concrete PQ remains open.
+
+**Reflection.** Missed the predicted 0.10–0.35 saving.
+Summed encoding rose 7.21%, reversing the microbenchmark.
+The net lane saving was offset by shutdown and sync.
+Drop reuse from the preferred build. Keep 5e1d748 only
+as the immediate control for the nine-mask trial.
+
+#### Reprofile and rank after 3471, 3484 and 3547
+
+At seconds 15–59 the recycling arms used 8.34–10.99 CPU-s/s
+out of 15 and 52.2–86.75% sampled GPU activity across
+15 s windows. By 60 s they finished 56 and 54 of 66
+ranges, then used 2.39 and 2.06 CPU-s/s and 9.6% and 5.75%
+GPU. Peak dirty pages reached 7.70 and 7.61 GB.
+
+Per-reply ceilings from replaying recorded handoffs on the
+16/23 queue are dependent,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Removing generation saves 2.910–2.914. Integrate the
+   separately tested exact generator changes. Even the
+   optimized generation diagnostics still exceed 7.3625 s
+   for five, before proving. Try earlier overlap with
+   committed model access within CO-9.
+2. Removing encoding saves 1.992–2.252, row folding
+   0.410–0.732 and exposed publication 0.479–0.775.
+   Investigate a smaller representation only with a
+   fresh binding argument and full verifier accounting.
+3. Removing Ligerito saves 1.695–1.788, rounding proof
+   0.648–0.859, contractions 0.598–0.685. Two tiles in
+   progress per range with one product table at a time
+   price at 1.458–2.019 for the exposed tail. With
+   25% slower late work the estimate is 1.077–1.555.
+4. Prewarming four owners and the first wave prices at
+   0.368–0.930. Removing the entire unassigned opening
+   interval including the repeated dot prices at
+   0.499–0.674. Test these without a verifier change.

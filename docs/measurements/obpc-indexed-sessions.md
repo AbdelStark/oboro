@@ -904,3 +904,26 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca` and
 `rev2=71b22ad16bc495f7bdd6f9e9af660d56b4b94473`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Recycling public frame storage within one range
+
+[Job 3547](llama31-8b-h100-indexed-3547.json) reused the
+last fully released allocation in arms 0 and 3.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5e1d748 | 164.64 | 14.57 | 72.47 | 14.494 | 210.68 | 109.70 | 71,718 |
+| 1 | 87b7a72 | 168.53 | 14.78 | 70.42 | 14.084 | 209.95 | 109.22 | 65,798 |
+| 2 | 87b7a72 | 164.47 | 14.64 | 70.71 | 14.142 | 209.09 | 108.10 | 56,802 |
+| 3 | 5e1d748 | 164.62 | 14.55 | 69.68 | 13.936 | 208.22 | 109.14 | 65,968 |
+
+Median CO-9 rose 0.723% to **14.215 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 934 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=5e1d748873ab70015403d8dfe8699d468cfa841b` and
+`rev2=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

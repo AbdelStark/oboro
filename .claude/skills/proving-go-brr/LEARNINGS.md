@@ -3413,3 +3413,27 @@ word theorem is separate from limb code and profiling.
 All 99 modules rebuilt. Fresh and exported replays
 passed, with 4,441 declarations checked on export.
 The finite suite passed. No change to concrete PQ status.
+
+### Reusing a lane's frame storage misses under load
+
+[Job 3547](../../../docs/measurements/llama31-8b-h100-indexed-3547.json)
+used the public buffer only after the last reader was
+done. Job 3461 isolated page writes. It did not capture
+the lifetime of a buffer shared with the publisher, the
+other CPU workers or the final drain on the full schedule.
+
+| Median summed seconds | Reuse | Fresh |
+| --- | ---: | ---: |
+| Encoding | 160.266 | 149.491 |
+| Encoding coordinator CPU | 25.687 | 23.848 |
+| Ligerito | 150.799 | 152.692 |
+| Opening including folds | 343.369 | 342.562 |
+| Overlapping append | 191.334 | 214.665 |
+| Exposed publication | 63.881 | 75.859 |
+| Worker excluding request wait | 655.660 | 655.395 |
+
+Lane wall improved in both orders. Shutdown plus durability
+was 6.24 and 5.58 s for reuse vs 2.88 and 3.61 for fresh.
+Attributing only the 0.402 GPU-s/reply decrease in issue
+to this change would reverse the full result. Leave
+recycling out of the preferred implementation.
