@@ -3192,3 +3192,15 @@ All 89 modules compiled from scratch. Fresh replay and
 both export checkers accepted the new theorems over
 25,340 declarations. The finite suite passed. No change
 to the security gate or to measured timing.
+
+### A quicker last prefill does not end the clock
+
+[Job 3502](../../../docs/measurements/llama31-8b-h100-indexed-copymap-3502.json)
+tested overlapping prefill copies on the faster mapped
+reader. Batch total fell 0.322 s, but process wall rose
+0.048 s. The median time after decode inside generation
+rose 0.452 s. The instrumented warmups still spent
+37.204 and 37.054 summed seconds in extent hashes. Every
+timed pair saved at least 0.727 s in prefill. No pair
+saved even 0.007 s in process time. The earlier conclusion
+from 3470 survives a change in capture I/O.

@@ -7896,3 +7896,26 @@ on the parent handoffs. Queue projections are
 An entire phase would still have to disappear several
 times over to close the target. Recheck transfer costs
 and the ability to overlap openings.
+
+### 2026-12-17 · Copy overlap with mapped capture, job 3502
+
+[H100 generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-copymap-3502.json)
+compared `f93fbb1` with `e8250f8` in two instrumented
+warmups and eight timed runs, both orders twice.
+Each full generation matched all five ordered captures,
+tokens, winners, full-vocabulary digests and grids.
+All 50 final KV checksums agreed. The device suites
+passed 28 and 29 tests. All 226 negative controls passed.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap | 2.030362 | 5.798401 | 0.957832 | 17.297877 |
+| Blocking | 2.790472 | 5.791949 | 0.506200 | 17.249649 |
+
+**Reflection.** Prefill saved 0.760 s within 0.45–0.90.
+Whole process lost 0.048 s against a predicted saving of
+0.08–0.40. Three pairs lost and the other saved 0.006 s.
+The longer drain and process exit consumed the prefill
+gain. Peak tensor allocation rose 3,525,312,512 bytes.
+Drop speculative copies. Keep the mapped reader. No
+receipt, CO-9 time or milestone.
