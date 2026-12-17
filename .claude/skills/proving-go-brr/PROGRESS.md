@@ -7371,3 +7371,20 @@ combined and <10% in catalog checks. The remaining span
 includes dispatch, host teardown and process reaping.
 Use the parent span as an additional queue replay input.
 No change to the CO-9 numerator or proof operations.
+
+### 2026-12-17 · Reprice the rank pipeline before the paired run
+
+In 3463 the two 256-position runs used 141.33 and
+147.15 summed encoding s compared with 204.35 and
+205.34 for 32. The 16/23 queue predicts 43.86 and
+47.60 s for those larger panels. Deleting encoding
+is worth 2.109 and 2.168 GPU-s/reply. Cutting it by
+12–23% gives 0.265–0.513 and 0.308–0.591. Including
+the measured file time differences as additional
+per-range service gives 0.290–0.554 and 0.304–0.593.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original 0.25–0.65 prediction for `edb0370`
+over `8fb700d`. Both sides will include the same
+backend timing. This follows the repeated phase
+improvement. The second wider-panel run still needs
+the receiver controls and release clock adjudication.
