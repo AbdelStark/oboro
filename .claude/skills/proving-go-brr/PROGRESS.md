@@ -6684,3 +6684,34 @@ at least 3% lower contraction through descent at 4,096 and
 8,192 rows, no spills, identical frames, rank folds and all
 round messages. Measure before any integration. The separate
 full-session bet still needs a current profile.
+
+### 2026-12-17 · Reprice the separate signed fold before submission
+
+Arm 0 of 3368 has completed. Its 14.880 GPU-s/reply split
+was 2.940 generation, 11.424 issuance, 0.486 durability and
+0.030 other. The 16-worker replay took 51.795 s over 66 ranges,
+against 57.120 s measured issuance including shutdown. Costs
+below are independent deletions at those same service times.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Worker s | GPU-s/reply saved | Relative to 14.880 |
+| --- | ---: | ---: | ---: |
+| Generation | — | 2.940 | 19.8% |
+| Encoding | 209.05 | 2.830 | 19.0% |
+| Recursive opening | 143.93 | 1.724 | 11.6% |
+| Row folding | 83.46 | 1.418 | 9.5% |
+| Rounding proof | 52.98 | 0.894 | 6.0% |
+| Contractions | 58.53 | 0.727 | 4.9% |
+| Terminal activation fold | 70.07 | 0.579 | 3.9% |
+
+The isolated signed fold is already implemented and audited.
+Measure it before the wider panels that use its input API.
+Reducing its service cost by 60–80% now prices at 0.347–0.463
+GPU-s/reply. Keep the original prediction and treat values
+over 0.579 as requiring a second effect such as CPU relief or
+shorter queues. A 15% encoding saving prices at 0.540. The
+instrumented 3363 arm includes both changes and cannot
+attribute either saving. Retain the 16/23 queue, model-only
+preload and registered sources on both sides. Start an
+opposite-order repeat only if the retention comparison
+holds. Keep all security gates open pending verification.
