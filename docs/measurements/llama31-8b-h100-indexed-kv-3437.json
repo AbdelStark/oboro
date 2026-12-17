@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3437,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "2da890257207cebfafa1746470da2407118fc824",
+  "elapsed_seconds": 391,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "26a334631073e78677c038a669cbd9ae7ac46c77bbfaaa8dc94a7316a3a94f90",
+  "stage_sha256": {
+    "kv.sh": "598c1d1156002ef784da3193beac23832b8d6c537a6db8f54a4a741ddc7cb48c",
+    "kv.py": "4f6edaebfa379dc4d952732bf467646e1f29b28cac5143d9de79f6f94066c404"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "37038488e70e0af94469e5c46cb8ae72cc0b1001",
+  "checks": {
+    "negative_controls": 226,
+    "forward_control": 26,
+    "forward_batched": 27,
+    "final_kv_sha512": [
+      "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+      "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+      "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+      "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9"
+    ],
+    "kv_per_request_bytes": 134086656,
+    "all_ten_final_kv_match": true,
+    "first_digest_matches_public_512_generation": true
+  },
+  "warmup_kv_seconds": {
+    "ordered": 2.0409332220442593,
+    "batched": 0.5504007519921288
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/llama31-device-generate.py:kv_checksums",
+    "note": "Two warmups instrumented around final KV preparation and job construction, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Timing medians cover the eight unmodified runs. Wall is e2e.generate duration including startup and teardown. After decode is batch total less setup, prefill and decode. It includes finishing capture sinks. No issuance, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "wall",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes",
+      "after_decode_seconds"
+    ],
+    "values": [
+      [
+        0,
+        "ordered",
+        23.31422768603079,
+        7.988605675986037,
+        1.3685839810059406,
+        4.267268600000534,
+        6.531219211989082,
+        20.833863295963965,
+        43278376960,
+        2.046769807988312
+      ],
+      [
+        1,
+        "batched",
+        21.267774588952307,
+        7.810768510040361,
+        1.4824275419814512,
+        4.5217300149961375,
+        6.481361536018085,
+        19.367174135055393,
+        43278376960,
+        0.5533140740008093
+      ],
+      [
+        2,
+        "batched",
+        20.911334293021355,
+        7.711425538000185,
+        1.3858344149775803,
+        4.308904587989673,
+        6.406631586025469,
+        18.954833004972897,
+        43278376960,
+        0.5278712929575704
+      ],
+      [
+        3,
+        "ordered",
+        22.664203250024002,
+        7.7880431020166725,
+        1.5223438819521107,
+        4.4424343959544785,
+        6.399471062992234,
+        20.701582909969147,
+        43278376960,
+        2.0716343490057625
+      ],
+      [
+        4,
+        "ordered",
+        22.375224016956054,
+        7.696100755012594,
+        1.3871442989911884,
+        4.306205337983556,
+        6.337768124998547,
+        20.388082432036754,
+        43278376960,
+        2.0480082140420564
+      ],
+      [
+        5,
+        "batched",
+        20.778727750002872,
+        7.585645799001213,
+        1.4021125470171683,
+        4.2701313979923725,
+        6.45600538601866,
+        18.831719931971747,
+        43278376960,
+        0.5199373489595018
+      ],
+      [
+        6,
+        "ordered",
+        22.16765881003812,
+        7.632445343013387,
+        1.349332309968304,
+        4.213271525979508,
+        6.3935588269960135,
+        20.285177769022994,
+        43278376960,
+        2.0459020730340853
+      ],
+      [
+        7,
+        "batched",
+        20.94985040294705,
+        7.720370711991563,
+        1.385197619034443,
+        4.331378757022321,
+        6.490322741039563,
+        19.054976669023745,
+        43278376960,
+        0.5129044589702971
+      ],
+      [
+        8,
+        "batched",
+        20.722921664011665,
+        7.654066404036712,
+        1.4004803959978744,
+        4.3056951689650305,
+        6.38059106800938,
+        18.850875962991267,
+        43278376960,
+        0.5105233219801448
+      ],
+      [
+        9,
+        "ordered",
+        22.345683938008733,
+        7.368359195999801,
+        1.4024806099478155,
+        4.324044722947292,
+        6.6020548429805785,
+        20.338678398984484,
+        43278376960,
+        2.0442196370568126
+      ]
+    ]
+  },
+  "timed_medians": {
+    "batched": {
+      "wall": 20.845031,
+      "setup_seconds": 7.682746,
+      "first_prefill_chunk_seconds": 1.393157,
+      "prefill_seconds": 4.3073,
+      "decode_and_finalize_seconds": 6.431318,
+      "total_seconds": 18.902854,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 0.516421
+    },
+    "ordered": {
+      "wall": 22.360454,
+      "setup_seconds": 7.664273,
+      "first_prefill_chunk_seconds": 1.394812,
+      "prefill_seconds": 4.315125,
+      "decode_and_finalize_seconds": 6.396515,
+      "total_seconds": 20.36338,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 2.046955
+    }
+  },
+  "change": {
+    "wall": -1.515423,
+    "setup_seconds": 0.018473,
+    "first_prefill_chunk_seconds": -0.001655,
+    "prefill_seconds": -0.007825,
+    "decode_and_finalize_seconds": 0.034803,
+    "total_seconds": -1.460526,
+    "peak_tensor_bytes": 0.0,
+    "after_decode_seconds": -1.530534
+  },
+  "pairs": [
+    {
+      "ordered": 3,
+      "batched": 2,
+      "wall_saved": 1.752869,
+      "residual_saved": 1.543763
+    },
+    {
+      "ordered": 4,
+      "batched": 5,
+      "wall_saved": 1.596496,
+      "residual_saved": 1.528071
+    },
+    {
+      "ordered": 6,
+      "batched": 7,
+      "wall_saved": 1.217808,
+      "residual_saved": 1.532998
+    },
+    {
+      "ordered": 9,
+      "batched": 8,
+      "wall_saved": 1.622762,
+      "residual_saved": 1.533696
+    }
+  ]
+}

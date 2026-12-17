@@ -2675,3 +2675,15 @@ limb substitutions. This local reader check supplements the
 earlier receiver mutations. The proof still needs the middle
 and terminal equalities and a successful PCS check on the
 suffix. No change to the PQ gate.
+
+### Preserve the original KV stream while batching device copies
+
+[3437](../../../docs/measurements/llama31-8b-h100-indexed-kv-3437.json)
+copied one contiguous 134,086,656-byte payload per reply.
+The input to SHA-512 stays layer, position, key then value,
+head and lane, with all original little-endian BF16 words.
+One ordered hash per reply gave the same five digests in
+all ten generations. The residual after decode includes
+capture joins. It fell 1.531 s for five replies. The peak
+live tensor count stayed at 43,278,376,960 bytes. This
+does not measure host RSS.

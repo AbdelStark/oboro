@@ -7038,3 +7038,33 @@ Predict a 15–35% reduction in attention self time at step
 700, a median 0.20–0.48 s reduction in the decode clock,
 and positive savings in at least three of four opposite-
 order whole-process pairs. No receipt or rung claim.
+
+### 2026-12-17 · Batched KV checksum, job 3437
+
+[Isolated H100 generations](../../../docs/measurements/llama31-8b-h100-indexed-kv-3437.json)
+compared 2da8902 with 3703848. The earlier attempt 3436
+stopped at the scratch check before any tests. After
+retiring the four checked 3406 salt sets, 3437 passed.
+Two warmups timed the KV section at 0.550 and 2.041 s.
+The next eight used unmodified processes in opposite orders.
+
+| Median for five replies | 2da8902 | 3703848 |
+| --- | ---: | ---: |
+| Prefill s | 4.307 | 4.315 |
+| Decode s | 6.431 | 6.397 |
+| Batch residual s | 0.516 | 2.047 |
+| Total process s | 20.845 | 22.360 |
+| Peak tensor bytes | 43,278,376,960 | 43,278,376,960 |
+
+All 50 KV digests agreed with the respective original
+checksums, including the first reply's published reference.
+All tokens, vocabulary hashes, grids and capture pins matched.
+The baseline passed 26 device tests, the experiment 27 and
+226 negative controls. No host attention retries.
+
+**Reflection.** Residual savings of 1.531 s and whole-process
+savings of 1.515 s beat the 1.20 and 0.90 s thresholds.
+All four pairs improved by 1.218–1.753 s. Carry this into
+a full comparison. Even eliminating the remaining residual
+would save only 0.103 s per reply. Focus the next generator
+test on prefill. No issuance, verification or milestone here.
