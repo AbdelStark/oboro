@@ -1601,6 +1601,48 @@ interval generators reproduced all 29,961 unary and
 262,144 rotary bytes. These checks do not prove the
 interval generators correct.
 
+### Exact RMS denominator and served-value rule
+
+[RmsGrid](RmsGrid.lean) works in units of `2^-266`.
+For a row of length D the integer denominator N is
+the sum of the D squares plus D times the decoded
+positive finite binary32 epsilon. This includes
+subnormal epsilon. In these units the Llama epsilon
+`0x3727c5ac` contributes `10995116 * 2^226` per
+coordinate. For finite BF16 inputs and lengths from
+1 through 16,384, `0 < N < 2^537`. The ten positive
+accumulator limbs hold `N * 2^50` exactly and the
+negative limbs remain zero.
+
+[SparseOrder](SparseOrder.lean) justifies comparing
+scaled limbs from their highest occupied word down.
+It handles empty high words, carry from the multiplier
+and signed offsets. Even at offset -456, eight extra
+radix words suffice to clear both offsets for the
+proof. There is no truncation below the stored grid.
+`RmsGrid.exactCmp` cancels the shared positive power
+of two after comparing squares.
+
+[RmsEndpoint](RmsEndpoint.lean) orders signs before
+squaring and reverses the magnitude comparison for two
+negative operands. In units of `2^-133`, write X, G
+and Y for the input, gain and proposed output integers.
+`exact` makes the two closed endpoint comparisons
+equivalent to
+`|Y - X G sqrt(D/N)| ≤ 2^shift(Y)`. The ULP uses
+the served word's exponent, including at a bin change.
+This is the exact fallback test. It does not characterize
+the approximate shortcut or select a unique candidate.
+
+Two separate runs checked 77,257 rows against Rust at
+5251a5c and an arbitrary precision integer calculation.
+All 671,040 signed comparisons and all row decisions
+agreed. This includes every finite served code, every
+even offset from -456 to 1,062 and nine rows of width
+16,384. Finite tests do not establish correspondence
+for all inputs.
+
+
 
 
 
@@ -2349,6 +2391,7 @@ cp formal/SoftmaxSum.lean formal/SoftmaxRatio.lean "$d/proof/"
 cp formal/RotaryWords.lean formal/StableTerms.lean "$d/proof/"
 cp formal/AttentionDot.lean formal/CausalHeads.lean "$d/proof/"
 cp formal/UnaryRuns.lean "$d/proof/"
+cp formal/SparseOrder.lean formal/RmsGrid.lean formal/RmsEndpoint.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2474,6 +2517,9 @@ lean -DwarningAsError=true -o StableTerms.olean StableTerms.lean
 lean -DwarningAsError=true -o AttentionDot.olean AttentionDot.lean
 lean -DwarningAsError=true -o CausalHeads.olean CausalHeads.lean
 lean -DwarningAsError=true -o UnaryRuns.olean UnaryRuns.lean
+lean -DwarningAsError=true -o SparseOrder.olean SparseOrder.lean
+lean -DwarningAsError=true -o RmsGrid.olean RmsGrid.lean
+lean -DwarningAsError=true -o RmsEndpoint.olean RmsEndpoint.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2992,6 +3038,22 @@ leanexport UnaryRuns -- \
   UnaryRuns.header UnaryRuns.finite UnaryRuns.found UnaryRuns.accepted \
   UnaryRuns.low UnaryRuns.same UnaryRuns.rejected >unaryruns.ndjson
 leanchecker-paranoid --from-export unaryruns.ndjson
+leanexport SparseOrder -- \
+  SparseOrder.widened SparseOrder.product SparseOrder.positive SparseOrder.next \
+  SparseOrder.bound SparseOrder.leading SparseOrder.earlier SparseOrder.compared \
+  SparseOrder.grow SparseOrder.pushed SparseOrder.sparse SparseOrder.pair \
+  SparseOrder.aligned SparseOrder.power SparseOrder.compare >sparseorder.ndjson
+leanchecker-paranoid --from-export sparseorder.ndjson
+leanexport RmsGrid -- \
+  RmsGrid.decoded RmsGrid.llama RmsGrid.unpack RmsGrid.square \
+  RmsGrid.size RmsGrid.aligned RmsGrid.inserted RmsGrid.stored \
+  RmsGrid.limits RmsGrid.same RmsGrid.left RmsGrid.right \
+  RmsGrid.exactCmp >rmsgrid.ndjson
+leanchecker-paranoid --from-export rmsgrid.ndjson
+leanexport RmsEndpoint -- \
+  RmsEndpoint.signs RmsEndpoint.compareSquare RmsEndpoint.compared RmsEndpoint.le \
+  RmsEndpoint.ge RmsEndpoint.test RmsEndpoint.exact >rmsendpoint.ndjson
+leanchecker-paranoid --from-export rmsendpoint.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -3681,3 +3681,25 @@ observed 0.248 s decode saving for the five replies.
 Process wall moved less. Count all five streams and
 the last capture drain in CO-9. A forward test cannot
 replace a paired session or its security gate.
+
+### Scaled comparisons for the RMS fallback
+
+[The three RMS lemmas](../../../formal/indexed-qrom.md#exact-rms-denominator-and-served-value-rule)
+work with integer sums in units of `2^-266` and an
+extra shift of 50 on storage. Even the lower endpoint
+of the comparison range, at offset -456, is preserved.
+The 114-module build, finite suite and three fresh
+replays passed. The two export checkers accepted 2,448,
+3,714 and 12,412 declarations respectively.
+
+Two clean exports of 5251a5c matched the same Python
+integer calculation and the Lean definitions on all
+77,257 rows. There were 67,964 accepts, 9,293 rejects,
+671,040 signed comparisons and ten equality cases.
+The exact ten positive limbs and empty negative
+buckets agreed. Include finite subnormals, maximum
+width and both signs of zero when changing either path.
+The local replay bundle has SHA-256
+`e0998ed781b6234e37240bc43d4b130730f1f4be63bc7c32d75cefe0db477e24`.
+This covers the exact fallback. It leaves the floating
+shortcut and the choice of candidate separate.
