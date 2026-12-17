@@ -8820,3 +8820,50 @@ and all terminal equalities. Keep the extra observer
 and its wall outside CO-9 and the receiver time. A
 sampled replay cannot establish the remaining theorem
 about every possible accepting execution.
+
+### 2026-12-17 · Fresh baseline on the H100 NVL
+
+A full-node reservation on h100-sxm-1 runs through
+2026-12-19 08:00 UTC. Slurm 4233 never started
+(CANCELLED, elapsed zero). No result or gate came
+from that job. Try h100-nvl-vm-2 with its own baseline
+before the tiled comparison. Keep one Hopper, 16 CPUs,
+15 measured, no MPS and four active device processes
+at most. Do not mix the two boards in a speed ratio.
+Use the exact frozen workload, controls, independent
+receiver and durability rules of job 4135.
+
+Use bf76a12 with four lanes. Its retained registration
+pool has four active backends. Each closes before the
+worker waits on its pipe. Graph preparation starts
+after registration. Generation exits before the first
+issuer starts in four-lane mode. Use the existing
+33-range partition. No generation overlap at this
+lane count. Sample the actual available GPU counters.
+Measure the 51.14 GB of claims and the archive release
+including syncs. Preserve one accepted public archive
+for the separate CPU audit. Check toolchain, hardware
+parity and shared memory first. No SXM prediction
+transfers to this hardware.
+
+### 2026-12-17 · Reprice mapped capture reads
+
+The first 4135 arm took 15.023 s inside the generator
+for all five requests, of which about 2.06 s followed
+prefill and decode. Removing that delay entirely
+could save 0.41 GPU-s/reply there. On the pipeline
+with completed writes and ordered KV copies the
+3482 parent had only 1.346 s residual. That gives a
+0.269 ceiling. A 0.823 s reduction there corresponds
+to 0.165. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Apply e8250f8 to 0acb1a1, retaining the read-only
+mapping for only the lifetime of a complete extent
+in the generator's own private file. Never map a
+mutable untrusted archive. Require all output words,
+tokens, vocabulary hashes, digests, membership checks
+and controls. Expect 0.5–1.0 s less residual, CO-9
+0.10–0.28 lower and unchanged verification within 5%
+on SXM. Reprice the change from a fresh measurement
+on any other hardware.
