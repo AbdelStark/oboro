@@ -3545,3 +3545,22 @@ paired order were +0.465%, −0.086%, +0.174% and +0.419%
 where positive means faster. The entire pack wait includes
 other kernels and synchronization. Profile those directly
 before spending more on counting masks.
+
+### Count overlap at the level being changed
+
+[Job 3866](../../../docs/measurements/llama31-8b-h100-indexed-fan-3866.json)
+favored larger work units when eight or more issuers
+simultaneously evaluated and folded interlevel rows.
+Sixteen concurrent CUDA owners do not imply sixteen
+concurrent CPU reductions. Model each range in 3687
+from its go timestamp plus context setup. Distribute
+non-publication work across its tiles using 3363
+durations with Ligerito and the remainder rescaled
+separately. Place each tile's aggregate row polynomial
+and fold interval at the start, middle or end of its
+Ligerito time. Over all four arms these alternatives
+put 2.23–7.02% of the affected time at concurrency
+four or above, none at eight. Other work can still
+contend for cores. This replay is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Do not select a global grain from a crowded microbenchmark.

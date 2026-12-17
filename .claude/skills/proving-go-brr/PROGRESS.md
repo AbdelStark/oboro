@@ -8365,3 +8365,28 @@ ran panel sizes 256, 32, 256.
 256 trials differed by only 0.007% at the median.
 Keep the simpler per-row update. No CO-9 measurement
 or security promotion from this device diagnostic.
+
+### 2026-12-17 · Right-size interlevel work, job 3866
+
+[15-CPU Xeon diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-fan-3866.json)
+at 5251a5c used a warmup and six timed orders per
+concurrency. All polynomial evaluations and both folded
+vectors matched serial in all 168 batches. The 98 PCS
+tests passed. The table gives median milliseconds per
+batch and the change in throughput.
+
+| Issuers | 8,192 | 32,768 | 65,536 | Change at 65,536 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 14.318 | 16.150 | 18.756 | −23.66% |
+| 4 | 26.481 | 24.367 | 26.281 | +0.76% |
+| 8 | 49.932 | 45.032 | 44.398 | +12.46% |
+| 16 | 100.667 | 85.158 | 78.545 | +28.16% |
+
+**Reflection.** Met both high-contention forecasts and
+the single-issuer loss. In 3363 the affected work used
+18.919 s of 145.391 summed Ligerito seconds. Scaling
+each range's measured fraction to 3687 predicts only
+0.377–0.446 active issuers in those rounds on average.
+Even 20% shorter rounds project just 0.038–0.055
+GPU-s/reply from the handoff replay. Keep the current
+grain. No full-session result from this probe.
