@@ -7242,3 +7242,51 @@ rose 874 KiB at the median. Peak live tensors did not change.
 Carry this to the loaded issuer for a comparison where
 the generator shares host resources with the registered
 sources. This job alone has no CO-9 or security result.
+
+### 2026-12-17 · Fresh pages dominate frame copies, job 3461
+
+[One binary, both orders](../../../docs/measurements/llama31-8b-h100-indexed-host-pages-3461.json)
+on 67669bd used 160 vectors per trial and identical headers,
+frame bytes, layouts, folded values, messages and terminals.
+All 232 negative controls, 24 sys, five resident and one
+device parity tests passed. Discard one warmup in each
+process. Each median pools 20 trials.
+
+| Rows | Fresh pack ms | Keep frames ms | Keep scratch ms | Both ms | Frame saving through release |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 30.174 | 19.089 | 30.225 | 19.079 | 18.83% |
+| 4,096 | 114.524 | 70.004 | 114.575 | 69.219 | 19.74% |
+| 8,192 | 224.433 | 134.605 | 225.102 | 134.545 | 23.36% |
+
+Both predictions missed. For 8,192 rows assembly went
+from 130.393 to 40.121 ms with frame reuse. Median minor
+faults went from 105,439 to 35,291. Scratch reuse alone
+cut minor faults too, but cost 0.93% through release.
+Reject the scratch proposal. Exact-size allocation on
+the same input repeatedly is an easier reuse case than
+the real graph. No complete receipt or milestone here.
+
+### 2026-12-17 · Recycle only completed frames in one lane
+
+**Prediction before building.** In 3363 the entire packing
+call accounted for up to 1.228 GPU-s/reply in the measured
+service-time queue. Apply 3461's frame-only fractions
+(36.737%, 38.874%, 40.024%, split at 1,024 and 4,096)
+to each tile's pack time after a strictly taller tile in
+the same lane. This saves 10.974 summed worker seconds
+or 0.221 GPU-s/reply. Including equal heights gives 24.553
+and 0.359. Neither estimates interaction with pipelined
+unpacking and hashing. These are queue projections under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one set of public frame buffers per lane. Reuse
+only after successful publication to staging and a
+successful opening, and only with exclusive ownership.
+The archive and opening must still see immutable frames.
+Require byte identity on arbitrary stale contents and
+shorter and longer replacements. Leave the existing
+entry point, retries and all receiver limits intact.
+Predict 6–16% less summed encoding and 0.10–0.35
+GPU-s/reply saved against 67669bd's pipeline, with no
+extra GPU allocation and verifier time within 5%. Reject
+any mismatch. Reprice with the actual pipeline.

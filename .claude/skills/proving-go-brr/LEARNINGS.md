@@ -2809,3 +2809,17 @@ per generation. The median whole-process saving was
 a byte-for-byte independent readback when changing the
 queue. A short read, failed write or failed hash must
 invalidate the whole capture before issuing.
+
+### 2026-12-17 · Retain public frame capacity, job 3461
+
+The allocator did not give back hot pages for the 160
+cohort buffers. Rewriting them in place took 19.976 ms
+instead of 64.918 ms at 4,096 rows. Other packing work
+stayed near 50 ms. The GPU tensors were the same and
+there were no major faults. Retaining device download
+scratch in addition does not explain that gain. In the
+session each lane starts cold, some tile heights grow
+and compressed lengths change. Only empty storage from
+the same lane is reusable. Recompute lengths, headers,
+bytes, rank layouts, validation and digests before each
+opening.
