@@ -8,6 +8,11 @@ use oboro_core::Ext16M31 as F;
 pub type IndexedSession<'a> = Box<dyn IndexedProducts<'a> + 'a>;
 
 pub trait IndexedProducts<'a> {
+    /// Number of contiguous positions that fit the current pack buffer.
+    fn pack_limit(&self) -> usize {
+        32
+    }
+
     /// Set each position's byte length and eight relative mask offsets (zero
     /// when absent). Return None only when the caller must retry the tile.
     fn pack(

@@ -1661,6 +1661,10 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
 }
 
 impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
+    fn pack_limit(&self) -> usize {
+        self.pack_limit()
+    }
+
     fn pack(
         &mut self,
         rows: usize,

@@ -3078,6 +3078,12 @@ fn nc32_17_indexed_rejects_biased_terminal_and_nonzero_input_padding() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_18_indexed_panel_boundary_shift_rejected_at_identical_flat_payload() {
+    input_slice_opening::indexed::panel_boundary();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

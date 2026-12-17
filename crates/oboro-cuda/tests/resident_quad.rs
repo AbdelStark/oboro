@@ -307,6 +307,7 @@ fn check_pair(gpu: &mut dyn QuadSession, left: &mut Vec<F>, right: &mut Vec<F>) 
 fn indexed_contractions_survive_packing_and_both_folds() {
     // The small stride needs a full scratch table for its nine rank folds.
     check_indexed_contractions(39, 65, 192);
+    check_indexed_contractions(39, 257, 192);
     check_indexed_contractions(129, 131, 144);
     check_indexed_contractions(127, 128, 144);
 }
@@ -394,6 +395,8 @@ fn check_indexed_contractions(rows: usize, count: usize, bytes: u64) {
             products,
         })
         .collect();
+    let mut concatenated = Vec::new();
+    let mut directory = Vec::new();
     for frame in positions.chunks(32) {
         let descriptors: Vec<_> = frame.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
         let mut layout = vec![[0; 9]; frame.len()];
@@ -417,6 +420,8 @@ fn check_indexed_contractions(rows: usize, count: usize, bytes: u64) {
             assert_eq!(meta[3..], [0; 6]);
         }
         assert!(rest.is_empty());
+        concatenated.extend_from_slice(body);
+        directory.extend(layout);
         assert_eq!(
             body,
             backend.try_pack_indexed(rows, frame).unwrap().unwrap()
@@ -427,6 +432,30 @@ fn check_indexed_contractions(rows: usize, count: usize, bytes: u64) {
     assert!(session.fold(&alpha, k).is_err());
     let mut gpu = session.expand(&z, &scales).unwrap();
     check_pair(&mut *gpu, &mut left, &mut right);
+    assert_eq!(arena.usage().live_bytes, before.live_bytes);
+
+    // Compare every boundary, including the last short panel. The
+    // quarter scratch region may hold less than an entire tile.
+    let mut panel = open().unwrap().unwrap();
+    let limit = panel.pack_limit();
+    assert!((32..=256).contains(&limit));
+    let mut again = Vec::new();
+    let mut meta = Vec::new();
+    for chunk in positions.chunks(limit) {
+        let descriptors: Vec<_> = chunk.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
+        let mut layout = vec![[0; 9]; chunk.len()];
+        again.extend_from_slice(
+            panel
+                .pack(rows, &descriptors, &mut layout)
+                .unwrap()
+                .unwrap(),
+        );
+        meta.extend(layout);
+    }
+    assert_eq!(again, concatenated);
+    assert_eq!(meta, directory);
+    assert_eq!(panel.fold(&alpha, k).unwrap(), expected);
+    panel.close().unwrap();
     assert_eq!(arena.usage().live_bytes, before.live_bytes);
     assert_eq!(arena.usage().reserved_bytes, before.reserved_bytes);
     assert_eq!(arena.usage().unconfirmed_bytes, before.unconfirmed_bytes);

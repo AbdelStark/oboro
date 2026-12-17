@@ -532,6 +532,8 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
     return CUDA_SUCCESS;
 }
 
+#define OBIC_RESIDENT_POSITIONS 256u
+
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
@@ -539,7 +541,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         // x rows, y positions, z bytes per output position. Rust validates
         // every cell extent and integer bound before this synchronous call.
         int save = sizes[3] != 0;
-        if (!x || x > 8192 || !y || y > 32 || z < 8 || z > (1u << 20) || z % 4 ||
+        if (!x || x > 8192 || !y || y > (save ? OBIC_RESIDENT_POSITIONS : 32u) || z < 8 || z > (1u << 20) || z % 4 ||
             !sizes[0] || sizes[0] > UINT32_MAX || sizes[1] != 18ull * y * 4 ||
             sizes[2] != (uint64_t)y * (z + (save ? 32u : 0u)) ||
             (save && (sizes[3] != (uint64_t)y * z || !b[4] || sizes[4] < sizes[0])))
@@ -1036,7 +1038,8 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
 // Keep the directory after the host payload so Rust can truncate without a copy.
 static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr packed,
                               size_t capacity, uint32_t count, uint32_t pitch, uint8_t *out) {
-    uint32_t lengths[32];
+    if (!count || count > OBIC_RESIDENT_POSITIONS || pitch < 8) return CUDA_ERROR_INVALID_VALUE;
+    uint32_t lengths[OBIC_RESIDENT_POSITIONS];
     size_t dir = count * sizeof(uint32_t), total = 0;
     CUresult rc = s->d2h(lengths, slots, dir);
     if (rc != CUDA_SUCCESS) return rc;
