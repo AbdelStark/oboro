@@ -3482,3 +3482,26 @@ build passed. Keep the concrete gate open. Normalization,
 SiLU, rotation and attention are still parameters of this
 theorem. The event also assumes the immutable registry and
 the accepted-trace mapping in the [game](../../../formal/indexed-qrom.md).
+
+### Account for the previous binade when dividing softmax terms
+
+[SoftmaxSum](../../../formal/SoftmaxSum.lean) and
+[SoftmaxRatio](../../../formal/SoftmaxRatio.lean)
+cover the two-word denominator and the rounded division.
+A truncated high denominator can overshoot an integer.
+At a binade boundary the midpoint just below the provisional
+significand is only a quarter of the current significand
+unit away. Use the strict quarter-unit bound and compare
+the next midpoint with both words. Treat zero separately.
+
+The 106-module rebuild, fresh replay, independent exports
+(3,277 and 4,147 declarations) and finite suite passed.
+CPU replay at 5251a5c matched Rust, exact midpoint search
+and Lean for 828,937 terms in 2,699 rows. There were 1,530
+low-sum carries, 525,850 exponent increments, 27,078
+nonzero subnormals and 256 midpoint ties evenly split
+by lower parity. Eight invalid rows failed without
+partial writes. The local replay bundle has SHA-256
+`93225da234647787a17a63a04819b269a8baee65eaf5c2e667dc3715fc1135b5`.
+This covers normalization of representatives. It leaves
+the exponential table and concrete PQ obligations open.

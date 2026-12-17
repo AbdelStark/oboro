@@ -1464,6 +1464,41 @@ their own zero rule. Relating the remaining operators,
 machine arithmetic and every accepted archive to these
 graphs still requires separate proofs.
 
+[SoftmaxSum.lean](SoftmaxSum.lean) and
+[SoftmaxRatio.lean](SoftmaxRatio.lean) address
+`normalize_bf16_exp_terms`. The inputs are magnitudes
+between zero and one with at least one unit, at most
+1,024 terms. On the grid of $2^{-133}$ the denominator
+$D$ lies between $2^{133}$ and $2^{143}$. Splitting
+at bit 101, adding the two parts separately and
+carrying gives exactly the quotient and remainder
+on division by $2^{101}$. Even before the carry the
+low sum is below $2^{118}$. The upper sum and the
+shifted numerator fit the two u64 operations.
+
+For a proposed exponent offset $p$, the significand
+$q$ uses the upper word only. Its provisional value
+is at most 510. If necessary, increment the exponent
+and halve both integers. The lower neighbor now has
+spacing at least $2^{p-1}$, counting the previous
+binade at a power of two. By `fractional`, the ideal
+scaled significand is strictly between $q-1/4$ and
+$q+1$. The preceding midpoint lies below the result
+and the following midpoint lies above it. Only the
+midpoint of codes $128p+q$ and $128p+q+1$ remains.
+Multiplying both denominator words by $2q+1$ and
+comparing the ordered pair is equivalent to using
+all of $D$. Ties select an even code, including at
+the normal transition and zero. The result is no
+larger than the input.
+
+A finite replay compared the Rust routine, an exact
+accumulator midpoint search and executable Lean on
+828,937 terms in 2,699 rows, including 256 exact
+ties. These results concern independent normalization
+of the supplied exponential representatives. The
+choice of those representatives remains separate.
+
 [DirectBF16.lean](DirectBF16.lean) treats the final
 conversion in `public_bf16_singleton::arithmetic::nearest`
 on values exactly representable in binary64 on the product
@@ -2205,6 +2240,7 @@ cp formal/RoundedTree.lean formal/CertifiedWord.lean "$d/proof/"
 cp formal/DotWindow.lean "$d/proof/"
 cp formal/MagnitudeWords.lean formal/MagnitudeRound.lean "$d/proof/"
 cp formal/TensorRows.lean formal/ProjectionBlock.lean formal/LayerSchedule.lean "$d/proof/"
+cp formal/SoftmaxSum.lean formal/SoftmaxRatio.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2323,6 +2359,8 @@ lean -DwarningAsError=true -o MagnitudeRound.olean MagnitudeRound.lean
 lean -DwarningAsError=true -o TensorRows.olean TensorRows.lean
 lean -DwarningAsError=true -o ProjectionBlock.olean ProjectionBlock.lean
 lean -DwarningAsError=true -o LayerSchedule.olean LayerSchedule.lean
+lean -DwarningAsError=true -o SoftmaxSum.olean SoftmaxSum.lean
+lean -DwarningAsError=true -o SoftmaxRatio.olean SoftmaxRatio.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2804,6 +2842,18 @@ leanexport LayerSchedule -- \
   LayerSchedule.many LayerSchedule.loop LayerSchedule.manyTick LayerSchedule.loopTick \
   LayerSchedule.finalSize LayerSchedule.ordered LayerSchedule.correct LayerSchedule.bound >layerschedule.ndjson
 leanchecker-paranoid --from-export layerschedule.ndjson
+leanexport SoftmaxSum -- \
+  SoftmaxSum.unit SoftmaxSum.splitWord SoftmaxSum.splitSum SoftmaxSum.lowSmall \
+  SoftmaxSum.size SoftmaxSum.carries SoftmaxSum.head SoftmaxSum.shift \
+  SoftmaxSum.upper SoftmaxSum.lower SoftmaxSum.normalize SoftmaxSum.digits \
+  SoftmaxSum.grid >softmaxsum.ndjson
+leanchecker-paranoid --from-export softmaxsum.ndjson
+leanexport SoftmaxRatio -- \
+  SoftmaxRatio.packed SoftmaxRatio.previous SoftmaxRatio.fractional SoftmaxRatio.grid \
+  SoftmaxRatio.earlier SoftmaxRatio.later SoftmaxRatio.center SoftmaxRatio.packedProduct \
+  SoftmaxRatio.room SoftmaxRatio.tie SoftmaxRatio.rounds SoftmaxRatio.cap \
+  SoftmaxRatio.zero SoftmaxRatio.unique SoftmaxRatio.all >softmaxratio.ndjson
+leanchecker-paranoid --from-export softmaxratio.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
