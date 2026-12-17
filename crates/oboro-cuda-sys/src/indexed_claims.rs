@@ -5,10 +5,11 @@ use oboro_core::check_integer_span;
 const BOUND: i32 = 2 * 16384 * 127 * 127;
 pub(crate) const MASKS: usize = 8;
 pub(crate) const POSITIONS: usize = 32;
+pub(crate) const PANEL_POSITIONS: usize = 8 * POSITIONS;
 pub(crate) const MAX_WIDTH: usize = 15;
 
-pub(crate) struct Panel {
-    pub(crate) fields: [[i32; 18]; POSITIONS],
+pub(crate) struct Panel<const LIMIT: usize = POSITIONS> {
+    pub(crate) fields: [[i32; 18]; LIMIT],
     pub(crate) count: usize,
     cells: usize,
     pub(crate) pitch: usize,
@@ -18,17 +19,19 @@ impl Panel {
     fn new(rows: usize, positions: &[(&[i32], i32, &[i32])]) -> Result<Self, DeviceError> {
         Self::describe(rows, positions.iter().map(|&(b, e, v)| (b, e, v.len())))
     }
+}
 
+impl<const LIMIT: usize> Panel<LIMIT> {
     pub(crate) fn describe<'a>(
         rows: usize,
         positions: impl ExactSizeIterator<Item = (&'a [i32], i32, usize)>,
     ) -> Result<Self, DeviceError> {
         let count = positions.len();
-        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&count) {
+        if !(1..=8192).contains(&rows) || !(1..=LIMIT).contains(&count) {
             return Err(DeviceError::Shape);
         }
         check_integer_span(2 * i128::from(BOUND)).map_err(|_| DeviceError::Shape)?;
-        let mut fields = [[0; 18]; POSITIONS];
+        let mut fields = [[0; 18]; LIMIT];
         let mut cells = 0;
         let mut widest = 0;
         for (desc, (bounds, exponent, len)) in fields.iter_mut().zip(positions) {
@@ -199,4 +202,19 @@ fn retry_does_not_hide_an_error_in_another_position() {
     assert_eq!(pair(0, 4).unwrap(), None);
     assert_eq!(pair(0, u32::MAX), Err(DeviceError::Launch));
     assert_eq!(pair(5, 0), Err(DeviceError::Launch));
+}
+
+#[test]
+fn resident_panels_check_every_position_across_frame_boundaries() {
+    let full = [BOUND; MAX_WIDTH];
+    let row = (&full[..], -266, MAX_WIDTH * 8192);
+    let mut inputs = [row; PANEL_POSITIONS + 1];
+    let describe = |n| Panel::<PANEL_POSITIONS>::describe(8192, inputs[..n].iter().copied());
+    assert!(describe(0).is_err() && describe(PANEL_POSITIONS + 1).is_err());
+    let panel = describe(PANEL_POSITIONS).unwrap();
+    assert_eq!(panel.fields[255][0], 255 * MAX_WIDTH as i32 * 8192);
+    assert_eq!(panel.cells, PANEL_POSITIONS * MAX_WIDTH * 8192);
+    assert!(panel.count * (panel.pitch * 2 + 104) <= 16 * 8192 * 5115);
+    inputs[254].2 -= 1;
+    assert!(Panel::<PANEL_POSITIONS>::describe(8192, inputs[..255].iter().copied()).is_err());
 }
