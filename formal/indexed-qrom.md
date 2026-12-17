@@ -1363,6 +1363,50 @@ at every address of the anchored table. That is the
 the model files nor treats an untrusted anchor as proof
 of that property.
 
+[ArchiveTape.lean](ArchiveTape.lean) places all 336
+receipts, the registry, the catalog and five caller
+requests on one history. The data include distinct
+pins for the caller and registrar. One context binding
+per group suffices. For each of its 31 or 32 positions
+the theorem derives the caller binding and the unique
+reading at the corresponding global index. The checked
+row now names the actual words from the enrolled file
+and the supplied activation words. Trusted placement,
+a full recorded receipt and successful row checks
+remain premises.
+
+[ArchiveReplay.lean](ArchiveReplay.lean) builds the
+graph for a group from the ordered stripes. It passes
+the output state of each stripe to the next group.
+An interpreter consumes a list of claimed answers,
+returning the encountered edges and their values.
+Answers determine subsequent edges. A missing word
+at an ask or a trailing word at a finish fails.
+The observation checks each encountered edge against
+the session on the original tape. The proof derives
+`Groups` for every admissible restriction to ordinary
+calls. The caller no longer has to assert a replay
+on every such subhistory.
+
+[ArchiveSession.lean](ArchiveSession.lean) fixes the
+same program and fresh initial state for all five
+requests. The actual request bytes fix the 1,024 token
+IDs. Given the 512-token prompt split and checked lookup
+paths under the registered embedding root, this yields
+512 reply IDs and 1,023 input rows. The event includes
+a wrong serial execution, an incorrect greedy ID, a
+swapped public pin preimage or an incorrect catalog or
+position under the stated premises. The conditional
+bound for that union uses the same logged program once.
+
+This proof is relative to the given program. A trace
+still supplies the graph, its initial state, the terminal
+length, feedback and finite-logit checks. It also supplies
+the ordered calls, checked openings and byte comparisons.
+The theorem does not show that the Rust verifier produces
+such a trace on every accepting path or that its other
+arithmetic implements the specified BF16 operators.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -1968,6 +2012,7 @@ cp formal/DigitSupport.lean formal/GridScan.lean formal/ScannedRows.lean "$d/pro
 cp formal/TileMap.lean formal/ModelImage.lean "$d/proof/"
 cp formal/CatalogNorm.lean formal/CatalogWire.lean formal/CatalogRows.lean "$d/proof/"
 cp formal/WeightRows.lean "$d/proof/"
+cp formal/ArchiveTape.lean formal/ArchiveReplay.lean formal/ArchiveSession.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2071,6 +2116,9 @@ lean -DwarningAsError=true -o CatalogNorm.olean CatalogNorm.lean
 lean -DwarningAsError=true -o CatalogWire.olean CatalogWire.lean
 lean -DwarningAsError=true -o CatalogRows.olean CatalogRows.lean
 lean -DwarningAsError=true -o WeightRows.olean WeightRows.lean
+lean -DwarningAsError=true -o ArchiveTape.olean ArchiveTape.lean
+lean -DwarningAsError=true -o ArchiveReplay.olean ArchiveReplay.lean
+lean -DwarningAsError=true -o ArchiveSession.olean ArchiveSession.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2472,6 +2520,17 @@ leanexport WeightRows -- \
   WeightRows.present WeightRows.decoded WeightRows.represents WeightRows.layout \
   WeightRows.same WeightRows.receipt >weightrows.ndjson
 leanchecker-paranoid --from-export weightrows.ndjson
+leanexport ArchiveTape -- \
+  ArchiveTape.present ArchiveTape.request ArchiveTape.binding ArchiveTape.same \
+  ArchiveTape.receipt ArchiveTape.catalog ArchiveTape.covered >archivetape.ndjson
+leanchecker-paranoid --from-export archivetape.ndjson
+leanexport ArchiveReplay -- \
+  ArchiveReplay.split ArchiveReplay.path ArchiveReplay.across ArchiveReplay.one \
+  ArchiveReplay.many ArchiveReplay.restrict ArchiveReplay.reported ArchiveReplay.noExtension >archivereplay.ndjson
+leanchecker-paranoid --from-export archivereplay.ndjson
+leanexport ArchiveSession -- \
+  ArchiveSession.size ArchiveSession.ordered ArchiveSession.correct ArchiveSession.bound >archivesession.ndjson
+leanchecker-paranoid --from-export archivesession.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -3224,3 +3224,28 @@ four changed inputs. A fresh raw pass needs checkpoint
 4699cc75. Neither the finite check nor the density
 calculation discharges the registration assumption on
 the actual PCS codewords.
+
+### 2026-12-17 · Derive the replay on restricted histories
+
+[ArchiveTape](../../../formal/ArchiveTape.lean) connects
+the original tape for all 336 tiles to one caller and
+registry context per group. Immutability binds every
+position in the group. [ArchiveReplay](../../../formal/ArchiveReplay.lean)
+constructs the ordered stripe graph. Its interpreter
+consumes the original answer list once and records the
+edges chosen in response. No witness for a hypothetical
+restricted verifier database is needed. The restriction
+theorem derives that replay from the original observations.
+
+[ArchiveSession](../../../formal/ArchiveSession.lean)
+applies this to all five requests with the same program
+and fresh initial history. The bound below 2^-179 covers
+the union of the logged events under the original quantum
+oracle assumptions. Concrete Rust control flow, checked
+operator implementations and enrollment are still premises.
+No PQ promotion.
+
+All 92 modules compiled in a new directory. Fresh replay
+and both independent export checkers passed for all three
+additions, over 25,492, 25,449 and 33,508 declarations
+respectively. The finite suite passed.
