@@ -3011,3 +3011,18 @@ reaping. A replay with 15 warm owners and four extra
 queued preparations predicts 0.675, 0.602, 0.533 and
 0.447 GPU-s/reply saved. These are queue estimates.
 Charge all setup, allocation and shutdown to CO-9.
+
+### Map completed extents only while hashing and reading logits
+
+[Job 3482](../../../docs/measurements/llama31-8b-h100-indexed-mapread-3482.json)
+cut warmup file reads from 10.243 summed request seconds
+to 0.323 in mapping calls. The cost of first access
+moves to the readers. Summed SHA-512 time rose from
+35.394 to 37.211 and logits handling from 2.478 to 3.570.
+Writing fell from 13.502 to 11.465. The concurrent
+threads' totals overlap. Process wall fell 1.454 s.
+The input here is a private open append-only file.
+Map a completely written range for one iteration, then
+drop all views before close. A mutable path that could
+be truncated during verification would require a
+different lifetime guarantee.

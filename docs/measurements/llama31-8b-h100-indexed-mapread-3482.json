@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3482,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "e8250f862744f91b119329bd80f653d9e73ce9e5",
+  "elapsed_seconds": 350,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "cd2cfb1e6dbb29d67b09bfb36dbb080ac987e7a188aad5ad6afdf04bcdc8f12b",
+  "stage_sha256": {
+    "mapread.sh": "1cb3d32236e73ee3973c89765d7141f09d138490178e742347749fc10a751cbd",
+    "mapread.py": "b4467020998e751bd565fb01791884760d1896eaf7fc7d6ec9a2b0fda7bc2274"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "04f383cefdbd4e743ece42279a0cc8ce1e0753f0",
+  "checks": {
+    "negative_controls": 226,
+    "forward_control": 28,
+    "forward_mapped": 28,
+    "final_kv_sha512": [
+      "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+      "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+      "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+      "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9"
+    ],
+    "kv_per_request_bytes": 134086656,
+    "all_ten_final_kv_match": true,
+    "first_digest_matches_public_512_generation": true
+  },
+  "warmup_sink_seconds": {
+    "columns": [
+      "enqueue",
+      "enqueue_in_prefill",
+      "finish",
+      "read",
+      "hash",
+      "logits",
+      "write"
+    ],
+    "copied": [
+      [0.0030235364683903754, 0.00022525322856381536, 0.7248997139977291, 2.0676079438999295, 6.976431692251936, 0.4425346094649285, 2.8016101547400467],
+      [0.0014757110038772225, 0.0001762700849212706, 0.1337138669914566, 2.060508887458127, 6.976446301268879, 0.4539673979161307, 2.852003835432697],
+      [0.0018945864285342395, 0.00017111614579334855, 0.05744149099336937, 2.0154313258244656, 7.183231360802893, 0.4614867419586517, 2.379364021413494],
+      [0.0017293704440817237, 0.00016629701713100076, 0.00024849397595971823, 1.98187192104524, 6.991606552212033, 0.6401639051036909, 2.8297828019130975],
+      [0.0016630910686217248, 0.00018056592671200633, 0.296291543985717, 2.1171632981859148, 7.265772983664647, 0.4802289472427219, 2.6392253048252314]
+    ],
+    "mapped": [
+      [0.0024986161733977497, 0.00015220220666378736, 0.00027968798531219363, 0.0528101819800213, 7.590236674121115, 0.6883652994874865, 2.482723028748296],
+      [0.0014977342798374593, 0.00011358421761542559, 0.02784815797349438, 0.12691978557268158, 7.629324668843765, 0.7214909885660745, 2.445867775939405],
+      [0.001618208538275212, 0.00010685500456020236, 0.00035253894748166203, 0.0523490323103033, 7.392807863827329, 0.7484391197212972, 2.0267508032848127],
+      [0.0015043708845041692, 0.00011699099559336901, 0.00024037202820181847, 0.032342533697374165, 7.328871890902519, 0.711403616820462, 2.1758929301868193],
+      [0.0013602857943624258, 0.00012475397670641541, 0.00018222996732220054, 0.0584691560943611, 7.270075059379451, 0.70039615011774, 2.334067919233348]
+    ]
+  },
+  "warmup_copy_seconds": {
+    "copied": [0.6220302989822812, 0.31756790197687224, 0.2628990539815277, 0.2574268509633839],
+    "mapped": [0.5704414779902436, 0.24414900998817757, 0.19823728199116886, 0.19666336302179843]
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/llama31-device-generate.py:Sink._hash",
+    "note": "Two warmups instrumented around the capture queues, sink costs, chunk copies and finish calls, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Timing medians cover the eight unmodified runs. Wall is e2e.generate duration including startup and teardown. After decode is batch total less setup, prefill and decode. It includes finishing capture sinks. Each launcher has one child, whose peak RSS is in KiB. No issuance, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "wall",
+      "rss_kib",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes",
+      "after_decode_seconds"
+    ],
+    "values": [
+      [
+        0,
+        "copied",
+        19.15630501601845,
+        5347472,
+        6.611519363999832,
+        1.072950606001541,
+        3.0338263760204427,
+        5.979668934014626,
+        16.88122104498325,
+        43278376960,
+        1.2562063709483482
+      ],
+      [
+        1,
+        "mapped",
+        17.308969467994757,
+        5349572,
+        6.530406547011808,
+        1.0202071109670214,
+        2.77646778995404,
+        5.790197115042247,
+        15.640816300001461,
+        43278376960,
+        0.5437448479933664
+      ],
+      [
+        2,
+        "mapped",
+        17.495471765985712,
+        5348876,
+        6.456511485041119,
+        1.0216437969938852,
+        2.9769153149682097,
+        5.811684227024671,
+        15.752011027012486,
+        43278376960,
+        0.5068999999784864
+      ],
+      [
+        3,
+        "copied",
+        18.82403224700829,
+        5349420,
+        6.533618240035139,
+        1.0542343039996922,
+        2.9216490520047955,
+        5.959881476999726,
+        16.691814530000556,
+        43278376960,
+        1.2766657609608956
+      ],
+      [
+        4,
+        "copied",
+        18.739098802034277,
+        5348448,
+        6.5222358390456066,
+        1.0080100589548238,
+        2.798161992977839,
+        5.897136669023894,
+        16.996945383027196,
+        43278376960,
+        1.7794108819798566
+      ],
+      [
+        5,
+        "mapped",
+        17.275281673006248,
+        5344744,
+        6.505704099952709,
+        1.0244620210141875,
+        2.76534831704339,
+        5.778245661989786,
+        15.592214124975726,
+        43278376960,
+        0.5429160459898412
+      ],
+      [
+        6,
+        "copied",
+        18.787699987005908,
+        5343440,
+        6.510048302996438,
+        1.036994622030761,
+        2.985066180990543,
+        5.953831241000444,
+        16.82207449298585,
+        43278376960,
+        1.3731287679984234
+      ],
+      [
+        7,
+        "mapped",
+        17.285788135020994,
+        5346604,
+        6.508287265023682,
+        1.0170009789871983,
+        2.7467047869577073,
+        5.781146286986768,
+        15.572537162981462,
+        43278376960,
+        0.536398824013304
+      ],
+      [
+        8,
+        "mapped",
+        17.332936118997168,
+        5348872,
+        6.469120155961718,
+        1.0505623050266877,
+        2.8968070929986425,
+        5.846621809992939,
+        15.722070641000755,
+        43278376960,
+        0.509521582047455
+      ],
+      [
+        9,
+        "copied",
+        18.721845264022704,
+        5348604,
+        6.475066594022792,
+        1.050431948970072,
+        2.962861181993503,
+        5.915557000960689,
+        16.671843015006743,
+        43278376960,
+        1.3183582380297594
+      ]
+    ]
+  },
+  "timed_medians": {
+    "mapped": {
+      "wall": 17.309362,
+      "rss_kib": 5347738.0,
+      "setup_seconds": 6.487412,
+      "first_prefill_chunk_seconds": 1.023053,
+      "prefill_seconds": 2.831078,
+      "decode_and_finalize_seconds": 5.796415,
+      "total_seconds": 15.657142,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 0.52296
+    },
+    "copied": {
+      "wall": 18.763399,
+      "rss_kib": 5348526.0,
+      "setup_seconds": 6.516142,
+      "first_prefill_chunk_seconds": 1.043713,
+      "prefill_seconds": 2.942255,
+      "decode_and_finalize_seconds": 5.934694,
+      "total_seconds": 16.756945,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 1.345744
+    }
+  },
+  "change": {
+    "wall": -1.454037,
+    "rss_kib": -788.0,
+    "setup_seconds": -0.02873,
+    "first_prefill_chunk_seconds": -0.02066,
+    "prefill_seconds": -0.111177,
+    "decode_and_finalize_seconds": -0.138279,
+    "total_seconds": -1.099803,
+    "peak_tensor_bytes": 0.0,
+    "after_decode_seconds": -0.822784
+  },
+  "pairs": [
+    {
+      "copied": 3,
+      "mapped": 2,
+      "wall_saved": 1.32856,
+      "prefill_saved": -0.055266,
+      "rss_kib_delta": -544,
+      "residual_saved": 0.769766
+    },
+    {
+      "copied": 4,
+      "mapped": 5,
+      "wall_saved": 1.463817,
+      "prefill_saved": 0.032814,
+      "rss_kib_delta": -3704,
+      "residual_saved": 1.236495
+    },
+    {
+      "copied": 6,
+      "mapped": 7,
+      "wall_saved": 1.501912,
+      "prefill_saved": 0.238361,
+      "rss_kib_delta": 3164,
+      "residual_saved": 0.83673
+    },
+    {
+      "copied": 9,
+      "mapped": 8,
+      "wall_saved": 1.388909,
+      "prefill_saved": 0.066054,
+      "rss_kib_delta": 268,
+      "residual_saved": 0.808837
+    }
+  ]
+}

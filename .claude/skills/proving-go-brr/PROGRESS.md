@@ -7718,3 +7718,28 @@ An architecture with a smaller receipt could cut writes,
 CPU hashes and final drain together. It would also need
 a new accounting of binding and the complete verifier.
 Keep the same wire and controls for the overlap tests.
+
+### 2026-12-17 · Mapping completed capture extents, job 3482
+
+[H100 generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-mapread-3482.json)
+compared `e8250f8` with `04f383c` in two instrumented
+warmups and eight timed runs, both orders twice.
+Each of the ten full generations matched all five
+ordered captures, all tokens, winners, full-vocabulary
+digests and grids. All 50 final KV checksums agreed.
+226 negative controls passed and each device suite
+passed 28 tests.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Mapped | 2.831078 | 5.796415 | 0.522960 | 17.309362 |
+| Copied | 2.942255 | 5.934694 | 1.345744 | 18.763399 |
+
+**Reflection.** Residual after decode fell 0.823 s,
+within 0.45–1.10. Wall fell 1.454 s, above 0.30–0.95.
+Every pair saved 1.329–1.502 s. Peak device allocation
+was unchanged. Median process RSS fell 788 KiB.
+The gain includes effects outside the final drain.
+Carry this forward to a full-session test. The next
+constraint is the ordered SHA-512 pass over complete
+capture bytes. No receipt, CO-9 time or milestone.
