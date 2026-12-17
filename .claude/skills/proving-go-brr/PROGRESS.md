@@ -5858,3 +5858,31 @@ prefill and 0.30–1.10 s less whole-process time, bounded
 additional host RSS under 1 GiB and no extra device tensors.
 Reject a change that only moves time into finalization.
 No full proving or security claim for this experiment.
+
+### 2026-12-17 · Overlap prompt copies with computation
+
+**Prediction before building.** In 3457 the completed-extent
+generator used 3.035 s for prefill and 0.976 s after decode.
+The first chunk alone took 1.059 s. Four 128-position
+chunks copy 14,099,415,040 B to pinned host buffers. A
+blocking handoff at each boundary stops the next chunk.
+Even free prefill would save at most 0.607 GPU-s/reply.
+Only the first three transfers can overlap the next chunk.
+At 32–55 GB/s of assumed useful copy throughput the
+corresponding transfer budget is 0.192–0.330 s per
+session, plus allocation time. This is a projection under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On top of the measured generator changes through attention
+and capture, compare the existing sequential copy with
+one dedicated stream and at most one preceding chunk in
+flight. Wait for the producer, keep its storage alive
+through completion, join before cache release and propagate
+every transfer failure. Preserve the order, partial blocks,
+all pins and the bounded writer queues. Include the
+final hash drain. On one H100, use two instrumented
+warmups and eight uninstrumented generations, reversing
+order. Predict 0.15–0.50 s less prefill and 0.05–0.30 s
+saved overall per five requests, at most one more device
+capture chunk and less than 4 GiB extra host RSS. Reject
+a pure shift to finalization or any mismatch.
