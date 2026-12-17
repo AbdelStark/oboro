@@ -7837,3 +7837,28 @@ pipeline stage competes for the same cores. Unchanged
 bytes and the usual independent receiver are mandatory.
 Queue projections are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Recompute the catalog and count occupied digits
+
+**Before the independent CPU pass.** Jobs 2955 and 3484
+have different registry pins. Their 17,603-byte OBNX
+catalogs agree exactly after the embedded registry digest.
+Test all 291 raw checkpoint tensors against both registries.
+Predict 225 projection roles with 7,504,658,432 words,
+all 1,947 plane triples reproduced per catalog, and
+identical tight descriptors on both. Reject any discrepancy.
+Test every finite BF16 pattern on the host first.
+
+A compact upload of the projection words would cost
+15,009,316,864 bytes against the 46,231,715,840 bytes
+of expanded weights predicted above. The first 3484
+contraction ceiling is 0.752 GPU-s/reply, of which
+operand delivery is only a part. In a separate pass,
+count nonzero digits and all-zero row planes to find
+how much of the expanded representation can be avoided.
+Each word contributes at most two nonzero digits and
+there are at least five planes. Predict below 35% nonzero
+across the unpadded cells. The byte and time estimates
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Use only independently pinned checkpoint and catalog data.
+This check carries no measured speed or security promotion.
