@@ -3768,3 +3768,34 @@ checks passed. The strict conditional bound remains below
 registration oracle in the initial state, simulate prior
 sessions or prove the correspondence of actual acceptance
 to the formal session. Keep the concrete PQ gate open.
+
+### Starting CUDA with generation delays the first prefill
+
+[Job 3960](../../../docs/measurements/llama31-8b-h100-indexed-3960.json)
+started 15 contexts inside the generation clock and later
+allowed four idle workers to prepare. The first generation
+chunk took 2.765 and 2.763 s versus 1.612 and 1.562.
+All prefill took 6.168 and 6.061 versus 4.865 and 4.723.
+Decode plus finalize took 6.990 and 7.022 versus 6.975
+and 6.976. Median lane time fell to 44.693 s from
+47.267. The overlap did not make individual work cheaper.
+
+| Summed worker seconds, median | Early | Ordinary |
+| --- | ---: | ---: |
+| Waiting for request release | 328.782 | 0.015 |
+| Worker excluding that wait | 628.514 | 610.934 |
+| Encoding | 147.765 | 146.388 |
+| Row fold | 31.991 | 31.509 |
+| Recursive opening | 165.410 | 161.547 |
+| Whole opening | 363.855 | 352.197 |
+| Overlapping append | 174.343 | 146.394 |
+| Exposed publication | 28.323 | 26.223 |
+
+The queue replay with four early opens puts the two
+early arms at 44.951 and 44.246 s, within 0.11 s of
+their measured lane times. Treat a waiting owner's
+request wait as overlapping. Begin service only when
+the release file exists and the backend is ready.
+Count pending owners against process capacity, active
+strides against the 23-unit budget. A comparison with
+idle registration contexts can isolate interference.

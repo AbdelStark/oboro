@@ -951,3 +951,28 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=5251a5c42285c0c521fa1aff2cacf70dc14ba08b` and
 `rev2=5e1d748873ab70015403d8dfe8699d468cfa841b`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Prepare CUDA before the range receives its request pin
+
+[Job 3960](llama31-8b-h100-indexed-3960.json) used
+the first 15 ranges during generation in arms 0 and 3.
+Later, four waiting ranges could prepare before release.
+Every range waited for its pin before reading captures.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1275b84 | 167.65 | 15.90 | 69.39 | 13.878 | 208.83 | 106.46 | 68,053 |
+| 1 | 2ab09f2 | 166.42 | 14.61 | 69.39 | 13.878 | 209.47 | 106.84 | 63,466 |
+| 2 | 2ab09f2 | 165.57 | 14.43 | 69.77 | 13.954 | 208.18 | 105.68 | 65,968 |
+| 3 | 1275b84 | 169.44 | 15.81 | 68.76 | 13.752 | 210.02 | 105.32 | 56,201 |
+
+The 13.815 versus 13.916 GPU-s/reply median includes the
+1.335 s additional generation wall per session. The first
+comparison tied. All four accepts, 56 control rejections,
+940 negative tests, 215,040 ordered claim frames and
+1,344 distinct fresh openings passed. Security unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=1275b8417ee0001fdd7045061cc274e467985803` and
+`rev2=2ab09f23fba262e3be553c0e41f0ee99f1db5996`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

@@ -27,6 +27,7 @@
 | Indexed, frame reuse | **14.215 median**, 53.44 GB for five replies | 10.36× time, PQ unverified | [3547, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3547.json) |
 | Indexed, nine ranks | **13.858 median**, 53.44 GB for five replies | 10.63× time, PQ unverified | [3687, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3687.json) |
 | Indexed, larger GEMV arena | **14.260 diagnostic**, 53.44 GB for five replies | 10.33× time, PQ unverified | [3882, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json) |
+| Indexed, early CUDA startup | **13.815 median**, 53.44 GB for five replies | 10.66× time, PQ unverified | [3960, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3960.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -8589,3 +8590,50 @@ verification. Reprice at the first timed handoff of
 the integrated pipeline. Require all listed-row tests,
 capture bits, pins and release gates including the
 proof over those exact captures.
+
+### 2026-12-17 · Prepare CUDA before pin release, job 3960
+
+[Four sessions](../../../docs/measurements/llama31-8b-h100-indexed-3960.json)
+compared 1275b84, 2ab09f2, 2ab09f2, 1275b84. Both use
+nine ranks and fresh frames. All preparation time after
+registration is included in CO-9.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1275b84 | 3.171 | 10.181 | 0.431 | 0.032 | 13.815 | 209.425 |
+| 2ab09f2 | 2.904 | 10.604 | 0.378 | 0.030 | 13.916 | 208.825 |
+
+Early startup tied at 13.878 then won 0.202 in the
+reverse order. The median saved 0.101 GPU-s/reply
+(0.73%). Setup through release increased from 235.58
+to 237.62 s. Independent verification rose 0.29%.
+All four passed with 5,115 exact positions, 163,680
+block results and 53,760 pinned retained claim frames.
+Four honest accepts, 56 control rejections, 940 passing
+negative tests, 1,344 distinct salted openings.
+Time ratio 10.66×, **unverified**. No milestone.
+
+**Reflection.** Lane time improved by 0.515 GPU-s/reply
+as modeled, but generation increased by 1.335 s per
+session, beyond 0.55 s. Overall savings missed 0.25–0.65.
+Most interference occurs in the first chunk. Keep this
+schedule as a control for the same-context trial. Check
+final writeback next, independently in both orders.
+
+### 2026-12-17 · Reprice final sync after startup overlap
+
+Before measuring bf76a12 against 1275b84, the two 3960
+early-open arms spent 8.292 and 8.431 seconds in writeback
+shutdown plus closed-file sync. The median allows up to
+1.672 GPU-s/reply before other work becomes limiting.
+A 25–55% cut at this price saves 0.418–0.920. Keep
+the original 0.12–0.40 overall forecast. The storage
+load varied between jobs and the last 24 sessions
+before 3687 had a median of only 4.089 s.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Require every active write to join, all 161 closed files
+to sync after trailers, all directory and parent syncs,
+the same pinned claims, exact capture hashes, fresh
+opening checks, unchanged negative suite and verifier
+within 5%. Compare in both orders on the same board.
