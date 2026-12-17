@@ -5763,3 +5763,33 @@ separately. Check forced ambiguous products, exact cancellation,
 signed underflow, overflows and nonfinite inputs on the device.
 No wire, proof or benchmark gate change. This diagnostic
 cannot earn a rung.
+
+### 2026-12-17 · Certify the exact ordered normalization during decode
+
+At step 700 the two 3235 profiles spend 2.291 and 2.295 ms
+in 65 residual RMSNorm calls out of 13.014 and 13.016 ms.
+One thread adds 4,096 squares in order on every row. At a
+constant step cost, eliminating that kernel would save at
+most 1.172 s over 511 decode steps or 0.234 GPU-s/reply.
+This is a derived extrapolation, not a measured session gain.
+Even with zero issuance, the 7.043 s median decode and
+finalization alone uses nearly the entire 7.3625 s target.
+The larger issuer experiments retain priority.
+
+Test parallel bounds on the **original sequential** binary64
+sum. Include all the rounding error of the tree and the
+sequential order. Propagate both endpoints through the
+original mean, epsilon, square root and output arithmetic.
+Take a row only when every normalized BF16 word, including
+signed zero, is forced. Otherwise replay the whole ordered
+computation. Keep checks on nonfinite data and output range,
+fanout, residuals and upward L2. No wire or verifier change.
+
+Compare with 97160e0 in a generation-only H100 test during
+the short gap before the large allocation. Predict under
+1.25 ms for these calls at step 700 and at least 0.45 s
+saved on median decode including finalization across two
+balanced four-arm orders. Check both device suites, halfway
+results and adjacent words for which the addition order
+matters. Match every full-vocabulary digest, token and
+capture for each generation. Do not count this as a rung.
