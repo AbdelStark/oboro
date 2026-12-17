@@ -8223,3 +8223,23 @@ Keep the original 0.25–0.65 prediction, no more than
 5% median verification. Recheck service times against
 the nine-mask trial before submission. All owners must
 wait for the capture barrier and dispose on failure.
+
+### 2026-12-17 · Reprice final writeback after 3547
+
+Before integrating 72b97e3, remeasure shutdown plus the
+last sync of all closed files. Exclude neither step.
+
+| Four sessions | 3368 | 3406 | 3463 | 3471 | 3484 | 3547 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Median seconds | 2.035 | 3.959 | 3.996 | 5.733 | 4.732 | 4.585 |
+
+Median 4.089 s across these 24 and 5.555 s for the
+last 12. The first nine-mask session took 8.569 s.
+A 25–55% reduction on the last 12 saves 0.278–0.611
+GPU-s/reply before queue interference. The projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original end-to-end forecast of 0.12–0.40 and
+the receiver within 5%. Prepare this independently over
+the bounded context variant. Both use a fresh frame
+allocation. Keep every final file sync, close, directory
+sync, rename and parent sync, with all errors propagated.
