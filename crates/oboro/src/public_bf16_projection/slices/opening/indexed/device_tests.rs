@@ -102,17 +102,19 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
         single_rank(33, 1, &v)
     );
 
-    // Nonzero terms in successive columns force nine different cuts.
-    let mut matrix = [0; 9 * 15];
-    for i in 0..9 {
+    // Nonzero terms in successive columns force ten different cuts.
+    let mut matrix = [0; 10 * 15];
+    for i in 0..10 {
         matrix[15 * i + i + 1] = 1024;
     }
-    assert!(pack(&[1024; 15], 0, &matrix[..8 * 15], 8)
-        .unwrap()
-        .is_some());
-    assert!(pack(&[1024; 15], 0, &matrix, 9).unwrap().is_none());
+    for n in [8, 9] {
+        assert!(pack(&[1024; 15], 0, &matrix[..n * 15], n)
+            .unwrap()
+            .is_some());
+    }
+    assert!(pack(&[1024; 15], 0, &matrix, 10).unwrap().is_none());
     matrix[0] = 1025;
-    assert!(pack(&[1024; 15], 0, &matrix, 9).is_err());
+    assert!(pack(&[1024; 15], 0, &matrix[..9 * 15], 9).is_err());
 }
 
 #[test]
