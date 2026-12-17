@@ -1676,6 +1676,55 @@ machine exceptions or compiler transformations. The
 row that computes a candidate first sums from zero,
 so its rounding sequence is a separate question.
 
+### Deterministic RMS candidate
+
+The [graph](../crates/oboro/src/public_bf16_singleton/arithmetic.rs)
+computes one specific result and checks it. An arbitrary
+representative of the acceptance interval would not be
+enough to reproduce later layers.
+
+[IntegerRne](IntegerRne.lean) rounds a positive quotient
+or square root with 53 significant bits. It computes
+the step from the integer floor. The two bin endpoints
+and midpoint are compared after clearing denominators
+and, for square roots, squaring. Midpoint equality picks
+the even significand. Carry to the next bin is allowed.
+The zero cases are separate.
+
+[RmsDivision](RmsDivision.lean) models the left fold of
+squares starting at zero in units of `2^-266`. Divide
+by D on a `2^-332` grid, then add epsilon and round.
+The variance lies between `2^182` and `2^607` in
+those integer units. Round the square root on a
+`2^-166` grid. For input product P in units of
+`2^-266` and integer divisor V, the magnitude at
+scale `2^-512` is the rounded value of
+`|P| * 2^412 / V`. Each nonzero quotient and the
+root have enough bits on their respective grids.
+
+[RmsWord](RmsWord.lean) retains the XOR of the sign
+bits, including at zero. At or below `2^378` on
+the finest grid the value rounds to zero, including
+the midpoint. Above this, the 246-bit scale change
+back to the product grid loses no information.
+Clamp at the largest finite magnitude before direct
+BF16 rounding. [RmsRow](RmsRow.lean) reads complete
+rows in order. A successful result contains exactly
+those candidates, all finite and within one ULP.
+`operators` specializes the remaining RMS parameter
+of `UnaryRuns.operators` with the registry epsilon
+`0x3727c5ac` and 4,096 gains.
+
+A separate run at 5251a5c checked 78,225 rows,
+649,708 intermediate binary64 values and 336,808
+BF16 candidates against Rust and a Python reference.
+Of 140 rows containing a magnitude above the largest
+finite BF16, 16 passed and 124 failed. Clamping
+alone is insufficient. Nine malformed inputs were
+rejected separately. This models the operator with
+the specified rounding sequence. It is not a proof
+of the compiler, the device kernels or receipt acceptance.
+
 
 
 
@@ -2427,6 +2476,7 @@ cp formal/AttentionDot.lean formal/CausalHeads.lean "$d/proof/"
 cp formal/UnaryRuns.lean "$d/proof/"
 cp formal/SparseOrder.lean formal/RmsGrid.lean formal/RmsEndpoint.lean "$d/proof/"
 cp formal/RmsSum.lean formal/RmsFast.lean formal/RmsOperations.lean "$d/proof/"
+cp formal/IntegerRne.lean formal/RmsDivision.lean formal/RmsWord.lean formal/RmsRow.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2558,6 +2608,10 @@ lean -DwarningAsError=true -o RmsEndpoint.olean RmsEndpoint.lean
 lean -DwarningAsError=true -o RmsSum.olean RmsSum.lean
 lean -DwarningAsError=true -o RmsFast.olean RmsFast.lean
 lean -DwarningAsError=true -o RmsOperations.olean RmsOperations.lean
+lean -DwarningAsError=true -o IntegerRne.olean IntegerRne.lean
+lean -DwarningAsError=true -o RmsDivision.olean RmsDivision.lean
+lean -DwarningAsError=true -o RmsWord.olean RmsWord.lean
+lean -DwarningAsError=true -o RmsRow.olean RmsRow.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3105,6 +3159,22 @@ leanexport RmsOperations -- \
   RmsOperations.normal RmsOperations.signedProduct RmsOperations.sqroot RmsOperations.denom \
   RmsOperations.ratio RmsOperations.normalize RmsOperations.operations RmsOperations.verified >rmsops.ndjson
 leanchecker-paranoid --from-export rmsops.ndjson
+leanexport IntegerRne -- \
+  IntegerRne.scale IntegerRne.represent IntegerRne.compare IntegerRne.division \
+  IntegerRne.radical IntegerRne.ratioBounds IntegerRne.rootBounds >integerrne.ndjson
+leanchecker-paranoid --from-export integerrne.ndjson
+leanexport RmsDivision -- \
+  RmsDivision.chain RmsDivision.squares RmsDivision.zeros RmsDivision.divided \
+  RmsDivision.spread RmsDivision.rooted RmsDivision.quotient >rmsdiv.ndjson
+leanchecker-paranoid --from-export rmsdiv.ndjson
+leanexport RmsWord -- \
+  RmsWord.shrink RmsWord.limit RmsWord.finiteResult RmsWord.smallest \
+  RmsWord.word >rmsword.ndjson
+leanchecker-paranoid --from-export rmsword.ndjson
+leanexport RmsRow -- \
+  RmsRow.shape RmsRow.conditional RmsRow.agree RmsRow.exact \
+  RmsRow.mapped RmsRow.served RmsRow.concrete >rmsrow.ndjson
+leanchecker-paranoid --from-export rmsrow.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

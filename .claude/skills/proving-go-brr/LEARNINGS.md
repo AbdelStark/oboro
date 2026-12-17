@@ -3721,3 +3721,28 @@ The 117-module build, finite suite and three fresh replays
 passed. Both export checkers accepted 8,993, 12,704 and
 12,857 declarations, respectively. The argument assumes
 the indicated rounding operations in the given order.
+
+### Pick the public RMS candidate before applying the tolerance
+
+[The fixed operator](../../../formal/indexed-qrom.md#deterministic-rms-candidate)
+sums from zero before dividing and adding epsilon.
+The quotient grid is `2^-512`. It covers a finite
+tiny product divided by a large root without changing
+the first BF16 midpoint or the product's sign. The
+fast accept or exact test cannot substitute another
+permitted output. The 121-module build, finite suite
+and four fresh replays passed. The two checkers accepted
+3,313, 4,321, 4,493 and 13,081 exported declarations.
+
+Two exports of 5251a5c matched 649,708 intermediate
+binary64 values and 336,808 BF16 candidates over
+78,225 rows. These include all finite gain codes at
+input 1 and epsilon 3, 772 BF16 midpoint ties,
+90,587 negative zero candidates and nine maximum
+width rows. Of the 140 rows containing a magnitude
+above the finite BF16 limit, 16 passed and 124 failed.
+The independent check and Rust also rejected nine
+malformed inputs. The local bundle has SHA-256
+`3bf4d6e977ee03d8735a3588b01520ff0527948e3b8d3676982b611590215b30`.
+These tests do not establish the remaining receipt or
+machine correspondence obligations.
