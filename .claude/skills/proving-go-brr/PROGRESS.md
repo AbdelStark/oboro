@@ -6594,3 +6594,39 @@ of the cross-panel test passed. Fast and full local CI passed
 in 380 and 683 s. The test double supplies archived bytes.
 No CUDA timing or milestone follows. Measure after isolating
 the other changes in 3363.
+
+### 2026-12-17 · Prepare both indexed digests before each panel leaves the CPU
+
+**Prediction before building.** In
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+the bind-and-draw stage used 52.918 summed worker s and 87.05
+summed process CPU s during that interval. Preparation overlaps
+the writer. The process count includes concurrent threads.
+A fixed 16/23 queue replay gives 45.329 s wall for the workers.
+Eliminating the stage alone saves at most 0.627 GPU-s/reply
+in that replay. Eliminating the polynomial rounds, recursive
+opening or all packing is worth 0.975, 1.604 or 1.228
+respectively. The first two require deeper changes.
+
+Test an independent, bounded stream for SHA-512 on validated
+owned frames, in groups of four. Reuse the grid derived from
+each checked BF16 row, keep exact little-endian row hashing
+and tie both digests to the immutable buffers. Keep the
+transcript on the original thread and absorb in the same
+reply and cohort order. No partial result on a late retry.
+Keep authentication and canonical reads for all external data.
+
+For each tile let P equal pack and bound time plus one quarter
+of unpack, D the remaining unpack time and H the process time
+during binding. With 20 panels, use max(P,D,H)+(D+H)/20
+plus 18% of the original bind wall for exposed draws. This
+model gives 0.955 GPU-s/reply saved against 3363, versus
+0.619 for the two-stage pipeline alone. Sharing the decoder
+thread for all the hashing projects only 0.645. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 18% and work split are assumptions. Queueing may consume
+the gain. Forecast 30–55% lower summed row-fold time and
+0.12–0.43 GPU-s/reply less versus the checked pipeline, with
+receiver wall within 5%. Test the exact committed context
+and final short frame, cross-boundary substitution, fallback
+and immutable data ownership. Reprice before a full trial.
