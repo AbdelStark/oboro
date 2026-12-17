@@ -19,6 +19,7 @@
 | Indexed, model-only graph preload | **16.666 median**, 53.44 GB for five replies | 8.84× time, PQ unverified | [3308, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3308.json) |
 | Indexed, instrumented combined prototype | **14.272** single arm | 10.32× time, PQ unverified | [3363, diagnostic only](../../../docs/measurements/llama31-8b-h100-indexed-3363.json) |
 | Indexed, retained sources | **14.696 median**, 53.44 GB for five replies | 10.02× time, PQ unverified | [3368, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3368.json) |
+| Indexed, signed terminal fold | **14.610 median**, 53.44 GB for five replies | 10.08× time, PQ unverified | [3406, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3406.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6952,3 +6953,57 @@ file sync and 0.12–0.40 GPU-s/reply saved overall on the
 same H100 with opposite run orders. This is a smaller bet
 than wider panels or hiding their validation. Test it
 independently after the more expensive stages.
+
+### 2026-12-17 · Signed terminal fold, job 3406
+
+[Four complete sessions](../../../docs/measurements/llama31-8b-h100-indexed-3406.json)
+ran 13c6412, a0d7144, a0d7144, 13c6412 on one H100.
+Both used retained registration, model-only graph preload
+and 16/23 scheduling. The candidate lost 0.140 GPU-s/reply
+in the first pair and won 0.062 in reverse order.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13c6412 | 2.941 | 11.341 | 0.298 | 0.030 | 14.610 | 307.670 |
+| a0d7144 | 2.906 | 11.220 | 0.416 | 0.029 | 14.571 | 307.380 |
+
+All 5,115 positions, 163,680 block results and ordered
+53,760-frame pins matched per arm. Every arm reused its
+own 336 registered sources. All 1,344 openings were fresh.
+Four honest accepts, 56 control rejects, 914 negative tests.
+Median receiver wall rose 0.0943%. The 10.08× time ratio
+is **unverified**. No rung pending the concrete PQ proof.
+
+**Reflection.** This missed the 0.35–0.90 saving despite
+a 67.16% faster activation fold. Summed worker time fell
+2.14% and CPU charge per reply fell 8.60%, but the total
+prove clock rose 0.268%. The difference in registration
+through release (238.235 versus 242.925 s) includes setup
+noise. Count no CO-9 gain. Keep the candidate as the common
+input representation for the next comparisons. Check the
+CPU versus device choice again once more host work overlaps.
+
+**Reprice after the signed fold.** The current queue model
+for arms 0 and 3 estimates 51.006 and 49.949 s versus
+54.761 and 52.605 s measured lanes. Independent deletions
+below use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Arm 0 GPU-s/reply | Arm 3 GPU-s/reply |
+| --- | ---: | ---: |
+| Claims encoding | 3.255 | 3.408 |
+| Generation | 2.894 | 2.988 |
+| Recursive opening | 1.900 | 1.793 |
+| Row fold | 1.343 | 1.297 |
+| Contractions | 1.165 | 0.972 |
+| Rounding proof | 0.885 | 0.834 |
+| Weight GEMV | 0.394 | 0.387 |
+| Terminal activation fold | 0.315 | 0.296 |
+
+Cutting encoding time by 10–22% prices at 0.357–0.785 and
+0.362–0.796 GPU-s/reply. Keep the original panel forecast
+of 0.25–0.80. Prioritize wider panels, concurrent rank
+validation and concurrent hashing. The controls used
+nearly 14.53 s just for generation, versus 7.3625 s for
+the entire target. A faster packer alone cannot bridge
+that gap. Time the generator's hashing separately and
+keep the full receipt check outside the numerator.

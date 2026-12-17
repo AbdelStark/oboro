@@ -809,3 +809,27 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=a0d7144a7ed8d39760c9ef3685871ed71ca754d7` and
 `rev2=e4b32f5789d262da0d91b531281b17e05063866a`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Folding the activation from signed digit lanes
+
+[Job 3406](llama31-8b-h100-indexed-3406.json) compares
+the H100 fold in arms 0 and 3 against direct BF16 replay.
+All four independent receivers use the direct replay.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 13c6412 | 164.23 | 14.47 | 73.41 | 14.682 | 309.37 | 110.70 | 63,090 |
+| 1 | a0d7144 | 168.78 | 14.52 | 72.71 | 14.542 | 305.22 | 120.40 | 58,916 |
+| 2 | a0d7144 | 171.35 | 14.54 | 73.00 | 14.600 | 309.54 | 121.82 | 64,528 |
+| 3 | 13c6412 | 166.14 | 14.94 | 72.69 | 14.538 | 305.97 | 110.68 | 64,363 |
+
+Median CO-9 rose 0.268% to **14.610 GPU-s/reply**. The first
+pair lost 0.963%, the second gained 0.425%. Issuer CPU charge
+fell from 121.11 to 110.69 s per reply. All honest receipts
+matched every reference pin and all 56 controls rejected.
+The concrete PQ obligation remains open.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=13c6412995c3b4162213d0bd05cfbb93b37ef394` and
+`rev2=a0d7144a7ed8d39760c9ef3685871ed71ca754d7`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

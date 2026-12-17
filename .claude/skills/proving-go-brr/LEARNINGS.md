@@ -2646,3 +2646,16 @@ finite checks passed. Independent exports of the packing
 and decoder theorems passed Lean and Nanoda with 1,672
 and 18,988 declarations. This still leaves the correspondence
 for all Rust acceptances and the PQ gate open.
+
+### Signed terminal fold and the storage tail
+
+In [3406](../../../docs/measurements/llama31-8b-h100-indexed-3406.json)
+the activation fold medians fell from 67.868 to 22.287
+summed worker s, with coordinator CPU falling from 63.586
+to 10.719 s. Openings fell from 401.201 to 360.028 worker s.
+Publication rose from 26.877 to 47.268 and encoding from
+202.034 to 208.231. The end-to-end change was +0.039
+GPU-s/reply. Changing a scheduling dependency can expose
+more file wait. Count only the exposed publication counter.
+The separate append counter overlaps proof work. Report the
+observed offset without assigning causality from two pairs.
