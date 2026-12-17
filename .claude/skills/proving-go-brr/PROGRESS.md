@@ -8390,3 +8390,40 @@ each range's measured fraction to 3687 predicts only
 Even 20% shorter rounds project just 0.038–0.055
 GPU-s/reply from the handoff replay. Keep the current
 grain. No full-session result from this probe.
+
+### 2026-12-17 · Compare eight hashes to four, job 3868
+
+[Host probe on the assigned Xeon](../../../docs/measurements/llama31-8b-h100-indexed-eight-3868.json)
+used 800 recorded lengths totaling 759,915,347 bytes.
+Seven tests passed. Every digest matched scalar SHA-512
+on all 20 sweeps and both paths agreed on 512 additional
+groups of eight irregular messages. After the warmup,
+the median was 338.054 ms for AVX-512 versus 326.272 ms
+for the existing AVX2 backend, 3.61% slower. Each won
+four of eight pairs.
+
+**Reflection.** Missed the predicted 20–40% gain.
+Leave dispatch and receiver unchanged. No CO-9 claim.
+
+#### Rerank after 3850, 3866 and 3868
+
+Use the parent clocks from 3687, both nine-rank arms.
+The 16/23 queue matches within 0.041 s per session.
+Dependent deletion estimates in seconds per reply are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Generation takes 2.898–2.984 alone. Preserve the
+   separately tested exact changes and measure registered
+   prework inside the clock.
+2. Eliding Ligerito projects 1.941–1.979 and encoding
+   1.854–1.918. Their largest parts remain. Coalesce
+   transfers or overlap adjacent tiles before revisiting
+   individual CPU loops. Interleaving two tiles with
+   one product table prices at 1.641–1.671 on the
+   observed handoffs, or 1.188–1.235 with a 25% late
+   work surcharge and 20 ms more per overlapped tile.
+3. Eliding contractions projects 0.483–0.835, rounding
+   proofs 0.643–0.647, row folds 0.428–0.429, GEMV
+   0.394–0.415, activation folds 0.254–0.288. Test the
+   allocator separately with exact live and wipe counts.
+   Include publication, shutdown and sync in every score.

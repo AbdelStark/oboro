@@ -3564,3 +3564,16 @@ four or above, none at eight. Other work can still
 contend for cores. This replay is
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 Do not select a global grain from a crowded microbenchmark.
+
+### Measure the final SHA-512 digest with the tails included
+
+[Job 3868](../../../docs/measurements/llama31-8b-h100-indexed-eight-3868.json)
+covered 98.50% of bytes with shared full blocks across
+four messages and 97.83% across eight. Independent
+message lengths still require exact padding and tails.
+The private eight-stream prototype took 338.054 ms
+versus 326.272 ms for two four-stream calls over each
+consecutive group of eight. Doubling vector width on
+this Xeon did not justify adding a production backend.
+This comparison uses synthetic contents of the exact
+archived lengths and one timing thread.
