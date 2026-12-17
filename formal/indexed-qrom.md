@@ -1509,6 +1509,42 @@ The correspondence of limb operations, the offline
 midpoint diagnostic and the host instruction sequence
 are separate from that theorem.
 
+### Ten-word accumulator for BF16
+
+[MagnitudeWords](MagnitudeWords.lean) treats each sign
+bucket as ten little-endian words in base `2^64`. It
+models carry propagation with a pending addend, reverse
+comparison, two unsigned subtractions per word, the final
+borrow and exact cancellation. `skip`, `parts` and
+`finish` justify the starting word, split and early exit
+for a BF16 head or single product. Every such coefficient
+fits one word before shifting and needs at most two
+nonzero parts after shifting. The carry fits a bit.
+`filled` proves that the total absolute budget suffices
+for both buckets. An equal pair decodes to zero.
+
+[MagnitudeRound](MagnitudeRound.lean) derives the leading
+bit, guard, lower discarded bits and retained byte from
+the word list. The fast path may omit the sticky scan
+when the retained bit is odd. The word is the same in
+both profiles. The extracted midpoint bit agrees with
+the exact halfway test when profiling is on. The packed
+result is on the `2^-316` grid, with exactly 50 extra
+low bits relative to the integer BF16 product grid.
+The two signed infinities are distinct when comparing
+the interval endpoints. An overflow is an error.
+
+`MagnitudeRound.resolve` combines the binary64 tree,
+the signed window and the limb fallback, returning the
+same BF16 word or overflow as rounding the exact integer
+sum. Its premises are finite operands, a nonempty dot of
+at most 16,384 terms, and a binary64 tree with the same
+exact total and depth at most the length. The argument
+addresses BF16 additions aligned to the product grid.
+It does not cover the separate FP8 and MXFP4 calls,
+off-grid shifts, the profiling shortcut for agreeing
+intervals or extraction of machine code from Rust.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2120,6 +2156,7 @@ cp formal/ResidualAdd.lean "$d/proof/"
 cp formal/ScaledScore.lean "$d/proof/"
 cp formal/RoundedTree.lean formal/CertifiedWord.lean "$d/proof/"
 cp formal/DotWindow.lean "$d/proof/"
+cp formal/MagnitudeWords.lean formal/MagnitudeRound.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2233,6 +2270,8 @@ lean -DwarningAsError=true -o ScaledScore.olean ScaledScore.lean
 lean -DwarningAsError=true -o RoundedTree.olean RoundedTree.lean
 lean -DwarningAsError=true -o CertifiedWord.olean CertifiedWord.lean
 lean -DwarningAsError=true -o DotWindow.olean DotWindow.lean
+lean -DwarningAsError=true -o MagnitudeWords.olean MagnitudeWords.lean
+lean -DwarningAsError=true -o MagnitudeRound.olean MagnitudeRound.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2683,6 +2722,22 @@ leanexport DotWindow -- \
   DotWindow.agree DotWindow.tight DotWindow.complete DotWindow.correct \
   DotWindow.sequence DotWindow.accumulator DotWindow.safe DotWindow.correctFast >dotwindow.ndjson
 leanchecker-paranoid --from-export dotwindow.ndjson
+leanexport MagnitudeWords -- \
+  MagnitudeWords.radix MagnitudeWords.cons MagnitudeWords.bound MagnitudeWords.word \
+  MagnitudeWords.addValue MagnitudeWords.addSize MagnitudeWords.addExact MagnitudeWords.finish \
+  MagnitudeWords.skip MagnitudeWords.parts MagnitudeWords.compared MagnitudeWords.wordSub \
+  MagnitudeWords.subValue MagnitudeWords.subExact MagnitudeWords.filled MagnitudeWords.empty \
+  MagnitudeWords.difference MagnitudeWords.computed MagnitudeWords.feedBound MagnitudeWords.feedValue \
+  MagnitudeWords.retry MagnitudeWords.endpoint >magwords.ndjson
+leanchecker-paranoid --from-export magwords.ndjson
+leanexport MagnitudeRound -- \
+  MagnitudeRound.low MagnitudeRound.high MagnitudeRound.atBit MagnitudeRound.remainder \
+  MagnitudeRound.sticky MagnitudeRound.top MagnitudeRound.nextBit MagnitudeRound.span \
+  MagnitudeRound.small MagnitudeRound.byte MagnitudeRound.inRange MagnitudeRound.correctGuard \
+  MagnitudeRound.extracted MagnitudeRound.scaleShift MagnitudeRound.encoded MagnitudeRound.correct \
+  MagnitudeRound.exactWord MagnitudeRound.endpoint MagnitudeRound.same MagnitudeRound.rawValue \
+  MagnitudeRound.result MagnitudeRound.resolve >maground.ndjson
+leanchecker-paranoid --from-export maground.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -3437,3 +3437,25 @@ was 6.24 and 5.58 s for reuse vs 2.88 and 3.61 for fresh.
 Attributing only the 0.402 GPU-s/reply decrease in issue
 to this change would reverse the full result. Leave
 recycling out of the preferred implementation.
+
+### Word carries, subtraction and final BF16 bits
+
+[MagnitudeWords](../../../formal/MagnitudeWords.lean)
+and [MagnitudeRound](../../../formal/MagnitudeRound.lean)
+cover the two sign buckets, carry and borrow, comparison,
+guard and sticky decision. The BF16 product-grid fallback
+now has a word-level model in the composed dot theorem.
+It still assumes the specified binary64 tree and operations.
+No performance or PQ gate changes.
+
+Two fresh exports of 5251a5c matched. The local Rust
+probe and Lean replay compared all twenty words and the
+signed result at each of 80,620 steps. All 22 out-of-range
+additions preserved state. The trace included 2,032
+reported midpoints, 69,849 rounded overflows, 901 negative
+zeros and 2,087 positive zeros. These are CPU stress cases,
+not a workload frequency estimate.
+
+Fresh replays passed for both modules. Independent exports
+checked 4,145 and 5,211 declarations respectively. All
+101 modules rebuilt and the finite suite passed.
