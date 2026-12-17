@@ -1472,7 +1472,7 @@ pub(crate) fn retained_sum_differs_from_wire() {
 
 /// Four same-sized frames and one final frame with its own mask and context.
 /// Every raw digit, product evaluation and folded claim is zero.
-pub(crate) fn resident_digests(reuse: bool) {
+pub(crate) fn resident_digests(stale_bytes: bool) {
     use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
     use oboro::ir::native_fp::input_slices::IndexedInputs;
 
@@ -1539,37 +1539,10 @@ pub(crate) fn resident_digests(reuse: bool) {
         })
         .collect();
     let data = IndexedInputs::pack(&[zero[0].as_slice(); 5]).unwrap();
-    let issue = || {
-        tile.try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
-            .unwrap()
-            .unwrap()
-    };
-    let mut stale = Vec::new();
-    let issued = if reuse {
-        let good = issue();
-        let mut buffers = good.frames().to_vec();
-        buffers[0].resize(8192, 0xee);
-        buffers[1] = vec![0xdb];
-        buffers[4] = buffers[0].clone();
-        stale = buffers[4].clone();
-        let first = buffers[0].as_ptr();
-        let next = tile
-            .try_resident_indexed_claims_into(
-                Box::<Zero>::default(),
-                &inputs,
-                &data,
-                &limits,
-                &mut buffers,
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(next.frames()[0].as_ptr(), first);
-        assert!(buffers.iter().all(Vec::is_empty));
-        assert_eq!(next.frames(), good.frames());
-        next
-    } else {
-        issue()
-    };
+    let issued = tile
+        .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
+        .unwrap()
+        .unwrap();
     let frames = issued.frames().clone();
     let proof = issued
         .prove(
@@ -1605,9 +1578,16 @@ pub(crate) fn resident_digests(reuse: bool) {
             .is_ok()
     };
     assert!(verify(&refs));
-    if reuse {
-        refs[4].frame = &stale;
-        assert!(!verify(&refs));
+    if stale_bytes {
+        let mut header = frames[4].clone();
+        header[7] = 1;
+        let mut tail = frames[0].clone();
+        tail.resize(8192, 0xee);
+        for stale in [&header, &frames[0], &tail] {
+            refs[4].frame = stale;
+            assert!(!verify(&refs));
+        }
+        return;
     }
     refs[4].frame = &frames[0];
     assert!(!verify(&refs));

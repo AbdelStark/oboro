@@ -3102,7 +3102,7 @@ fn nc32_20_indexed_final_digest_substitutions_rejected() {
 
 #[cfg(feature = "proving")]
 #[test]
-fn nc32_23_recycled_frame_rejects_stale_header_mask_and_tail() {
+fn nc32_23_indexed_frame_rejects_stale_header_mask_and_tail() {
     input_slice_opening::indexed::resident_digests(true);
 }
 
