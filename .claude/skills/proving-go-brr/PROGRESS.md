@@ -6516,3 +6516,34 @@ excluded from the medians. Keep the candidate for the full
 comparison. This is roughly 0.112 s per reply in decode and
 does not by itself address the much larger issuance cost.
 No receipt or CO-9 claim.
+
+### 2026-12-17 · Decode the previous panel while packing the next one
+
+The 3363 diagnostic trace contains all 336 tiles and 66
+workers. It spent 92.55 summed worker s in device packing,
+49.70 in copying and validating the returned frames, and
+52.92 in binding and drawing. The CPU cost of unpacking
+alone was 41.77 s. The first 45 s of issuance used roughly
+9–11 of 15 task CPUs. Try a bounded producer and consumer.
+Keep the CUDA context on the issuing thread. Split directly
+into the final frame buffers there, then validate the exact
+stored bytes, masks and ranks on one helper in order. Prove,
+publish or retry only after it joins. Keep all canonical
+decoding, input checks and the independent receiver unchanged.
+Do not start any challenge early.
+
+The 16/23 queue replay gives 45.329 s. Removing the pack,
+unpack, recursive opening, sumcheck rounds, or context and
+draw phases separately would save 1.228, 0.870, 1.604,
+0.975 and 0.627 GPU-s/reply. For 20 equal panels per tile,
+with the frame copy costing a quarter of unpack, ideal overlap
+would save 35.35 worker s or 0.619 GPU-s/reply. The model
+ignores device queue changes and contention. It is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Predict 12–23% lower summed encoding time, 0.25–0.65
+GPU-s/reply less and receiver wall within 5% in an
+opposite-order comparison after repricing the measured
+control. Exercise malformed late directories, worker errors
+and late whole-tile fallback. Check every ordered claim,
+capture, negative test and receipt control. No PQ claim.
