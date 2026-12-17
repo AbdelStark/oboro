@@ -622,6 +622,42 @@ low row bits, with `ProductReplay.vector`. `same` relates
 its digits to the frozen table at 13 position bits.
 Tiling must still implement the specified input order.
 
+[ScheduleDirectory.lean](ScheduleDirectory.lean) connects
+the two passes of schedule interning in
+[the indexed receiver](../crates/oboro/src/public_bf16_projection/slices/opening/indexed.rs)
+to `RankedFactors.Linked`. A key is a width in 1 through
+15 and a nonzero mask strictly below two to that width.
+Even before discarding overlong ranges this gives
+$\sum_{k=1}^{15}(2^k-1)=65519$ keys. First occurrence
+in the entries vector models a successful dictionary
+lookup. On a miss append one entry. `push`, `ordered`
+and `lookup_ok` bound both IDs, preserve every earlier
+entry and show that the chunk remap retrieves exactly
+the key for that local rank. `localize` and `at_offset`
+allow unequal and empty chunks. `reversed_dot` checks
+the 128 scale steps and index $14-j$ against the mask
+evaluation, including omitted diagonals. `receiver`
+uses this directory on the 5,115 decoded positions.
+
+[RankedRows.lean](RankedRows.lean) treats the other
+output of that pass. `occurrence` proves that counting
+earlier equal ranks gives the append index for the
+original row. `read_column` relates the row-major
+physical lane at that index to `PackingWire.claim`.
+`correct` uses the signed chunk theorem or the zero
+shortcut on this exact sequence. `skip` discharges
+every absent rank or column with a zero contribution.
+`middle` adds partial results, in chunks covering all
+positions in order, and proves the middle check of
+`PointGrammar` from the receiver comparison at 14.
+
+Both results use the decoded rank and mask guards.
+The second also uses the recorded offset, the chunk
+bounds and the association of each position with its
+weighted result. The implementation must still establish
+these conditions, equivalence of the bit iterator to
+the sorted start array and fidelity of dictionary reads.
+
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
    and the other with the claimed groups. The integer span
@@ -2647,6 +2683,7 @@ cp formal/HistorySupport.lean "$d/proof/"
 cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
 cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
 cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
+cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2793,6 +2830,8 @@ lean -DwarningAsError=true -o MersenneWords.olean MersenneWords.lean
 lean -DwarningAsError=true -o WordDot.olean WordDot.lean
 lean -DwarningAsError=true -o SignedRows.olean SignedRows.lean
 lean -DwarningAsError=true -o TiledInput.olean TiledInput.lean
+lean -DwarningAsError=true -o ScheduleDirectory.olean ScheduleDirectory.lean
+lean -DwarningAsError=true -o RankedRows.olean RankedRows.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3414,6 +3453,20 @@ leanexport TiledInput -- \
   TiledInput.unused TiledInput.padded TiledInput.live TiledInput.whole \
   TiledInput.terminal TiledInput.same >tiled-input.ndjson
 leanchecker-paranoid --from-export tiled-input.ndjson
+leanexport ScheduleDirectory -- \
+  ScheduleDirectory.capacity ScheduleDirectory.push ScheduleDirectory.kept ScheduleDirectory.ordered \
+  ScheduleDirectory.read_id ScheduleDirectory.twice ScheduleDirectory.suffix ScheduleDirectory.lookup_ok \
+  ScheduleDirectory.packed ScheduleDirectory.shift ScheduleDirectory.reversed_dot ScheduleDirectory.get \
+  ScheduleDirectory.linked ScheduleDirectory.localize ScheduleDirectory.at_offset ScheduleDirectory.address \
+  ScheduleDirectory.encoded ScheduleDirectory.covers ScheduleDirectory.receiver >schedule-directory.ndjson
+leanchecker-paranoid --from-export schedule-directory.ndjson
+leanexport RankedRows -- \
+  RankedRows.member RankedRows.unique RankedRows.occurrence RankedRows.read_column \
+  RankedRows.gather_eq RankedRows.correct RankedRows.sum_rank RankedRows.padded \
+  RankedRows.inputs RankedRows.received RankedRows.mix_eq RankedRows.field_sum \
+  RankedRows.batch RankedRows.regroup RankedRows.absent RankedRows.skip \
+  RankedRows.complete RankedRows.middle >ranked-rows.ndjson
+leanchecker-paranoid --from-export ranked-rows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

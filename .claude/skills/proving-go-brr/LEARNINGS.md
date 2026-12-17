@@ -3942,3 +3942,34 @@ including zero, table and fallback paths. Mac CPU checks
 only. Local replay bundle `fold-signed-4135.tar.gz` has
 SHA-256
 `dd750bf8b7af9908820a2879b09882999a6ccbe05ee1a42171a9c9e952234dce`.
+
+### Original rank order and both directories
+
+[ScheduleDirectory](../../../formal/ScheduleDirectory.lean)
+derives the terminal lookup by interning within each
+chunk and remapping only the entries. Appending later
+chunks preserves earlier IDs. [RankedRows](../../../formal/RankedRows.lean)
+locates each signed value by counting earlier rows in
+its rank, then derives the middle comparison from the
+signed folds and ordered partial sums. The two
+independent kernel checks covered 17,441 and 17,923
+declarations. Both fresh checks, the 134-module build
+and the finite suite passed. These results still assume
+the decoded guards and correspondence of the recorded
+offsets and folded values to the receiver.
+
+Three isolated Rust exports of e622304, including one
+from the packed audit tools, gave identical SHA-512.
+All 65,519 width and mask pairs gave the same range
+assignments in Rust, Lean and Python. The receiver
+accepted 46,060 schedules and rejected 19,459 with
+overlong ranges. Zero and out-of-width masks also
+failed at each width. Python matched all 1,048,304
+coordinates of the mask dot products. The packed
+decoder check included 143 synthetic positions up to
+8,192 distinct ranks, 203,951 rows, 1,579,638 signed
+cells and 1,479,627 implicit zeros. Direct sums over
+the original rows matched both factors, including
+seven zero-weight ranks. Local CPU replay bundle
+`ranked-rows-4135.tar.gz` has SHA-256
+`2aa44dc519a76e573ec35087659c3ab79944e310139d7da9e1741a4183f611f2`.
