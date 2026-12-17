@@ -6648,3 +6648,39 @@ of either the last frame or its context with identical outputs.
 All 32 repeats passed. Fast and full local CI passed in 380
 and 654 s. This checks equivalence. The predicted speedup
 still needs a paired session and the PQ gate remains open.
+
+### 2026-12-17 · Compare the indexed cut directly with a BF16 rounding boundary
+
+**Prediction before building.** On the five archived tiles
+from [2955](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json),
+width minus first transmitted start summed to 538,001,242
+across 116,540,160 outputs. The current scheduler visits 4.62
+pairs of endpoints per row on average. All grid products
+here have exponent at least −83. After removing the omitted
+radix power, 116,540,159 centers have magnitude below 2⁵⁵.
+Keep the full i128 path for the remaining row and arbitrary
+small exponents.
+
+In [3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+the fixed worker replay prices eliminating the packing calls,
+all unpacking or all recursive checks at 1.228, 0.870 and
+1.604 GPU-s/reply respectively. The 92.55 worker s inside
+the calls include the device planner, rank packing, copies
+and contention. Suppose one third is the planner and removing
+repeated i128 rounding halves its time. This projects at most
+about 0.20 GPU-s/reply at first order.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one distance comparison per row and candidate start. Scale
+the integer center locally in radix 128. Preserve midpoint
+parity and the shorter interval below a power of two. Use the
+checked radius, keep every discarded bit via a sticky flag
+and retain the exact general path. This changes neither claims
+nor verification. Require bit parity for both signs of zero,
+subnormals, exponent transitions, overflow and the exact
+halfway cases on both sides. Test the real panel widths at
+a fixed 256. Predict 6–18% lower median isolated pack time,
+at least 3% lower contraction through descent at 4,096 and
+8,192 rows, no spills, identical frames, rank folds and all
+round messages. Measure before any integration. The separate
+full-session bet still needs a current profile.
