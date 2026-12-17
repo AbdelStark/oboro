@@ -2189,3 +2189,19 @@ overlap is possible here because the norm catalog is an
 independent model-only computation. These five trials used
 a known registration, so measure fresh commitment, issuer
 and final durability too before projecting to CO-9.
+
+### 2026-12-17 · Indexed product transcript
+
+A product round absorbs two separate 177-byte preimages,
+each with a 64-byte canonical field at byte 113. Only the
+first field block after **both** can carry the round probe.
+Retry blocks advance the ordinary chain even though they
+cannot select another probe. The optional
+[parser](../../../formal/ProductGrammar.lean) checks that
+rule on incomplete input and derives the recorded probes
+on complete runs. The clean 32-module build, finite checks,
+fresh Lean replay, leanchecker-paranoid and nanoda passed
+(18,112 declarations, export SHA-256
+`60297f5d6e30d1417a03e6cb944c2ab99cb6e14f456e6771ba30fc96a58b6ca4`).
+This covers a segment entered with fixed product tables
+and a false initial sum. The whole Rust-to-game link is open.

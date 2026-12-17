@@ -480,7 +480,27 @@ on logical tables. Connecting the tables to the byte decoder,
 including the policy for omitting padded cells in memory,
 is a separate step.
 
-[GroupedPoint.lean](GroupedPoint.lean) connects this last step
+[ProductGrammar.lean](ProductGrammar.lean) checks the product
+segment of that parser on the same address type as the oracle.
+The decoder matches the two `data` events labeled
+`indexed-round` using canonical little-endian field elements at
+byte 113. It checks the complete preimages, counters and
+predecessors. Only the next `indexed-coordinate` address can
+start a challenge. The segment consumes the shortest valid
+field stream, including rejections. An incomplete pair creates
+no checkpoint.
+
+`prefix_replay` propagates a false starting dot product to
+the precondition at every decoded checkpoint, including one
+on an incomplete database. `checks` derives the round probes
+and the outgoing chain from a complete recorded segment.
+`placed` and `attached` dispatch one such segment at a known
+prefix, with the other inputs delegated to the enclosing
+grammar. The enclosing grammar still has to decode the tile,
+supply its false initial dot product when required, and bind
+these arrays to the preceding events and the terminal factor.
+
+[GroupedPoint.lean](GroupedPoint.lean) connects the product argument
 to the group claims. The reversed mask stores diagonal $j$ at
 $14-j$, with coefficient $128^{j-g}$ for a schedule that puts
 $j$ in group $g$. An absent diagonal and a member of group
@@ -949,6 +969,7 @@ cp formal/OpeningReplay.lean "$d/proof/"
 cp formal/ProductReplay.lean "$d/proof/"
 cp formal/GroupedPoint.lean "$d/proof/"
 cp formal/OracleAddress.lean "$d/proof/"
+cp formal/ProductGrammar.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -994,6 +1015,7 @@ lean -DwarningAsError=true -o OpeningReplay.olean OpeningReplay.lean
 lean -DwarningAsError=true -o ProductReplay.olean ProductReplay.lean
 lean -DwarningAsError=true -o GroupedPoint.olean GroupedPoint.lean
 lean -DwarningAsError=true -o OracleAddress.olean OracleAddress.lean
+lean -DwarningAsError=true -o ProductGrammar.olean ProductGrammar.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1114,6 +1136,13 @@ leanexport OracleAddress -- \
   OracleAddress.recover OracleAddress.recorded OracleAddress.parsed OracleAddress.keep \
   OracleAddress.joint >addresses.ndjson
 leanchecker-paranoid --from-export addresses.ndjson
+leanexport ProductGrammar -- \
+  ProductGrammar.label_ok ProductGrammar.message_ok ProductGrammar.number_value ProductGrammar.exact_word \
+  ProductGrammar.extend_word ProductGrammar.extend_fields ProductGrammar.before ProductGrammar.Round.read \
+  ProductGrammar.Round.nonempty ProductGrammar.Round.record ProductGrammar.Round.draw ProductGrammar.Installed.step \
+  ProductGrammar.chain_step ProductGrammar.advance ProductGrammar.prefix_replay ProductGrammar.checks \
+  ProductGrammar.placed ProductGrammar.attached >productgram.ndjson
+leanchecker-paranoid --from-export productgram.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
