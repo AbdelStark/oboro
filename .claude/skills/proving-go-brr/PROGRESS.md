@@ -8530,3 +8530,38 @@ pairs saving 0.154–0.335 s. Process time fell only
 0.089 s and the fourth pair lost 0.370. Peak tensor
 allocation unchanged. Carry this into a paired full
 session. No CO-9 claim or milestone from generation.
+
+### 2026-12-17 · Reuse the first 15 registration contexts
+
+**Before prototyping.** The first pair in 3960 timed
+at 69.39 s for each five-reply release.
+Early context startup reduced lane time from 46.761 to
+45.031 s but stretched generation from 14.61 to 15.90.
+The first prefill chunk alone increased from 1.61 to
+2.76 s. The last 511 steps moved from 6.97 to 6.99 s.
+Recovering all the generation difference would save
+0.258 GPU-s/reply. Removing all 15 first-wave opens
+from the control handoff model is worth 0.253 per
+reply. The model overprices the control lanes by
+0.984 s. These two limits overlap. They are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Pass the existing registration backend to issuance
+only for the first 15 active ranges at 16 lanes.
+Require zero live, reserved and unconfirmed device
+bytes from registration. Keep the four waiting
+owners, 23 stride units and release barriers of the
+preparation trial. No extra device work before the
+clock. A waiting worker gets neither the request
+pin nor access to the capture. A cancellation must
+still release its backend and report any failure.
+
+Compare the same queue with and without reuse.
+Predict 0.75–1.40 s less first prefill latency,
+0.12–0.32 GPU-s/reply less overall, setup within
+5% and independent verification within 5%. Reject
+any registration payload carried across the boundary
+on device, nonzero cleanup accounting, loss of a
+retained frame or mismatch. Check all 66 choices,
+abort, resource errors and the original proof gates.
+Reprice after the intervening pipeline measurements.
