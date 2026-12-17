@@ -7455,3 +7455,41 @@ alone cannot deliver 100×. A different architecture
 needs to reduce repeated proof traffic and generation
 together. Keep all current checks while testing the
 cause of the elapsed-time gaps.
+
+
+### 2026-12-17 · Avoid a whole-tile retry on the ninth local rank
+
+**Prediction before building.** On 2955 the ninth masks
+occurred once each on the 1,024-row Key at slot 8 and
+the two tiles 82+8192 and 193+0. In 3363 these took
+2.890, 6.439 and 6.846 s. In all four 3463 traces the
+same three worker ranges (6, 81, 193) reported a missing
+160 resident frames each. Range 193 was the final range
+to finish in all four, 2.75, 3.15, 0.86 and 3.02 s after
+the previous worker. Scheduling by known positions of
+rare masks would rely on the workload. Support the larger
+dictionary uniformly for every input.
+
+The following queue projection uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+For the two wider-panel traces, include the gaps between
+file timestamps and worker service. Replace just the
+contraction, encode and row-fold times of the three
+workers by the median for matching workers one or two
+layers away (exclude the two graph endpoints).
+This saves 0.561 and 0.872 GPU-s/reply in the 16/23 queue,
+or 0.453 and 0.735 if every worker also pays one ninth of
+its original row fold. Rerunning the whole tile on the CPU
+can be more expensive than the extra upload and fold.
+
+Test nine masks and ten output bins (including the independent
+grouped check) on top of frame reuse. Preserve position order,
+rank ties, all 15 powers, canonical zero padding, exact signed
+claims and the original frame and opening encodings. Require
+whole-session fallback for a tenth mask. Exercise an actual
+ninth rank, bad metadata and a false fold in addition to
+all existing tests. The fixed arrays of the experimental
+indexed GPU interface change size, the wire does not.
+Predict 53,760 resident frames, 0.20–0.65 GPU-s/reply
+saved and receiver wall within 5%. Reject a correctness
+change or a time loss. Reprice with the combined pipeline.
