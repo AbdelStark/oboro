@@ -22,6 +22,7 @@
 | Indexed, signed terminal fold | **14.610 median**, 53.44 GB for five replies | 10.08× time, PQ unverified | [3406, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3406.json) |
 | Indexed, wider panels | **14.139 median**, 53.44 GB for five replies | 10.41× time, PQ unverified | [3463, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3463.json) |
 | Indexed, concurrent validation | **14.195 median**, 53.44 GB for five replies | 10.37× time, PQ unverified | [3471, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3471.json) |
+| Indexed, concurrent hashes | **13.828 median**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3484, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3484.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -7862,3 +7863,36 @@ across the unpadded cells. The byte and time estimates
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 Use only independently pinned checkpoint and catalog data.
 This check carries no measured speed or security promotion.
+
+### 2026-12-17 · Hash one panel ahead, job 3484
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3484.json)
+compared 87b7a72, 71b22ad, 71b22ad, 87b7a72. Both
+used concurrent validation, 256-position panels with
+32-position frames and the 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 87b7a72 | 2.936 | 10.396 | 0.466 | 0.030 | 13.828 | 209.075 |
+| 71b22ad | 2.905 | 10.651 | 0.455 | 0.031 | 14.042 | 209.500 |
+
+CO-9 fell by 0.214 GPU-s/reply (1.524%). Both orders
+favored the helper, by 0.066 and 0.362. Verification
+fell by 0.203%. Registration through release took
+233.165 vs 234.215 s. All four matched 5,115 positions,
+163,680 block results and 53,760 ordered claims frames.
+All four receipts accepted, all 56 controls rejected,
+930 negative tests passed. All 1,344 fresh openings
+were distinct. Time ratio 10.65×, **unverified**.
+No milestone while concrete PQ remains open.
+
+**Reflection.** End to end within the predicted
+0.12–0.43 gain. Row folding fell 57.04%, slightly
+above the 30–55% projection. Encoding rose 27.26%.
+Keep this pipeline for the frame reuse trial. Its
+measured encoding ceiling is 2.060–2.325 GPU-s/reply
+on the parent handoffs. Queue projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+An entire phase would still have to disappear several
+times over to close the target. Recheck transfer costs
+and the ability to overlap openings.

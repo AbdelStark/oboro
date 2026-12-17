@@ -3152,3 +3152,28 @@ All 88 modules compiled from scratch. Fresh replay and
 both export checkers accepted the additions over 5,321,
 3,184 and 20,565 declarations respectively. No change
 to the public interactive ledger or the PQ gate.
+
+### Concurrent hashes move work between phases
+
+[Job 3484](../../../docs/measurements/llama31-8b-h100-indexed-3484.json)
+cut median summed row-fold time from 82.984 to 35.653 s.
+Coordinator CPU fell from 42.465 to 26.443 s. That clock
+omits the worker hashing the immutable panel. Total
+cgroup CPU was 109.72 vs 110.14 s per reply.
+
+| Summed seconds | Hash helper | Validation only |
+| --- | ---: | ---: |
+| Encoding | 156.187 | 122.731 |
+| Contractions | 58.566 | 58.581 |
+| Rounding proof | 51.824 | 64.377 |
+| Ligerito | 152.681 | 153.424 |
+| Opening including folds | 340.200 | 402.880 |
+| Exposed publication | 17.676 | 17.325 |
+| Worker excluding request wait | 602.560 | 632.894 |
+
+The faster arm took 48.987 and 47.656 s in the lane
+queue, versus 50.512 and 52.606. Shutdown plus durability
+still took 5.32 and 6.65 s. The two parts varied sharply
+between runs. Count both before attributing a speedup
+to publication. Check product memory on the device.
+Peaks reached 74,596 MiB even with 16/23 admission.

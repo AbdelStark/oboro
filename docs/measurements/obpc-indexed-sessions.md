@@ -881,3 +881,26 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=71b22ad16bc495f7bdd6f9e9af660d56b4b94473` and
 `rev2=8fb700db629b2cad1ed6e1546c1bda2820cb0ba8`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Hashing validated panels ahead of the transcript
+
+[Job 3484](llama31-8b-h100-indexed-3484.json) adds a
+hash worker in arms 0 and 3. Both retain ordered draws.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 87b7a72 | 164.15 | 14.58 | 69.04 | 13.808 | 208.78 | 109.66 | 64,528 |
+| 1 | 71b22ad | 164.25 | 14.55 | 69.37 | 13.874 | 209.16 | 110.54 | 61,620 |
+| 2 | 71b22ad | 163.77 | 14.50 | 71.05 | 14.210 | 209.84 | 109.74 | 74,596 |
+| 3 | 87b7a72 | 163.90 | 14.78 | 69.24 | 13.848 | 209.37 | 109.78 | 60,702 |
+
+Median CO-9 fell 1.524% to **13.828 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 930 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca` and
+`rev2=71b22ad16bc495f7bdd6f9e9af660d56b4b94473`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
