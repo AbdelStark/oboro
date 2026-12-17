@@ -3799,3 +3799,25 @@ the release file exists and the backend is ready.
 Count pending owners against process capacity, active
 strides against the 23-unit budget. A comparison with
 idle registration contexts can isolate interference.
+
+### Restrict the session proof to actual receiver calls
+
+[HistorySupport](../../../formal/HistorySupport.lean) proves
+that an inconsistent path, broken replay, conflicting receipt
+or bad release on a subhistory implies a loss on the full
+records. Keep the two kinds of records separate. Intersect
+the ordinary database with the receiver's history and keep
+the untrimmed calls for the index expansion. This also
+covers reordered log entries and repeated calls while the
+fixed digest chain still orders each transcript.
+
+[PublicReceiver.actual](../../../formal/PublicReceiver.lean)
+no longer requires a classical release to contain either
+bookkeeping call or any quantum-call slot. The single bound
+covers every stopping time within the allowance and every
+list of actual records available then. The clean build
+covered 125 modules. The new exports passed Lean and
+Nanoda, 18,525 declarations for restriction and 40,061
+for the specialized receiver. The implementation and
+interleaved-session correspondence still need separate
+checks. No change to a runtime gate.

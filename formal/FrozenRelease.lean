@@ -67,24 +67,19 @@ def Result (run : Run src ids tape n R H) :=
     (value (run.logits r k) = value (run.logits r j) → k ≤ j))
     run.reply (run.output.flatten.drop 511)
 
-theorem ordered (a : Inputs W)
-    (fn : Functional (calls a))
-    (ok : ¬ AuthenticatedGraph.win ids (fromBytes src) a)
-    (run : Run src ids (calls a) n R H) : Result run := by
-  let db := retained (saved firstSlot.isLt) firstSlot a
-  have keep : OrdinaryCalls.Keeps (calls a) db :=
-    OrdinaryCalls.on_tape _ firstSlot a
-  have sub : db ⊆ calls a := OrdinaryCalls.subset _ firstSlot a
+theorem replay (safe : HistorySupport.Safe ids (fromBytes src) tape)
+    (run : Run src ids tape n R H) : Result run := by
+  obtain ⟨fn,clean,db,keep,sub,consistent,correct⟩ := safe
   have rows : List.Forall₂ (Checked db run.root)
       (run.pre ++ run.last::run.reply).dropLast run.words :=
     run.read.imp fun _ _ h => OrdinaryCalls.checked keep h
-  have ev := run.checked db keep sub fn (fun bad => ok (.inl bad))
+  have ev := run.checked db keep sub fn clean
   have size : run.output.flatten.length = run.pre.length + run.reply.length := by
     rw [run.size,run.promptSize,run.replySize]
-  have release := ReplyFeedback.release a rfl rfl ok
+  have release := ReplyFeedback.verified correct consistent
     (OrdinaryCalls.registered keep run.weights) rows run.init run.beginRows ev size run.feedback
-  have picks := release.2.1
-  have serial := release.2.2
+  have picks := release.1
+  have serial := release.2
   rw [run.promptSize] at picks
   rw [run.replySize] at serial
   refine ⟨serial,LowestWinner.replies (n := n) run.logits (token run.logits) _ _ picks ?_⟩
@@ -93,19 +88,29 @@ theorem ordered (a : Inputs W)
   unfold accepted
   rw [ite_eq_left (run.finite r hr)]
 
+theorem ordered (a : Inputs W)
+    (fn : Functional (calls a))
+    (ok : ¬ AuthenticatedGraph.win ids (fromBytes src) a)
+    (run : Run src ids (calls a) n R H) : Result run :=
+  replay (HistorySupport.support a fn ok) run
+
 def Error (src : Fin 336 → Source) (ids : IndexedParser.SourceId) (tape : History) :=
   Bad src ids tape ∨
     (∃ v xs ys, EmbeddingPaths.Pin tape v xs ∧ EmbeddingPaths.Pin tape v ys ∧ xs ≠ ys) ∨
     ∃ (R H : Type) (run : Run src ids tape 128255 R H), ¬ Result run
 
+theorem sound (safe : HistorySupport.Safe ids (fromBytes src) tape) :
+    ¬ Error src ids tape := by
+  rintro (raw | ⟨_,_,_,x,y,ne⟩ | ⟨_,_,run,bad⟩)
+  · exact ReceiptLog.sound safe raw
+  · exact ne (EmbeddingPaths.pinned safe.2.1 x y)
+  · exact bad (replay safe run)
+
 theorem correct (a : Inputs W)
     (fn : Functional (calls a))
     (ok : ¬ AuthenticatedGraph.win ids (fromBytes src) a) :
-    ¬ Error src ids (calls a) := by
-  rintro (raw | ⟨_,_,_,x,y,ne⟩ | ⟨_,_,run,bad⟩)
-  · exact ReceiptLog.correct a fn ok raw
-  · exact ne (EmbeddingPaths.pinned (fun h => ok (.inl h)) x y)
-  · exact bad (ordered a fn ok run)
+    ¬ Error src ids (calls a) :=
+  sound (HistorySupport.support a fn ok)
 
 open Classical in
 theorem bound [Fintype W] (src : Fin 336 → Source) (ids : IndexedParser.SourceId)

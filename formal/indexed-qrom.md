@@ -162,6 +162,25 @@ specializes all four operators, with one rotary table and
 one unary table for all five replies. `allowance` checks
 the stated budget including the two extra calls.
 
+[HistorySupport.lean](HistorySupport.lean) removes padding
+from the statement about the receiver. An error on a list
+of calls also matters when repetitions are removed, the log
+is reordered or the receiver returns early. Restrict the
+ordinary records by intersection with the shorter list.
+Prove that a raw conflict, an inconsistent authenticated
+path, a broken opening or an accepted incorrect output on
+that pair of lists would persist in the original records.
+This includes the expansion calls on the untrimmed tape.
+It does not reorder the messages within a transcript.
+The digest chain and its counters must still verify.
+
+`PublicReceiver.actual` bounds one event over every allowed
+stopping time and every list supported by the actual
+classical queries so far. Neither initialization nor
+the bookkeeping query at the output address is needed
+to substantiate an acceptance. No union factor over the
+subsets or stopping times is charged.
+
 This reduction covers an ordinary prover **followed by**
 classical replay. Earlier oracle-dependent setup advice
 and interleaved interactions need their own accounting
@@ -2522,6 +2541,7 @@ cp formal/SparseOrder.lean formal/RmsGrid.lean formal/RmsEndpoint.lean "$d/proof
 cp formal/RmsSum.lean formal/RmsFast.lean formal/RmsOperations.lean "$d/proof/"
 cp formal/IntegerRne.lean formal/RmsDivision.lean formal/RmsWord.lean formal/RmsRow.lean "$d/proof/"
 cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicReceiver.lean "$d/proof/"
+cp formal/HistorySupport.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2609,6 +2629,7 @@ lean -DwarningAsError=true -o EmbeddingPaths.olean EmbeddingPaths.lean
 lean -DwarningAsError=true -o ReplyFeedback.olean ReplyFeedback.lean
 lean -DwarningAsError=true -o LowestWinner.olean LowestWinner.lean
 lean -DwarningAsError=true -o OrdinaryCalls.olean OrdinaryCalls.lean
+lean -DwarningAsError=true -o HistorySupport.olean HistorySupport.lean
 lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
 lean -DwarningAsError=true -o PackingCost.olean PackingCost.lean
 lean -DwarningAsError=true -o CanonicalPanels.olean CanonicalPanels.lean
@@ -2990,9 +3011,14 @@ leanexport OrdinaryCalls -- \
   OrdinaryCalls.reads OrdinaryCalls.iteration OrdinaryCalls.finish OrdinaryCalls.suffix \
   OrdinaryCalls.panels OrdinaryCalls.verified >ordinarycalls.ndjson
 leanchecker-paranoid --from-export ordinarycalls.ndjson
+leanexport HistorySupport -- \
+  HistorySupport.collision HistorySupport.broken HistorySupport.opening HistorySupport.verified \
+  HistorySupport.failure HistorySupport.restrict HistorySupport.support >historysupport.ndjson
+leanchecker-paranoid --from-export historysupport.ndjson
 leanexport ReceiptLog -- \
   ReceiptLog.product ReceiptLog.exactBytes ReceiptLog.decoded ReceiptLog.verified \
-  ReceiptLog.row ReceiptLog.correct ReceiptLog.bound_of ReceiptLog.bound >receiptlog.ndjson
+  ReceiptLog.row ReceiptLog.sound ReceiptLog.correct ReceiptLog.bound_of \
+  ReceiptLog.bound >receiptlog.ndjson
 leanchecker-paranoid --from-export receiptlog.ndjson
 leanexport PackingCost -- \
   PackingCost.frame_lower >packingcost.ndjson
@@ -3002,7 +3028,8 @@ leanexport CanonicalPanels -- \
   CanonicalPanels.panel CanonicalPanels.panels CanonicalPanels.receive >canonicalpanels.ndjson
 leanchecker-paranoid --from-export canonicalpanels.ndjson
 leanexport FrozenRelease -- \
-  FrozenRelease.ordered FrozenRelease.correct FrozenRelease.bound >frozenrelease.ndjson
+  FrozenRelease.replay FrozenRelease.ordered FrozenRelease.sound FrozenRelease.correct \
+  FrozenRelease.bound >frozenrelease.ndjson
 leanchecker-paranoid --from-export frozenrelease.ndjson
 leanexport JointFields -- \
   JointFields.number JointFields.word JointFields.header JointFields.located \
@@ -3072,7 +3099,8 @@ leanexport ArchiveReplay -- \
   ArchiveReplay.many ArchiveReplay.restrict ArchiveReplay.reported ArchiveReplay.noExtension >archivereplay.ndjson
 leanchecker-paranoid --from-export archivereplay.ndjson
 leanexport ArchiveSession -- \
-  ArchiveSession.size ArchiveSession.ordered ArchiveSession.correct ArchiveSession.bound >archivesession.ndjson
+  ArchiveSession.size ArchiveSession.ordered ArchiveSession.sound ArchiveSession.correct \
+  ArchiveSession.bound >archivesession.ndjson
 leanchecker-paranoid --from-export archivesession.ndjson
 leanexport FourLayers -- \
   FourLayers.count FourLayers.bind FourLayers.four FourLayers.one \
@@ -3141,7 +3169,8 @@ leanexport LayerSchedule -- \
   LayerSchedule.single LayerSchedule.advance LayerSchedule.flatten LayerSchedule.layers \
   LayerSchedule.order LayerSchedule.startEmpty LayerSchedule.rowEval LayerSchedule.tick \
   LayerSchedule.many LayerSchedule.loop LayerSchedule.manyTick LayerSchedule.loopTick \
-  LayerSchedule.finalSize LayerSchedule.ordered LayerSchedule.correct LayerSchedule.bound >layerschedule.ndjson
+  LayerSchedule.finalSize LayerSchedule.ordered LayerSchedule.sound LayerSchedule.correct \
+  LayerSchedule.bound >layerschedule.ndjson
 leanchecker-paranoid --from-export layerschedule.ndjson
 leanexport SoftmaxSum -- \
   SoftmaxSum.unit SoftmaxSum.splitWord SoftmaxSum.splitSum SoftmaxSum.lowSmall \
@@ -3234,7 +3263,8 @@ leanexport ReplayProbability -- \
   ReplayProbability.aligned ReplayProbability.bound >replayprobability.ndjson
 leanchecker-paranoid --from-export replayprobability.ndjson
 leanexport PublicReceiver -- \
-  PublicReceiver.allowance PublicReceiver.bound PublicReceiver.concrete >publicreceiver.ndjson
+  PublicReceiver.allowance PublicReceiver.support PublicReceiver.bound PublicReceiver.correct \
+  PublicReceiver.concrete PublicReceiver.earlier PublicReceiver.actual >publicreceiver.ndjson
 leanchecker-paranoid --from-export publicreceiver.ndjson
 ```
 

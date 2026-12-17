@@ -262,13 +262,17 @@ def Error (src : Fin 336 → Source) (tape : JointInputs.History) :=
       (reg : Registered tape (ModelImage.embeddingRoot s.x) w)
       (traces : ∀ b, Trace s (program s o w reg) b), ¬ Result s o w reg traces
 
-theorem correct (a : Inputs W) (fn : Functional (calls a))
-    (ok : ¬ AuthenticatedGraph.win route (fromBytes src) a) :
-    ¬ Error src (calls a) := by
-  have clean := ArchiveSession.correct a fn ok
+theorem sound (safe : HistorySupport.Safe route (fromBytes src) tape) :
+    ¬ Error src tape := by
+  have clean := ArchiveSession.sound safe
   rintro (raw | ⟨s,o,w,reg,traces,bad⟩)
   · exact clean (.inl raw)
   · exact clean (.inr ⟨s,_,_,program s o w reg,traces,fun audit => bad (ordered audit)⟩)
+
+theorem correct (a : Inputs W) (fn : Functional (calls a))
+    (ok : ¬ AuthenticatedGraph.win route (fromBytes src) a) :
+    ¬ Error src (calls a) :=
+  sound (HistorySupport.support a fn ok)
 
 open Classical in
 theorem bound [Fintype W] (src : Fin 336 → Source)

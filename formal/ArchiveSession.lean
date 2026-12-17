@@ -117,13 +117,17 @@ def Error (src : Fin 336 → Source) (tape : History) :=
     ∃ (s : Session src tape) (R H : Type) (p : Program s 128255 R H)
       (traces : ∀ b, Trace s p b), ¬ Audit s p traces
 
-theorem correct (a : Inputs W) (fn : Functional (calls a))
-    (ok : ¬ AuthenticatedGraph.win route (fromBytes src) a) :
-    ¬ Error src (calls a) := by
-  have clean := FrozenRelease.correct a fn ok
+theorem sound (safe : HistorySupport.Safe route (fromBytes src) tape) :
+    ¬ Error src tape := by
+  have clean := FrozenRelease.sound safe
   rintro (raw | ⟨_,_,_,_,traces,bad⟩)
   · exact clean (.inl raw)
   · exact bad (ordered clean traces)
+
+theorem correct (a : Inputs W) (fn : Functional (calls a))
+    (ok : ¬ AuthenticatedGraph.win route (fromBytes src) a) :
+    ¬ Error src (calls a) :=
+  sound (HistorySupport.support a fn ok)
 
 open Classical in
 theorem bound [Fintype W] (src : Fin 336 → Source)

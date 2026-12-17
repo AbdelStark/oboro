@@ -1,4 +1,4 @@
-import OrdinaryCalls
+import HistorySupport
 import RankedFactors
 
 /-! OBIC panels and one OBIO split at the actual row count. The
@@ -177,17 +177,14 @@ def Bad (src : Fin 336 → Source) (ids : IndexedParser.SourceId) (tape : Histor
       (DecodedProjection.FalseInteger (table (src tile) rows) ∨
        ∃ edge u, CausalEvaluation.Enclosed (table (src tile) rows) edge u ∧ edge.exact ≠ some u)
 
-theorem correct (a : Inputs W) (fn : Functional (calls a))
-    (ok : ¬ AuthenticatedGraph.win ids (fromBytes src) a) :
-    ¬ Bad src ids (calls a) := by
+theorem sound (safe : HistorySupport.Safe ids (fromBytes src) tape) :
+    ¬ Bad src ids tape := by
+  obtain ⟨fn,clean,db,keep,sub,_,ok⟩ := safe
   rintro (raw | conflict | ⟨i,xs,bs,⟨r⟩,err⟩)
-  · exact ok (.inl raw)
+  · exact clean raw
   · exact conflict fn
-  have v := verified r fn (fun e => ok (.inl e))
-    (OrdinaryCalls.on_tape _ firstSlot a) (OrdinaryCalls.subset _ firstSlot a)
+  have v := verified r fn clean keep sub
   apply ok
-  right
-  right
   cases err with
   | inl sum => exact .inr ⟨_,v,sum⟩
   | inr cell =>
@@ -196,6 +193,11 @@ theorem correct (a : Inputs W) (fn : Functional (calls a))
     refine .inl ⟨ℕ,ask,u,.ask ⟨_,v,enclosed⟩ (.finish _),?_⟩
     have id : (edge.exact.bind fun v => some v) = edge.exact := by cases edge.exact <;> rfl
     simpa only [ask,CausalEvaluation.exact,Option.bind_eq_bind,id] using bad
+
+theorem correct (a : Inputs W) (fn : Functional (calls a))
+    (ok : ¬ AuthenticatedGraph.win ids (fromBytes src) a) :
+    ¬ Bad src ids (calls a) :=
+  sound (HistorySupport.support a fn ok)
 
 /-- On every basis state of nonzero amplitude even the untrimmed
 record list is functional. The first call may have digest zero. -/
