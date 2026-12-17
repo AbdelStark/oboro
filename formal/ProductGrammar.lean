@@ -140,7 +140,7 @@ def scan (t : Address → Digest) (x : Address) :
 A grammar may decode the earlier statements through reachable digests. -/
 def Installed (g : Grammar t) (i : Fin 336) (db past : History)
     (a b : Coeff E16 n) (total : E16) (c : Digest) (k : ℕ) : Prop :=
-  ∀ (more : History) (x : Address) p, more ⊆ db → (∃ y, (x,y) ∈ db) →
+  ∀ (more : History) (x : Address) p, past ++ more ⊆ slice (scheme codec t) db x →
     scan t x n a b total c k more = some p →
     Runs (scheme codec t) (slice (scheme codec t) db x) (g i x (past ++ more)) p
 
@@ -175,7 +175,7 @@ theorem Round.record {probe : Probe (scheme codec t)}
     (r : Round phase name prev k used z last j)
     (chain : Chain t db k prev past) (validName : Valid name)
     (known : used ⊆ db)
-    (read : ∀ x y, fieldKey phase name prev k x → (x,y) ∈ db →
+    (read : ∀ x, fieldKey phase name prev k x → past ⊆ slice (scheme codec t) db x →
       Runs (scheme codec t) (slice (scheme codec t) db x) (g i x past) probe)
     (localTest : ∀ x y, fieldKey phase name prev k x → (x,y) ∈ db →
       probe.test db y → probe.test (slice (scheme codec t) db x) y) :
@@ -189,7 +189,9 @@ theorem Round.record {probe : Probe (scheme codec t)}
     have eq : x = frame _ ok := Subtype.ext key.2
     subst x
     have mem := known List.mem_cons_self
-    exact OracleAddress.recorded chain _ ok rfl mem (read _ _ key mem) (localTest _ _ key mem)
+    have visible := TranscriptHistory.visible
+      (OracleAddress.path chain _ (OracleAddress.linked _ ok t))
+    exact OracleAddress.recorded chain _ ok rfl mem (read _ key visible) (localTest _ _ key mem)
   have parsed := r.read []
   rw [List.append_nil] at parsed
   exact FieldDraw.parsed seen parsed
@@ -205,21 +207,20 @@ theorem Round.draw (r : Round .sumcheck label w (k+2) used z last j)
   have both := extend_word one second (v := w) (members (by simp))
   rw [List.append_assoc,List.singleton_append] at both
   apply r.record (i := i) both label_ok known _ (fun _ _ _ _ f => f)
-  intro x y key seen
-  exact inst [(u,h),(v,w)] x _ members ⟨y,seen⟩
+  intro x key seen
+  exact inst [(u,h),(v,w)] x _ seen
     (by simp only [scan, first, second, ↓reduceIte, key]; rfl)
 
 theorem Installed.step (inst : Installed g i db past a b total prev k)
     (first : matchWord prev k u = some p)
     (second : matchWord h (k+1) v = some q)
-    (members : [(u,h),(v,w)] ⊆ db) (known : used ⊆ db)
     (r : Round .sumcheck label w (k+2) used z last j) :
     Installed g i db (past ++ [(u,h),(v,w)] ++ used)
       (ProductReplay.next z a) (ProductReplay.next z b)
       (ProductReplay.eval total p q z) last j := by
-  intro more x probe sub seen hit
-  rw [List.append_assoc, List.append_assoc]
-  apply inst _ x _ (List.append_subset.mpr ⟨members,List.append_subset.mpr ⟨known,sub⟩⟩) seen
+  intro more x probe seen hit
+  rw [List.append_assoc, List.append_assoc] at seen ⊢
+  apply inst _ x _ seen
   have ne : used ++ more ≠ [] := by simp [r.nonempty]
   simp only [List.cons_append,List.nil_append,scan,first,second,ne,↓reduceIte,r.read more]
   exact hit
@@ -279,7 +280,7 @@ theorem prefix_replay {n : ℕ} {a b : Coeff E16 n} {more : History}
         simp only [List.cons_subset,List.append_subset] at sub
         have known := sub.2.2.1
         apply ih (chain_step chain first second members known r)
-          (inst.step first second members known r) _ sub.2.2.2 hit'
+          (inst.step first second r) _ sub.2.2.2 hit'
         exact advance M31Tower.two a b total p q z wrong
           (r.draw chain inst first second members known)
 
@@ -309,7 +310,7 @@ theorem checks {log : History} {zs : List E16} {finalValue : E16} {out : Digest}
     have known := sub.2.2.1
     have draw := r.draw chain inst first second mem known
     obtain ⟨rest,full⟩ := ih (chain_step chain first second mem known r)
-      (inst.step first second mem known r) sub.2.2.2
+      (inst.step first second r) sub.2.2.2
     refine ⟨Checks.step (p := p) (t := q) draw rest,?_⟩
     simpa only [List.append_assoc,List.cons_append,List.nil_append] using full
 
@@ -326,7 +327,7 @@ def attach (g : Grammar t) (i : Fin 336) (past : History)
 
 theorem placed {n : ℕ} (a b : Coeff E16 n) :
     Installed (attach g i past a b total prev k) i db past a b total prev k := by
-  intro more x probe _ _ hit
+  intro more x probe _ hit
   simp only [attach,List.take_left,List.drop_left,hit,↓reduceIte,and_self]
   exact .done _
 

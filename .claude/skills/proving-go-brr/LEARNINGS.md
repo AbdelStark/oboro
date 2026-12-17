@@ -2273,3 +2273,19 @@ checks, fresh replay, leanchecker-paranoid and nanoda passed
 (5,188 declarations, export SHA-256
 `98581eaa0125627c16609a605883dfa923742e678fae67717d3f6c7f0523bf6d`).
 It leaves the typed decoding of the returned bytes open.
+
+### 2026-12-17 · Derive the prefix condition on all algebraic probes
+
+[JointPrefix](../../../formal/JointPrefix.lean) checks 330
+events after initialization. For any deterministic decoder
+of authenticated bytes into a disputed table or failure,
+the algebraic scanner now derives its replay preconditions
+from that chain. The earlier placeholder assumption of
+installation at unrelated addresses is stronger than needed.
+Use reachable histories, as proved by the chain at every draw.
+The clean 37-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,666 declarations,
+export SHA-256
+`c5ca9cdbd344f8b092bfc004e36e781a8bc1f368091c17caef1069a06b0b526b`).
+A decoder that always fails also meets this prefix condition.
+A complete win implication and PCS parser are still required.

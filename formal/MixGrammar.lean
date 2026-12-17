@@ -20,7 +20,7 @@ variable {g : Grammar t} {tile : Fin 336}
 abbrev Segment (t : Address → Digest) := Address → History → Option (Probe (scheme codec t))
 
 def Placed (g : Grammar t) (i : Fin 336) (db past : History) (read : Segment t) : Prop :=
-  ∀ (more : History) (x : Address) p, more ⊆ db → (∃ y, (x,y) ∈ db) →
+  ∀ (more : History) (x : Address) p, past ++ more ⊆ slice (scheme codec t) db x →
     read x more = some p →
     Runs (scheme codec t) (slice (scheme codec t) db x) (g i x (past ++ more)) p
 
@@ -95,20 +95,19 @@ theorem seen (chain : Chain t db k prev past)
     (sub : used ⊆ db) :
     Draw (parser g) db (probe t plan x done i) FieldDraw.encode z := by
   apply r.record (i := tile) chain (plan.valid i) sub _ (fun _ _ _ _ f => f)
-  intro addr y key mem
-  rw [← List.append_nil past]
-  apply inst _ addr _ (List.nil_subset _) ⟨y,mem⟩
+  intro addr key visible
+  rw [← List.append_nil past] at visible ⊢
+  apply inst _ addr _ visible
   simp only [segment,scan,↓reduceIte,key,Option.bind_some,dispatch]
 
 theorem continueAt
     (inst : Placed g tile db past (segment plan next (i::todo) done x prev k))
-    (r : Round .sumcheck (plan.label i) prev k used z last j)
-    (sub : used ⊆ db) :
+    (r : Round .sumcheck (plan.label i) prev k used z last j) :
     Placed g tile db (past ++ used)
       (segment plan next todo (done ++ [i]) (Function.update x i z) last j) := by
-  intro more addr p extra mem hit
-  rw [List.append_assoc]
-  apply inst _ addr _ (List.append_subset.mpr ⟨sub,extra⟩) mem
+  intro more addr p mem hit
+  rw [List.append_assoc] at mem ⊢
+  apply inst _ addr _ mem
   have ne : used ++ more ≠ [] := by simp [r.nonempty]
   simp only [segment,scan,ne,↓reduceIte,r.read more]
   exact hit
@@ -137,8 +136,8 @@ theorem replay {addr : Address} {more : History} {out : Outcome (Probe (scheme c
     refine ⟨[], rfl, ?_⟩
     rw [List.append_nil]
     refine ⟨chain, ?_, ok⟩
-    intro more addr p sub mem final
-    apply inst _ addr _ sub mem
+    intro more addr p mem final
+    apply inst _ addr _ mem
     exact final
   | cons i todo ih =>
     rw [scan] at hit
@@ -152,7 +151,7 @@ theorem replay {addr : Address} {more : History} {out : Outcome (Probe (scheme c
       have r : Round .sumcheck (plan.label i) prev k used z c j := ⟨hf,hs,hm⟩
       obtain ⟨known,extra⟩ := List.append_subset.mp sub
       have result := ih (extend_fields chain (plan.valid i) hf known)
-        (continueAt inst r known) (step ok (seen chain inst r known)) extra hit'
+        (continueAt inst r) (step ok (seen chain inst r known)) extra hit'
       rw [List.append_assoc,List.singleton_append] at result
       cases out with
       | ask => exact result

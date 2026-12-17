@@ -183,13 +183,13 @@ theorem advance (chain : Chain t db k prev past)
   have after := extend chain msg mem
   have draw : Draw (parser g) db (probe t a v ok) FieldDraw.encode z := by
     apply r.record (i := tile) after label_ok sub _ (fun _ _ _ _ f => f)
-    intro addr y key seen
-    apply inst _ addr _ (by simp [mem]) ⟨y,seen⟩
+    intro addr key seen
+    apply inst _ addr _ seen
     simp only [segment,msg,Option.bind_some,ok,↓reduceDIte,↓reduceIte,key]
   refine ⟨extend_fields after label_ok r.frames sub, ?_, ?_⟩
-  · intro more addr p extra seen hit
-    rw [List.append_assoc,List.append_assoc,List.singleton_append]
-    apply inst _ addr _ (List.cons_subset.mpr ⟨mem,List.append_subset.mpr ⟨sub,extra⟩⟩) seen
+  · intro more addr p seen hit
+    rw [List.append_assoc,List.append_assoc,List.singleton_append] at seen ⊢
+    apply inst _ addr _ seen
     have ne : used ++ more ≠ [] := by simp [r.nonempty]
     simp only [segment,msg,Option.bind_some,ok,ne,↓reduceDIte,↓reduceIte,r.read more]
     exact hit

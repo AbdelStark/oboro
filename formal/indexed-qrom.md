@@ -582,6 +582,31 @@ extension preserves the exact ordered bytes. This does
 not check type-specific parsing of the returned preimages
 or recompute the model table from their contents.
 
+[JointPrefix.lean](JointPrefix.lean) checks the initial
+record and the next 330 events. These include the synchronized
+public BF16 header, codeword root and norm catalog, followed
+by five reply counts and 160 context/claims pairs. The
+request lengths total 5,115. The checked chain must end
+before the first field draw.
+
+The installation condition in the three algebraic segments
+requires the completed history to lie in the reachable slice
+at a draw. Requiring access for unrelated addresses with
+no link to the input digests would be too strong. The actual
+chain implies the slice condition at every use. `placed`
+now derives installation from the earlier records, even
+when later draws use longer suffixes.
+
+For **any fixed deterministic** decoder of these bytes into
+a disputed table or failure, `before` proves the replay
+precondition at every returned algebraic probe, including
+on partial records. A dispute includes a nonzero cell
+discrepancy on a table with all coordinate placeholders zero.
+This is one part of the one-game reduction. It does not show
+that a particular decoder finds a dispute on every false
+statement, handle the subsequent PCS probes or derive an
+accepting log from the Rust verifier.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1035,6 +1060,7 @@ cp formal/MixGrammar.lean "$d/proof/"
 cp formal/PointGrammar.lean "$d/proof/"
 cp formal/TableShape.lean "$d/proof/"
 cp formal/JointInputs.lean "$d/proof/"
+cp formal/JointPrefix.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1085,6 +1111,7 @@ lean -DwarningAsError=true -o MixGrammar.olean MixGrammar.lean
 lean -DwarningAsError=true -o PointGrammar.olean PointGrammar.lean
 lean -DwarningAsError=true -o TableShape.olean TableShape.lean
 lean -DwarningAsError=true -o JointInputs.olean JointInputs.lean
+lean -DwarningAsError=true -o JointPrefix.olean JointPrefix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1236,6 +1263,11 @@ leanexport JointInputs -- \
   JointInputs.visited JointInputs.decoded JointInputs.gather_iff JointInputs.localize \
   JointInputs.immutable >jointinputs.ndjson
 leanchecker-paranoid --from-export jointinputs.ndjson
+leanexport JointPrefix -- \
+  JointPrefix.frozen JointPrefix.append JointPrefix.checked JointPrefix.entry \
+  JointPrefix.answered JointPrefix.placed JointPrefix.recognized JointPrefix.indexed \
+  JointPrefix.before >jointprefix.ndjson
+leanchecker-paranoid --from-export jointprefix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
