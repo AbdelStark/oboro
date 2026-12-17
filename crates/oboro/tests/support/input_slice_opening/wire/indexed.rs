@@ -1470,14 +1470,25 @@ pub(crate) fn retained_sum_differs_from_wire() {
     }
 }
 
+pub(crate) enum FrameUse {
+    Fresh,
+    Stale,
+    Interleaved,
+}
+
 /// Four same-sized frames and one final frame with its own mask and context.
 /// Every raw digit, product evaluation and folded claim is zero.
-pub(crate) fn resident_digests(stale_bytes: bool) {
+pub(crate) fn resident_digests(mode: FrameUse) {
     use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
     use oboro::ir::native_fp::input_slices::IndexedInputs;
 
     #[derive(Default)]
-    struct Zero(usize);
+    struct Zero(usize, std::rc::Rc<std::cell::Cell<bool>>);
+    impl Drop for Zero {
+        fn drop(&mut self) {
+            self.1.set(self.0 == usize::MAX);
+        }
+    }
     impl<'a> IndexedProducts<'a> for Zero {
         fn pack(
             &mut self,
@@ -1513,6 +1524,7 @@ pub(crate) fn resident_digests(stale_bytes: bool) {
             Ok(vec![[F::ZERO; 2]])
         }
         fn terminals(&mut self, _: F) -> Result<Vec<F>, CudaError> {
+            self.0 = usize::MAX;
             Ok(vec![F::ZERO])
         }
         fn combine(&mut self, _: &[F]) -> Result<Vec<F>, CudaError> {
@@ -1539,19 +1551,52 @@ pub(crate) fn resident_digests(stale_bytes: bool) {
         })
         .collect();
     let data = IndexedInputs::pack(&[zero[0].as_slice(); 5]).unwrap();
-    let issued = tile
-        .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
-        .unwrap()
-        .unwrap();
-    let frames = issued.frames().clone();
-    let proof = issued
-        .prove(
-            &[2, 3],
-            &CpuReferenceGpuBackend,
-            TileSource::Materialized(&f.source),
-            salts(),
+    let released = std::rc::Rc::new(std::cell::Cell::new(false));
+    let issue = || {
+        tile.try_resident_indexed_claims(
+            Box::new(Zero(0, released.clone())),
+            &inputs,
+            &data,
+            &limits,
         )
-        .unwrap();
+        .unwrap()
+        .unwrap()
+    };
+    let issued = issue();
+    let frames = issued.frames().clone();
+    let source = || TileSource::Materialized(&f.source);
+    let backend = CpuReferenceGpuBackend;
+    let groups = &[2, 3];
+    let mut second = None;
+    let mut changed = inputs.clone();
+    changed[4].0.request_sha512 = sha512(b"next tile");
+    let proof = if matches!(mode, FrameUse::Interleaved) {
+        let early = issue().prove_releasing(&[2, 2], &backend, source(), salts(), || {
+            panic!("released before binding the final cohort")
+        });
+        assert!(early.is_err());
+        assert!(!released.get());
+        let mut started = false;
+        let late = issue().prove_releasing(groups, &backend, source(), Vec::new(), || {
+            started = true;
+        });
+        assert!(started && late.is_err() && released.replace(false));
+        let proof = issued
+            .prove_releasing(groups, &backend, source(), salts(), || {
+                assert!(released.get(), "product storage still live");
+                let next = tile
+                    .try_resident_indexed_claims(Box::<Zero>::default(), &changed, &data, &limits)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(next.frames(), &frames);
+                second = Some(next.prove(groups, &backend, source(), salts()).unwrap());
+            })
+            .unwrap();
+        assert!(second.is_some());
+        proof
+    } else {
+        issued.prove(groups, &backend, source(), salts()).unwrap()
+    };
     let mut refs: Vec<_> = inputs
         .iter()
         .zip(frames.iter())
@@ -1578,7 +1623,18 @@ pub(crate) fn resident_digests(stale_bytes: bool) {
             .is_ok()
     };
     assert!(verify(&refs));
-    if stale_bytes {
+    if let Some(other) = second {
+        let verify_other = |r: &[Cohort<'_>]| {
+            tile.verify_indexed_opening(&[&r[..2], &r[2..]], &other, &limits)
+                .is_ok()
+        };
+        assert!(!verify_other(&refs));
+        refs[4].context = changed[4].0;
+        assert!(verify_other(&refs));
+        assert!(!verify(&refs));
+        refs[4].context = inputs[4].0;
+    }
+    if matches!(mode, FrameUse::Stale) {
         let mut header = frames[4].clone();
         header[7] = 1;
         let mut tail = frames[0].clone();

@@ -66,7 +66,7 @@ impl RegisteredTile<'_> {
         profile::add(profile::ROW_FOLD, started);
         self.open_products(
             (batch, totals),
-            Products::Host(&products),
+            (Products::Host(&products), || {}),
             backend,
             source,
             successor_salts,
@@ -77,7 +77,7 @@ impl RegisteredTile<'_> {
     fn open_products(
         &self,
         (batch, totals): (Batch<'_>, RowFold),
-        products: Products<'_, '_>,
+        (products, released): (Products<'_, '_>, impl FnOnce()),
         backend: &dyn GpuKernelBackend,
         source: TileSource<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
@@ -100,7 +100,7 @@ impl RegisteredTile<'_> {
             successor_salts,
             limits,
             (OPENING, batch.word_count()),
-            |_| batch.prove(self.anchor, products, q, backend),
+            |_| batch.prove(self.anchor, products, q, backend, released),
         )
     }
 }
@@ -113,11 +113,23 @@ impl RetainedIndexed<'_, '_> {
 
     /// Bind exactly these owned frames and open their retained products.
     pub fn prove(
+        self,
+        groups: &[usize],
+        backend: &dyn GpuKernelBackend,
+        source: TileSource<'_>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<Vec<u8>, OboroError> {
+        self.prove_releasing(groups, backend, source, successor_salts, || {})
+    }
+
+    /// Signal that the product tables are gone. The opening can still fail.
+    pub fn prove_releasing(
         mut self,
         groups: &[usize],
         backend: &dyn GpuKernelBackend,
         source: TileSource<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
+        released: impl FnOnce(),
     ) -> Result<Vec<u8>, OboroError> {
         let started = profile::start();
         let cohorts = self
@@ -152,7 +164,7 @@ impl RetainedIndexed<'_, '_> {
         profile::add(profile::ROW_FOLD, started);
         self.tile.open_products(
             (batch, totals),
-            Products::Device(self.session, self.lanes),
+            (Products::Device(self.session, self.lanes), released),
             backend,
             source,
             successor_salts,
@@ -249,6 +261,7 @@ impl Batch<'_> {
         products: Products<'_, '_>,
         q: [F; COEFFICIENTS],
         backend: &dyn GpuKernelBackend,
+        released: impl FnOnce(),
     ) -> Result<(Prepared, Vec<F>), OboroError> {
         let mut message = Vec::with_capacity(self.word_count());
         message.extend(q);
@@ -309,6 +322,7 @@ impl Batch<'_> {
         profile::add(profile::ROUNDING_PROOF, started);
         message.push(terminal);
         drop(tables);
+        released();
         let prepared = self.finish(a, check, terminal, |k, inputs, powers| match lanes {
             Some(data) => folded_input(backend, data, k, inputs, powers),
             None => cpu_input(k, inputs, powers),

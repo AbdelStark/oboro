@@ -338,6 +338,7 @@ impl RegisteredSlot<'_> {
         tile: std::ops::Range<usize>,
         planes: Option<Vec<i8>>,
         indexed: Option<&joint_contractions::IndexedInputs<'_>>,
+        product: &Mutex<()>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
@@ -414,6 +415,8 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
+            // A second tile may start only after its predecessor drops the product tables.
+            let mut permit = Some(product.lock().map_err(|_| "product worker panicked")?);
             let (_, plan) = prepare(counts)?;
             let products =
                 pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
@@ -425,7 +428,11 @@ impl RegisteredSlot<'_> {
                 let salts = singleton_tiles::successor_salts(anchor)?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
-                    IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
+                    IndexedTile::Device(tile) => {
+                        tile.prove_releasing(&session.groups, gpu, tree, salts, || {
+                            drop(permit.take())
+                        })?
+                    }
                     IndexedTile::Host(frames, sums) => {
                         let cohorts: Vec<_> = inputs
                             .iter()
@@ -850,6 +857,7 @@ fn prove_reply(
         } else {
             None
         };
+        let product = Mutex::new(());
         each_item(group, workers, counts, |tile, counts| {
             let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
             let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
@@ -863,6 +871,7 @@ fn prove_reply(
                 rows.clone(),
                 planes,
                 indexed.as_ref(),
+                &product,
                 counts,
             )
         })?;
@@ -1210,8 +1219,10 @@ pub(super) fn run_session(
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // Whole-session reductions hold a tile's products until every request is bound.
-    let (workers, early) = if !matches!(format, SessionFormat::Complete) {
+    // Only the retained issuer overlaps the previous opening with the next product.
+    let (workers, early) = if matches!(format, SessionFormat::Indexed(_, Some(_))) {
+        (2, 0)
+    } else if !matches!(format, SessionFormat::Complete) {
         (1, 0)
     } else {
         (env("OBORO_TILE_WORKERS", 1)?, env("OBORO_EARLY_GROUPS", 0)?)
