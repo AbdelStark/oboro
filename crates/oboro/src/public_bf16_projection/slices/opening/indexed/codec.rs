@@ -21,6 +21,15 @@ pub struct RetainedIndexed<'a, 'd> {
 }
 
 #[cfg(feature = "proving")]
+struct PackedFrame<'a> {
+    inputs: &'a [Vec<u16>],
+    rows: &'a [GroupedInput<'a>],
+    plans: Vec<GroupedDiagonals>,
+    layout: Vec<[u32; 9]>,
+    bytes: Vec<u8>,
+}
+
+#[cfg(feature = "proving")]
 impl RegisteredTile<'_> {
     fn indexed_plans(
         &self,
@@ -62,69 +71,117 @@ impl RegisteredTile<'_> {
             return Err(invalid("wrong indexed group count"));
         }
         let limits = opening_limits(limits)?;
-        let cap = cap(&limits);
         let mut frames = Vec::with_capacity(inputs.len());
-        let mut prepared = activations.rows();
         let mut positions = Vec::new();
         let mut schedules = Schedules::default();
-        // Keep the 32-position wire boundary independent of the device call.
-        let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
-        for chunk in inputs.chunks(cohorts) {
-            let mut panel = Vec::with_capacity(chunk.len());
-            for &(_, xs) in chunk {
-                let (rows, rest) = prepared
-                    .split_at_checked(xs.len())
-                    .ok_or_else(|| invalid("missing indexed activation"))?;
-                prepared = rest;
-                let (plans, expanded) = self.indexed_plans(xs, Some(rows), &limits)?;
-                if expanded > cap {
-                    session.close()?;
-                    return Ok(None);
-                }
-                panel.push((xs, rows, plans));
-            }
-            let bounds: Vec<_> = panel
+        let mut unpack = |part: PackedFrame<'a>| {
+            let mut remaining = &part.bytes[HEADER_BYTES..];
+            for (((input, plan), meta), row) in part
+                .inputs
                 .iter()
-                .flat_map(|(_, _, plans)| plans.iter().map(GroupedDiagonals::encoding_bounds))
-                .collect();
-            let mut layout = [[0; 9]; 8 * MAX_POSITIONS];
-            let mut layout = &mut layout[..bounds.len()];
-            let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
-                session.close()?;
-                return Ok(None);
-            };
-            for (xs, rows, plans) in panel {
-                let (frame_layout, next) = layout.split_at_mut(xs.len());
-                layout = next;
-                let start = remaining;
-                for (((input, plan), meta), row) in
-                    xs.iter().zip(&plans).zip(frame_layout).zip(rows)
-                {
-                    let (encoded, rest) = remaining
-                        .split_at_checked(meta[0] as usize)
-                        .ok_or_else(|| invalid("wrong resident position length"))?;
-                    remaining = rest;
-                    let (ranks, ids) =
-                        read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
-                    positions.push(Position {
-                        input,
-                        grid: row.grid(),
-                        ranks,
-                        ids,
-                        lambda: F::ZERO,
-                    });
-                }
-                let len = start.len() - remaining.len();
-                let mut frame = wire::begin_frame(CLAIMS, VERSION, len, cap)?;
-                frame.extend_from_slice(&start[..len]);
-                frames.push(frame);
+                .zip(&part.plans)
+                .zip(&part.layout)
+                .zip(part.rows)
+            {
+                let (encoded, rest) = remaining
+                    .split_at_checked(meta[0] as usize)
+                    .ok_or_else(|| invalid("wrong resident position length"))?;
+                remaining = rest;
+                let (ranks, ids) =
+                    read_layout(encoded, &meta[1..], self.anchor.rows, plan, &mut schedules)?;
+                positions.push(Position {
+                    input,
+                    grid: row.grid(),
+                    ranks,
+                    ids,
+                    lambda: F::ZERO,
+                });
             }
             if !remaining.is_empty() {
                 return Err(invalid("trailing resident claims"));
             }
-        }
-        if !prepared.is_empty() {
-            return Err(invalid("extra indexed activation"));
+            frames.push(part.bytes);
+            Ok(())
+        };
+
+        // Keep CUDA on the caller. Only immutable final frames cross the queue.
+        let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
+        let mut pack = |emit: &mut dyn FnMut(PackedFrame<'a>) -> Result<(), OboroError>| {
+            let mut prepared = activations.rows();
+            let cap = cap(&limits);
+            for chunk in inputs.chunks(cohorts) {
+                let mut panel = Vec::with_capacity(chunk.len());
+                for &(_, xs) in chunk {
+                    let (rows, rest) = prepared
+                        .split_at_checked(xs.len())
+                        .ok_or_else(|| invalid("missing indexed activation"))?;
+                    prepared = rest;
+                    let (plans, expanded) = self.indexed_plans(xs, Some(rows), &limits)?;
+                    if expanded > cap {
+                        return Ok(false);
+                    }
+                    panel.push((xs, rows, plans));
+                }
+                let bounds: Vec<_> = panel
+                    .iter()
+                    .flat_map(|(_, _, plans)| plans.iter().map(GroupedDiagonals::encoding_bounds))
+                    .collect();
+                let mut layout = [[0; 9]; 8 * MAX_POSITIONS];
+                let mut layout = &mut layout[..bounds.len()];
+                let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
+                    return Ok(false);
+                };
+                for (xs, rows, plans) in panel {
+                    let (frame_layout, next) = layout.split_at_mut(xs.len());
+                    layout = next;
+                    let start = remaining;
+                    for meta in frame_layout.iter() {
+                        remaining = remaining
+                            .get(meta[0] as usize..)
+                            .ok_or_else(|| invalid("wrong resident position length"))?;
+                    }
+                    let len = start.len() - remaining.len();
+                    let mut bytes = wire::begin_frame(CLAIMS, VERSION, len, cap)?;
+                    bytes.extend_from_slice(&start[..len]);
+                    emit(PackedFrame {
+                        inputs: xs,
+                        rows,
+                        plans,
+                        layout: frame_layout.to_vec(),
+                        bytes,
+                    })?;
+                }
+                if !remaining.is_empty() {
+                    return Err(invalid("trailing resident claims"));
+                }
+            }
+            if !prepared.is_empty() {
+                return Err(invalid("extra indexed activation"));
+            }
+            Ok(true)
+        };
+        let complete = if inputs.len() <= cohorts {
+            pack(&mut unpack)?
+        } else {
+            std::thread::scope(|scope| {
+                let (tx, rx) = std::sync::mpsc::sync_channel(cohorts);
+                let worker = std::thread::Builder::new()
+                    .spawn_scoped(scope, move || rx.into_iter().try_for_each(unpack))
+                    .map_err(|_| invalid("cannot start indexed frame decoder"))?;
+                let result = pack(&mut |part| {
+                    tx.send(part)
+                        .map_err(|_| invalid("indexed frame decoder stopped"))
+                });
+                drop(tx);
+                worker
+                    .join()
+                    .map_err(|_| invalid("indexed frame decoder panicked"))??;
+                result
+            })?
+        };
+        if !complete {
+            session.close()?;
+            return Ok(None);
         }
         Ok(Some(RetainedIndexed {
             tile: self,
