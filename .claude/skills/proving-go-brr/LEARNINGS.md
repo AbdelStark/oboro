@@ -2770,3 +2770,14 @@ declarations. The first read now starts directly from
 the product coordinates on an honest or erroneous tile.
 The caller still supplies the registration, successful
 walks and checks in this log. No PQ gate change.
+
+### Use outward sums for both exact attention products
+
+[3450](../../../docs/measurements/llama31-8b-h100-indexed-attention-3450.json)
+saved 0.332–0.415 s of decode per paired session. Keep the
+exact lattice fallback when the two directed binary64 sums
+straddle a BF16 rounding cell. An exactly cancelling dot
+returns positive zero. A negative nonzero result can still
+underflow to negative zero. Preserve the special single-key
+copy and check for nonfinite operands even at zero weight.
+This is isolated generator evidence.

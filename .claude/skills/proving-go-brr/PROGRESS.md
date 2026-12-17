@@ -7186,3 +7186,34 @@ allocator already reuses these sizes. Predict at least 12%
 from keeping scratch and at least 5% through release on both
 wide shapes. Reject if any bytes or messages differ. This
 is a hardware diagnostic without a receipt or rung claim.
+
+### 2026-12-17 · Directed attention sums, job 3450
+
+[Same H100, both orders](../../../docs/measurements/llama31-8b-h100-indexed-attention-3450.json)
+compared 5941b34 with 3703848. All 12 generations
+matched tokens, vocabulary hashes, grids and captures.
+Both builds passed 26 forward tests. The candidate passed
+226 negative controls. Neither needed a host attention retry.
+
+| Median for five replies | 5941b34 | 3703848 |
+| --- | ---: | ---: |
+| Prefill s | 4.093 | 4.080 |
+| Decode s | 6.083 | 6.475 |
+| Process s | 20.473 | 20.927 |
+| Peak tensor bytes | 43,278,376,960 | 43,278,376,960 |
+
+**Reflection.** In two separate profile processes the
+attention kernels used 2.136 and 2.834 ms at step 700.
+The 24.63% reduction met the 15–35% prediction. Unprofiled
+decode saved 0.392 s at the median. All four process pairs
+improved. Carry the interval version forward. Even removing
+the remaining attention work at the sampled rate would
+save only 0.218 GPU-s/reply on the 511 steps. Keep looking
+at the host and complete issuer. No proof or rung here.
+
+The first capture job 3449 stopped before timing. A
+short-write fixture lacked the file position used to name
+a completed extent. Fix a50ee04 models the initial position,
+moves the extent test out of the CUDA class and leaves the
+generator unchanged. Both tests passed 96 consecutive
+local repeats apiece before the new run.

@@ -1,0 +1,388 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3450,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "5941b346c24037534deb9017c2d6b6f6dcf84b83",
+  "elapsed_seconds": 447,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "e3a051a4c0b37527edca52b1a1872ae5848ddc78c659feb15b0aca27f6619707",
+  "stage_sha256": {
+    "attention.sh": "d461b90806e3498cb9e8c631b8d30922c05f4215b49b866387b426c794f0e517",
+    "attention.py": "b7f91281ffd5a47c6b48eb975fa8f2f44644bfe10fb828395638c04a0a2f7945"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "37038488e70e0af94469e5c46cb8ae72cc0b1001",
+  "checks": {
+    "negative_controls": 226,
+    "forward_each": 26
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/fidelity/bf16_forward.cu:FlashAttentionDot",
+    "note": "Two warmups, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Each profile adds shard copy and hash events and the original PyTorch profiler. Exclude warmups and profiles from timing medians. Wall starts at e2e.generate and ends on return. No proof, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "profile",
+      "wall",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes"
+    ],
+    "values": [
+      [
+        0,
+        "interval",
+        false,
+        20.62452553003095,
+        6.500388363027014,
+        1.3821948879631236,
+        4.168225850968156,
+        6.067474609008059,
+        18.78547211701516,
+        43278376960
+      ],
+      [
+        1,
+        "extrema",
+        false,
+        20.911405159975402,
+        6.526121207978576,
+        1.38394553901162,
+        4.184738239971921,
+        6.478416425001342,
+        19.243913624959532,
+        43278376960
+      ],
+      [
+        2,
+        "interval",
+        false,
+        20.67924003896769,
+        6.453981132013723,
+        1.4282233499689028,
+        4.376238946977537,
+        6.140070690016728,
+        19.02742414898239,
+        43278376960
+      ],
+      [
+        3,
+        "extrema",
+        false,
+        20.849629074975383,
+        6.508923246001359,
+        1.2630339540191926,
+        4.058454126003198,
+        6.47193281998625,
+        19.093419297016226,
+        43278376960
+      ],
+      [
+        4,
+        "extrema",
+        false,
+        21.78035184595501,
+        7.4766300629707985,
+        1.3163761019823141,
+        4.102109834027942,
+        6.478616387990769,
+        20.109438841987867,
+        43278376960
+      ],
+      [
+        5,
+        "interval",
+        false,
+        20.42119256098522,
+        6.506399121019058,
+        1.2808465089765377,
+        4.090263305988628,
+        6.071820426965132,
+        18.712809538992587,
+        43278376960
+      ],
+      [
+        6,
+        "extrema",
+        false,
+        20.941182737005875,
+        6.586962353030685,
+        1.2386016209493391,
+        4.153470603981987,
+        6.4551100169774145,
+        19.240666945988778,
+        43278376960
+      ],
+      [
+        7,
+        "interval",
+        false,
+        20.52439430000959,
+        6.592789668997284,
+        1.336824197031092,
+        4.096525494009256,
+        6.083360110002104,
+        18.815957028011326,
+        43278376960
+      ],
+      [
+        8,
+        "interval",
+        false,
+        20.314526262984145,
+        6.5157974809990264,
+        1.2771998200332746,
+        3.988723930029664,
+        6.082782102981582,
+        18.635877996042836,
+        43278376960
+      ],
+      [
+        9,
+        "extrema",
+        false,
+        20.912269808002748,
+        6.645785711996723,
+        1.2596090740407817,
+        4.05559650802752,
+        6.497841449978296,
+        19.24009172798833,
+        43278376960
+      ],
+      [
+        10,
+        "interval",
+        true,
+        22.593017241044436,
+        6.899354850989766,
+        1.8156390340300277,
+        5.905863483028952,
+        6.02164933597669,
+        20.911011671007145,
+        43278376960
+      ],
+      [
+        11,
+        "extrema",
+        true,
+        23.050226090010256,
+        6.678803097980563,
+        1.788169867999386,
+        5.8717083490337245,
+        6.646401530015282,
+        21.27043097297428,
+        43278376960
+      ]
+    ]
+  },
+  "timed_medians": {
+    "interval": {
+      "wall": 20.472793,
+      "setup_seconds": 6.511098,
+      "first_prefill_chunk_seconds": 1.308835,
+      "prefill_seconds": 4.093394,
+      "decode_and_finalize_seconds": 6.083071,
+      "total_seconds": 18.764383,
+      "peak_tensor_bytes": 43278376960.0
+    },
+    "extrema": {
+      "wall": 20.926726,
+      "setup_seconds": 6.616374,
+      "first_prefill_chunk_seconds": 1.261322,
+      "prefill_seconds": 4.080282,
+      "decode_and_finalize_seconds": 6.475275,
+      "total_seconds": 19.240379,
+      "peak_tensor_bytes": 43278376960.0
+    }
+  },
+  "change": {
+    "wall": -0.453933,
+    "setup_seconds": -0.105276,
+    "first_prefill_chunk_seconds": 0.047513,
+    "prefill_seconds": 0.013112,
+    "decode_and_finalize_seconds": -0.392204,
+    "total_seconds": -0.475996,
+    "peak_tensor_bytes": 0.0
+  },
+  "profile_accounting": "Setup events are relative to the generator timer. Pin and upload times share their own origin immediately before setting up the hash pool. Both use the same generator source in a disposable export. Self times use every second profiler table, excluding inclusive parent counts.",
+  "profiles": [
+    {
+      "ordinal": 10,
+      "variant": "interval",
+      "setup_seconds": {
+        "model_start": 3.6255980376154184e-05,
+        "model_loaded": 6.722342038992792,
+        "graph_ready": 6.827993684972171,
+        "pins_verified": 6.851985186978709,
+        "generate": 6.874544296995737,
+        "finalizers": 20.888177371001802
+      },
+      "pins": {
+        "tokenizer.json": {
+          "bytes": 17209920,
+          "start_seconds": 0.001167,
+          "end_seconds": 0.016966
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 0.002468,
+          "end_seconds": 0.855534
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 0.001791,
+          "end_seconds": 3.59249
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 0.00215,
+          "end_seconds": 3.665509
+        },
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.001506,
+          "end_seconds": 3.685749
+        }
+      },
+      "uploads": {
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.002739,
+          "end_seconds": 2.145962
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 2.157676,
+          "end_seconds": 4.173051
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 4.182879,
+          "end_seconds": 6.123503
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 6.14385,
+          "end_seconds": 6.655878
+        }
+      },
+      "prefill_self_ms": [387.288, 346.493, 354.038, 363.799],
+      "resolve_listed_bounded_self_ms": [216.446, 194.374, 185.17, 178.907],
+      "decode_700_self_ms": 11.277,
+      "residual_rms_65_calls_self_ms": 1.275,
+      "row_l2_64_calls_self_ms": 0.857273,
+      "attention_32_calls_self_ms": 2.136
+    },
+    {
+      "ordinal": 11,
+      "variant": "extrema",
+      "setup_seconds": {
+        "model_start": 3.724801354110241e-05,
+        "model_loaded": 6.49413192900829,
+        "graph_ready": 6.602510165015701,
+        "pins_verified": 6.629267902986612,
+        "generate": 6.654209040978458,
+        "finalizers": 21.2490511519718
+      },
+      "pins": {
+        "tokenizer.json": {
+          "bytes": 17209920,
+          "start_seconds": 0.001121,
+          "end_seconds": 0.01659
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 0.002307,
+          "end_seconds": 0.848565
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 0.001714,
+          "end_seconds": 3.584586
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 0.002009,
+          "end_seconds": 3.780647
+        },
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.001442,
+          "end_seconds": 3.837381
+        }
+      },
+      "uploads": {
+        "model-00001-of-00004.safetensors": {
+          "bytes": 4976698672,
+          "start_seconds": 0.002538,
+          "end_seconds": 2.030889
+        },
+        "model-00002-of-00004.safetensors": {
+          "bytes": 4999802720,
+          "start_seconds": 2.040642,
+          "end_seconds": 3.985238
+        },
+        "model-00003-of-00004.safetensors": {
+          "bytes": 4915916176,
+          "start_seconds": 3.997645,
+          "end_seconds": 5.920966
+        },
+        "model-00004-of-00004.safetensors": {
+          "bytes": 1168138808,
+          "start_seconds": 5.933569,
+          "end_seconds": 6.438858
+        }
+      },
+      "prefill_self_ms": [392.675, 363.524, 383.058, 405.728],
+      "resolve_listed_bounded_self_ms": [216.325, 193.659, 185.065, 179.188],
+      "decode_700_self_ms": 11.952,
+      "residual_rms_65_calls_self_ms": 1.271,
+      "row_l2_64_calls_self_ms": 0.850624,
+      "attention_32_calls_self_ms": 2.834
+    }
+  ],
+  "pairs": [
+    {
+      "control": 3,
+      "candidate": 2,
+      "wall_saved": 0.170389,
+      "decode_saved": 0.331862
+    },
+    {
+      "control": 4,
+      "candidate": 5,
+      "wall_saved": 1.359159,
+      "decode_saved": 0.406796
+    },
+    {
+      "control": 6,
+      "candidate": 7,
+      "wall_saved": 0.416788,
+      "decode_saved": 0.37175
+    },
+    {
+      "control": 9,
+      "candidate": 8,
+      "wall_saved": 0.597744,
+      "decode_saved": 0.415059
+    }
+  ]
+}
