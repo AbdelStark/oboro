@@ -9038,3 +9038,27 @@ prices one family of codes only. Investigate how many
 separate integers the verifier has to authenticate
 before spending more on their coding. No format
 change, GPU score or security promotion.
+
+### 2026-12-17 · Price fewer exact signed statements first
+
+The 4135 profile gives a 1.878–1.910 GPU-s/reply ceiling
+for deleting the entire claim encoder. A narrower coding
+of the same integers missed. Test the actual bound on
+each integer. Use the existing five public 2955 tiles,
+their pinned activations and OBNX plane norms. Keep the
+same cut, omitted prefix radius and rounded result. Count
+the smallest number of exact sums obtainable by joining
+whole existing groups, even if they are nonadjacent.
+Also screen two signed integer sums L and U with a public
+stride T, so the exact center relative to the cut is
+L + T U. Include a lower bound before any search.
+
+Recompute every original bound in integers. Require both
+the absolute bound and its sum with the absolute reported
+value to fit HALF_M31 after any transformation. Predict
+under 1% fewer signed values by joining groups, under
+10% from the two-sum screen. A saving below 10% of the
+293,258,012 values before pricing metadata would not justify
+changing the format on its own. This is a local arithmetic
+diagnostic. No new accepted statement, wire change, timing
+claim or security promotion.
