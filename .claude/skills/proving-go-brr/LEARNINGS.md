@@ -3669,3 +3669,15 @@ The local replay bundle has SHA-256
 `5a20392e8b2ebae618085ed66927d3f523b5a67c4c5221273162e01212397095`.
 This finite comparison does not certify the directed
 interval generators.
+
+### Limit the wider L2 reduction by row width
+
+[Job 3947](../../../docs/measurements/llama31-8b-h100-indexed-l2-3947.json)
+kept 4,096 unchanged and widened only down projections
+in this replay. The 0.451161 ms difference in self
+time across all 64 calls at step 700 corresponds to
+0.231 s over 511 steps if held constant, close to the
+observed 0.248 s decode saving for the five replies.
+Process wall moved less. Count all five streams and
+the last capture drain in CO-9. A forward test cannot
+replace a paired session or its security gate.

@@ -8504,3 +8504,29 @@ two sessions were unpaired. Release was 0.436 slower
 per reply and the earlier receiver took 304.58 s.
 No case for carrying the extra reservation forward
 on these numbers.
+
+### 2026-12-17 · Long decode row L2, job 3947
+
+[Eight timed generations](../../../docs/measurements/llama31-8b-h100-indexed-l2-3947.json)
+compared e4cd728 to e8250f8. Use 1,024 threads for
+at most eight rows wider than 4,096. The change retains
+the original upward order at 4,096 and the strict
+comparison that stopped 3872. Both builds passed 29
+device forward tests. The 226 negative controls passed.
+Two warmups, eight timed runs and two profiles matched
+all five frozen requests, full logits, grids, captures
+and final K/V hashes. No CPU attention fallback.
+
+| Five replies | Wide | Control |
+| --- | ---: | ---: |
+| Median prefill s | 2.849 | 2.860 |
+| Median decode and finalize s | 5.606 | 5.854 |
+| Median process s | 17.392 | 17.482 |
+| Step 700, 64 L2 calls, self ms | 0.401147 | 0.852308 |
+
+**Reflection.** Self time fell 52.93%, above 18–50%.
+Decode fell 0.248 s, above 0.07–0.22, with all four
+pairs saving 0.154–0.335 s. Process time fell only
+0.089 s and the fourth pair lost 0.370. Peak tensor
+allocation unchanged. Carry this into a paired full
+session. No CO-9 claim or milestone from generation.
