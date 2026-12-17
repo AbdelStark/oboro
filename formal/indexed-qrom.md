@@ -607,6 +607,17 @@ that a particular decoder finds a dispute on every false
 statement, handle the subsequent PCS probes or derive an
 accepting log from the Rust verifier.
 
+[IndexedRoute.lean](IndexedRoute.lean) reserves exactly one
+parser per tile. The main algebraic rounds use field addresses
+in the `sumcheck` domain. Induction on the three scanners
+shows that every successful algebraic parse uses such an
+address. The recursive query seed, interlevel mixing and
+interlevel sumcheck addresses are disjoint by injectivity
+of the wire event. Thus `route` can dispatch on the address
+alone and `before` reduces the remaining replay condition
+to the other branch. There is no extra union over rival
+interpretations of one address.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1061,6 +1072,7 @@ cp formal/PointGrammar.lean "$d/proof/"
 cp formal/TableShape.lean "$d/proof/"
 cp formal/JointInputs.lean "$d/proof/"
 cp formal/JointPrefix.lean "$d/proof/"
+cp formal/IndexedRoute.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1112,6 +1124,7 @@ lean -DwarningAsError=true -o PointGrammar.olean PointGrammar.lean
 lean -DwarningAsError=true -o TableShape.olean TableShape.lean
 lean -DwarningAsError=true -o JointInputs.olean JointInputs.lean
 lean -DwarningAsError=true -o JointPrefix.olean JointPrefix.lean
+lean -DwarningAsError=true -o IndexedRoute.olean IndexedRoute.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1268,6 +1281,11 @@ leanexport JointPrefix -- \
   JointPrefix.answered JointPrefix.placed JointPrefix.recognized JointPrefix.indexed \
   JointPrefix.before >jointprefix.ndjson
 leanchecker-paranoid --from-export jointprefix.ndjson
+leanexport IndexedRoute -- \
+  IndexedRoute.later IndexedRoute.query IndexedRoute.product IndexedRoute.point \
+  IndexedRoute.mixing IndexedRoute.algebraic IndexedRoute.cover IndexedRoute.before \
+  IndexedRoute.ready IndexedRoute.pcs_only >route.ndjson
+leanchecker-paranoid --from-export route.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

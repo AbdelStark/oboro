@@ -2318,3 +2318,16 @@ recorded predecessor columns. The largest single reduction
 was 29,036 against the 65,793 signed limit. These counts
 are from actual inputs, not worst-case limits. The CPU
 verifier still derives the vector from the BF16 words.
+
+### 2026-12-17 · Separate the indexed and PCS challenge parsers
+
+[IndexedRoute](../../../formal/IndexedRoute.lean) checks that
+every algebraic probe returns only at a valid main sumcheck
+field address. Both interlevel field contexts and every
+query announcement are disjoint. The same 336 tile parsers
+can cover both branches. The choice of reader always
+depends on the queried address alone. The 38-module rebuild,
+finite checks, fresh replay, leanchecker-paranoid and nanoda
+passed (18,696 declarations, export SHA-256
+`020a0f26d415fc1948544fa57fab6af8771591507063457c698e0996c20b1be8`).
+The recursive branch still has its own replay obligation.
