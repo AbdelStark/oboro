@@ -1407,6 +1407,31 @@ The theorem does not show that the Rust verifier produces
 such a trace on every accepting path or that its other
 arithmetic implements the specified BF16 operators.
 
+[FourLayers.lean](FourLayers.lean) handles four layers
+per stripe as in `ReplayStripe::advance`. Compose the
+four row graphs in order, pairing each one with its
+own history. If the eight-stripe audit passes and the
+stripes are those compositions, the sequential
+32-layer reference produces every prompt and reply
+output in the same order and the same final histories
+for each layer. This makes the grouping explicit.
+The theorem still depends on the specified layer graphs.
+
+[DirectBF16.lean](DirectBF16.lean) treats the final
+conversion in `public_bf16_singleton::arithmetic::nearest`
+on values exactly representable in binary64 on the product
+grid. Below the first BF16 normal the provisional binary32
+rounding can put the top bits one step too high. Testing
+the provisional floor before comparing to the midpoint
+recovers the exact floor. In the normal range the seven
+fraction bits, the low 45 bits and the exponent give
+the same rank as direct nearest-even rounding. Overflow
+fails at the last midpoint. The product theorem propagates
+the XOR sign separately so that it covers negative zero.
+The connection assumes IEEE widening, exact multiplication
+of finite BF16 operands and the specified format of the
+binary64 bits.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2013,6 +2038,7 @@ cp formal/TileMap.lean formal/ModelImage.lean "$d/proof/"
 cp formal/CatalogNorm.lean formal/CatalogWire.lean formal/CatalogRows.lean "$d/proof/"
 cp formal/WeightRows.lean "$d/proof/"
 cp formal/ArchiveTape.lean formal/ArchiveReplay.lean formal/ArchiveSession.lean "$d/proof/"
+cp formal/FourLayers.lean formal/DirectBF16.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2119,6 +2145,8 @@ lean -DwarningAsError=true -o WeightRows.olean WeightRows.lean
 lean -DwarningAsError=true -o ArchiveTape.olean ArchiveTape.lean
 lean -DwarningAsError=true -o ArchiveReplay.olean ArchiveReplay.lean
 lean -DwarningAsError=true -o ArchiveSession.olean ArchiveSession.lean
+lean -DwarningAsError=true -o FourLayers.olean FourLayers.lean
+lean -DwarningAsError=true -o DirectBF16.olean DirectBF16.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2531,6 +2559,14 @@ leanchecker-paranoid --from-export archivereplay.ndjson
 leanexport ArchiveSession -- \
   ArchiveSession.size ArchiveSession.ordered ArchiveSession.correct ArchiveSession.bound >archivesession.ndjson
 leanchecker-paranoid --from-export archivesession.ndjson
+leanexport FourLayers -- \
+  FourLayers.count FourLayers.bind FourLayers.four FourLayers.one \
+  FourLayers.prompt FourLayers.reply FourLayers.session FourLayers.ordered >fourlayers.ndjson
+leanchecker-paranoid --from-export fourlayers.ndjson
+leanexport DirectBF16 -- \
+  DirectBF16.correctFloor DirectBF16.subnormal DirectBF16.normal DirectBF16.overflow \
+  DirectBF16.correct DirectBF16.fits DirectBF16.product >directbf16.ndjson
+leanchecker-paranoid --from-export directbf16.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -3292,3 +3292,31 @@ test in 3483 passed, but the separate one-shot device test
 still required fallback at nine. Update it too. Rerun at
 eight, nine, ten and with an invalid product. The frozen
 release used the device for all 53,760 frames in 3510.
+
+### 2026-12-17 · Resolve the four-layer grouping and direct rounding
+
+[FourLayers](../../../formal/FourLayers.lean) connects a
+successful eight-stripe audit to the original 32-layer
+serial program, including the per-layer final histories.
+[DirectBF16](../../../formal/DirectBF16.lean) derives
+direct nearest-even conversion for exactly represented
+magnitudes on the product grid. Below the first BF16 normal
+the provisional binary32 conversion can carry into the next
+BF16 cell. The floor correction restores the correct cell.
+Preserve the product sign separately, including signed zero.
+
+Two isolated exports of the verifier arithmetic from
+5e1d748 agreed byte for byte. The Rust and integer Lean
+comparisons covered 195,840 boundary inputs, the immediate
+binary64 neighbors and exact midpoint for both signs at
+each of 32,640 cuts including overflow. All 3,790,336
+product and addition pairs also matched. Every finite BF16
+pattern occurred as a left operand. The extracted archive
+passed its comparisons. This is finite implementation
+evidence. The conversion proof assumes the stated IEEE
+format and its operation semantics.
+
+All 94 modules compiled from scratch. Fresh replay and
+both export checkers accepted the two additions over
+25,587 and 3,552 declarations. The finite suite passed.
+The PQ gate is still open.
