@@ -2946,3 +2946,16 @@ tiles from 2955. All 76 modules compiled from clean sources.
 The new module passed fresh kernel replay and two independent
 export checks over 19,451 declarations. The log still needs
 a correspondence proof with the executable verifier.
+
+### 2026-12-17 · Connect the joint receipt to the ordered release
+
+[FrozenRelease](../../../formal/FrozenRelease.lean) checks a single
+error event on the original list of calls, including a false grouped
+integer, incorrect BF16 word, inconsistent pin or wrong greedy
+release. It covers the 512 winners and terminal histories of a
+checked 1,023-row graph. The logged quantum bound applies once,
+with no union factor per token. This remains conditional on the
+graph and the supplied checks. The executable verifier still needs
+a correspondence proof. All 77 modules built from clean sources.
+The generalized receipt transfer and the new theorem passed fresh
+replay plus both independent kernels (32,616 and 32,746 declarations).

@@ -1,7 +1,7 @@
 # A candidate compressed-oracle argument for the public indexed session
 
 **Status.** Lean proves a bound below $2^{-179}$ for a
-[wrong release, false group or authentication error](AuthenticatedGraph.lean)
+[wrong release, false group or authentication error](FrozenRelease.lean)
 in the adaptive
 [oracle program](LoggedOracle.lean). It checks the quantum
 transfer, deterministic parser, prefix obligations, replay and
@@ -1131,6 +1131,33 @@ input preimage was present at the expected width for
 all 25,575 positions. The smallest frame was 207,804
 bytes. These sample sizes play no role in the bound.
 
+[FrozenRelease.lean](FrozenRelease.lean) states one event on
+the original list of calls, including a false integer or
+word from a received tile, a raw digest collision, a
+nonfunctional log, two distinct openings of a pin, and
+any erroneous release. The last case quantifies over every
+run with a 512-token prompt and a 512-token reply. It
+requires checked embeddings under the registered root,
+stripe traces for the declared group order, a finite
+128,256-word vocabulary at each released position, and
+checked token feedback. `ReceiptLog.row` provides the
+stripe's projection step for every allowed restriction to
+ordinary records. The theorem instantiates that restriction
+inside the proof. A successful result includes all 1,023
+outputs and the terminal histories of the sequential
+computation, and the least maximizing index for each of
+the 512 outputs beginning at position 511. The comparison
+is numeric including signed-zero ties.
+
+`ReceiptLog.bound_of` transfers this union through the same
+logged program once. There is no factor per layer, query,
+request or released position. The result is relative to
+the supplied computation, weights and log. It does not show
+that a particular instruction sequence implements those
+stripes or that the Rust entry point always supplies the
+required checks.
+
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1717,6 +1744,7 @@ cp formal/OrdinaryCalls.lean "$d/proof/"
 cp formal/ReceiptLog.lean "$d/proof/"
 cp formal/PackingCost.lean "$d/proof/"
 cp formal/CanonicalPanels.lean "$d/proof/"
+cp formal/FrozenRelease.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1807,6 +1835,7 @@ lean -DwarningAsError=true -o OrdinaryCalls.olean OrdinaryCalls.lean
 lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
 lean -DwarningAsError=true -o PackingCost.olean PackingCost.lean
 lean -DwarningAsError=true -o CanonicalPanels.olean CanonicalPanels.lean
+lean -DwarningAsError=true -o FrozenRelease.olean FrozenRelease.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2137,7 +2166,7 @@ leanexport OrdinaryCalls -- \
 leanchecker-paranoid --from-export ordinarycalls.ndjson
 leanexport ReceiptLog -- \
   ReceiptLog.product ReceiptLog.exactBytes ReceiptLog.decoded ReceiptLog.verified \
-  ReceiptLog.row ReceiptLog.correct ReceiptLog.bound >receiptlog.ndjson
+  ReceiptLog.row ReceiptLog.correct ReceiptLog.bound_of ReceiptLog.bound >receiptlog.ndjson
 leanchecker-paranoid --from-export receiptlog.ndjson
 leanexport PackingCost -- \
   PackingCost.frame_lower >packingcost.ndjson
@@ -2146,6 +2175,9 @@ leanexport CanonicalPanels -- \
   CanonicalPanels.layout CanonicalPanels.lengths CanonicalPanels.consumed CanonicalPanels.payload_length \
   CanonicalPanels.panel CanonicalPanels.panels CanonicalPanels.receive >canonicalpanels.ndjson
 leanchecker-paranoid --from-export canonicalpanels.ndjson
+leanexport FrozenRelease -- \
+  FrozenRelease.ordered FrozenRelease.correct FrozenRelease.bound >frozenrelease.ndjson
+leanchecker-paranoid --from-export frozenrelease.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

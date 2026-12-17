@@ -226,16 +226,27 @@ private theorem dominated {ι : Type} [Fintype ι] (ψ : EuclideanSpace ℂ ι) 
     split <;> first | exact sq_nonneg _ | exact le_rfl
 
 open Classical in
+theorem bound_of [Fintype W] (src : Fin 336 → Source) (ids : IndexedParser.SourceId)
+    (loss : History → Prop)
+    (proved : ∀ a : Inputs W, Functional (calls a) →
+      ¬ AuthenticatedGraph.win ids (fromBytes src) a → ¬ loss (calls a))
+    (keep : Fin Calls → W → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
+    (𝔼 h : Address → Digest,
+      Expose.chance (LoggedOracle.program (selected keep) initial work gates)
+        (fun a => loss (calls a)) h) < 1 / 2^179 := by
+  apply lt_of_le_of_lt _ (AuthenticatedGraph.bound ids (fromBytes src) keep work gates)
+  refine Finset.expect_le_expect fun h _ => dominated _ _ _ ?_
+  intro a hit bad
+  exact Classical.byContradiction fun ok => proved a
+    (consistent (selected keep) initial work gates firstSlot.isLt (fun _ => rfl) h a hit) ok bad
+
+open Classical in
 theorem bound [Fintype W] (src : Fin 336 → Source) (ids : IndexedParser.SourceId)
     (keep : Fin Calls → W → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
     (𝔼 h : Address → Digest,
       Expose.chance (LoggedOracle.program (selected keep) initial work gates)
         (fun a => Bad src ids (calls a)) h) < 1 / 2^179 := by
-  apply lt_of_le_of_lt _ (AuthenticatedGraph.bound ids (fromBytes src) keep work gates)
-  refine Finset.expect_le_expect fun h _ => dominated _ _ _ ?_
-  intro a hit bad
-  exact Classical.byContradiction fun ok => correct a
-    (consistent (selected keep) initial work gates firstSlot.isLt (fun _ => rfl) h a hit) ok bad
+  exact bound_of src ids (Bad src ids) correct keep work gates
 
 end
 end ReceiptLog
