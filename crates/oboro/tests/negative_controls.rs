@@ -2976,6 +2976,12 @@ fn nc31_8_zero_cut_rejects_last_row_bf16_overflow() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_22_reordered_group_boundary_inputs_with_identical_integer_claims_are_rejected() {
+    input_slice_opening::indexed::reordered_prefix();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc32_1_indexed_openings_bind_rows_positions_and_reply_boundaries() {
     input_slice_opening::indexed::batch_and_padding();
 }

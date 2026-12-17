@@ -1129,6 +1129,51 @@ pub(crate) fn changed_activation() {
     assert!(!verify(&cohorts(&f, &tile, &other, &frames)));
 }
 
+pub(crate) fn reordered_prefix() {
+    // At 31|32 swap two signed zeros. The grouped integers and the full
+    // rounded output are identical, but the history supplied different words.
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let mut groups = [vec![x.clone(); 32], vec![x.clone()]];
+    groups[1][0][3] = 0x8000;
+    let weights = fixture_weights(1, 1);
+    let full = Bf16ProjectionContractions::from_operands(&weights, &x)
+        .unwrap()
+        .diagonals()
+        .unwrap();
+    let products = vec![full; 33];
+    let frames = [
+        tile.indexed_claims(&groups[0], &products[..32], &limits)
+            .unwrap(),
+        tile.indexed_claims(&groups[1], &products[32..], &limits)
+            .unwrap(),
+    ];
+    let prove = |rows: &[Vec<Vec<u16>>]| {
+        tile.prove_indexed_opening(
+            &[&cohorts(&f, &tile, rows, &frames)],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |rows: &[Vec<Vec<u16>>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&cohorts(&f, &tile, rows, &frames)], proof, &limits)
+            .map_err(Box::new)
+    };
+    let proof = prove(&groups);
+    let original = verify(&groups, &proof).unwrap();
+    groups[0][31][3] = 0x8000;
+    groups[1][0][3] = 0;
+    let reordered = prove(&groups);
+    assert_eq!(verify(&groups, &reordered).unwrap(), original);
+    assert!(verify(&groups, &proof).is_err());
+}
+
 pub(crate) fn retained_sum_differs_from_wire() {
     use oboro::ir::native_fp::{input_slices::GroupedDiagonals, NativeFpError};
     use oboro::{OboroError, VerifyError};
