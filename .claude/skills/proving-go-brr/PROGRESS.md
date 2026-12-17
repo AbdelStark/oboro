@@ -8659,3 +8659,22 @@ the usual release gates. Predict 0.45–0.63 s less decode,
 0.06–0.16 GPU-s/reply lower CO-9 and independent verification
 within 5%. Compare again with the then-current parent
 before measuring. This change only affects generation.
+
+### 2026-12-17 · Reprice KV hashing before integrating the ordered copy
+
+The four 3960 traces leave 2.057, 2.058, 2.055 and
+2.049 s (rounded) outside prefill and decode in the
+generator. The first 4135 arm leaves 2.06 s. Removing
+all of that would save just over 0.41 GPU-s/reply,
+compared with 1.4 for decode and over 8 for issuance.
+Job 3437 saved 1.531 s of that residual by keeping the
+same SHA-512 input and doing one larger ordered copy
+per request. These estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Port only 2da8902 on top of 1d75788. Compare all
+five KV checksums and verify every capture pin against
+the earlier unbatched output. Predict a 1.2–1.65 s
+residual reduction, 0.20–0.36 GPU-s/reply lower CO-9
+and verification within 5%. Reprice against the measured
+parent before the H100 comparison.
