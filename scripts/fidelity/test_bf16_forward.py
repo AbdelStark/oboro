@@ -105,6 +105,31 @@ class CaptureTests(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         cls.gen = importlib.import_module("llama31-device-generate")
 
+    def test_prefill_copy_waits_for_the_producer_and_reports_failure(self):
+        import contextlib
+        import threading
+        from unittest.mock import patch
+
+        queued, resume = threading.Event(), threading.Event()
+        sequence = []
+        stream = SimpleNamespace(wait_stream=lambda src: sequence.append(src))
+        cuda = SimpleNamespace(Stream=lambda: stream, current_stream=lambda: "producer",
+                               stream=lambda _: contextlib.nullcontext())
+
+        def blocked(_torch, capture, size, _sinks):
+            sequence.append((capture, size))
+            queued.set()
+            self.assertTrue(resume.wait(5))
+            raise OSError("copy failed")
+
+        with patch.object(self.gen, "put_prefill", blocked):
+            with self.assertRaisesRegex(OSError, "copy failed"):
+                with self.gen.prefill_copies(SimpleNamespace(cuda=cuda), []) as send:
+                    send("one", 16)
+                    self.assertTrue(queued.wait(5))
+                    resume.set()
+            self.assertEqual(sequence, ["producer", ("one", 16)])
+
     def test_sink_hashes_completed_extents_before_releasing_results(self):
         import hashlib
         import mmap
@@ -272,11 +297,14 @@ class DeviceTests(unittest.TestCase):
             words ^= 0x8000
             saved = [[] for _ in words]
             sinks = [SimpleNamespace(put=rows.append) for rows in saved]
-            src = self.dev(words.reshape(-1, 128))
-            self.gen.put_prefill(self.torch, src, size, sinks)
-            src.zero_()
-            for expected, blocks in zip(words, saved, strict=True):
-                np.testing.assert_array_equal(np.concatenate(blocks), expected)
+            with self.gen.prefill_copies(self.torch, sinks) as send:
+                for chunk in (words, words ^ 0x7fff):
+                    src = self.dev(chunk.reshape(-1, 128))
+                    send(src, size)
+                    del src
+            expected = np.concatenate((words, words ^ 0x7fff), axis=1)
+            for pair, blocks in zip(expected, saved, strict=True):
+                np.testing.assert_array_equal(np.concatenate(blocks), pair)
 
     def test_rmsnorm(self):
         p = self.gen.ptr
