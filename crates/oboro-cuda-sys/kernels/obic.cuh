@@ -180,22 +180,28 @@ void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
         radii[t] = radius;
     }
     __syncthreads();
-    for (unsigned i = t; i < rows; i += 256) {
-        unsigned mask = schedule(products + i * width, plan + 3, radii, width, plan[2]);
+    // All lanes participate in the match, including padding in the last warp.
+    for (unsigned i = t; i < ((rows + 31u) & ~31u); i += 256) {
+        unsigned mask = i < rows ? schedule(products + i * width, plan + 3, radii, width, plan[2]) : 0;
+        unsigned peers = __match_any_sync(obpc::FULL, mask);
         if (!mask) {
-            atomicOr(&flags, 1u);
+            if (i < rows) atomicOr(&flags, 1u);
             continue;
         }
+        unsigned leader = obpc::bits(peers) - 1;
         unsigned j = 0;
-        for (; j < LIMIT; ++j) {
-            unsigned prior = atomicCAS(keys + j, 0u, mask);
-            if (!prior || prior == mask) {
-                labels[i] = uint16_t(j);
-                atomicAdd(counts + j, 1u);
-                break;
+        if ((t & 31) == leader) {
+            for (; j < LIMIT; ++j) {
+                unsigned prior = atomicCAS(keys + j, 0u, mask);
+                if (!prior || prior == mask) {
+                    atomicAdd(counts + j, __popc(peers));
+                    break;
+                }
             }
+            if (j == LIMIT) atomicOr(&flags, 2u);
         }
-        if (j == LIMIT) atomicOr(&flags, 2u);
+        j = __shfl_sync(peers, j, leader);
+        if (j < LIMIT) labels[i] = uint16_t(j);
     }
     __syncthreads();
     if (flags) {

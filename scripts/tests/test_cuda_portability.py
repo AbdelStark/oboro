@@ -160,6 +160,7 @@ unsigned __reduce_max_sync(unsigned, unsigned);
 unsigned __reduce_min_sync(unsigned, unsigned);
 unsigned __reduce_add_sync(unsigned, unsigned);
 unsigned __ballot_sync(unsigned, bool);
+unsigned __match_any_sync(unsigned, unsigned);
 unsigned __shfl_sync(unsigned, unsigned, int);
 unsigned __shfl_up_sync(unsigned, unsigned, unsigned);
 unsigned atomicExch(unsigned *, unsigned);

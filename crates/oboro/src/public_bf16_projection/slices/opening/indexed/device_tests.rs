@@ -95,6 +95,19 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
         expected
     );
 
+    // A full warp beats a singleton even when the singleton has the smaller mask.
+    let mut majority = [0, 8].repeat(32);
+    majority.extend([0, 0]);
+    let mut labels = [0; 33];
+    labels[32] = -1;
+    let mut expected = Vec::new();
+    assert!(packed::write(&mut expected, &labels, 1, MAX_FRAME));
+    for (mask, sums) in [(2u16, &[8; 32][..]), (1, &[0][..])] {
+        expected.extend(mask.to_le_bytes());
+        assert!(packed::write(&mut expected, sums, 1, MAX_FRAME));
+    }
+    assert_eq!(pack(&[2, 8], 0, &majority, 33).unwrap().unwrap(), expected);
+
     // A partial Rice block with one escaped value in the last lane group.
     let v: Vec<_> = (0..32).map(|i| i % 3 - 1).chain([5]).collect();
     assert_eq!(
@@ -113,6 +126,10 @@ fn device_indexed_partial_blocks_and_extreme_bounds() {
             .is_some());
     }
     assert!(pack(&[1024; 15], 0, &matrix, 10).unwrap().is_none());
+    // A bad row in a partial warp must override a full dictionary retry.
+    let mut mixed = matrix.repeat(4);
+    mixed[32 * 15] = 1025;
+    assert!(pack(&[1024; 15], 0, &mixed[..33 * 15], 33).is_err());
     matrix[0] = 1025;
     assert!(pack(&[1024; 15], 0, &matrix[..9 * 15], 9).is_err());
 }
