@@ -566,8 +566,34 @@ products recovers multiplication in this field. `dot` proves
 the same statement after summing each coordinate over a finite
 set, including the empty set. It uses the two literal inverse
 constants from the interpolation and checks their exact values.
-The integer implementation of each field operation, optimized
-loads and stores, and intermediate ranges are separate obligations.
+
+[MersenneWords.lean](MersenneWords.lean) checks the unsigned
+word operations in [the scalar field](../crates/oboro-core/src/field.rs).
+The 32-bit proof includes the wrapping subtraction used for
+the final minimum. The 64-bit proof bounds both folds
+before narrowing. For canonical operands the local sum of
+four products fits in an unsigned 64-bit word. Five copies
+of the maximum product do not fit. Splitting a local sum into
+31, 31 and 2 bits and adding the parts gives at most $2p+3$
+with the same residue. A running sum can safely take
+$2^{20}+1$ such additions from a reduced seed.
+
+[WordDot.lean](WordDot.lean) applies that bound to
+[`Ext16M31::dot`](../crates/oboro-core/src/field/ext16.rs).
+For each of the 63 coordinates, the four accumulators take
+offsets $l,l+4,l+8,l+12$ in each block of 16. A checked
+permutation accounts for every operand exactly once.
+`full_step` bounds all four words before the optional
+reduction every $2^{20}$ blocks. `final_word` bounds the
+combined lanes with up to four additional scalar chunks.
+`exact_dot` then uses `ExtProduct.dot` to identify the
+decoded result for lists of arbitrary length, including
+the empty list. It requires the vector blocks and tail
+to cover the original pairs in order and each scalar
+chunk to contain at most four pairs. These models assume
+the loads, stores and index arithmetic implement that
+split and the field coordinates. Compiled code and the
+other specialized kernels still need separate checks.
 
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
@@ -2592,6 +2618,7 @@ cp formal/IntegerRne.lean formal/RmsDivision.lean formal/RmsWord.lean formal/Rms
 cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicReceiver.lean "$d/proof/"
 cp formal/HistorySupport.lean "$d/proof/"
 cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
+cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2734,6 +2761,8 @@ lean -DwarningAsError=true -o PublicReceiver.olean PublicReceiver.lean
 lean -DwarningAsError=true -o MeasurementBit.olean MeasurementBit.lean
 lean -DwarningAsError=true -o Interleaved.olean Interleaved.lean
 lean -DwarningAsError=true -o AdaptiveVerification.olean AdaptiveVerification.lean
+lean -DwarningAsError=true -o MersenneWords.olean MersenneWords.lean
+lean -DwarningAsError=true -o WordDot.olean WordDot.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3331,6 +3360,19 @@ leanchecker-paranoid --from-export interleaved.ndjson
 leanexport AdaptiveVerification -- \
   AdaptiveVerification.bound >adaptiveverification.ndjson
 leanchecker-paranoid --from-export adaptiveverification.ndjson
+leanexport MersenneWords -- \
+  MersenneWords.reduce MersenneWords.fold_eq MersenneWords.chunk_eq MersenneWords.from32 \
+  MersenneWords.from64 MersenneWords.add MersenneWords.sub MersenneWords.neg \
+  MersenneWords.halve MersenneWords.limit MersenneWords.single MersenneWords.doubled \
+  MersenneWords.two_products MersenneWords.block MersenneWords.sharp MersenneWords.charge \
+  MersenneWords.prefix_fit MersenneWords.inverses >mersenne-words.ndjson
+leanchecker-paranoid --from-export mersenne-words.ndjson
+leanexport WordDot -- \
+  WordDot.by_base WordDot.by_u WordDot.base_mul WordDot.half_word \
+  WordDot.shuffle WordDot.part_ok WordDot.raw_bound WordDot.full_step \
+  WordDot.one WordDot.many WordDot.rest_ok WordDot.final_word \
+  WordDot.exact_dot >word-dot.ndjson
+leanchecker-paranoid --from-export word-dot.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

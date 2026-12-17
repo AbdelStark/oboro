@@ -3891,3 +3891,28 @@ For the parallel arms, median summed worker seconds were
 151.079 encoding, 57.539 contractions, 362.213 openings
 (including 164.703 recursive) and 27.104 reading captures.
 Do not add overlaps or count waits for pin release twice.
+
+### Four accumulator lanes and the last reduction
+
+[MersenneWords](../../../formal/MersenneWords.lean) and
+[WordDot](../../../formal/WordDot.lean) check the 32-
+and 64-bit reductions, four canonical products per word,
+the permutation of each 16-pair block into four lanes
+and the 2^20-block reduction with a scalar tail. Reuse
+the existing 63-coordinate field identity. Lean and
+Nanoda checked 7,869 and 17,088 declarations, fresh
+replays passed, and the 130-module build and finite
+suite passed. This does not certify compiled loads or
+establish the remaining public verifier obligations.
+
+In three isolated exports of e622304, including one
+from the packed audit tools, Rust gave the same SHA-512.
+Lean and independent integer remainder matched 786,432
+scalar outputs. Python reduced the monomials directly
+using the tower relations. All 32,768 evaluation arrays,
+16,384 products and 1,041 dot products matched, including
+the empty dot and lengths 16,777,215, 16,777,216 and
+16,777,231. Eight-wide Rust results matched their scalar
+profiles. Mac CPU checks only. Local replay bundle
+`word-checks-4135.tar.gz` has SHA-256
+`ac798ece61fc3106bc2d4a007e17cc98bc79fe4bf7abbaa62297913253a0f008`.
