@@ -976,3 +976,28 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=1275b8417ee0001fdd7045061cc274e467985803` and
 `rev2=2ab09f23fba262e3be553c0e41f0ee99f1db5996`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Eight concurrent workers for the final file sync
+
+[Job 4135](llama31-8b-h100-indexed-4135.json) measured
+the complete writeback including the background join,
+trailers, final file syncs, directory syncs and rename.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 164.98 | 15.71 | 67.78 | 13.556 | 209.95 | 106.38 | 76,689 |
+| 1 | 1275b84 | 165.07 | 15.70 | 69.35 | 13.870 | 208.64 | 106.42 | 65,901 |
+| 2 | 1275b84 | 164.44 | 15.72 | 68.46 | 13.692 | 208.26 | 104.26 | 66,619 |
+| 3 | bf76a12 | 163.99 | 15.63 | 66.74 | 13.348 | 208.07 | 106.30 | 60,072 |
+
+Median CO-9 was 13.452 with parallel sync versus 13.781.
+Combined shutdown and final file wait was 8.611 versus
+8.402 s. The observed savings came earlier. All four
+honest accepts, 56 control rejections, 940 passing negative
+tests, 215,040 pinned claim frames and 1,344 distinct
+salted openings checked. Security remains unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=bf76a12f4fd7150efd0233b15c97e730e044c4c0` and
+`rev2=1275b8417ee0001fdd7045061cc274e467985803`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.

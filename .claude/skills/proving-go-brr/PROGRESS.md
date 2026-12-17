@@ -28,6 +28,7 @@
 | Indexed, nine ranks | **13.858 median**, 53.44 GB for five replies | 10.63× time, PQ unverified | [3687, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3687.json) |
 | Indexed, larger GEMV arena | **14.260 diagnostic**, 53.44 GB for five replies | 10.33× time, PQ unverified | [3882, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json) |
 | Indexed, early CUDA startup | **13.815 median**, 53.44 GB for five replies | 10.66× time, PQ unverified | [3960, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3960.json) |
+| Indexed, parallel final sync | **13.452 median**, 53.44 GB for five replies | 10.95× time, PQ unverified | [4135, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-4135.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -8718,3 +8719,104 @@ per ordered digest. Expect 0.25–0.50 s less decode,
 0.04–0.13 less CO-9 and independent verification within
 5%. Check both orders and reprice against the measured
 parent before the full trial.
+
+### 2026-12-17 · Parallel final file sync, job 4135
+
+[Matched release comparison](../../../docs/measurements/llama31-8b-h100-indexed-4135.json)
+on one H100. Both orders improved, by 0.314 and 0.344
+GPU-s/reply. The 0.329 median saving (2.39%) was in
+the 0.12–0.40 forecast. Setup through release took
+231.755 versus 233.660 s. Verification rose 0.27%.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bf76a12 | 3.134 | 8.583 | 1.707 | 0.028 | 13.452 | 209.010 |
+| 1275b84 | 3.142 | 9.736 | 0.873 | 0.030 | 13.781 | 208.450 |
+
+Four honest accepts and 56 verifier rejections, 940
+passing negative tests, 1,344 distinct salted openings.
+Each run matched all 5,115 positions, 163,680 block results
+and 53,760 pinned retained claim frames. Timing ratio
+10.95×. Security **unverified**. No milestone.
+
+**Reflection.** Shutdown plus closed-file sync rose
+2.49% instead of falling 25–55%. The shorter lane times
+predate shutdown and coincide with less exposed append
+time. Keep bf76a12 as the next matched control. Do not
+attribute the observed win to faster durable storage.
+
+### 2026-12-17 · Fresh profile after the rank, startup and release trials
+
+The two candidate arms in 4135 took 43.208 and 42.446 s
+from first release to last report. Replaying all measured
+services in the 23-unit queue with four pending ranges
+gives 43.172 and 42.387. The table removes one named
+charge at a time, keeping other durations fixed. Effects
+overlap. All projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Ceiling in GPU-s/reply, arms 0 and 3 |
+| --- | ---: |
+| Entire generation | 3.142, 3.126 |
+| Entire tail after the product table | 3.159, 3.371 |
+| Recursive opening | 1.992, 2.170 |
+| Claim encoding | 1.910, 1.878 |
+| Shutdown and final file sync | 1.742, 1.703 |
+| Rounding proof | 0.683, 0.746 |
+| Contractions | 0.590, 0.623 |
+| Weight GEMV | 0.367, 0.466 |
+| Row fold | 0.430, 0.420 |
+| Activation fold | 0.306, 0.302 |
+| Exposed publication | 0.075, 0.078 |
+
+1. Overlap the next tile with the end of the last one.
+   A second active product would breach the reservation.
+   Two tiles sharing one permit project 1.686 and 1.809
+   saved, or 1.241 and 1.321 with a 25% slower tail.
+   The observed throughput is likely contention limited.
+   Retain the 0.40–1.10 forecast and check both orders.
+2. Remove repeated opening products under an existing
+   authenticated equality. Then reuse idle contexts
+   and test the independently measured generation changes.
+3. Reconsider how claims are released. Even perfect overlap
+   of generation with current issuance leaves over ten
+   seconds per reply. At 53.44 GB in 7.3625 s the format
+   would need over 7.25 GB/s sustained even with compute
+   entirely hidden. Profile the actual bytes and service
+   overlap before changing representation. Any change to
+   the authenticated stream requires a new argument and
+   RFC. Skip more isolated fsync concurrency changes.
+### 2026-12-17 · Two tiles after closing the product table, fresh buffers
+
+Before porting 4592726, replay the 3687 candidate handoffs.
+Arms 0 and 3 measured 45.745 and 46.363 s from first
+release to last report. Removing the entire modeled tail
+after releasing product memory saves 3.331 and 3.191
+GPU-s/reply. With two tiles per activation member this
+shrinks to 1.641 and 1.671. Slowing the overlapping tail
+by 25% gives 1.235 and 1.188. Use the same slot shapes
+and queue as the original forecast. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 60–67 s window of arm 3 had no sampled GPU activity
+and up to 8.07 GB of dirty pages. Keep the 0.40–1.10
+forecast and check end-to-end including release.
+
+Prepare on bf76a12 with no reused frame storage. Share
+only a product permit. Keep one activation member and
+one product table live until its checked last round and
+wipe. Keep the original fallback serialized. Rerank
+after the matched release comparisons. No throughput
+claim from the port or a host test.
+
+### 2026-12-17 · Post-trial replay on the final tiled run
+
+After the four official arms, replay a hard-linked copy
+of the last public archive. Keep the original verifier
+and clocks intact. Check native output equality and
+observe the SHA-512 calls on the copy. Rebuild all
+336 tiles independently, including membership paths,
+the 160 ordered frames per tile, exact output words
+and all terminal equalities. Keep the extra observer
+and its wall outside CO-9 and the receiver time. A
+sampled replay cannot establish the remaining theorem
+about every possible accepting execution.

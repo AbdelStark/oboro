@@ -3861,3 +3861,33 @@ conditional state and public bound, with 19,789, 19,893
 and 33,961 declarations in the three exports. The strict
 conditional $2^{-179}$ bound is unchanged. No promotion
 of the concrete runtime gate.
+
+### Measure shutdown and the sync of the closed files together
+
+[Job 4135](../../../docs/measurements/llama31-8b-h100-indexed-4135.json)
+measured all 161 final file syncs after the trailers.
+The candidate stops taking work from the background queue
+on shutdown and waits for every in-flight call. It starts
+eight workers for the final closed files.
+
+| Arm | Lane s | Join s | Closed files s | Combined wait s |
+| --- | ---: | ---: | ---: | ---: |
+| 0 parallel | 43.208 | 0.170 | 8.539 | 8.708 |
+| 1 serial | 46.550 | 0.001 | 6.939 | 6.940 |
+| 2 serial | 42.712 | 8.096 | 1.769 | 9.864 |
+| 3 parallel | 42.446 | 0.001 | 8.513 | 8.514 |
+
+The combined median rose 2.49% from 8.402 to 8.611 s.
+Use the combined clock in future trials. Directory
+syncs took 2–4 ms. Median summed append wall fell from
+167.829 to 113.199 s while append CPU went from 29.008
+to 29.091. Summed publication exposed beyond the openings
+fell from 31.681 to 6.661 s. Before shutdown both arms flush
+the same files. One also checks the stop bit. The wall
+difference predates shutdown, so canceling pending calls
+cannot explain it. Storage service varied across runs.
+
+For the parallel arms, median summed worker seconds were
+151.079 encoding, 57.539 contractions, 362.213 openings
+(including 164.703 recursive) and 27.104 reading captures.
+Do not add overlaps or count waits for pin release twice.
