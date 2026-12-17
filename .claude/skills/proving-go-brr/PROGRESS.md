@@ -7511,3 +7511,28 @@ device output and CO-9 for the hardware tests.
 the archived cohorts at this boundary. The timing risk
 is the extra multiplier and bin for every other position.
 Measure the real device fold, then the total clock.
+
+### 2026-12-17 · Overlap capture copies with prefill, job 3470
+
+[Generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-precopy-3470.json)
+compared `dca6ca7` with `04f383c` on one H100. Both use
+directed dot intervals, certified RMS, batched KV hashes,
+ordered capture hashing and attention intervals. Two
+instrumented runs preceded eight ordinary runs with
+both orders repeated. Every full-vocabulary digest,
+token, winner, grid, capture byte pin and all 50 KV
+checksums matched. All 226 negative controls passed.
+The device suites passed 28 and 29 checks.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap | 2.101639 | 5.939823 | 2.370888 | 18.880809 |
+| Blocking | 2.952048 | 5.880588 | 1.459629 | 18.898487 |
+
+**Reflection.** Prefill saved 0.850 s, beating 0.15–0.50.
+The 0.018 s wall difference missed 0.05–0.30. The
+first two pairs improved, the last two lost. Residual
+rose 0.911 s. Peak device tensor allocation rose by
+3,525,312,512 bytes. Host peak RSS changed by −120 KiB.
+Reject the change for now. Reduce capture service time
+before retrying overlap. No proof, receipt or milestone.

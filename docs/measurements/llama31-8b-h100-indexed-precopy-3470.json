@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3470,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "dca6ca78d18cb72cd4a6e3203aa6f6f92417de48",
+  "elapsed_seconds": 359,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "3565c301ecb6a03a7f816715f815c9209385f9c61258edda360cf482bad24b63",
+  "stage_sha256": {
+    "precopy.sh": "05620106ca89a94822dc33f1d56779f001f8cd020a3842d77f309c315f5375b2",
+    "precopy.py": "bd3dcb0d7ad951ce0a5437e086ad0770cfdcdd5bbcccbe1dd9217c4e8246a18c"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "04f383cefdbd4e743ece42279a0cc8ce1e0753f0",
+  "checks": {
+    "negative_controls": 226,
+    "forward_control": 28,
+    "forward_overlap": 29,
+    "final_kv_sha512": [
+      "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+      "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+      "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+      "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9"
+    ],
+    "kv_per_request_bytes": 134086656,
+    "all_ten_final_kv_match": true,
+    "first_digest_matches_public_512_generation": true
+  },
+  "warmup_sink_seconds": {
+    "columns": [
+      "enqueue",
+      "enqueue_in_prefill",
+      "finish",
+      "read",
+      "hash",
+      "logits",
+      "write"
+    ],
+    "blocking": [
+      [0.0025904145441018045, 0.00024334905901923776, 1.0886416480061598, 2.072117504198104, 7.1471003232873045, 0.499486732063815, 2.965351016027853],
+      [0.0014875466586090624, 0.00021013588411733508, 0.11218047398142517, 1.9868216610630043, 7.336351746926084, 0.4600627853651531, 2.669813701417297],
+      [0.001569950662087649, 0.00019970489665865898, 0.00026031199377030134, 2.057474732049741, 7.20343124930514, 0.4756676825345494, 2.842548883636482],
+      [0.0014368853298947215, 0.00020525697618722916, 0.00015022698789834976, 2.0420399786089547, 7.205370458599646, 0.43768567190272734, 2.6851910670520738],
+      [0.0013762987218797207, 0.00020673393737524748, 0.0002254470018669963, 1.8796401660656556, 7.240921639313456, 0.5218250007601455, 2.7414880983997136]
+    ],
+    "overlap": [
+      [0.002682410879060626, 0.00023936800425872207, 1.6266817499999888, 2.0880543292150833, 7.060382783878595, 0.41964335879310966, 2.589490565296728],
+      [0.21635974862147123, 0.215065531199798, 0.00043658603681251407, 1.9641223534708843, 6.95542857714463, 0.41793294477974996, 2.998999039409682],
+      [0.0014677642029710114, 0.0001880330964922905, 0.08992236200720072, 2.004633891338017, 7.106361155107152, 0.45510245411423966, 2.753757134603802],
+      [0.0014756103046238422, 0.00022806989727541804, 0.009514636010862887, 1.9621293093659915, 7.145181606931146, 0.4612647793837823, 2.455223852302879],
+      [0.0014948065509088337, 0.00022197182988747954, 0.00043285300489515066, 1.9136176846805029, 7.08304636151297, 0.4333552461466752, 2.6574510034406558]
+    ]
+  },
+  "warmup_copy_seconds": {
+    "blocking": [0.6026199880288914, 0.2965534360264428, 0.2982732210075483, 0.20028824597829953],
+    "overlap": [0.6265426650061272, 0.3787344280281104, 0.2803821749985218, 0.29113625205354765]
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/llama31-device-generate.py:prefill_copies",
+    "note": "Two warmups instrumented around the capture queues, sink costs, chunk copies and finish calls, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Timing medians cover the eight unmodified runs. Wall is e2e.generate duration including startup and teardown. After decode is batch total less setup, prefill and decode. It includes finishing capture sinks. Each launcher has one child, whose peak RSS is in KiB. No issuance, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "wall",
+      "rss_kib",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes",
+      "after_decode_seconds"
+    ],
+    "values": [
+      [
+        0,
+        "blocking",
+        18.857891720021144,
+        5345288,
+        6.521045956003945,
+        1.0527231459855102,
+        2.9790795000153594,
+        5.876627927005757,
+        16.976866076001897,
+        43278376960,
+        1.6001126929768361
+      ],
+      [
+        1,
+        "overlap",
+        18.560449322976638,
+        5342152,
+        6.548287409008481,
+        1.0810319799929857,
+        2.17647666297853,
+        5.923003531002905,
+        16.854902901977766,
+        46803689472,
+        2.2071352989878505
+      ],
+      [
+        2,
+        "overlap",
+        18.882213675009552,
+        5347340,
+        6.5573936679866165,
+        1.0939066429855302,
+        2.1273469160078093,
+        5.986924447002821,
+        17.20933690300444,
+        46803689472,
+        2.537671872007195
+      ],
+      [
+        3,
+        "blocking",
+        18.946733243006747,
+        5345884,
+        6.508521911979187,
+        1.0466784879681654,
+        2.8565502829733305,
+        5.850223502959125,
+        16.732085148978513,
+        43278376960,
+        1.5167894510668702
+      ],
+      [
+        4,
+        "blocking",
+        18.969471299962606,
+        5344824,
+        6.534943947975989,
+        1.0442350410157815,
+        2.9545895699993707,
+        5.850351109984331,
+        16.742353120993357,
+        43278376960,
+        1.4024684930336662
+      ],
+      [
+        5,
+        "overlap",
+        18.831836096011102,
+        5348848,
+        6.43569893197855,
+        1.0614817870082334,
+        2.1293466410133988,
+        5.9335891250520945,
+        16.839502322021872,
+        46803689472,
+        2.3408676239778288
+      ],
+      [
+        6,
+        "blocking",
+        18.657752028026152,
+        5346564,
+        6.469264889019541,
+        1.0504068799782544,
+        2.9495073999860324,
+        5.950672771024983,
+        16.991532034997363,
+        43278376960,
+        1.6220869749668054
+      ],
+      [
+        7,
+        "overlap",
+        19.04837418498937,
+        5343416,
+        6.524765276000835,
+        1.009565479005687,
+        2.045646372018382,
+        5.900518679001834,
+        16.871838112012483,
+        46803689472,
+        2.400907784991432
+      ],
+      [
+        8,
+        "overlap",
+        18.879403988015838,
+        5344868,
+        6.505539267032873,
+        1.0459446139866486,
+        2.0759302609949373,
+        5.946056674001738,
+        16.753578686038963,
+        46803689472,
+        2.226052484009415
+      ],
+      [
+        9,
+        "blocking",
+        18.85024070198415,
+        5347032,
+        6.474870055972133,
+        1.0605254879919812,
+        3.009124308999162,
+        5.910825170984026,
+        16.73797840595944,
+        43278376960,
+        1.3431588700041175
+      ]
+    ]
+  },
+  "timed_medians": {
+    "overlap": {
+      "wall": 18.880809,
+      "rss_kib": 5346104.0,
+      "setup_seconds": 6.515152,
+      "first_prefill_chunk_seconds": 1.053713,
+      "prefill_seconds": 2.101639,
+      "decode_and_finalize_seconds": 5.939823,
+      "total_seconds": 16.85567,
+      "peak_tensor_bytes": 46803689472.0,
+      "after_decode_seconds": 2.370888
+    },
+    "blocking": {
+      "wall": 18.898487,
+      "rss_kib": 5346224.0,
+      "setup_seconds": 6.491696,
+      "first_prefill_chunk_seconds": 1.048543,
+      "prefill_seconds": 2.952048,
+      "decode_and_finalize_seconds": 5.880588,
+      "total_seconds": 16.740166,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 1.459629
+    }
+  },
+  "change": {
+    "wall": -0.017678,
+    "rss_kib": -120.0,
+    "setup_seconds": 0.023456,
+    "first_prefill_chunk_seconds": 0.00517,
+    "prefill_seconds": -0.850409,
+    "decode_and_finalize_seconds": 0.059235,
+    "total_seconds": 0.115504,
+    "peak_tensor_bytes": 3525312512.0,
+    "after_decode_seconds": 0.911259
+  },
+  "pairs": [
+    {
+      "blocking": 3,
+      "overlap": 2,
+      "wall_saved": 0.06452,
+      "prefill_saved": 0.729203,
+      "rss_kib_delta": 1456,
+      "residual_saved": -1.020882
+    },
+    {
+      "blocking": 4,
+      "overlap": 5,
+      "wall_saved": 0.137635,
+      "prefill_saved": 0.825243,
+      "rss_kib_delta": 4024,
+      "residual_saved": -0.938399
+    },
+    {
+      "blocking": 6,
+      "overlap": 7,
+      "wall_saved": -0.390622,
+      "prefill_saved": 0.903861,
+      "rss_kib_delta": -3148,
+      "residual_saved": -0.778821
+    },
+    {
+      "blocking": 9,
+      "overlap": 8,
+      "wall_saved": -0.029163,
+      "prefill_saved": 0.933194,
+      "rss_kib_delta": -2164,
+      "residual_saved": -0.882894
+    }
+  ]
+}

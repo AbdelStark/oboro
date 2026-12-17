@@ -2908,3 +2908,13 @@ Check both actual ninth ranks and unused ones. CUDA
 host harnesses copy `.cu` and `.cuh` headers by suffix.
 Use the same kernel header in C and CUDA, and explicitly
 include it in harnesses that copy a fixed list.
+
+### An earlier prefill finish exposes capture work
+
+[3470](../../../docs/measurements/llama31-8b-h100-indexed-precopy-3470.json) saved 0.85 s of
+prefill and lost 0.91 s after decode. The two instrumented
+warmups spent 10.04 and 9.93 summed s reading capture
+extents and 36.13 and 35.35 hashing them across five
+request threads. Writer totals were 13.90 and 13.45 s.
+All three overlap with generation. Diagnose final
+completion and first-result latency separately.
