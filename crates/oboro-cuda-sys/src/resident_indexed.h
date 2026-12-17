@@ -61,11 +61,11 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
     case INDEX_PACK: {
         if (!nx || nx % 72 || nx > OBIC_RESIDENT_POSITIONS * 72u || ny || nz) goto done;
         uint32_t n = nx / 72;
-        // Eight offsets per position follow the existing length directory.
+        // Bound the row pitch separately from the per-mask offset directory.
         size_t offsets = 4u * OBIC_MASKS * n;
-        if (bytes <= offsets || bytes % n || bytes / n > (1u << 20) + 32u) goto done;
+        if (bytes <= offsets || bytes % n) goto done;
         size_t slots = bytes - offsets;
-        if (nx + bytes + slots > p.scratch) goto done;
+        if (slots / n > (1u << 20) || nx + bytes + slots > p.scratch) goto done;
         uint32_t pitch = slots / n;
         CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, w };
         size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
