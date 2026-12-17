@@ -521,6 +521,20 @@ The model takes the schedules, live position embedding, rank
 assignments and digit vectors as input. It does not derive
 them from an arbitrary accepted sequence of bytes.
 
+[MixGrammar.lean](MixGrammar.lean) covers the earlier
+`low-output-coordinate`, `high-output-coordinate`,
+`position` and `group-start` streams. The order covers
+each coordinate once. Position zero and group zero use
+constant weights, so a tile with $r$ row bits and $p$
+positions reads $r+(p-1)+14$ field elements. Every step
+receives only its prefix of decoded values. The proof starts
+from a nonzero cell discrepancy and checks the incoming
+condition at each pending address. For a complete stream
+it supplies the updated chain, the nonzero mixed discrepancy
+in the absence of a hit, and the next parser at the exact
+unconsumed suffix. It assumes the starting cell array has
+already been bound to the transcript.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -970,6 +984,7 @@ cp formal/ProductReplay.lean "$d/proof/"
 cp formal/GroupedPoint.lean "$d/proof/"
 cp formal/OracleAddress.lean "$d/proof/"
 cp formal/ProductGrammar.lean "$d/proof/"
+cp formal/MixGrammar.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1016,6 +1031,7 @@ lean -DwarningAsError=true -o ProductReplay.olean ProductReplay.lean
 lean -DwarningAsError=true -o GroupedPoint.olean GroupedPoint.lean
 lean -DwarningAsError=true -o OracleAddress.olean OracleAddress.lean
 lean -DwarningAsError=true -o ProductGrammar.olean ProductGrammar.lean
+lean -DwarningAsError=true -o MixGrammar.olean MixGrammar.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1143,6 +1159,12 @@ leanexport ProductGrammar -- \
   ProductGrammar.chain_step ProductGrammar.advance ProductGrammar.prefix_replay ProductGrammar.checks \
   ProductGrammar.placed ProductGrammar.attached >productgram.ndjson
 leanchecker-paranoid --from-export productgram.ndjson
+leanexport MixGrammar -- \
+  MixGrammar.step MixGrammar.seen MixGrammar.continueAt MixGrammar.replay \
+  MixGrammar.start MixGrammar.finish MixGrammar.labels_ok MixGrammar.all \
+  MixGrammar.unique MixGrammar.length MixGrammar.indexed_prefix MixGrammar.received \
+  MixGrammar.complete >mixgram.ndjson
+leanchecker-paranoid --from-export mixgram.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

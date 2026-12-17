@@ -2205,3 +2205,18 @@ fresh Lean replay, leanchecker-paranoid and nanoda passed
 `60297f5d6e30d1417a03e6cb944c2ab99cb6e14f456e6771ba30fc96a58b6ca4`).
 This covers a segment entered with fixed product tables
 and a false initial sum. The whole Rust-to-game link is open.
+
+### 2026-12-17 · Indexed mixing order
+
+A 5,115-position tile with `r` row bits draws exactly
+`r + 5,114 + 14` elements before the polynomial. Low row
+bits come first. The first position is global, with no reset
+per request. The [grammar](../../../formal/MixGrammar.lean)
+starts from one incorrect bound cell. Every pending field
+address has a precondition proved using only the preceding
+answers. A complete stream supplies the next parser with
+the correct residual, chain and suffix. The clean 33-module
+build, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (18,005 declarations, SHA-256
+`c2a8d096a2d128c9634fac0b7cc01c94c69074286e05bdaa7b8583f4fd85e31e`).
+The cell binding and full-game obligations remain open.
