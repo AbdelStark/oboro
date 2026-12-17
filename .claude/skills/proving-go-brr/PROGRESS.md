@@ -25,6 +25,7 @@
 | Indexed, concurrent hashes | **13.828 median**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3484, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3484.json) |
 | Indexed, transfer profile | **13.824 diagnostic**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3510, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json) |
 | Indexed, frame reuse | **14.215 median**, 53.44 GB for five replies | 10.36× time, PQ unverified | [3547, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3547.json) |
+| Indexed, nine ranks | **13.858 median**, 53.44 GB for five replies | 10.63× time, PQ unverified | [3687, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3687.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -8298,3 +8299,48 @@ unaligned lengths and verify asymmetric last blocks and
 padding. Do not change production dispatch, absorption order
 or digest pins for this experiment. Keep a portable fallback.
 A host test cannot establish either CO-9 or verifier time.
+
+### 2026-12-17 · Nine device ranks on all 336 tiles, job 3687
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3687.json)
+compared 5251a5c, 5e1d748, 5e1d748, 5251a5c. Both
+used frame reuse and the same 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5251a5c | 2.941 | 9.526 | 1.360 | 0.031 | 13.858 | 210.545 |
+| 5e1d748 | 2.944 | 10.629 | 0.448 | 0.031 | 14.052 | 210.715 |
+
+CO-9 fell by 0.194 GPU-s/reply (1.38%). Nine lost
+0.010 in the first pair and won 0.398 in reverse.
+Registration through release took 234.815 vs 236.795 s.
+Verification changed by −0.081%. All four matched
+5,115 positions, 163,680 block results and 53,760
+ordered claim frames. Four receipts accepted, 56
+mutations rejected, 938 negative controls passed. All
+1,344 fresh openings were distinct. Time ratio 10.63×,
+**unverified**. No milestone while concrete PQ remains open.
+
+**Reflection.** Just missed the predicted 0.20–0.65
+saving. The control had three pack retries disabling
+three entire tiles for retained proving. Nine eliminated
+all three. Shutdown and sync absorbed most of the
+difference. Keep full device coverage for the next trial,
+drop the recycling pool per 3547, and use that same
+configuration in both arms. No repeatable win claimed.
+
+### 2026-12-17 · Reprice overlapping context startup on 3687
+
+The 16/23 queue matches 45.719 and 46.342 s of parent
+handoffs against 45.745 and 46.383 s measured by
+the queue. Hiding startup of only 15 active workers
+during timed generation saves 0.255 and 0.259 per reply.
+With two more owners in preparation the estimate rises
+to 0.491 and 0.406, with four to 0.723 and 0.519.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the four-owner experiment. Generation must pay for
+every prewarmed context. Compare 1275b84 to 2ab09f2,
+fresh buffers in both. Predict 0.25–0.65 GPU-s/reply
+saved, ≤0.55 s generation interference and within 5%
+on independent verification. Require the exact same
+claim digest and all 53,760 retained device frames.

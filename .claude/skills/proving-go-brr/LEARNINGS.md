@@ -3505,3 +3505,32 @@ partial writes. The local replay bundle has SHA-256
 `93225da234647787a17a63a04819b269a8baee65eaf5c2e667dc3715fc1135b5`.
 This covers normalization of representatives. It leaves
 the exponential table and concrete PQ obligations open.
+
+### Remove host retries and distinguish their time from publication
+
+[Job 3687](../../../docs/measurements/llama31-8b-h100-indexed-3687.json)
+raised the local cap uniformly. The controls packed 53,757
+of 53,760 frames on device. A retry in one cohort makes
+its entire 160-frame tile ineligible for the retained path.
+All 480 missing resident frames returned with the ninth
+rank. The archives stayed byte-identical for claims.
+
+| Median summed seconds | Nine | Eight |
+| --- | ---: | ---: |
+| Contractions | 55.818 | 60.085 |
+| Encoding | 150.193 | 157.005 |
+| CPU on encoding caller | 24.458 | 26.346 |
+| Row fold | 32.785 | 35.531 |
+| CPU on row fold caller | 23.331 | 26.206 |
+| Full opening | 345.853 | 345.748 |
+| Overlapping append | 143.898 | 189.006 |
+| Exposed publication | 18.565 | 52.923 |
+| Worker excluding request wait | 600.606 | 646.136 |
+
+The contribution of proof work is smaller than the apparent
+lane change. The two nine-rank arms used 45.745 and 46.383
+seconds for the lane schedule versus 47.832 and 52.652.
+Exposed publication varied from 14.189 to 76.366 worker
+seconds. Isolate that separately and include all final
+syncs in the score. Do not time by the gap between
+sampled stage markers. That includes post-issuance checks.

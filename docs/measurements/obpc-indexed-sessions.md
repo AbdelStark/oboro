@@ -927,3 +927,27 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=5e1d748873ab70015403d8dfe8699d468cfa841b` and
 `rev2=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Nine distinct masks per device frame
+
+[Job 3687](llama31-8b-h100-indexed-3687.json) retained
+all 53,760 frames in arms 0 and 3. Arms 1 and 2 retained
+53,280 with the existing eight-mask limit.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5251a5c | 164.61 | 14.92 | 69.39 | 13.878 | 210.49 | 106.50 | 56,523 |
+| 1 | 5e1d748 | 164.77 | 14.79 | 69.34 | 13.868 | 211.28 | 110.58 | 52,172 |
+| 2 | 5e1d748 | 168.31 | 14.65 | 71.18 | 14.236 | 210.15 | 111.72 | 63,090 |
+| 3 | 5251a5c | 166.45 | 14.49 | 69.19 | 13.838 | 210.60 | 107.76 | 57,898 |
+
+Median CO-9 fell 1.38% to **13.858 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 938 passing negative tests. The pairs differ
+in sign. The security gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=5251a5c42285c0c521fa1aff2cacf70dc14ba08b` and
+`rev2=5e1d748873ab70015403d8dfe8699d468cfa841b`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
