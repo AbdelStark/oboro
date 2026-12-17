@@ -8678,3 +8678,25 @@ the earlier unbatched output. Predict a 1.2–1.65 s
 residual reduction, 0.20–0.36 GPU-s/reply lower CO-9
 and verification within 5%. Reprice against the measured
 parent before the H100 comparison.
+
+### 2026-12-17 · Reprice capture writes and the final drain
+
+The first three 4135 runs spend 5.920–5.969 s on
+prefill and 2.612–2.700 s on just the first chunk.
+Removing all prefill could save 1.184–1.194 GPU-s/reply.
+In job 3457 the prefill enqueue wait fell from 1.046
+to 0.001 s and the final drain gave 0.469 s back.
+That suggests at most 0.21 from eliminating that wait,
+or 0.115 after the extra reads. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 153576e, integrate the completed-extent hashing
+change from 20b9246 and the mock fix a50ee04. Release
+each slot only after finishing its write. Charge a
+complete second read of all 28.17 GB of captures and
+join the hash thread before issuing. Fail on any read,
+write, digest or thread error. Expect 0.7–1.25 s
+less prefill, a 0.25–0.75 s larger residual and a
+0.05–0.16 GPU-s/reply lower CO-9 with the receiver
+within 5%. Compare with the measured parent before
+the H100 trial.
