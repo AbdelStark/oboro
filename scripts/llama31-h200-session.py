@@ -54,6 +54,7 @@ class RegisteredRanges:
     """The registering process owns the checked weights and trees until its single session."""
 
     def __init__(self, lanes):
+        self.lanes = lanes
         self.ranges = indexed_ranges() if lanes > 9 else LANES
         self.workers = {}
 
@@ -272,23 +273,30 @@ class Lanes:
             return self.pool.submit(
                 run_command, ["nice", "-n", "10", base / "issuer", stage_name, *args, *shards], log, env=env)
 
-        # Only the legacy issuer has prefill work. Queueing a device context
-        # while other lanes prove can exceed the orphaned-worker timeout.
         self.start = start
         self.indexed = indexed_pin is not None
-        self.ranges = LANES
+        self.prepare = held is not None and held.lanes == 16
+        self.ranges = held.ranges if self.prepare else LANES
         self.running = [None] * len(self.ranges)
         # Keep a worker for writeback even when every lane is waiting for its pin.
         self.pool = ThreadPoolExecutor(len(LANES) + 1)
         try:
             self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
             if not whole:
-                for i, lane in enumerate(LANES):
-                    self.waiting_for_pins.add(i)
-                    self.running[i] = start(*lane)
+                self.prime(range(len(LANES)))
+            elif self.prepare:
+                # The first eight wide and seven narrow ranges use all 23 units.
+                self.prime(range(15))
         except BaseException:
             self.stop()
             raise
+
+    def prime(self, indices):
+        """Open backends only. Indexed workers await their pin before reading a capture."""
+        for i in indices:
+            if self.running[i] is None:
+                self.waiting_for_pins.add(i)
+                self.running[i] = self.start(*self.ranges[i])
 
     def go(self, first):
         return self.release / f"go-{first:03}"
@@ -307,14 +315,17 @@ class Lanes:
         try:
             if lanes < 1:
                 raise ValueError("expected at least one lane")
+            if self.prepare and lanes != 16:
+                raise ValueError("lane count changed after preparing registered ranges")
             free = lanes
             costs = [1] * len(self.ranges)
             if self.indexed and lanes > 9:
                 # The head and gate/up need twice the row stride. Preserve the
                 # original queue up to 12 workers. Quarter scratch buys five
                 # more units at higher concurrency, reserving room for retries.
-                self.ranges = indexed_ranges()
-                self.running = [None] * len(self.ranges)
+                if not self.prepare:
+                    self.ranges = indexed_ranges()
+                    self.running = [None] * len(self.ranges)
                 costs = [2, 1] * (len(self.ranges) // 2)
                 free = 23 if lanes > 12 else 18
                 lanes = min(lanes, 16)
@@ -331,6 +342,8 @@ class Lanes:
                     self.let_go(i, pins)
                     waiting[self.running[i]] = cost
                     free -= cost
+                if self.prepare:
+                    self.prime(i for i, _ in pending[:4])
                 finished, _ = wait(waiting, return_when=FIRST_COMPLETED)
                 for lane in finished:
                     lane.result()

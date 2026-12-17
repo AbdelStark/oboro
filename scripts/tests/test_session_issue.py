@@ -238,6 +238,71 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 held.close()
                 self.assertEqual(child.poll(), 1 if fault == "issue" else 0)
 
+    def test_prepared_contexts_cannot_release_an_unpinned_range(self):
+        for fault in ("generation", "lanes", "issue", None):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                (base / "enrolled/public").mkdir(parents=True)
+                (base / "enrolled/public/registry.bin").write_bytes(b"registry")
+                driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
+                driver.stage_parts(base, 1)
+                held = driver.RegisteredRanges(16)
+                pool = Mock()
+                opened = {}
+
+                def start(fn, *args):
+                    job = Mock()
+                    if fn == held.issue:
+                        pair, argv, log = args
+                        self.assertEqual(argv[4], f"@{base}/go-{pair[0]:03}")
+                        self.assertNotIn(pair, opened.values())
+                        opened[job] = pair
+                        driver.record(log, {"slot_range": pair})
+                    return job
+
+                pool.submit.side_effect = start
+                with patch.object(driver, "ThreadPoolExecutor", return_value=pool):
+                    lanes = driver.Lanes(base, base, base, [base / "capture"], [],
+                                         indexed_pin="ab" * 64, held=held)
+                self.assertEqual(list(opened.values()), held.ranges[:15])
+                self.assertFalse(list(base.glob("go-*")))
+                completed = set()
+
+                def finish_one(active, return_when):
+                    idle = set(opened) - completed - set(active)
+                    self.assertLessEqual(len(idle), 4)
+                    self.assertLessEqual(len(active), 16)
+                    self.assertLessEqual(sum(2 if opened[j][0] == 224 or opened[j][0] % 7 == 4 else 1
+                                             for j in active), 23)
+                    for job in idle:
+                        self.assertFalse(lanes.go(opened[job][0]).exists())
+                    for job in active:
+                        self.assertEqual(lanes.go(opened[job][0]).read_text(), "request")
+                    if not completed:
+                        self.assertEqual(len(idle), 4)
+                    job = next(iter(active))
+                    if fault:
+                        job.result.side_effect = RuntimeError("issuer failed")
+                    completed.add(job)
+                    return {job}, set(active) - {job}
+
+                if fault == "generation":
+                    lanes.stop()
+                elif fault == "lanes":
+                    with self.assertRaisesRegex(ValueError, "lane count changed"):
+                        lanes.finish(["request"], 9)
+                elif fault:
+                    with patch.object(driver, "wait", finish_one), self.assertRaisesRegex(RuntimeError, "issuer failed"):
+                        lanes.finish(["request"], 16)
+                else:
+                    with patch.object(driver, "wait", finish_one):
+                        rows, _ = lanes.finish(["request"], 16)
+                    self.assertEqual(len(rows), len(held.ranges))
+                self.assertFalse(lanes.waiting_for_pins)
+                pool.shutdown.assert_called_once()
+                pins = [lanes.go(first).read_text() for first, _ in opened.values()]
+                self.assertEqual(pins.count(""), {"generation": 15, "lanes": 15, "issue": 4, None: 0}[fault])
+
     def test_indexed_slot_coverage_and_peak_stride_under_out_of_order_completion(self):
         for limit, fault in [(9, None), (10, None), (12, None), (13, None),
                              (16, None), (33, None), (12, "worker"), (16, "worker"), (16, "range")]:
