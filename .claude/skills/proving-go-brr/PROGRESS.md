@@ -6413,3 +6413,34 @@ balanced four-arm orders. Check both device suites, halfway
 results and adjacent words for which the addition order
 matters. Match every full-vocabulary digest, token and
 capture for each generation. Do not count this as a rung.
+
+### 2026-12-17 · Resolve the remaining issuer costs per tile
+
+Reserve a single instrumented session in the gap after the
+normalization test. Use the existing prototype with retention,
+direct input folding, 256-position panels and the checked entry
+projection. Keep the 128-token prefill and graph timing from
+3308. No new arithmetic, batching, verifier mode or digest.
+One instrumented arm cannot establish a speedup.
+
+A replay of 3308 arm 2 gives 60.825 s for the 16/23 queue.
+Deleting weight reads and reconstruction, reducing activation
+fold by 80% and encoding by 16% gives 44.132 s. From there
+the upper bounds for deleting remaining encoding, recursive
+opening, row fold, indexed sumcheck and weight GEMV are 2.387,
+1.680, 1.295, 0.712 and 0.401 GPU-s/reply respectively. All
+are derived estimates. With 4–10 s of unmodeled overhead,
+14.8 s generation and 1 s publication tail, forecast
+12.8–14.2 GPU-s/reply. Expect 100–175 summed worker s for
+resident pack calls, 30–75 s for query-driven L0 selection
+and under 25 s for the redundant dot preceding the opening.
+Check the full public session and all controls.
+
+Measure inclusive wall time per tile and enough substeps to
+separate device packing, CPU parsing, ordered absorption,
+rank folding, projection, recursive commitment, column
+selection, reduction and encoding. The existing per-thread
+CPU counter excludes helpers. Also record process CPU ticks
+by phase. Nested clocks overlap. Keep this instrumentation
+on the prototype branch. Use the breakdown to choose the
+next structural change after the controlled comparisons.
