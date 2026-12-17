@@ -1481,6 +1481,34 @@ order. It specifies the separate integer fallback by its
 exact result. It does not derive that implementation or the
 input order of each SIMD call from Rust.
 
+### Integer dot fallback
+
+[DotWindow](DotWindow.lean) supplies the integer fallback for
+the finite BF16 dot. The product unit is `2^-266`.
+For a nonzero product let `e` be the sum of effective
+biased exponents minus two. The retained unit is `2^c`
+grid steps where `c = max(0, max e - 32)`. A discarded
+signed product charges only the endpoint in its direction,
+by the ceiling of its magnitude divided by
+`2^min(c-e,16)`. This encloses the true value even for a
+gap larger than 16. The sum of absolute retained units
+and all charges is at most `16,384 × 65,025 × 2^32 < 2^62`
+for every permitted row. The same bound applies to each
+partial sum under the row's fixed cutoff.
+
+Signed zeros and the two overflow signs remain distinct
+for comparing endpoint words. Equal encodings certify
+the exact rounded result, with overflow reported as an
+error. Otherwise the dropped terms are added back once.
+The absolute terms on the `2^-316` exact grid sum to
+less than `2^586`, including a reconstruction with no
+cancellation. `correctFast` composes this result with the
+binary64 test on a tree with the same exact product sum.
+This establishes the word-level result in integers.
+The correspondence of limb operations, the offline
+midpoint diagnostic and the host instruction sequence
+are separate from that theorem.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -2091,6 +2119,7 @@ cp formal/FourLayers.lean formal/DirectBF16.lean "$d/proof/"
 cp formal/ResidualAdd.lean "$d/proof/"
 cp formal/ScaledScore.lean "$d/proof/"
 cp formal/RoundedTree.lean formal/CertifiedWord.lean "$d/proof/"
+cp formal/DotWindow.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2203,6 +2232,7 @@ lean -DwarningAsError=true -o ResidualAdd.olean ResidualAdd.lean
 lean -DwarningAsError=true -o ScaledScore.olean ScaledScore.lean
 lean -DwarningAsError=true -o RoundedTree.olean RoundedTree.lean
 lean -DwarningAsError=true -o CertifiedWord.olean CertifiedWord.lean
+lean -DwarningAsError=true -o DotWindow.olean DotWindow.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2646,6 +2676,13 @@ leanexport CertifiedWord -- \
   CertifiedWord.aligned CertifiedWord.small CertifiedWord.direct CertifiedWord.rescale \
   CertifiedWord.between CertifiedWord.sound CertifiedWord.cancellation CertifiedWord.correct >certifiedword.ndjson
 leanchecker-paranoid --from-export certifiedword.ndjson
+leanexport DotWindow -- \
+  DotWindow.operands DotWindow.maximum DotWindow.anchor DotWindow.ceiling \
+  DotWindow.restore DotWindow.paid DotWindow.interval DotWindow.single \
+  DotWindow.charges DotWindow.bounded DotWindow.noWrap DotWindow.clip \
+  DotWindow.agree DotWindow.tight DotWindow.complete DotWindow.correct \
+  DotWindow.sequence DotWindow.accumulator DotWindow.safe DotWindow.correctFast >dotwindow.ndjson
+leanchecker-paranoid --from-export dotwindow.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

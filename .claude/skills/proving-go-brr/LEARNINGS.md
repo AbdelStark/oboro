@@ -3391,3 +3391,25 @@ operations in the specified order and the exact fallback.
 All 98 modules rebuilt. Fresh replays and both export
 checkers accepted 4,001 and 4,169 declarations. The finite
 suite passed. No change to concrete PQ status.
+
+### The exact dot retry fits in 586 magnitude bits
+
+[DotWindow](../../../formal/DotWindow.lean) connects the
+binary64 test to the signed 32-bit window on product
+exponents and to an exact sum if the endpoints disagree.
+Across a row of at most 16,384 terms the retained head
+and both tail charges fit below 2^62 in absolute value.
+On the exact accumulator grid the magnitude bound is
+2^586, including all terms with the same sign.
+
+Two fresh offline exports at 5251a5c matched byte for
+byte. A Lean replay of 22,016 dots checked 2,699,992
+products, the anchor, cutoff, head, each charge, endpoint
+words, ties and final output. It covered all 507 possible
+exponent gaps, 2,931 retries, 1,065 exact midpoints and
+2,811 typed overflows. Finite CPU evidence only. The
+word theorem is separate from limb code and profiling.
+
+All 99 modules rebuilt. Fresh and exported replays
+passed, with 4,441 declarations checked on export.
+The finite suite passed. No change to concrete PQ status.
