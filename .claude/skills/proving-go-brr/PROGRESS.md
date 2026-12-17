@@ -7157,3 +7157,32 @@ Each trial copies payloads into a fresh large vector. This
 is a different allocation pattern from one buffer per
 cohort in the complete issuer. Test allocation and copy
 costs before more arithmetic work. No CO-9 or rung claim.
+
+### 2026-12-17 · Compare first writes with reusing host buffers
+
+**Hypothesis before implementation.** On 3447 eliminating
+the 4,096-row frame copies alone would save up to 65.405 ms
+per pack in that isolated fixture. Removing scratch resizing
+could save 19.176 ms. The combined 84.581 ms comes from
+independent medians. Applying the summed shares of 56.04%
+and 16.01% to 3363's 1.228 GPU-s/reply ceiling gives at most
+0.688 and 0.197 if those costs are present there. They may
+not be. The 3447 probe deliberately allocated one large
+contiguous vector. The real issuer allocates 160 separate
+buffers. No additional gain is possible from reusing pages
+that the allocator keeps hot. These are estimates under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 67669bd compare allocating each cohort once against
+reusing the 160 empty vectors, with and without keeping the
+initialized pack scratch at its largest length. In all four
+cases rebuild the headers and contents independently. Time
+packing, assembly and the whole path including release.
+Observe minor faults and peak resident memory. Use the same
+ten timed trials per process after a discarded warmup, then
+reverse process order. Predict less than 10% pack saving
+from explicit frame reuse on 4,096 and 8,192 rows if the
+allocator already reuses these sizes. Predict at least 12%
+from keeping scratch and at least 5% through release on both
+wide shapes. Reject if any bytes or messages differ. This
+is a hardware diagnostic without a receipt or rung claim.
