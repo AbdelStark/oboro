@@ -1475,7 +1475,7 @@ pub(super) fn run_session(
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
     let planes = planes.as_deref().unwrap_or_default();
-    // A full 32-position OBIC frame needs at most 32,528,640 aligned bytes.
+    // A full 32-position OBIC frame needs at most 32,529,152 aligned bytes.
     #[cfg(feature = "cuda")]
     if matches!(session.format, SessionFormat::Indexed(..)) {
         gpu.enable_scratch_arena(32 << 20)?;

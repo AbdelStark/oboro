@@ -1669,7 +1669,7 @@ impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
         &mut self,
         rows: usize,
         positions: &[(&[i32], i32)],
-        layout: &mut [[u32; 9]],
+        layout: &mut [[u32; crate::INDEXED_RANKS + 1]],
     ) -> Result<Option<&[u8]>, CudaError> {
         self.pack(rows, positions, layout).map_err(quad_error)
     }
@@ -1681,7 +1681,7 @@ impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
     fn expand(
         self: Box<Self>,
         powers: &[Ext16M31],
-        scales: &[[Ext16M31; 8]],
+        scales: &[[Ext16M31; crate::INDEXED_RANKS]],
     ) -> Result<Box<dyn crate::QuadSession + 'a>, CudaError> {
         Ok(Box::new(
             (*self).expand(powers, scales).map_err(quad_error)?,

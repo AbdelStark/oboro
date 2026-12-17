@@ -532,6 +532,7 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
     return CUDA_SUCCESS;
 }
 
+#include "../kernels/obic_limits.cuh"
 #define OBIC_RESIDENT_POSITIONS 256u
 
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
@@ -543,7 +544,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         int save = sizes[3] != 0;
         if (!x || x > 8192 || !y || y > (save ? OBIC_RESIDENT_POSITIONS : 32u) || z < 8 || z > (1u << 20) || z % 4 ||
             !sizes[0] || sizes[0] > UINT32_MAX || sizes[1] != 18ull * y * 4 ||
-            sizes[2] != (uint64_t)y * (z + (save ? 32u : 0u)) ||
+            sizes[2] != (uint64_t)y * (z + (save ? 4u * OBIC_MASKS : 0u)) ||
             (save && (sizes[3] != (uint64_t)y * z || !b[4] || sizes[4] < sizes[0])))
             return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);

@@ -3,7 +3,7 @@ use super::{check_bytes, CudaDevice, DeviceError};
 use oboro_core::check_integer_span;
 
 const BOUND: i32 = 2 * 16384 * 127 * 127;
-pub(crate) const MASKS: usize = 8;
+pub(crate) const MASKS: usize = 9;
 pub(crate) const POSITIONS: usize = 32;
 pub(crate) const PANEL_POSITIONS: usize = 8 * POSITIONS;
 pub(crate) const MAX_WIDTH: usize = 15;
@@ -100,7 +100,7 @@ pub(crate) fn payload_len(out: &[u8], pitch: usize) -> Result<Option<usize>, Dev
 impl CudaDevice {
     /// Encode a public frame body from (diagonal bounds, grid exponent,
     /// row-major products) per position. None requests CPU packing when
-    /// any position needs more than eight distinct masks.
+    /// any position needs more than nine distinct masks.
     pub fn indexed_claims(
         &self,
         rows: usize,
@@ -156,7 +156,7 @@ fn largest_frame_fits_the_indexed_issuer_scratch() {
     .map(|n| super::align256(n).unwrap())
     .into_iter()
     .sum();
-    assert_eq!(bytes, 32_528_640);
+    assert_eq!(bytes, 32_529_152);
     assert!(bytes <= 32 << 20);
 }
 
@@ -214,7 +214,7 @@ fn resident_panels_check_every_position_across_frame_boundaries() {
     let panel = describe(PANEL_POSITIONS).unwrap();
     assert_eq!(panel.fields[255][0], 255 * MAX_WIDTH as i32 * 8192);
     assert_eq!(panel.cells, PANEL_POSITIONS * MAX_WIDTH * 8192);
-    assert!(panel.count * (panel.pitch * 2 + 104) <= 16 * 8192 * 5115);
+    assert!(panel.count * (panel.pitch * 2 + 72 + 4 * MASKS) <= 16 * 8192 * 5115);
     inputs[254].2 -= 1;
     assert!(Panel::<PANEL_POSITIONS>::describe(8192, inputs[..255].iter().copied()).is_err());
 }

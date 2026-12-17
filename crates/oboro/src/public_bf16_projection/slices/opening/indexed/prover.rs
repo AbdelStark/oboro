@@ -1,5 +1,6 @@
 //! Public prover for the indexed product. No committed witness table.
 use super::*;
+use oboro_cuda::INDEXED_RANKS;
 
 type RowFold = BTreeMap<DiagonalGroups, [F; MAX_GROUPS]>;
 
@@ -211,18 +212,21 @@ impl Batch<'_> {
             .map(|p| p.grid.len() + a.weight_grid.len() - 1)
             .max()
             .ok_or_else(|| invalid("missing indexed positions"))?;
-        if folded.len() != self.positions.len() * 9 * width {
+        let stride = (INDEXED_RANKS + 1) * width;
+        if folded.len() != self.positions.len() * stride {
             return Err(invalid("wrong indexed rank fold size"));
         }
         let mut totals = RowFold::new();
-        for (p, values) in self.positions.iter().zip(folded.chunks_exact(9 * width)) {
-            let (values, claims) = values.split_at(8 * width);
+        for (p, values) in self.positions.iter().zip(folded.chunks_exact(stride)) {
+            let (values, claims) = values.split_at(INDEXED_RANKS * width);
             let d = p.grid.len() + a.weight_grid.len() - 1;
             if claims[d..].iter().any(|&x| x != F::ZERO) {
                 return Err(invalid("nonzero indexed claim padding"));
             }
             self.middle += p.lambda * F::dot(&self.gamma[..d], &claims[..d]);
-            if p.ids.len() > 8 || values[p.ids.len() * width..].iter().any(|&v| v != F::ZERO) {
+            if p.ids.len() > INDEXED_RANKS
+                || values[p.ids.len() * width..].iter().any(|&v| v != F::ZERO)
+            {
                 return Err(invalid("wrong indexed rank count"));
             }
             for (&id, row) in p.ids.iter().zip(values.chunks_exact(width)) {
@@ -257,7 +261,7 @@ impl Batch<'_> {
         let mut device = match products {
             Products::Device(session, packed) => {
                 lanes = Some(packed);
-                let mut scales = vec![[F::ZERO; 8]; self.positions.len()];
+                let mut scales = vec![[F::ZERO; INDEXED_RANKS]; self.positions.len()];
                 for (p, weights) in self.positions.iter().zip(&mut scales) {
                     for (&id, w) in p.ids.iter().zip(weights) {
                         *w = p.lambda * check.multipliers[id as usize];

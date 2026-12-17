@@ -481,7 +481,7 @@ int run_quad_round(const uint32_t* eq_comb, const uint32_t* w_batched,
 
 
 def _prepare_headers(src_dir: Path, dst_dir: Path):
-    for name in ("ext16_pcs.cuh", "carry_collapse_sumcheck.cuh"):
+    for name in ("ext16_pcs.cuh", "carry_collapse_sumcheck.cuh", "obic_limits.cuh"):
         txt = (src_dir / name).read_text(encoding="utf-8")
         txt = re.sub(r'asm\s+volatile\s*\(\s*"trap;"\s*\)\s*;', "_oboro_trap();", txt)
         (dst_dir / name).write_text(txt, encoding="utf-8")
