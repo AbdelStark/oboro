@@ -6584,3 +6584,43 @@ indexed GPU interface change size, the wire does not.
 Predict 53,760 resident frames, 0.20–0.65 GPU-s/reply
 saved and receiver wall within 5%. Reject a correctness
 change or a time loss. Reprice with the combined pipeline.
+
+### 2026-12-17 · Reuse the product allocation while the previous opening finishes
+
+**Prediction before building.** In 3363 the product allocation
+had finished by the terminal read. The terminal input and
+weight calculations, dot, recursive opening and encoding
+still took 239.222 summed tile seconds. Their elimination
+prices at 2.787 GPU-s/reply in the 16/23 queue. The 336 tiles
+form 32 groups each of sizes one, two, three and four plus
+one group of sixteen. Replay each group with two threads.
+Only one may prepare and own a live product. On successful
+terminal read and release, start the next tile while the
+previous one finishes the remaining work. Wait for both
+before moving to a different activation. The estimate saves
+146.008 summed seconds, worth 1.964 GPU-s/reply. Three threads
+project 2.087 and lose the simple two-owner bound.
+
+Rescale the 3363 tile components by the measured per-range
+ratios for encoding, contractions, row fold, rounding, input
+fold, weight GEMV and recursive opening in 3471 arm 0. Use
+measured parent handoff times for lane lengths. The ceiling
+is 3.246 and the two-thread schedule projects 1.721. Allowing
+25% extra cost in the later phases and 20 ms per paired tile
+projects 1.298. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The queue holds other service times fixed. The GPU already
+shows 79–88% sampled activity in the main three windows and
+the host uses 8.6–11.1 of 15 CPUs. File and driver contention
+can dominate. Predict 0.40–1.10 GPU-s/reply saved, 4–12%
+less lane wall and independent verification within 5%.
+
+Test on the retained indexed path only. Hold the exclusive
+permit through every round and device cleanup. Never use a
+second live product or cross an activation boundary. Hold it
+through the entire fallback. Maintain each tile's transcript,
+digest, Merkle salts, independent append and join. Check
+two different statements with identical claims bytes and
+zero products, crossed openings, late errors, strict resource
+accounting and the full hosted controls. Reprice the paired
+run after the rank and release experiments.
