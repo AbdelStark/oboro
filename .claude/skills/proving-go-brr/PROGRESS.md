@@ -6800,3 +6800,37 @@ third of it to the old cut search. The change would save
 only about 0.02 GPU-s/reply at 1.83% of the 3363 packing cap,
 a derived first-order estimate. Keep the simpler control.
 Measure the rest of the packing stages before another change.
+
+### 2026-12-17 · Pipeline the verifier across consecutive groups
+
+**Receiver-only hypothesis before implementation.** On
+3368 the independent receiver spent a median 308.63 s for
+the retained revision. Even the failure at the final opening
+required about five minutes. The earlier 3237 isolation
+measured about 200 s before the opening pass on five
+parallel reply threads. The ceiling if that graph phase
+disappeared is about 200 s per session. Three workers per
+reply at constant per-core service would save at most
+133 s, while deleting the remaining opening phase could
+save about 100 s. Both save zero on CO-9.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Replay up to three consecutive indexed groups per reply
+on the existing 15 CPUs. Move each four-layer KV history
+forward only when the earlier group has completed all its
+positions at those layers. The next group must receive the
+right layer indices, prefix length and exact preceding IDs.
+Reuse the sequential operator and trace code. Preserve
+position order in each layer, feedback at every group
+boundary, per-group byte budgets, both SHA-512 reads,
+entry authentication, the second pass and late failures.
+Allow up to 15 live groups instead of five. Budget each
+at the same 1 GiB limit and measure receiver memory.
+
+Predict a 225–275 s median independent adapter clock,
+at least 12% improvement in both run orders on the same
+receipt, under 10 GiB additional peak RSS, no change to
+the honest output bytes and all 14 independent mutations
+rejected. Require sequential parity in tests for partial
+groups and failures. This is solely a receiver experiment.
+No change to the security gate or proving headline.
