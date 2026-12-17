@@ -2145,3 +2145,21 @@ export, fresh replay and clean build of all 31 modules passed.
   70,020 and 70,054 without at identical allocation sizes.
   Three-second sampling misses short peaks. Use worst-case
   live ranges and charged context space for admission.
+
+### 2026-12-17 · Terminal conversion and contention, H100 job 3232
+
+* At 5,115 positions, Down transfers 419,217,408 B in
+  25,587 digit rows of stride 16,384. The chip can remove
+  the bias during transpose. Doing the same conversion
+  on the host took 156.21 ms in a 223.61 ms operation.
+  Direct input took 51.44 ms total. Keep the final unit
+  row out of the signed GEMV. Padding bytes in the digit
+  matrix are 128 and become signed zero. Challenge indices
+  use position then digit. The mask factor alone gets the
+  additional mixing weight.
+* In four delayed preparation runs the workers started
+  7.52 s after process launch and needed 12.54 s median.
+  All finished before generation. Delaying until pins were
+  verified still cost 4.03 s/session, compared with 4.56
+  in 3107 when starting immediately. Having enough wall
+  time does not imply enough CPU or memory bandwidth.

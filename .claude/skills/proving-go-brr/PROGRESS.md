@@ -6093,3 +6093,46 @@ The subrows overlap and cannot be added.
    generation leaves 14.181. A 100× result needs both a
    different opening or release architecture and faster
    exact generation. A queue change alone cannot reach it.
+
+### 2026-12-17 · Two isolated H100 tests, job 3232
+
+[Diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-direct-3232.json)
+at 5a6fa2f. No session receipt. Both experiments are
+unverified for CO-9. All 226 negative controls, five resident
+device tests, CUDA parity, 24 forward tests and the build's
+zero-spill check passed.
+
+The first row of each experiment was a warmup. Real 5,115
+position folds in all six orders twice produced identical
+coefficients and zero padding. GPU times include all transfers
+and scalar preparation. Shown in ms per tile.
+
+| Input | CPU | Signed copy and GPU | Biased bytes and GPU | CPU / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Query | 83.498 | 61.092 | 16.562 | 5.04 |
+| Gate | 83.526 | 44.509 | 11.240 | 7.43 |
+| Down | 284.959 | 223.611 | 51.436 | 5.54 |
+| Head | 82.552 | 35.923 | 9.040 | 9.13 |
+
+Direct conversion beat the signed copy by 72.89–77.00%
+against 40% predicted and beat CPU by more than 2× throughout.
+The first 11 output digests per slot matched 3107. HBM live
+bytes returned to idle after each slot and zero bytes were
+unconfirmed.
+
+Nine fresh generations matched every pin, winner, grid and
+capture. Four timed runs started all 66 CPU workers after
+the model pins. Four controls used the same batch alone.
+All workers held 15.01 GB of weights and 66.57 GB of planes.
+Median completion rose from 22.074 to 26.103 s, missing the
+predicted 1.6 s maximum overhead. Setup was 6.450 versus
+6.504 s, prefill 4.891 versus 8.336 and decode plus finalize
+7.011 versus 7.478.
+
+**Reflection.** Deferral moves contention into prefill.
+Reject that launch plan. At 80% lower activation-fold cost
+the two overlap traces of 3114 predict 0.63 GPU-s/reply
+saved at 12/18, 0.57 at 16/23, before contention. This
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimate is too small to displace admission or model reuse.
+Reprice the fold after the concurrency comparison.
