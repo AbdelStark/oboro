@@ -6860,3 +6860,95 @@ schedule selection, and more cycles in value packing than
 in rank packing. Treat a probe moving pack time over 15%
 as too intrusive for precise attribution. There is no
 proving benchmark in this diagnostic.
+
+### 2026-12-17 · Time the ordered KV checksum separately
+
+**Prediction before building.** In 3368 arms 0–2 the batch
+clock less setup, prefill and the 511-step decode clock
+is 2.054, 2.050 and 2.047 s. The decode clock stops before
+five serial downloads and 327,360 per-row conversions and
+SHA-512 updates on strided host slices. This residual includes
+other finalization. Even if eliminated entirely the saving
+is at most 0.411 GPU-s/reply, versus 0.982 for the first
+arm's complete prefill and 1.408 for decode.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Reorder the 670,433,280 payload bytes once on the GPU into
+layer, position, key then value, head, lane order. Use the
+original little-endian BF16 words and one standard SHA-512
+stream per reply. Overlap five independent CPU hashes,
+join before publishing and keep all captures. Predict at
+least 1.20 s saved on the five-reply residual, at least
+0.9 s saved on the isolated whole process and no peak
+tensor growth beyond 256 MiB.
+
+Test 3703848 against this single change on a Lucid H100,
+two warmups then opposite-order four-run blocks. Check
+the exact payload sizes and five final KV digests against
+the original oracle path in every comparison, plus the
+existing position, token, vocabulary, capture and grid
+pins. A matching first-request digest is also available
+in the public numerical reference. This diagnostic has
+no issuer, independent receipt replay or milestone.
+
+### 2026-12-17 · Measure capture backpressure separately
+
+**Prediction before building.** In 3360 the enclosed RMSNorm
+arm took 4.148 s for prefill, including a 1.312 s first
+chunk, and 6.462 s for the 511 following steps. One
+separately profiled process spent 1.541 s in prefill kernels.
+A full prefill deletion saves at most 0.830 GPU-s/reply.
+Removing the 2.607 s difference between those clocks would
+save 0.521 if the decode and finalization clocks held fixed.
+That difference includes allocation, device copies, kernel
+launches and scheduling. It does not isolate a cause.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+A capture has 1,023 rows of 5,507,584 bytes. Each prompt
+produces 32 blocks of 16 rows per sink. Once the depth-four
+hash queue fills, the generator must stop or risk overwriting
+a borrowed host slot. A longer prefill queue alone would
+stall at decode. Instead put the already written extents into
+a bounded per-request queue. The original owner must write
+every byte before handing over an extent. Hash all those
+bytes by reading the same private file in order and recheck
+all vocabulary winners. Keep only the original bounded
+ring of pinned storage. Join both threads and propagate
+all read, write and hash errors before publication. Test
+ragged inputs, a stalled consumer, reuse, and incomplete reads.
+
+On top of 2da8902, time both warmup queues, then compare
+eight uninstrumented generations in opposite orders. Require
+all capture, grid, KV, vocabulary and token pins, including
+the original output lengths. Predict at least 0.50 s less
+prefill and 0.30–1.10 s less whole-process time, bounded
+additional host RSS under 1 GiB and no extra device tensors.
+Reject a change that only moves time into finalization.
+No full proving or security claim for this experiment.
+
+### 2026-12-17 · Price the tail between the last issuer and release
+
+**Prediction before building.** In 3368 the retained arms
+waited 2.423 and 3.564 s across lane shutdown and final file
+sync. In 3363 these took 3.936 s. In the first three arms
+of 3406 they took 4.027, 3.890 and 3.872 s. Eliminating
+the whole interval would save 0.485–0.805 GPU-s/reply in
+these six observations. The upper bound depends on storage
+load. Across all 17 observations of 3114, 3249, 3308, 3363
+and 3368 the median bound is only 0.328.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Stop starting speculative syncs when the issuers finish.
+Join the in-flight calls and abort on any exception. After
+closing all trailers, run the mandatory final sync on all
+161 files using the same eight-way concurrency as the
+background pass. Keep every directory and rename barrier,
+including parent sync. Exercise late errors, stopped passes
+and final ordering with deterministic events. No changes
+to the archive, timing boundaries or storage device.
+
+Predict a median reduction of 25–55% on shutdown plus final
+file sync and 0.12–0.40 GPU-s/reply saved overall on the
+same H100 with opposite run orders. This is a smaller bet
+than wider panels or hiding their validation. Test it
+independently after the more expensive stages.
