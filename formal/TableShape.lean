@@ -122,10 +122,9 @@ def run (lo hi pos : List E16) (d : Model positions width R (geometry lo hi pos)
     (t : Address → Digest) (prev : Digest) (k : ℕ) : MixGrammar.Segment t :=
   PointGrammar.begin lo hi pos d.slot d.sched d.w d.inputs d.rank d.reported t prev k
 
-theorem describes (lo hi pos : List E16) (d : Model positions width R (geometry lo hi pos)) :
-    Program d prev k (run lo hi pos d t prev k) := by
-  refine ⟨PointGrammar.indexed lo hi pos d.slot d.sched d.w d.inputs d.rank d.reported, ?_, rfl⟩
-  intro x
+theorem represents (lo hi pos : List E16) (d : Model positions width R (geometry lo hi pos))
+    (x : Assignment (geometry lo hi pos) positions) :
+    Represents d x (PointGrammar.indexed lo hi pos d.slot d.sched d.w d.inputs d.rank d.reported x) := by
   constructor <;> simp only [PointGrammar.indexed,geometry]
   · rfl
   · funext j
@@ -140,6 +139,10 @@ theorem describes (lo hi pos : List E16) (d : Model positions width R (geometry 
   · funext z k
     simp only [products,product,flat,Function.uncurry]
     congr 2
+
+theorem describes (lo hi pos : List E16) (d : Model positions width R (geometry lo hi pos)) :
+    Program d prev k (run lo hi pos d t prev k) :=
+  ⟨_,represents lo hi pos d,rfl⟩
 
 theorem causal {lo hi pos l h p : List E16}
     (hl : lo.length = l.length) (hh : hi.length = h.length) (hp : pos.length = p.length)

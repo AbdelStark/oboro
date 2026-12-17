@@ -618,6 +618,24 @@ alone and `before` reduces the remaining replay condition
 to the other branch. There is no extra union over rival
 interpretations of one address.
 
+[TerminalGrammar.lean](TerminalGrammar.lean) connects this
+parser to the terminal check. For a fixed round count, `read`
+accepts exactly a sequence of two canonical messages and
+one minimal coordinate stream per round. It returns the
+unconsumed suffix. The full `boundary` lemma starts before
+the first mixing round and recovers the assignment, evaluation
+point, all coordinates, terminal value and the start of the
+opening from any valid stream with an arbitrary suffix.
+Only dimensions and the preceding digest are needed for that
+boundary. The separate `replay` theorem checks the middle
+coefficient, the factor equality and membership in the
+database. When the prefix decoder returns the disputed data,
+it derives a false inner product and extends the recorded
+chain through the exact `indexed-terminal` event. A zero
+factor is allowed and the argument never divides by it.
+This still needs a decoder for the claim bytes and the
+recursive events after that boundary.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1073,6 +1091,7 @@ cp formal/TableShape.lean "$d/proof/"
 cp formal/JointInputs.lean "$d/proof/"
 cp formal/JointPrefix.lean "$d/proof/"
 cp formal/IndexedRoute.lean "$d/proof/"
+cp formal/TerminalGrammar.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1125,6 +1144,7 @@ lean -DwarningAsError=true -o TableShape.olean TableShape.lean
 lean -DwarningAsError=true -o JointInputs.olean JointInputs.lean
 lean -DwarningAsError=true -o JointPrefix.olean JointPrefix.lean
 lean -DwarningAsError=true -o IndexedRoute.olean IndexedRoute.lean
+lean -DwarningAsError=true -o TerminalGrammar.olean TerminalGrammar.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1267,7 +1287,7 @@ leanexport PointGrammar -- \
 leanchecker-paranoid --from-export pointgram.ndjson
 leanexport TableShape -- \
   TableShape.length TableShape.sameBlocks TableShape.same TableShape.one \
-  TableShape.deterministic TableShape.describes TableShape.causal TableShape.zero >shapes.ndjson
+  TableShape.deterministic TableShape.represents TableShape.describes TableShape.causal TableShape.zero >shapes.ndjson
 leanchecker-paranoid --from-export shapes.ndjson
 leanexport JointInputs -- \
   JointInputs.header JointInputs.fields_size JointInputs.size JointInputs.descriptor \
@@ -1286,6 +1306,11 @@ leanexport IndexedRoute -- \
   IndexedRoute.mixing IndexedRoute.algebraic IndexedRoute.cover IndexedRoute.before \
   IndexedRoute.ready IndexedRoute.pcs_only >route.ndjson
 leanchecker-paranoid --from-export route.ndjson
+leanexport TerminalGrammar -- \
+  TerminalGrammar.received TerminalGrammar.decoded TerminalGrammar.valid TerminalGrammar.single \
+  TerminalGrammar.extend TerminalGrammar.transport TerminalGrammar.prepared TerminalGrammar.replay \
+  TerminalGrammar.labels TerminalGrammar.terminalValue TerminalGrammar.boundary >terminal.ndjson
+leanchecker-paranoid --from-export terminal.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

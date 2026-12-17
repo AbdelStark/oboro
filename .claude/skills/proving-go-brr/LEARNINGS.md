@@ -2331,3 +2331,16 @@ finite checks, fresh replay, leanchecker-paranoid and nanoda
 passed (18,696 declarations, export SHA-256
 `020a0f26d415fc1948544fa57fab6af8771591507063457c698e0996c20b1be8`).
 The recursive branch still has its own replay obligation.
+
+### 2026-12-17 · Indexed terminal boundary on the recorded prefix
+
+The verified decoder in `formal/TerminalGrammar.lean` recovers the
+mix assignment, point, coordinates, terminal value and suffix using
+the sizes and the previous digest. It does not need row or input
+data to cut the history. Those data are necessary to establish the
+discrepancy and factor. The terminal check yields a false inner
+product on the no-escape path even when the factor is zero. The
+39-module rebuild, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (18,813 declarations, SHA-256
+`b19a2812f3bc4977f715a7e36776000ab8c3c2d630c8711c17317f21c00d3d85`).
+The end-to-end verifier correspondence remains open.
