@@ -2232,3 +2232,17 @@ immutable bytes. The rejection reason for a bad final output
 can now reflect the earlier context check. Require an actual
 protocol rejection and record the reason. Keep the final
 opening corruption, which cannot use that early exit.
+
+### 2026-12-17 · Connect mixing to product rounds
+
+[PointGrammar](../../../formal/PointGrammar.lean) reads the
+29 canonical coefficients at byte 118, checks the middle
+coefficient before the evaluation challenge and carries
+a nonzero cell discrepancy to the terminal opening
+obligation. The same parser proves preconditions on incomplete
+input. The clean 34-module rebuild, finite checks, fresh
+replay, leanchecker-paranoid and nanoda passed (18,557
+declarations, export SHA-256
+`b47f7dcc22e6a47d6869cda7dcbebaa7e56f27af1f3baed2fa8c6016cb852c02`).
+It assumes a bound table and a parser at the segment's entry
+point. This is not a complete recorded-game reduction.

@@ -535,6 +535,28 @@ in the absence of a hit, and the next parser at the exact
 unconsumed suffix. It assumes the starting cell array has
 already been bound to the transcript.
 
+[PointGrammar.lean](PointGrammar.lean) connects all three
+segments. The indexed polynomial event holds 29 consecutive
+64-byte elements starting at byte 118. Reconstructing the
+full event checks all words, the previous digest, counter,
+tags, lengths and order. The middle check uses the element
+at index 14. Only then can `indexed-point` select the
+evaluation. The discrepancy computed at the all-zero
+assignment is the same cell array as at every later
+assignment. The true dot product uses the two padded tables
+from `GroupedPoint`.
+
+`before` supplies the precondition of any checkpoint reached
+by this parser, including a partial stream. `after` takes
+the chronological streams through the product rounds and
+derives the opening failure predicate and the outgoing
+chain. Both assume an initial nonzero discrepancy and
+that this parser handles the named tile at its entry
+prefix. The table dimensions are fixed. The transcript
+data that determines ranks, raw digits, group sums and
+the starting chain still has to be decoded. This proof
+also stops before the terminal event and recursive parser.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -985,6 +1007,7 @@ cp formal/GroupedPoint.lean "$d/proof/"
 cp formal/OracleAddress.lean "$d/proof/"
 cp formal/ProductGrammar.lean "$d/proof/"
 cp formal/MixGrammar.lean "$d/proof/"
+cp formal/PointGrammar.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1032,6 +1055,7 @@ lean -DwarningAsError=true -o GroupedPoint.olean GroupedPoint.lean
 lean -DwarningAsError=true -o OracleAddress.olean OracleAddress.lean
 lean -DwarningAsError=true -o ProductGrammar.olean ProductGrammar.lean
 lean -DwarningAsError=true -o MixGrammar.olean MixGrammar.lean
+lean -DwarningAsError=true -o PointGrammar.olean PointGrammar.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1165,6 +1189,13 @@ leanexport MixGrammar -- \
   MixGrammar.unique MixGrammar.length MixGrammar.indexed_prefix MixGrammar.received \
   MixGrammar.complete >mixgram.ndjson
 leanchecker-paranoid --from-export mixgram.ndjson
+leanexport PointGrammar -- \
+  PointGrammar.coeff PointGrammar.bound PointGrammar.value PointGrammar.label_ok \
+  PointGrammar.message_ok PointGrammar.at_word PointGrammar.recovered PointGrammar.exact \
+  PointGrammar.extend PointGrammar.advance PointGrammar.prefix_replay PointGrammar.rounds \
+  PointGrammar.nonzero PointGrammar.constant PointGrammar.residual PointGrammar.before \
+  PointGrammar.after >pointgram.ndjson
+leanchecker-paranoid --from-export pointgram.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
