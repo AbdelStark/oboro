@@ -666,6 +666,17 @@ query and authenticated symbols. These results still require
 the grammar to recognize this segment at the right boundary
 and make the successor root visible there.
 
+[PcsRows.lean](PcsRows.lean) reads all three evaluations in
+the order sent, starting at byte 120 of each round address.
+Their first two values must sum to the incoming claim. The
+parser then consumes the matching field stream with the same
+four-byte round index. Both the coefficient fold and the
+reader update use the current challenge. The unknown future
+coordinates enter only by their count. A complete stream gives
+the dependent `Checks` relation and its outgoing chain. The
+partial-stream theorem assumes an installed reader and an
+incoming discrepancy for the current row.
+
 At each level consider the physical folded predecessor with
 unavailable columns retained as unavailable. In an unmarked
 prefix either it is far or the coefficients of its unique
@@ -1117,6 +1128,7 @@ cp formal/IndexedRoute.lean "$d/proof/"
 cp formal/TerminalGrammar.lean "$d/proof/"
 cp formal/PcsFrames.lean "$d/proof/"
 cp formal/PcsMix.lean "$d/proof/"
+cp formal/PcsRows.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1172,6 +1184,7 @@ lean -DwarningAsError=true -o IndexedRoute.olean IndexedRoute.lean
 lean -DwarningAsError=true -o TerminalGrammar.olean TerminalGrammar.lean
 lean -DwarningAsError=true -o PcsFrames.olean PcsFrames.lean
 lean -DwarningAsError=true -o PcsMix.olean PcsMix.lean
+lean -DwarningAsError=true -o PcsRows.olean PcsRows.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1350,6 +1363,11 @@ leanexport PcsMix -- \
   PcsMix.append PcsMix.ready PcsMix.replay PcsMix.start \
   PcsMix.received PcsMix.complete PcsMix.visible PcsMix.wrong >pcsmix.ndjson
 leanchecker-paranoid --from-export pcsmix.ndjson
+leanexport PcsRows -- \
+  PcsRows.label_ok PcsRows.valid PcsRows.recover PcsRows.exact \
+  PcsRows.extend PcsRows.seen PcsRows.advance PcsRows.returnStep \
+  PcsRows.replay PcsRows.received PcsRows.unpack PcsRows.complete >pcsrows.ndjson
+leanchecker-paranoid --from-export pcsrows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

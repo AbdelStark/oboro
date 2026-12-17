@@ -263,16 +263,19 @@ theorem eq_next (zs : List K) (z : K) (a : ℕ) :
     rw [List.cons_append, List.length_cons, eqRow, eqRow, ih, Nat.div_div_eq_div_mul,
       pow_succ', mul_assoc]
 
-def firstFold (w : ℕ) (z : K) (zs : List K) (v : Coeff K (w+(z::zs).length)) :
-    Coeff K (w+zs.length) :=
+/-- One row fold uses the number of unbound coordinates only. -/
+def foldAt (w : ℕ) (z : K) (h : ℕ) (v : Coeff K (w+(h+1))) : Coeff K (w+h) :=
   fun i =>
-    let a : Fin (2^zs.length) :=
+    let a : Fin (2^h) :=
       ⟨i.val / 2^w, by
         apply (Nat.div_lt_iff_lt_mul (by positivity)).mpr
         rw [mul_comm, ← pow_add]
         exact i.isLt⟩
     let b : Fin (2^w) := ⟨i.val % 2^w, Nat.mod_lt _ (by positivity)⟩
-    IndexedSteps.fold (v (cell (pair zs.length 0 a) b)) (v (cell (pair zs.length 1 a) b)) z
+    IndexedSteps.fold (v (cell (pair h 0 a) b)) (v (cell (pair h 1 a) b)) z
+
+def firstFold (w : ℕ) (z : K) (zs : List K) (v : Coeff K (w+(z::zs).length)) :
+    Coeff K (w+zs.length) := foldAt w z zs.length v
 
 theorem first_at (w : ℕ) (z : K) (zs : List K) (v : Coeff K (w+(z::zs).length))
     (a : Fin (2^zs.length)) (b : Fin (2^w)) :
@@ -284,7 +287,7 @@ theorem first_at (w : ℕ) (z : K) (zs : List K) (v : Coeff K (w+(z::zs).length)
   have hb : (cell a b).val % 2^w = b.val := by
     change (a.val * 2^w + b.val) % 2^w = _
     rw [add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt b.isLt]
-  unfold firstFold
+  unfold firstFold foldAt
   simp only [ha, hb]
 
 theorem reduce_step (w : ℕ) (z : K) (zs : List K) (v : Coeff K (w+(z::zs).length)) :

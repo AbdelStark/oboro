@@ -2386,3 +2386,17 @@ encoding costs up to 2.31–3.13 GPU-s/reply, duplicated
 model work 2.32–2.39, recursion 1.47–1.60 and row folding
 1.01–1.31. These are isolated deletions replayed on the
 two preload arms. They cannot be added.
+
+### 2026-12-17 · Bind all three row evaluations before reducing
+
+`formal/PcsRows.lean` checks the byte-120 payload, the two
+Boolean endpoint sum, the current round index and all field
+retries. Folding now exposes its dependency on the count of
+remaining row bits. A full stream gives the same dependent
+sequence of challenges, updated readers and claims used by
+`RowBindings.Checks`. A partial stream supplies its incoming
+condition given the installed reader and the inherited
+discrepancy. The 42-module clean build, finite checks, fresh
+replay, leanchecker-paranoid and nanoda passed (18,446
+declarations, SHA-256 `07ac1460b480dc7579a991469cfcc67d3bcbb0a9f007e183cb967885885b2adf`).
+These conditional results leave the PQ gate open.
