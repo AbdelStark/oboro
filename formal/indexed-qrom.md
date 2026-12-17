@@ -595,6 +595,33 @@ the loads, stores and index arithmetic implement that
 split and the field coordinates. Compiled code and the
 other specialized kernels still need separate checks.
 
+[SignedRows.lean](SignedRows.lean) treats the two signed
+folds in [the public receiver](../crates/oboro/src/public_bf16_projection/joint.rs).
+For the first fold, each of the 16 canonical coordinates
+is positive or zero as a signed 32-bit integer. If the
+largest absolute claim is $m>0$, the permitted number of
+rows per block is at most
+$\lfloor(2^{63}-1)/((p-1)m)\rfloor$. Even $m=2^{31}$
+allows two rows. `prefix_fit` bounds all earlier partial
+sums and `folded` proves that converting at each boundary
+and adding gives the field sum. `zero` handles the
+empty and identically zero cases. Each coordinate of
+the second fold receives at most two signed, seven-bit
+magnitudes per position. `activation_fit` proves the
+bound for all prefixes through $5\cdot32\cdot32$
+positions. `activated` reduces the signed contributions
+to the eight-plane polynomial at the opening point.
+
+[TiledInput.lean](TiledInput.lean) applies this result to
+a fixed input coordinate. The real rows are in their
+original order. Indexing the padded position domain
+adds zero at every unused position. Padding the input
+to its next power of two does the same. `terminal`
+identifies the resulting outer product, including the
+low row bits, with `ProductReplay.vector`. `same` relates
+its digits to the frozen table at 13 position bits.
+Tiling must still implement the specified input order.
+
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
    and the other with the claimed groups. The integer span
@@ -2619,6 +2646,7 @@ cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicRecei
 cp formal/HistorySupport.lean "$d/proof/"
 cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
 cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
+cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2763,6 +2791,8 @@ lean -DwarningAsError=true -o Interleaved.olean Interleaved.lean
 lean -DwarningAsError=true -o AdaptiveVerification.olean AdaptiveVerification.lean
 lean -DwarningAsError=true -o MersenneWords.olean MersenneWords.lean
 lean -DwarningAsError=true -o WordDot.olean WordDot.lean
+lean -DwarningAsError=true -o SignedRows.olean SignedRows.lean
+lean -DwarningAsError=true -o TiledInput.olean TiledInput.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3373,6 +3403,17 @@ leanexport WordDot -- \
   WordDot.one WordDot.many WordDot.rest_ok WordDot.final_word \
   WordDot.exact_dot >word-dot.ndjson
 leanchecker-paranoid --from-export word-dot.ndjson
+leanexport SignedRows -- \
+  SignedRows.signed SignedRows.narrow SignedRows.row SignedRows.exact \
+  SignedRows.product SignedRows.chunk_live SignedRows.magnitude SignedRows.safe \
+  SignedRows.prefix_fit SignedRows.zero SignedRows.folded SignedRows.digits \
+  SignedRows.at_end SignedRows.single SignedRows.sparse SignedRows.entries_ok \
+  SignedRows.activation_fit SignedRows.pieces SignedRows.activated >signed-rows.ndjson
+leanchecker-paranoid --from-export signed-rows.ndjson
+leanexport TiledInput -- \
+  TiledInput.unused TiledInput.padded TiledInput.live TiledInput.whole \
+  TiledInput.terminal TiledInput.same >tiled-input.ndjson
+leanchecker-paranoid --from-export tiled-input.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

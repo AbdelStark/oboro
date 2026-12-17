@@ -3916,3 +3916,29 @@ the empty dot and lengths 16,777,215, 16,777,216 and
 profiles. Mac CPU checks only. Local replay bundle
 `word-checks-4135.tar.gz` has SHA-256
 `ac798ece61fc3106bc2d4a007e17cc98bc79fe4bf7abbaa62297913253a0f008`.
+
+### Signed chunks and the tiled activation polynomial
+
+[SignedRows](../../../formal/SignedRows.lean) and
+[TiledInput](../../../formal/TiledInput.lean) check every
+signed prefix, the field reductions across chunks and the
+two activation digits, including zero and shape padding.
+Nanoda checked 16,969 and 17,337 declarations. Both fresh
+replays, the 132-module build and the finite suite passed.
+The remaining execution correspondence includes mapping
+the rank directory to these exact row sequences.
+
+In three isolated exports of e622304, including one from
+the packed tools, Rust gave the same SHA-512. Python
+integer sums matched all 94,800 field coordinates from 525
+matrices, up to 8,192 rows, including i32::MIN. Whole
+sums reached 37,778,931,827,772,789,620,736. Lean checked
+one rotating coordinate per matrix over 158,312 nonempty
+chunks. The independent polynomial evaluation matched all
+1,558,576 signed output coordinates before and after the
+field conversion. Lean checked the final conversions.
+The 1,663,104 BF16 words covered every finite encoding,
+including zero, table and fallback paths. Mac CPU checks
+only. Local replay bundle `fold-signed-4135.tar.gz` has
+SHA-256
+`dd750bf8b7af9908820a2879b09882999a6ccbe05ee1a42171a9c9e952234dce`.
