@@ -5793,3 +5793,33 @@ balanced four-arm orders. Check both device suites, halfway
 results and adjacent words for which the addition order
 matters. Match every full-vocabulary digest, token and
 capture for each generation. Do not count this as a rung.
+
+### 2026-12-17 · Time the ordered KV checksum separately
+
+**Prediction before building.** In 3368 arms 0–2 the batch
+clock less setup, prefill and the 511-step decode clock
+is 2.054, 2.050 and 2.047 s. The decode clock stops before
+five serial downloads and 327,360 per-row conversions and
+SHA-512 updates on strided host slices. This residual includes
+other finalization. Even if eliminated entirely the saving
+is at most 0.411 GPU-s/reply, versus 0.982 for the first
+arm's complete prefill and 1.408 for decode.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Reorder the 670,433,280 payload bytes once on the GPU into
+layer, position, key then value, head, lane order. Use the
+original little-endian BF16 words and one standard SHA-512
+stream per reply. Overlap five independent CPU hashes,
+join before publishing and keep all captures. Predict at
+least 1.20 s saved on the five-reply residual, at least
+0.9 s saved on the isolated whole process and no peak
+tensor growth beyond 256 MiB.
+
+Test 3703848 against this single change on a Lucid H100,
+two warmups then opposite-order four-run blocks. Check
+the exact payload sizes and five final KV digests against
+the original oracle path in every comparison, plus the
+existing position, token, vocabulary, capture and grid
+pins. A matching first-request digest is also available
+in the public numerical reference. This diagnostic has
+no issuer, independent receipt replay or milestone.
