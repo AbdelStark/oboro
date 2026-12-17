@@ -35,6 +35,9 @@ enum IndexedTile<'a, 'd> {
     Device(RetainedIndexed<'a, 'd>),
 }
 
+type FramePool = Mutex<Option<Arc<[Vec<u8>]>>>;
+
+#[allow(clippy::too_many_arguments)]
 fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
     registered: &'a RegisteredTile<'a>,
@@ -42,6 +45,7 @@ fn pack_indexed<'a, 'd>(
     prepared: &'a joint_contractions::IndexedInputs<'a>,
     inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
+    pool: &FramePool,
     counts: &mut IssuanceCounts,
 ) -> Result<IndexedTile<'a, 'd>> {
     let start = Instant::now();
@@ -50,7 +54,10 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let tile = registered.try_resident_indexed_claims(session, inputs, prepared, limits)?;
+        let mut previous = pool.lock().expect("frame storage").take();
+        let storage = previous.as_mut().and_then(Arc::get_mut).unwrap_or_default();
+        let tile = registered
+            .try_resident_indexed_claims_into(session, inputs, prepared, limits, storage)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
         if let Some(tile) = tile {
@@ -338,6 +345,7 @@ impl RegisteredSlot<'_> {
         tile: std::ops::Range<usize>,
         planes: Option<Vec<i8>>,
         indexed: Option<&joint_contractions::IndexedInputs<'_>>,
+        pool: &FramePool,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
@@ -415,13 +423,14 @@ impl RegisteredSlot<'_> {
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
             let (_, plan) = prepare(counts)?;
-            let products =
-                pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
+            let products = pack_indexed(
+                gpu, registered, &plan, prepared, &inputs, &limits, pool, counts,
+            )?;
             let frames = Arc::clone(match &products {
                 IndexedTile::Device(tile) => tile.frames(),
                 IndexedTile::Host(frames, _) => frames,
             });
-            append_during_opening(&session.parts, &name, &frames, counts, || {
+            let proof = append_during_opening(&session.parts, &name, &frames, counts, || {
                 let salts = singleton_tiles::successor_salts(anchor)?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
@@ -447,7 +456,10 @@ impl RegisteredSlot<'_> {
                         )?
                     }
                 })
-            })?
+            })?;
+            // Both the writer and the proof have finished reading this tile.
+            *pool.lock().expect("frame storage") = Some(frames);
+            proof
         } else if matches!(session.format, SessionFormat::Windowed) {
             let (expected, plan) = prepare(counts)?;
             let start = Instant::now();
@@ -836,6 +848,7 @@ fn prove_reply(
             ));
         }
     }
+    let pool = FramePool::default();
     // Keep only one activation member live, even for a lane covering the entire model.
     for group in tiles.chunk_by(|a, b| a.0 == b.0) {
         let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
@@ -863,6 +876,7 @@ fn prove_reply(
                 rows.clone(),
                 planes,
                 indexed.as_ref(),
+                &pool,
                 counts,
             )
         })?;
