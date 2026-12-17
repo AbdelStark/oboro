@@ -158,7 +158,9 @@ The extracted prefix in step 2 uses only the remaining oracle.
 Here are the byte-separation checks for this shape.
 
 * The [index inputs](../crates/oboro-core/src/transcript.rs)
-  have length 123 or 124, with an explicit `indices` tag.
+  made by this reader have length 123 or 124, with an explicit
+  `indices` tag. The exposed table also covers the two batched
+  labels of lengths 122 and 124 including event framing.
   Other events have distinct tags. The initialization is shorter.
 * [Internal nodes](../crates/oboro-core/src/sha512.rs) have 129
   bytes and [salted leaves](../crates/oboro-pcs/src/merkle_q44.rs)
@@ -1030,6 +1032,62 @@ The results still assume a correct registrar, the modeled
 records and correspondence of the concrete graph, field
 operations and acceptance checks.
 
+[OrdinaryCalls.lean](OrdinaryCalls.lean) checks that trimming
+the expansion calls preserves the records used by the
+certificate. Every entry in the trimmed log is still in the
+original log, including a replacement by slot zero. Every
+ordinary record survives in the other direction. `sizes`
+covers **all four** key labels, including those absent from
+the indexed trace. The event proof uses the injective
+transcript encoding and the preimage proof uses lengths:
+even the smallest 31-position frame needs 31 sets of four
+rank-block tags in addition to its 16-byte header. The
+parser supplies this lower bound, the row count, the anchor
+size and the activation widths as explicit premises.
+
+`verified` starts with log membership in **one** tape.
+It moves the joint prefix, context, inputs and frame calls,
+the algebraic product log and all four checked levels to
+the retained list. This includes the raw root preimages,
+symbol vectors, field draws with any rejected limbs and
+the Merkle paths through the registration. The exposed
+draws still refer to the full tape. `checked` and
+`registered` do the same for the token embedding checks
+and their enrolled tree. No bound depends on the order in
+which the workers recorded the preimages.
+
+[ReceiptLog.lean](ReceiptLog.lean) puts these checks in
+one event on the original list of calls. `Received` uses
+one particular joint prefix and one particular list of
+frames for the 5,115 readings. `ProductBytes` reads the
+opening for that shape. Both rank checks use that payload,
+assignment and terminal point. The suffix starts at precisely
+the end of the product decoder and the state and counter
+come from those messages. `exactBytes` checks the resulting
+partition. `verified` derives a certificate for `fromBytes`
+and `row` applies the actual input and weight bounds.
+
+`Bad` includes raw aliases, inconsistent answers for a
+single address, any accepted incorrect grouped integer
+and any enclosed incorrect word on a received tile.
+It does not ask an adversary to exhibit a bad event in
+the trimmed database. `correct` reduces the word error
+to a single query returning the word itself, and the
+integer error to the tile check. Recording ensures
+functionality on the support of the experiment. Thus
+`bound` transfers the same strict $2^{-179}$ upper
+bound without paying again per word or frame.
+
+This statement concerns the modeled log experiment. The
+first-level opening uses the functionality and raw binding
+hypotheses only in its mathematical interpretation.
+Construction of a `Received` record for **every** accepted
+concrete path, completeness of the call log under the
+query cap, enrollment and the mapping of the machine's
+field and inference operations remain correspondence
+obligations. No claim about that mapping follows from
+decoding sample frames.
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1612,6 +1670,8 @@ cp formal/CompactCells.lean formal/CompactPaths.lean "$d/proof/"
 cp formal/SuffixWire.lean formal/LinkedSuffix.lean "$d/proof/"
 cp formal/GroupReplay.lean "$d/proof/"
 cp formal/EmbeddingPaths.lean formal/ReplyFeedback.lean formal/LowestWinner.lean "$d/proof/"
+cp formal/OrdinaryCalls.lean "$d/proof/"
+cp formal/ReceiptLog.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1698,6 +1758,8 @@ lean -DwarningAsError=true -o GroupReplay.olean GroupReplay.lean
 lean -DwarningAsError=true -o EmbeddingPaths.olean EmbeddingPaths.lean
 lean -DwarningAsError=true -o ReplyFeedback.olean ReplyFeedback.lean
 lean -DwarningAsError=true -o LowestWinner.olean LowestWinner.lean
+lean -DwarningAsError=true -o OrdinaryCalls.olean OrdinaryCalls.lean
+lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2014,6 +2076,22 @@ leanexport LowestWinner -- \
   LowestWinner.scan LowestWinner.result LowestWinner.selected LowestWinner.replies \
   LowestWinner.signedZero LowestWinner.tiedZero LowestWinner.nonfinite >lowestwinner.ndjson
 leanchecker-paranoid --from-export lowestwinner.ndjson
+leanexport OrdinaryCalls -- \
+  OrdinaryCalls.on_tape OrdinaryCalls.sizes OrdinaryCalls.wide OrdinaryCalls.keep_event \
+  OrdinaryCalls.chain OrdinaryCalls.entry OrdinaryCalls.node OrdinaryCalls.leaf \
+  OrdinaryCalls.symbols OrdinaryCalls.transition OrdinaryCalls.terminal OrdinaryCalls.hashed \
+  OrdinaryCalls.layer OrdinaryCalls.walk OrdinaryCalls.base OrdinaryCalls.extension \
+  OrdinaryCalls.compact OrdinaryCalls.attached OrdinaryCalls.climb OrdinaryCalls.checked \
+  OrdinaryCalls.registered OrdinaryCalls.subset OrdinaryCalls.transfer OrdinaryCalls.fields \
+  OrdinaryCalls.mix OrdinaryCalls.word OrdinaryCalls.rounds OrdinaryCalls.product \
+  OrdinaryCalls.scalars OrdinaryCalls.rows OrdinaryCalls.bound OrdinaryCalls.announcement \
+  OrdinaryCalls.reads OrdinaryCalls.iteration OrdinaryCalls.finish OrdinaryCalls.suffix \
+  OrdinaryCalls.panels OrdinaryCalls.verified >ordinarycalls.ndjson
+leanchecker-paranoid --from-export ordinarycalls.ndjson
+leanexport ReceiptLog -- \
+  ReceiptLog.product ReceiptLog.exactBytes ReceiptLog.decoded ReceiptLog.verified \
+  ReceiptLog.row ReceiptLog.correct ReceiptLog.bound >receiptlog.ndjson
+leanchecker-paranoid --from-export receiptlog.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

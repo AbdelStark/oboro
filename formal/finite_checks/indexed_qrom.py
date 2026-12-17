@@ -144,10 +144,12 @@ def run():
     assert (1 << 100) + sessions * ((1 << 79) + tiles * (1 << 64)) <= q
     endpoint = 1024 * 189**2
     # Event layout is 64-byte state, u64 counter, three lengths and payloads.
-    lengths = [64 + 8 + 24 + len(b"indices") + len(label) + 1
-               for label in (b"predecessor-symbols", b"terminal-predecessor")]
-    assert lengths == [123, 124]
-    assert 16 + 31 * (2 * (1024 // 256) + 2) > max(lengths)
+    labels = (b"predecessor-symbols", b"terminal-predecessor",
+              b"batched-l0-symbols", b"batched-tail-symbols")
+    lengths = [64 + 8 + 24 + len(b"indices") + len(label) + 1 for label in labels]
+    assert lengths == [123, 124, 122, 124]
+    # Even just the rank-block tags suffice in the smallest frozen panel.
+    assert 16 + 31 * (1024 // 256) > max(lengths)
     assert all((n - 14) % 64 for n in lengths)
 
     def transfer(density):

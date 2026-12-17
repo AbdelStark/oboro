@@ -2850,3 +2850,30 @@ feedback checks passed on saved winners. The local replay
 rejected 960 path, 15 feedback and two pin mutations and
 repeated the 15 earlier transcript controls from a clean
 extraction. These checks do not regenerate the logits.
+
+### Raw call membership for the public indexed receipt
+
+`OrdinaryCalls` checks separation for all four key labels
+of the exposed table (122, 123 or 124 bytes). Only the
+123/124-byte pair occurs in these indexed openings. The
+minimum frame bound needs just the header and rank tags,
+140 B for 31 positions of 1,024 rows. The context, anchor,
+BF16 input rows, sampled vectors, raw tree calls and
+non-index transcript events survive trimming, including
+arbitrary-length rejection sampling. The full tape still
+supplies the index draws.
+
+`ReceiptLog` starts with all call-membership checks on a
+single recorded list. It ties the frame parser and compact
+suffix to the same product payload, enforces both rank
+reductions and derives the probability bound for raw
+aliases, nonfunctional logs and any false checked grouped
+integer or word. It still requires a proof of correspondence
+to each Rust acceptance path. Leave FO-QROM-1 and FO-PCS-3
+open.
+
+The 74-module rebuild, finite suite and both fresh kernel
+replays passed. The two exports checked with both the Lean
+kernel and Nanoda (19,197 and 32,615 declarations), SHA-256
+`9791b60dca30c98a768b09e78402e5a7a34d8c679de2e55f662f00ff32f5d7f9`
+and `ed1b819b0ab73e2318558067c3d10abbff40b9fee810ba247c8ab0ca5f9a6c71`.
