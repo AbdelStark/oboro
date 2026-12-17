@@ -2344,3 +2344,16 @@ product on the no-escape path even when the factor is zero. The
 and nanoda passed (18,813 declarations, SHA-256
 `b19a2812f3bc4977f715a7e36776000ab8c3c2d630c8711c17317f21c00d3d85`).
 The end-to-end verifier correspondence remains open.
+
+### 2026-12-17 · Two links from a recorded root barrier
+
+The interlevel state and successor roots start at byte offsets
+81 and 145. The last root is at 51. The state digest starts at
+118 in an interlevel barrier or symbol event and 111 in a
+terminal barrier. `formal/PcsFrames.lean` checks these offsets,
+derives visibility of both Merkle readers, and advances the
+chain through an authorized query and its expansion. The
+40-module rebuild, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (9,503 exported declarations, SHA-256
+`aa063717fcfa58e8957c76979e3e1d5072f9056eac547445caa3c9737f2de759`).
+The result is a replay component and does not settle the PQ gate.

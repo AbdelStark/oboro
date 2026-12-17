@@ -643,6 +643,17 @@ opening starts with a wrong inner product on a known codeword.
 
 ### Recursive opening
 
+[PcsFrames.lean](PcsFrames.lean) checks the three barrier
+header offsets, the transition roots at bytes 81 and 145,
+the last root at byte 51, the final 64 coefficients and the
+interlevel-symbol vector after its 14-byte header.
+`pair` pulls both Merkle readers into the same query slice
+through the raw digest of the state. `receipt` binds that
+barrier to a unique query key and advances the transcript
+counter through the entire expansion. The caller must still
+supply the checked state preimage, the installed probe and
+its localization.
+
 At each level consider the physical folded predecessor with
 unavailable columns retained as unavailable. In an unmarked
 prefix either it is far or the coefficients of its unique
@@ -1092,6 +1103,7 @@ cp formal/JointInputs.lean "$d/proof/"
 cp formal/JointPrefix.lean "$d/proof/"
 cp formal/IndexedRoute.lean "$d/proof/"
 cp formal/TerminalGrammar.lean "$d/proof/"
+cp formal/PcsFrames.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1145,6 +1157,7 @@ lean -DwarningAsError=true -o JointInputs.olean JointInputs.lean
 lean -DwarningAsError=true -o JointPrefix.olean JointPrefix.lean
 lean -DwarningAsError=true -o IndexedRoute.olean IndexedRoute.lean
 lean -DwarningAsError=true -o TerminalGrammar.olean TerminalGrammar.lean
+lean -DwarningAsError=true -o PcsFrames.olean PcsFrames.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1311,6 +1324,13 @@ leanexport TerminalGrammar -- \
   TerminalGrammar.extend TerminalGrammar.transport TerminalGrammar.prepared TerminalGrammar.replay \
   TerminalGrammar.labels TerminalGrammar.terminalValue TerminalGrammar.boundary >terminal.ndjson
 leanchecker-paranoid --from-export terminal.ndjson
+leanexport PcsFrames -- \
+  PcsFrames.Kind.header PcsFrames.Kind.valid PcsFrames.Kind.at_offset PcsFrames.Kind.exact \
+  PcsFrames.Kind.extend PcsFrames.Kind.fetched PcsFrames.Kind.reached PcsFrames.octet_length \
+  PcsFrames.headers PcsFrames.pointers PcsFrames.last_root PcsFrames.last_coefficients \
+  PcsFrames.symbols PcsFrames.columns PcsFrames.pair PcsFrames.single \
+  PcsFrames.key_exact PcsFrames.receipt >pcsfr.ndjson
+leanchecker-paranoid --from-export pcsfr.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
