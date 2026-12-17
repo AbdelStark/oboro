@@ -1346,6 +1346,23 @@ and successful receipt verification. In particular the
 proof does not turn a file chosen by the issuer into a
 trusted enrollment.
 
+[WeightRows.lean](WeightRows.lean) connects the rows of
+a committed projection to the raw file named by the
+inventory. The grid comes from the entire projection.
+The address for a live coordinate includes the tile's
+first row. Out-of-width coordinates contribute zero.
+A successful grid scan and the eight-plane limit imply
+the representation and zero-tail hypotheses of the
+catalog proof. For two honest registrations of the
+same inventory on the tape, absence of an alias forces
+the same lists of BF16 words, even with fresh salts.
+
+The registrar still has to place the specified pair
+at every address of the anchored table. That is the
+`Registered.physical` premise. The receiver neither reads
+the model files nor treats an untrusted anchor as proof
+of that property.
+
 For the 2955 arm 2 and 3484 arm 0 archives, the Rust
 verifier and executable Lean reader agreed on all
 1,947 nine-byte records in each 17,603-byte catalog.
@@ -1950,6 +1967,7 @@ cp formal/PositionOrder.lean "$d/proof/"
 cp formal/DigitSupport.lean formal/GridScan.lean formal/ScannedRows.lean "$d/proof/"
 cp formal/TileMap.lean formal/ModelImage.lean "$d/proof/"
 cp formal/CatalogNorm.lean formal/CatalogWire.lean formal/CatalogRows.lean "$d/proof/"
+cp formal/WeightRows.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2052,6 +2070,7 @@ lean -DwarningAsError=true -o ModelImage.olean ModelImage.lean
 lean -DwarningAsError=true -o CatalogNorm.olean CatalogNorm.lean
 lean -DwarningAsError=true -o CatalogWire.olean CatalogWire.lean
 lean -DwarningAsError=true -o CatalogRows.olean CatalogRows.lean
+lean -DwarningAsError=true -o WeightRows.olean WeightRows.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2449,6 +2468,10 @@ leanchecker-paranoid --from-export catalogwire.ndjson
 leanexport CatalogRows -- \
   CatalogRows.limit CatalogRows.exactBounds CatalogRows.authenticated CatalogRows.row >catalogrows.ndjson
 leanchecker-paranoid --from-export catalogrows.ndjson
+leanexport WeightRows -- \
+  WeightRows.present WeightRows.decoded WeightRows.represents WeightRows.layout \
+  WeightRows.same WeightRows.receipt >weightrows.ndjson
+leanchecker-paranoid --from-export weightrows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

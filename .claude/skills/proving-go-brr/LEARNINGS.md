@@ -3177,3 +3177,18 @@ still took 5.32 and 6.65 s. The two parts varied sharply
 between runs. Count both before attributing a speedup
 to publication. Check product memory on the device.
 Peaks reached 74,596 MiB even with 16/23 admission.
+
+### 2026-12-17 · Connect a checked projection to the raw tensor
+
+[WeightRows](../../../formal/WeightRows.lean) pins the full
+file for each of the 225 roles. It derives the digit identity
+for a tile at any offset and the two zero tails required
+by the independent catalog. No equality of salted roots
+is needed for two honest enrollments of the same inventory
+to agree on every BF16 word. Correct registration of the
+actual weight table is still a premise.
+
+All 89 modules compiled from scratch. Fresh replay and
+both export checkers accepted the new theorems over
+25,340 declarations. The finite suite passed. No change
+to the security gate or to measured timing.
