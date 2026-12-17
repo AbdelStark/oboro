@@ -514,6 +514,36 @@ class DeviceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid projection tensor"):
                 load([tensor])
 
+    def test_decode_row_l2_encloses_exact_finite_squares(self):
+        p, torch = self.gen.ptr, self.torch
+        for k in (4096, 14336, 16383):
+            rows = np.full((5, k + 5), 0x7FFF, dtype=np.uint16)
+            rows[0, :k] = 0x8000
+            rows[1, :k] = 1
+            rows[2, :k] = 0xFF7F
+            rows[3, :k] = 1
+            rows[3, [0, 1023, 1024, k - 1]] = (0xBF80, 0x3B80, 0xA580, 0x4000)
+            rows[4, :k] = np.arange(k, dtype=np.uint16) % 0x7F80
+            out = torch.empty(5, dtype=torch.float64, device="cuda")
+            for scale in (1, 3):
+                x = self.dev(rows)
+                self.k.row_l2(p(x), k + 5, k, 5, scale, p(out), self.stream)
+                for norm, row in zip(out.tolist(), rows, strict=True):
+                    # Compare exact integers on the BF16 square grid of 2^-266.
+                    num, den = norm.as_integer_ratio()
+                    self.assertGreaterEqual(num, 0)
+                    squared = 0
+                    for word in map(int, row[:k]):
+                        e = (word >> 7) & 255
+                        m = (word & 127) + (128 if e else 0)
+                        squared += (m * m) << (2 * max(e - 1, 0))
+                    self.assertGreaterEqual((num * num) << 266, squared * (scale * den) ** 2)
+                    self.assertEqual(norm == 0, squared == 0)
+            rows[:, k - 1] = (0x7F80, 0xFF80, 0x7F81, 0xFF81, 0x7FFF)
+            x = self.dev(rows)
+            self.k.row_l2(p(x), k + 5, k, 5, 1.0, p(out), self.stream)
+            self.assertTrue(torch.isposinf(out).all().item())
+
     def test_row_l2_gemv_l2_and_certify_listed_against_host_oracle(self):
         import canonical_linear as linear
 

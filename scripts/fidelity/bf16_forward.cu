@@ -1378,9 +1378,18 @@ __global__ void row_l2_norms(const uint16_t *x, int ldx, int k, double scale, do
     __shared__ double parts[32];
     if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq;
     __syncthreads();
-    if (threadIdx.x) return;
-    double total = parts[0];
-    for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    double total;
+    if (blockDim.x == 1024) {
+        if (threadIdx.x >= 32) return;
+        total = parts[threadIdx.x];
+        for (int delta = 16; delta; delta /= 2)
+            total = __dadd_ru(total, __shfl_down_sync(0xffffffff, total, delta));
+        if (threadIdx.x) return;
+    } else {
+        if (threadIdx.x) return;
+        total = parts[0];
+        for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    }
     double norm_hi = __dsqrt_ru(total);
     out[blockIdx.x] = scale == 1.0 ? norm_hi : __dmul_ru(scale, norm_hi);
 }
@@ -2914,7 +2923,9 @@ extern "C" int oboro_bf16_row_l2(const uint16_t *x, int ldx, int k, int rows, do
                                  double *out, cudaStream_t stream) {
     if (!x || !out || k < 1 || k > 16384 || ldx < k || rows < 1 || !(scale >= 0.0))
         return cudaErrorInvalidValue;
-    row_l2_norms<<<rows, 256, 0, stream>>>(x, ldx, k, scale, out);
+    // Decode has too few rows to hide a long per-thread reduction.
+    int threads = rows <= 8 && k >= 4096 ? 1024 : 256;
+    row_l2_norms<<<rows, threads, 0, stream>>>(x, ldx, k, scale, out);
     return cudaGetLastError();
 }
 
