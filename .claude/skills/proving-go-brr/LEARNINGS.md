@@ -2823,3 +2823,30 @@ and compressed lengths change. Only empty storage from
 the same lane is reusable. Recompute lengths, headers,
 bytes, rank layouts, validation and digests before each
 opening.
+
+### 2026-12-17 · Pin, embedding, feedback and winner checks
+
+`EmbeddingPaths` links the salted depth-17 paths and
+raw pin checks to the same charged event as the opening.
+`ReplyFeedback.release` derives the chronological greedy
+result from those ordered reads, successful stripe steps
+and per-position feedback comparisons. `LowestWinner`
+gives the least maximizing index, including opposite
+zero signs, for finite widened BF16 logits. All 72 indexed
+modules and the finite checks passed. Fresh Lean replay
+and both independent export checks passed for all three
+modules (7,840, 18,523 and 3,126 declarations). The log
+model still needs implementation correspondence, authenticated
+registration and the actual arithmetic and checks. No change
+to the status of FO-PCS-3 or FO-QROM-1.
+
+[Job 2861 release replay](../../../docs/measurements/llama31-8b-indexed-release-host-2861.json)
+authenticated 5,115 embeddings. For each of 1,352 distinct
+tokens it computed the first normalization independently
+and checked the one-ULP enclosure by integer squaring.
+Every normalized word matched the archived inputs and
+the aggregate digest matched the 3461 fixture. All 2,560
+feedback checks passed on saved winners. The local replay
+rejected 960 path, 15 feedback and two pin mutations and
+repeated the 15 earlier transcript controls from a clean
+extraction. These checks do not regenerate the logits.

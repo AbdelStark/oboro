@@ -991,6 +991,45 @@ list from the actual calls and applies the path and input
 uniqueness results before reducing a false output. It does
 not assume the experiment avoids raw collisions.
 
+[EmbeddingPaths.lean](EmbeddingPaths.lean) connects the
+public input check to this event. `pinned` compares the raw
+preimages supplied at registration and verification for
+each trusted pin. Apply it separately to the registry and
+catalog. It also covers a reread of the same request or
+frame. The embedding walk starts with 4,096 little-endian
+32-bit cells from the 16-bit words, source 4, the requested
+token index, the VZP header and a 64-byte salt. It consumes
+17 siblings bottom up. At each step the index parity fixes
+the child order, and the next index is the quotient by two.
+`singleton` turns these reads into a one-column authentication
+against the registered tree. `inputs` proves equality of the
+entire ordered row list, even for repeated tokens.
+
+[ReplyFeedback.lean](ReplyFeedback.lean) splits the request
+into a prompt prefix, its last token and the claimed reply.
+Its `Feedback` compares the winner at position i with
+token i+1 whenever i+1 reaches the prompt length. From
+the list of checks, `winners` derives the entire suffix
+equality, including the last predicted token. The input
+sequence drops exactly this final token. `release` uses
+the authenticated embedding rows and these comparisons
+to prove equality with greedy execution outside the
+same event charged by `AuthenticatedGraph.bound`.
+
+[LowestWinner.lean](LowestWinner.lean) supplies the choice
+of winner. In binary32 units of $2^{-149}$, shifting the
+finite BF16 bits left 16 gives exactly $2^{16}$ times
+their value in BF16 units of $2^{-133}$. A left fold
+starting at index zero updates on strict improvement.
+The induction preserves both maximality and the least
+index, including opposite signed zeros. `replies` applies
+this rule to the entire suffix. This models numerical
+binary32 comparison on finite inputs. The host must enforce
+that precondition and use the registered vocabulary size.
+The results still assume a correct registrar, the modeled
+records and correspondence of the concrete graph, field
+operations and acceptance checks.
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1461,6 +1500,17 @@ evaluation. This tests the interpretation of one trace.
 In particular it gives no coverage of a maliciously chosen
 dependency graph.
 
+An [input and feedback replay](../docs/measurements/llama31-8b-indexed-release-host-2861.json)
+on the same public sample also authenticated all 5,115
+embedding paths. It reconstructed the ascending binary64
+first normalization for each of the 1,352 distinct tokens
+and checked every one-ULP enclosure by integer squaring.
+The 41,902,080 normalized bytes matched the first key
+inputs. All 2,560 comparisons with saved winners matched.
+The separate host checks rejected two modified pinned
+files, 960 path mutations and 15 feedback mutations.
+They did not recompute the full vocabulary.
+
 A [second audit](../docs/measurements/llama31-8b-indexed-transcript-host-2955.json)
 used five tiles from job 2955 arm 2. They cover a padded
 14,336-wide Down input, all three selected tiles with a ninth
@@ -1561,6 +1611,7 @@ cp formal/AuthenticatedGraph.lean "$d/proof/"
 cp formal/CompactCells.lean formal/CompactPaths.lean "$d/proof/"
 cp formal/SuffixWire.lean formal/LinkedSuffix.lean "$d/proof/"
 cp formal/GroupReplay.lean "$d/proof/"
+cp formal/EmbeddingPaths.lean formal/ReplyFeedback.lean formal/LowestWinner.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1644,6 +1695,9 @@ lean -DwarningAsError=true -o CompactPaths.olean CompactPaths.lean
 lean -DwarningAsError=true -o SuffixWire.olean SuffixWire.lean
 lean -DwarningAsError=true -o LinkedSuffix.olean LinkedSuffix.lean
 lean -DwarningAsError=true -o GroupReplay.olean GroupReplay.lean
+lean -DwarningAsError=true -o EmbeddingPaths.olean EmbeddingPaths.lean
+lean -DwarningAsError=true -o ReplyFeedback.olean ReplyFeedback.lean
+lean -DwarningAsError=true -o LowestWinner.olean LowestWinner.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1947,6 +2001,19 @@ leanexport GroupReplay -- \
   GroupReplay.replay GroupReplay.feedback GroupReplay.count GroupReplay.matched \
   GroupReplay.failure >groupreplay.ndjson
 leanchecker-paranoid --from-export groupreplay.ndjson
+leanexport EmbeddingPaths -- \
+  EmbeddingPaths.pinned EmbeddingPaths.walk EmbeddingPaths.promote EmbeddingPaths.singleton \
+  EmbeddingPaths.embedding EmbeddingPaths.inputs >embeddingpaths.ndjson
+leanchecker-paranoid --from-export embeddingpaths.ndjson
+leanexport ReplyFeedback -- \
+  ReplyFeedback.winners ReplyFeedback.nextInputs ReplyFeedback.rows ReplyFeedback.consumed \
+  ReplyFeedback.verified ReplyFeedback.release >replyfeedback.ndjson
+leanchecker-paranoid --from-export replyfeedback.ndjson
+leanexport LowestWinner -- \
+  LowestWinner.format LowestWinner.widening LowestWinner.greater LowestWinner.update \
+  LowestWinner.scan LowestWinner.result LowestWinner.selected LowestWinner.replies \
+  LowestWinner.signedZero LowestWinner.tiedZero LowestWinner.nonfinite >lowestwinner.ndjson
+leanchecker-paranoid --from-export lowestwinner.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
