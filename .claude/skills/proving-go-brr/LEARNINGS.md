@@ -2687,3 +2687,21 @@ all ten generations. The residual after decode includes
 capture joins. It fell 1.531 s for five replies. The peak
 live tensor count stayed at 43,278,376,960 bytes. This
 does not measure host RSS.
+
+### Rank sums and authenticated reads
+
+[RankedFactors.lean](../../../formal/RankedFactors.lean)
+links the live rank reductions to both equalities in the
+opening reader. Different local rank orders and cancelling
+row weights are allowed. The directory needs to agree at
+used rows. [AuthenticatedGraph.lean](../../../formal/AuthenticatedGraph.lean)
+includes inconsistent path reads, conflicting input bytes,
+a mismatch against the registered base tree and raw
+collisions in the same event as false graph and grouped
+integer claims. The conditional bound stays below 2^-179
+for the logged program. All 64 modules compiled from
+source. Fresh kernel replay took 5m19s and 5m10s. Lean
+and Nanoda checked exports with 17,425 and 31,491 declarations.
+A successful Rust verification must still yield the required
+records, weights, schedules and checks under trusted
+registration. The concrete PQ gate remains unverified.

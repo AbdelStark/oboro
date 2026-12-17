@@ -1,7 +1,7 @@
 # A candidate compressed-oracle argument for the public indexed session
 
 **Status.** Lean proves a bound below $2^{-179}$ for a
-[wrong release or false grouped integer](CausalEvaluation.lean)
+[wrong release, false group or authentication error](AuthenticatedGraph.lean)
 in the adaptive
 [oracle program](LoggedOracle.lean). It checks the quantum
 transfer, deterministic parser, prefix obligations, replay and
@@ -874,6 +874,45 @@ to `FrozenDecoder.receipt`, with exactly the logged terminal
 value and the next digest. At 26 rounds the PCS begins at byte
 5,264, counting from the start of the header.
 
+[RankedFactors.lean](RankedFactors.lean) supplies the two
+algebraic checks for that theorem. The middle coefficient
+accumulates live rows within each local rank, applies the
+group and position challenges and then sums the positions.
+`middle_check` identifies this result with the original
+field mixing over the entire padded layout. At the end,
+`terminal_check` sums live row weights within each rank,
+looks up one multiplier per rank and uses only the live
+position coordinates. It proves equality to the padded
+multilinear factor, even when weights cancel. The only
+constraint on directory IDs is the value they select at
+**used** rows. Different positions can use different
+numberings. `frozen` and `same` supply the padding hypotheses
+from the actual frame decoder at the recovered challenges.
+The Rust implementation still has to extract the same
+membership lists, canonical sums and schedules.
+
+[AuthenticatedGraph.lean](AuthenticatedGraph.lean) extends
+the event of `CausalEvaluation.bound`. It includes a collision
+anywhere on the selected raw tape, inconsistent values on
+two raw reads of the same path, different input bytes in
+two passes over the same requests, or any mismatch between
+an opened base column and its value in the full registered
+tree. `successor` specializes the read conflict to two
+successor bundles with an overlapping index. The union
+still has probability below $2^{-179}$ in this program.
+The proof uses the same collision term already charged in
+the game. It proves functionality of the retained record
+list from the actual calls and applies the path and input
+uniqueness results before reducing a false output. It does
+not assume the experiment avoids raw collisions.
+
+This bound applies when registration and authentication
+records appear on the protected tape. Registering a tree
+with arbitrary weights under an unauthenticated root, or
+omitting the records needed to compare two paths, would
+not give the stated event. The implementation mapping
+remains necessary.
+
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
 directory after compilation below. It runs Rust from a temporary
@@ -1432,6 +1471,8 @@ cp formal/BaseColumns.lean "$d/proof/"
 cp formal/CausalEvaluation.lean "$d/proof/"
 cp formal/PackingWire.lean formal/FrozenDecoder.lean "$d/proof/"
 cp formal/OpeningWire.lean "$d/proof/"
+cp formal/RankedFactors.lean "$d/proof/"
+cp formal/AuthenticatedGraph.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1508,6 +1549,8 @@ lean -DwarningAsError=true -o CausalEvaluation.olean CausalEvaluation.lean
 lean -DwarningAsError=true -o PackingWire.olean PackingWire.lean
 lean -DwarningAsError=true -o FrozenDecoder.olean FrozenDecoder.lean
 lean -DwarningAsError=true -o OpeningWire.olean OpeningWire.lean
+lean -DwarningAsError=true -o RankedFactors.olean RankedFactors.lean
+lean -DwarningAsError=true -o AuthenticatedGraph.olean AuthenticatedGraph.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1780,6 +1823,13 @@ leanexport OpeningWire -- \
   OpeningWire.read_payload OpeningWire.parsed OpeningWire.partition OpeningWire.decode_encode \
   OpeningWire.steps OpeningWire.value OpeningWire.product >openingwire.ndjson
 leanchecker-paranoid --from-export openingwire.ndjson
+leanexport RankedFactors -- \
+  RankedFactors.grouped RankedFactors.folded RankedFactors.frozen RankedFactors.same \
+  RankedFactors.compact RankedFactors.live RankedFactors.middle_check RankedFactors.terminal_check >rankedfactors.ndjson
+leanchecker-paranoid --from-export rankedfactors.ndjson
+leanexport AuthenticatedGraph -- \
+  AuthenticatedGraph.consistent AuthenticatedGraph.successor AuthenticatedGraph.bound >authenticatedgraph.ndjson
+leanchecker-paranoid --from-export authenticatedgraph.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
