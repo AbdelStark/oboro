@@ -441,9 +441,22 @@ diagonals. `terminal_dot` shows that the inner product on
 rows (weight digit, high row) and columns (low row, input)
 equals the terminal multilinear evaluation. Its position
 coefficients are the terminal equality weights alone.
-The lemmas use logical arrays. Correct decoding, equality
-weights, permutations, padding and physical offsets in the
-executable still need separate justification.
+
+[ProductReplay.lean](ProductReplay.lean) connects the full
+sequence of product rounds to the recursive opening. It reconstructs
+the middle value from the sum and the transmitted value at zero.
+It folds adjacent entries first. The separations of positions
+from rows and of high from low row bits follow from the low-bit
+equality recurrence and explicit finite index permutations.
+`first_factor` uses each row's rank. `second_factor` reduces
+to a dot product indexed by low row and input, with the input
+in the low bits. The two sides use the same zero-padded
+eight-plane grids. `terminal` produces the failure predicate
+consumed by the four-level opening from a false initial dot
+product and the recorded round probes. This is a calculation
+on logical tables. Connecting the tables to the byte decoder,
+including the policy for omitting padded cells in memory,
+is a separate step.
 
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
@@ -890,6 +903,7 @@ cp formal/IndexedClaims.lean formal/IndexedSteps.lean formal/CheckpointCovers.le
 cp formal/CircleGenerator.lean formal/CircleTranspose.lean "$d/proof/"
 cp formal/RowBindings.lean "$d/proof/"
 cp formal/OpeningReplay.lean "$d/proof/"
+cp formal/ProductReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -932,6 +946,7 @@ lean -DwarningAsError=true -o CircleGenerator.olean CircleGenerator.lean
 lean -DwarningAsError=true -o CircleTranspose.olean CircleTranspose.lean
 lean -DwarningAsError=true -o RowBindings.olean RowBindings.lean
 lean -DwarningAsError=true -o OpeningReplay.olean OpeningReplay.lean
+lean -DwarningAsError=true -o ProductReplay.olean ProductReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1031,6 +1046,12 @@ leanexport OpeningReplay -- \
   OpeningReplay.close OpeningReplay.recover OpeningReplay.bundled OpeningReplay.distinct \
   OpeningReplay.initial OpeningReplay.loss OpeningReplay.composed >opening.ndjson
 leanchecker-paranoid --from-export opening.ndjson
+leanexport ProductReplay -- \
+  ProductReplay.ends ProductReplay.singleton ProductReplay.low_bit ProductReplay.wire \
+  ProductReplay.descend ProductReplay.offset ProductReplay.split ProductReplay.at_block \
+  ProductReplay.separate ProductReplay.first_factor ProductReplay.columns_cell ProductReplay.split_entry \
+  ProductReplay.nested ProductReplay.second_factor ProductReplay.terminal >products.ndjson
+leanchecker-paranoid --from-export products.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
@@ -1059,5 +1080,6 @@ successor column export with 8,263. Generator and transpose
 checks passed with 17,422 and 17,191 declarations respectively.
 The row binding and interlevel replay export passed with 18,111.
 The four-level opening export passed with 19,253.
+The product sumcheck and two terminal factors passed with 10,356.
 The full game reduction and implementation correspondence
 remain open.

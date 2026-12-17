@@ -2073,3 +2073,20 @@ for every accepted encoding. This does not close FO-QROM-1.
 The opening export passed both independent kernel checks with
 19,253 declarations, fresh replay passed and all 28 modules
 compiled from source with warnings treated as errors.
+
+### Product rounds use adjacent pairs before separating rows and positions
+
+[ProductReplay](../../../formal/ProductReplay.lean) checks that the
+transmitted pair at zero and two, with the value at one recovered
+from the incoming total, suffices for the authenticated quadratic
+reduction. The terminal public rank factor and the registered
+dot product use different position weights. The first includes
+the position mixing scalar. The second uses the equality weight
+alone. Multiplying both by the mixing scalar would change the
+checked equation.
+
+This is a logical statement about padded tables given a wrong
+initial value and recorded round probes. No physical buffer
+correspondence or PQ claim follows by itself. Independent export
+checks covered 10,356 declarations, fresh replay passed and all
+29 optional modules rebuilt from source.
