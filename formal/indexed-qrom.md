@@ -568,6 +568,20 @@ zero placeholders, before any of those challenges exist.
 The actual terminal equality factors still use the real
 field draws.
 
+[JointInputs.lean](JointInputs.lean) retrieves the data
+that precedes these draws. The two event digests are at
+bytes 113 and 112. In a canonical context the descriptor
+digest is at byte 163 and the input row digests start at
+byte 240 with a 73-byte stride. Even row 31 starts at
+byte 2,503. `canonical` and `localize` show that the
+recorded preimages of every cohort are reachable in the
+slice of a later challenge once both events are reachable.
+`gather_iff` characterizes all reads, including repeated
+digests. `immutable` proves that a collision-free functional
+extension preserves the exact ordered bytes. This does
+not check type-specific parsing of the returned preimages
+or recompute the model table from their contents.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1020,6 +1034,7 @@ cp formal/ProductGrammar.lean "$d/proof/"
 cp formal/MixGrammar.lean "$d/proof/"
 cp formal/PointGrammar.lean "$d/proof/"
 cp formal/TableShape.lean "$d/proof/"
+cp formal/JointInputs.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1069,6 +1084,7 @@ lean -DwarningAsError=true -o ProductGrammar.olean ProductGrammar.lean
 lean -DwarningAsError=true -o MixGrammar.olean MixGrammar.lean
 lean -DwarningAsError=true -o PointGrammar.olean PointGrammar.lean
 lean -DwarningAsError=true -o TableShape.olean TableShape.lean
+lean -DwarningAsError=true -o JointInputs.olean JointInputs.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1123,7 +1139,7 @@ leanchecker-paranoid --from-export tables.ndjson
 leanexport ExpansionMasks -- \
   ExpansionMasks.masked ExpansionMasks.count ExpansionMasks.sizes ExpansionMasks.distinct \
   ExpansionMasks.exceptional ExpansionMasks.ends ExpansionMasks.length ExpansionMasks.survives \
-  ExpansionMasks.miss ExpansionMasks.fibers ExpansionMasks.single ExpansionMasks.found \
+  ExpansionMasks.miss ExpansionMasks.inputs ExpansionMasks.fibers ExpansionMasks.single ExpansionMasks.found \
   ExpansionMasks.ordinary ExpansionMasks.chained ExpansionMasks.same_endpoint ExpansionMasks.same_draws \
   ExpansionMasks.joint >masks.ndjson
 leanchecker-paranoid --from-export masks.ndjson
@@ -1213,6 +1229,13 @@ leanexport TableShape -- \
   TableShape.length TableShape.sameBlocks TableShape.same TableShape.one \
   TableShape.deterministic TableShape.describes TableShape.causal TableShape.zero >shapes.ndjson
 leanchecker-paranoid --from-export shapes.ndjson
+leanexport JointInputs -- \
+  JointInputs.header JointInputs.fields_size JointInputs.size JointInputs.descriptor \
+  JointInputs.row_at JointInputs.row JointInputs.digest_at JointInputs.linked \
+  JointInputs.visits JointInputs.canonical JointInputs.earlier JointInputs.found \
+  JointInputs.visited JointInputs.decoded JointInputs.gather_iff JointInputs.localize \
+  JointInputs.immutable >jointinputs.ndjson
+leanchecker-paranoid --from-export jointinputs.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

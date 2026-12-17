@@ -2259,3 +2259,17 @@ export SHA-256
 `7c7e35a57b5dbe036d380058e6f1dd9356ed92fde20ee4d20b7d8f64d0c0bb89`).
 Attaching that data to authenticated inputs in the recorded
 oracle is a separate obligation.
+
+### 2026-12-17 · Resolve the joint context from transcript records
+
+[JointInputs](../../../formal/JointInputs.lean) retrieves
+ordered row, anchor and frame preimages in the reachable log.
+The largest row pointer in a 32-position cohort starts at
+byte 2,503. Duplicate rows remain in order. The proof gives
+a necessary and sufficient condition for a successful read,
+and shows that a collision-free functional extension cannot
+change these bytes. The clean 36-module rebuild, finite
+checks, fresh replay, leanchecker-paranoid and nanoda passed
+(5,188 declarations, export SHA-256
+`98581eaa0125627c16609a605883dfa923742e678fae67717d3f6c7f0523bf6d`).
+It leaves the typed decoding of the returned bytes open.

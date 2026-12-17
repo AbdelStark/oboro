@@ -367,6 +367,11 @@ private def assemble (c : Codec X) (t : X → Digest) (seed : X → Option Key)
 def layout (c : Codec X) (t : X → Digest) (seed : X → Option Key) :=
   assemble c t seed (fun x => ReachableColumns.pointers (c.wire x))
 
+theorem inputs (seed : X → Option Key) (x : X) :
+    (layout c t seed).inputs x = ReachableColumns.pointers (c.wire x) := by
+  have raw (f : X → List Digest) : (assemble c t seed f).inputs x = f x := rfl
+  exact raw (fun y => ReachableColumns.pointers (c.wire y))
+
 theorem fibers (good : GoodTable c t) (seed : X → Option Key) (x : X) (z : Digest) :
     ((layout c t seed).fiber x z).length ≤ 1024 * 189^2 := by
   change (fiber c t seed x z).length ≤ _
