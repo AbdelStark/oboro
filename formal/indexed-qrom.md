@@ -1642,6 +1642,40 @@ even offset from -456 to 1,062 and nine rows of width
 16,384. Finite tests do not establish correspondence
 for all inputs.
 
+### RMS interval guard
+
+[RmsSum](RmsSum.lean) starts a left fold with the scaled
+epsilon term, exactly as in the
+[public check](../crates/oboro-ir/src/native_fp/rmsnorm.rs).
+The seed, squares, gain products and both served endpoints
+are representable without rounding. Every nonempty or
+empty prefix of the additions has a rounded sum between
+`2^116` and `2^538` in the same integer unit. The
+final sum has relative error at most `2^-38` by
+`RoundedTree.bound`.
+
+[RmsFast](RmsFast.lean) carries separate error factors
+for scaling the sum, dividing, taking the square root,
+expanding and multiplying by the signed product. With
+the `2^-36` margin in the code and errors at most
+`2^-53` per operation, the two ratios bracket D/N
+before the square root. The remaining factors preserve
+the bracket. Taking the minimum and maximum of the
+products handles either sign of the gain.
+
+[RmsOperations](RmsOperations.lean) uses physical units
+for these operations and rescales each final product
+by `2^133` for the served comparison. It requires the
+usual relative accuracy of rounding only at zero and
+magnitudes in `[2^-700, 2^700]`. It proves that the
+arguments lie there. For any rounding function with
+this property, `verified` shows that taking the fast
+acceptance or falling through to the ten-limb test
+has exactly the one-ULP verdict. This does not model
+machine exceptions or compiler transformations. The
+row that computes a candidate first sums from zero,
+so its rounding sequence is a separate question.
+
 
 
 
@@ -2392,6 +2426,7 @@ cp formal/RotaryWords.lean formal/StableTerms.lean "$d/proof/"
 cp formal/AttentionDot.lean formal/CausalHeads.lean "$d/proof/"
 cp formal/UnaryRuns.lean "$d/proof/"
 cp formal/SparseOrder.lean formal/RmsGrid.lean formal/RmsEndpoint.lean "$d/proof/"
+cp formal/RmsSum.lean formal/RmsFast.lean formal/RmsOperations.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2520,6 +2555,9 @@ lean -DwarningAsError=true -o UnaryRuns.olean UnaryRuns.lean
 lean -DwarningAsError=true -o SparseOrder.olean SparseOrder.lean
 lean -DwarningAsError=true -o RmsGrid.olean RmsGrid.lean
 lean -DwarningAsError=true -o RmsEndpoint.olean RmsEndpoint.lean
+lean -DwarningAsError=true -o RmsSum.olean RmsSum.lean
+lean -DwarningAsError=true -o RmsFast.olean RmsFast.lean
+lean -DwarningAsError=true -o RmsOperations.olean RmsOperations.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3054,6 +3092,19 @@ leanexport RmsEndpoint -- \
   RmsEndpoint.signs RmsEndpoint.compareSquare RmsEndpoint.compared RmsEndpoint.le \
   RmsEndpoint.ge RmsEndpoint.test RmsEndpoint.exact >rmsendpoint.ndjson
 leanchecker-paranoid --from-export rmsendpoint.ndjson
+leanexport RmsSum -- \
+  RmsSum.stats RmsSum.seed RmsSum.terms RmsSum.close \
+  RmsSum.endpoints RmsSum.partialSum RmsSum.estimateBounds >rmssum.ndjson
+leanchecker-paranoid --from-export rmssum.ndjson
+leanexport RmsFast -- \
+  RmsFast.pos RmsFast.denomBounds RmsFast.quotient RmsFast.sides \
+  RmsFast.bracket RmsFast.signedBounds RmsFast.fast RmsFast.verified >rmsfast.ndjson
+leanchecker-paranoid --from-export rmsfast.ndjson
+leanexport RmsOperations -- \
+  RmsOperations.factor RmsOperations.size RmsOperations.prod RmsOperations.extend \
+  RmsOperations.normal RmsOperations.signedProduct RmsOperations.sqroot RmsOperations.denom \
+  RmsOperations.ratio RmsOperations.normalize RmsOperations.operations RmsOperations.verified >rmsops.ndjson
+leanchecker-paranoid --from-export rmsops.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

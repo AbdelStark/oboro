@@ -3703,3 +3703,21 @@ The local replay bundle has SHA-256
 `e0998ed781b6234e37240bc43d4b130730f1f4be63bc7c32d75cefe0db477e24`.
 This covers the exact fallback. It leaves the floating
 shortcut and the choice of candidate separate.
+
+### Check both branches of public RMS verification
+
+[The interval guard](../../../formal/indexed-qrom.md#rms-interval-guard)
+uses a different sum from candidate generation. A left
+fold starting at the exact D times epsilon has relative
+error at most `2^-38`. With the two outward margins of
+`2^-36`, even the rounded division on each side still
+brackets the exact ratio. Individual roundings only need
+relative error at most `2^-53` at zero and in the proved
+range of magnitudes. Min and max must follow the signed
+product. The guard or fallback has exactly the served
+word's one-ULP verdict.
+
+The 117-module build, finite suite and three fresh replays
+passed. Both export checkers accepted 8,993, 12,704 and
+12,857 declarations, respectively. The argument assumes
+the indicated rounding operations in the given order.
