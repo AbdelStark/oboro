@@ -2517,3 +2517,22 @@ positions per panel. Cohorts rejected for nine ranks were tested
 as whole-session retries separately. The test only omits them
 when exercising the positive digest path. For a late bad location
 the issuer now returns an error during packing, before any draw.
+
+### 2026-12-17 · Connect a wrong BF16 output to the field discrepancy
+
+[DecodedProjection.conditional](../../../formal/DecodedProjection.lean)
+starts at a checked BF16 row. The two-digit cap and norm bounds
+give an integer enclosure. Equal endpoint encodings imply the
+same result throughout the interval, including subnormal ties
+and signed zero. The checked half-span excludes a field alias.
+Only the dimensions, ranks, integer values and digit pairs
+of the decoded tile are needed to define the disputed model.
+
+The 55-module build, finite checks, five fresh kernel replays
+and five exports passed. The combined export checked 31,231
+declarations. The [temporary Rust differential](../../../formal/check-bf16.sh)
+matched 589,824 digit-pair cases and 266,175 rounding cases.
+Changing one result in either file failed the comparison.
+The reduction still needs the actual byte decoder, authenticated
+sources, graph semantics and concrete oracle experiment. No PQ
+promotion or timing claim.

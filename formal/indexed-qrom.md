@@ -669,6 +669,61 @@ classical log and a known position for the initialization
 address. These are assumptions on the reduction. The bound
 does not by itself certify the Rust verifier.
 
+### Exact row checks before the first challenge
+
+[PlaneBounds.lean](PlaneBounds.lean) treats the padded column
+indices as a finite set and distinguishes the live columns.
+It proves the three pairwise norm bounds and the independent
+sparsity cap of $2K\cdot127^2$ per diagonal. At $K\le16384$
+twice the cap fits the M31 half span. Each operand has at most
+two signed digits per component. Convolving all 15 diagonals
+recovers the signed integer dot product exactly.
+
+[GroupEnvelope.lean](GroupEnvelope.lean) works with any
+assignment of a diagonal to a group starting no later than
+that diagonal, or to the omitted set. The Rust schedule omits
+a low prefix. The bounds on all transmitted values plus the
+radius fit a signed 128-bit accumulator. With equal endpoints
+and convex rounding cells, a wrong output implies a wrong
+integer group. The checked span transfers that discrepancy
+to the middle coefficient in the extension field.
+
+[BinaryRounding.lean](BinaryRounding.lean) proves this convexity
+including signed underflow. In product units of $2^{-266}$ the
+unsigned rank is $128(u-133)+k$, where $u$ is the exponent of
+the rounding step and $k$ is the nearest integer quotient with
+even ties. The rank is monotone even across changes of step.
+The sign bit distinguishes the two zeros. A rank of 32640
+or more is overflow. The proof covers all three shifts of
+`round_dyadic`, including a shift of 128 or more.
+
+[Bf16Grid.lean](Bf16Grid.lean) connects the operands to raw
+16-bit words. Its `row` theorem starts with two successfully
+decoded rows, covering norms, zero activation padding, a
+checked schedule and matching finite endpoint bits. A different
+result for the exact BF16 dot forces a nonzero reported-cell
+error. The norms still have to cover the authenticated weights
+and the inputs still have to be those of the correct graph edge.
+
+[DecodedProjection.lean](DecodedProjection.lean) constructs the
+disputed model from a decoded tile of digit pairs, ranks,
+schedules and integers. The decoder sees only the header and
+attached inputs. A failure at a single checked BF16 row now
+implies a field discrepancy via `Bf16Grid.row`. The theorem
+`DecodedProjection.conditional` carries the same bound to this
+trace. It still requires a fixed decoder and the correspondence
+of its accepted traces, sources and authenticated inputs to the
+concrete game. The bound is conditional on those obligations.
+
+For an optional differential, run
+`bash /path/to/oboro/formal/check-bf16.sh` in the proof
+directory after compilation below. It runs Rust from a temporary
+archive of HEAD. It compares all 65,536 operand patterns at
+nine offsets and 266,175 signed rounding cases with the Lean
+definitions. These include three points around each midpoint
+of either sign, the overflow threshold and signed i128 limits.
+This is a finite test of implementation correspondence.
+
 Absent a mark, the terminal sum is false. Its factor is computed
 from the actual rank assignments. The product check can then
 pass only with a false terminal value. The original matrix
@@ -1209,6 +1264,8 @@ cp formal/PcsSymbols.lean "$d/proof/"
 cp formal/PcsLevel.lean "$d/proof/"
 cp formal/PcsBarrier.lean formal/PcsTransition.lean formal/PcsReplay.lean "$d/proof/"
 cp formal/PcsAddresses.lean formal/Handoff.lean formal/IndexedParser.lean "$d/proof/"
+cp formal/PlaneBounds.lean formal/GroupEnvelope.lean formal/BinaryRounding.lean formal/Bf16Grid.lean "$d/proof/"
+cp formal/DecodedProjection.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1273,6 +1330,11 @@ lean -DwarningAsError=true -o PcsReplay.olean PcsReplay.lean
 lean -DwarningAsError=true -o PcsAddresses.olean PcsAddresses.lean
 lean -DwarningAsError=true -o Handoff.olean Handoff.lean
 lean -DwarningAsError=true -o IndexedParser.olean IndexedParser.lean
+lean -DwarningAsError=true -o PlaneBounds.olean PlaneBounds.lean
+lean -DwarningAsError=true -o GroupEnvelope.olean GroupEnvelope.lean
+lean -DwarningAsError=true -o BinaryRounding.olean BinaryRounding.lean
+lean -DwarningAsError=true -o Bf16Grid.olean Bf16Grid.lean
+lean -DwarningAsError=true -o DecodedProjection.olean DecodedProjection.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1490,6 +1552,30 @@ leanexport IndexedParser -- \
   IndexedParser.ready IndexedParser.before IndexedParser.after IndexedParser.uniqueEntries \
   IndexedParser.uniqueLog IndexedParser.conditional >indexedparser.ndjson
 leanchecker-paranoid --from-export indexedparser.ndjson
+leanexport PlaneBounds -- \
+  PlaneBounds.pair PlaneBounds.bounded PlaneBounds.single PlaneBounds.regroup \
+  PlaneBounds.sparse PlaneBounds.both PlaneBounds.width PlaneBounds.small \
+  PlaneBounds.two PlaneBounds.reconstruct PlaneBounds.aligned PlaneBounds.scale \
+  PlaneBounds.convolution PlaneBounds.exactDot PlaneBounds.signedWidth PlaneBounds.totals >planebounds.ndjson
+leanchecker-paranoid --from-export planebounds.ndjson
+leanexport GroupEnvelope -- \
+  GroupEnvelope.group_le GroupEnvelope.dropped_le GroupEnvelope.reconstruct GroupEnvelope.mass \
+  GroupEnvelope.endpoints GroupEnvelope.wrong GroupEnvelope.diagonal_cast GroupEnvelope.group_cast \
+  GroupEnvelope.unequal >groupenvelope.ndjson
+leanchecker-paranoid --from-export groupenvelope.ndjson
+leanexport BinaryRounding -- \
+  BinaryRounding.nearest_order BinaryRounding.unit_order BinaryRounding.upper BinaryRounding.lower \
+  BinaryRounding.order BinaryRounding.convex BinaryRounding.scale BinaryRounding.log_shift \
+  BinaryRounding.dyadic BinaryRounding.packed BinaryRounding.packed_zero BinaryRounding.actual \
+  BinaryRounding.injective BinaryRounding.range BinaryRounding.discrepancy >binaryrounding.ndjson
+leanchecker-paranoid --from-export binaryrounding.ndjson
+leanexport Bf16Grid -- \
+  Bf16Grid.finite_width Bf16Grid.exact_value Bf16Grid.product Bf16Grid.shift_round \
+  Bf16Grid.row Bf16Grid.edges >bf16grid.ndjson
+leanchecker-paranoid --from-export bf16grid.ndjson
+leanexport DecodedProjection -- \
+  DecodedProjection.error DecodedProjection.chosen DecodedProjection.trace DecodedProjection.conditional >decodedprojection.ndjson
+leanchecker-paranoid --from-export decodedprojection.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
