@@ -23,6 +23,7 @@
 | Indexed, wider panels | **14.139 median**, 53.44 GB for five replies | 10.41× time, PQ unverified | [3463, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3463.json) |
 | Indexed, concurrent validation | **14.195 median**, 53.44 GB for five replies | 10.37× time, PQ unverified | [3471, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3471.json) |
 | Indexed, concurrent hashes | **13.828 median**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3484, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3484.json) |
+| Indexed, transfer profile | **13.824 diagnostic**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3510, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -7947,3 +7948,47 @@ two-byte BF16 words through transfer would reduce
 the projection payload by 67.53%. That byte count
 is not an elapsed time. Price actual duplicate transfers
 on the instrumented build. No CO-9 or security claim.
+
+### 2026-12-17 · Transfers across the whole issuer, job 3510
+
+[One instrumented H100 session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json)
+at 494a7f8 combines frame reuse, nine ranks and driver
+counters on the earlier receiver branch. Registration
+164.49 s, then 2.890 generation, 9.664 issuance, 1.240
+durability and 0.030 other per reply. CO-9 13.824
+GPU-s/reply. Independent verification 304.58 s. All
+5,115 positions, 163,680 blocks and 53,760 frames matched.
+All 336 fresh salted openings verified and all 53,760 frames
+stayed resident. All 14 controls rejected, 234 negative
+tests passed. The earlier attempt 3505 stopped at an old
+ninth-rank fallback assertion. The only intervening change
+was to the one-shot device test, which passed on rerun.
+**Diagnostic only, unverified.** No comparison or milestone.
+
+| Issuance transfers | Decimal GB |
+| --- | ---: |
+| Input, weight and layout upload | 92.545 |
+| Ordinary kernel uploads | 195.772 |
+| Total uploaded | 289.557 |
+| Total downloaded | 73.356 |
+| Within downloads, claim bodies | 51.139104427 |
+
+**Reflection.** Inputs averaged 3.866 digits per tile
+and position, below the assumed 5.5. Initial contraction
+volume fell below 105–130 GB. The 46,231,715,840 weight
+bytes and claims volume matched exactly. Subsequent
+operand uploads far exceeded the 35 GB floor. GEMV and
+source-column uploads alone cost 37.84 summed seconds.
+Changing only the original weight upload has little value.
+
+**Next steps.** The 16/23 queue replay using trigger
+and report timestamps prices away all recursive opening
+at 2.023 GPU-s/reply, encoding at 1.898, contraction
+at 0.673, and the rounding proof at 0.539. These
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Continue the isolated frame, rank and late-phase overlap
+comparisons. The transfer data favor an architecture
+that shares live operand storage across phases, subject
+to strict HBM accounting and confirmed wiping. A tighter
+format or different proof would be needed to remove
+the per-output work.

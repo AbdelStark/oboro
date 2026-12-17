@@ -3249,3 +3249,46 @@ All 92 modules compiled in a new directory. Fresh replay
 and both independent export checkers passed for all three
 additions, over 25,492, 25,449 and 33,508 declarations
 respectively. The finite suite passed.
+
+### Count all the driver calls during issuance
+
+[Job 3510](../../../docs/measurements/llama31-8b-h100-indexed-3510.json)
+ran with one diagnostic process for each of the 66
+retained ranges. Separate registration and issue through
+the two closed CUDA contexts. All tracked buffers closed
+with balanced counts and capacities. The third column sums
+host time at the call sites, including earlier queued work.
+
+| Call or phase | Decimal GB | Host seconds |
+| --- | ---: | ---: |
+| Input upload | 46.207 | 8.268 |
+| Contraction weight planes | 46.232 | 8.688 |
+| GEMV uploads | 113.218 | 24.345 |
+| Source-column uploads | 67.279 | 13.495 |
+| Bounds upload | 0.124 | 29.206 |
+| Length download | 0.007 | 53.887 |
+| Claim body download | 51.139 | 8.745 |
+| Rank fold download | 11.120 | 6.100 |
+| Quadratic readbacks | 0.001 | 52.664 |
+| Allocate, 8,066 calls | 1,989.331 | 18.644 |
+| Free, 8,066 calls | 1,989.331 | 21.634 |
+
+Small calls waited for the preceding kernels. Never
+divide these byte counts by the waits for a bandwidth.
+There were 4,836 explicit wipe barriers at 19.769
+summed seconds. Keep them. A replay of the 16/23 queue
+using the measured file times takes 46.407 s versus
+46.425 s observed from first trigger to final report.
+Deleting all GEMV uploads projects 0.359 GPU-s/reply,
+source uploads 0.147, contraction weight uploads 0.090
+and all three together 0.615. Deleting all allocator
+calls projects 0.592. These are dependent estimates
+under `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A compact transfer on just the first contraction can
+recover only a fraction of that 0.090.
+
+Job 3505 stopped before generation. The resident nine-rank
+test in 3483 passed, but the separate one-shot device test
+still required fallback at nine. Update it too. Rerun at
+eight, nine, ten and with an invalid product. The frozen
+release used the device for all 53,760 frames in 3510.
