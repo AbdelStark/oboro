@@ -2220,3 +2220,15 @@ build, finite checks, fresh replay, leanchecker-paranoid
 and nanoda passed (18,005 declarations, SHA-256
 `c2a8d096a2d128c9634fac0b7cc01c94c69074286e05bdaa7b8583f4fd85e31e`).
 The cell binding and full-game obligations remain open.
+
+### 2026-12-17 · Reject a bad first opening before graph replay
+
+[Job 3237](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3237.json)
+confirms that the first Query inputs can be derived directly
+from the authenticated embeddings and first RMSNorm. The
+opening still checks both frame reads. Replay compares the
+pinned inputs to the graph and consumes only the verified
+immutable bytes. The rejection reason for a bad final output
+can now reflect the earlier context check. Require an actual
+protocol rejection and record the reason. Keep the final
+opening corruption, which cannot use that early exit.

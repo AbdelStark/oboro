@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3237,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "1efc068a9c5d0658f9788c9c1ca81f4d296eb7a9",
+  "elapsed_seconds": 2216,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "5b4de507909297655f5fa9e9d645a15db71907459035ba10fb79890c4fc9316d",
+  "stage_sha256": {
+    "entry.sh": "f13d522612272a6b897256be6157893840bb2c92257b65857c9faad8768644f0",
+    "compare-entry.py": "9ea9f28b73d0ff50bb30a878b5ae5cd5e94c4cf1ecbb6bf6a858cacadf4fc1b5"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Independent CPU receivers on the original 3114 arm 3 public receipt. No new generation, issuance, PQ claim or CO-9 time.",
+  "control": "568ebe4dd68185d7bbae38a906d4bdfe9567e653",
+  "receipt": {
+    "arm": 3,
+    "bytes": 53437962240,
+    "catalog_sha512": "e59c0d68dcf897bbc3289d734b906682ef64638d3292a7c7a5233cffe7600fcd18b8dfaccf3cf9521c1561b741653680d067f474a11f574ce58b59db7f440df2",
+    "changed_registry_sha512": "a04ab169373065e46c872bb4add6811d943fb006b47de5dc4d17f1b91d099ca7a50e5f372f38d9b7498ec0df64339d24c950438f336878a52a149f471ab1bada",
+    "claims": {
+      "frames": 53760,
+      "sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+      "status": "match"
+    },
+    "native_sha256": "79e162e7074e02ebe9ebef73da72c5a2aa3ff3319e4705ea98cac2aa15590f0e",
+    "parts": 161,
+    "registry_sha512": "2e7f833b28f505762a683fa3a7f3118918bb28e866321dcc209ed641e2a4f7b688f7bd174f1863983e711ae730cb0f36d69dd05a32d94d0829d4f6af60d39d9b",
+    "source_job": 3114
+  },
+  "negative_controls": 226,
+  "model_tests": 21,
+  "verifier_features": [
+    "verifier-only",
+    "simd-sha512",
+    "parallel-reply"
+  ],
+  "receiver_sha256": {
+    "entry": "60e590ede1c2560b9e8db3fbfc6e794494f72cfc73c367e7a30188cec73bcc0e",
+    "prior": "d6154b18a76305a9ca67720924624a98cd27bb616c1c07411c97a4fe1e21ad28"
+  },
+  "timings": {
+    "method": "Four independent processes on one saved public receipt. Each adapter wall includes proof preparation inside the adapter, process exit and cleanup. It excludes creation of the job and mutation files. The first four responses were byte-identical to the accepted native output from job 3114 arm 3, including 5,115 positions and 163,680 block results. Two early failures ran in opposite orders. The entry receiver checked all 14 original controls. The changed model is the original re-registration from that job.",
+    "columns": [
+      "way",
+      "label",
+      "verdict",
+      "exit",
+      "native_s",
+      "wall_s",
+      "last"
+    ],
+    "values": [
+      [
+        "entry",
+        "honest",
+        "accept",
+        0,
+        293.64,
+        308.06,
+        ""
+      ],
+      [
+        "prior",
+        "honest",
+        "accept",
+        0,
+        299.12,
+        307.82,
+        ""
+      ],
+      [
+        "prior",
+        "honest",
+        "accept",
+        0,
+        298.91,
+        307.65,
+        ""
+      ],
+      [
+        "entry",
+        "honest",
+        "accept",
+        0,
+        295.11,
+        303.81,
+        ""
+      ],
+      [
+        "entry",
+        "flipped-claims",
+        "reject",
+        1,
+        1.21,
+        9.73,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "prior",
+        "flipped-claims",
+        "reject",
+        1,
+        201.1,
+        209.65,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "prior",
+        "flipped-recursive",
+        "reject",
+        1,
+        201.47,
+        210.1,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "entry",
+        "flipped-recursive",
+        "reject",
+        1,
+        1.41,
+        9.94,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "entry",
+        "changed-output",
+        "reject",
+        1,
+        0.2,
+        8.71,
+        "Error: OboroError(\"OBR-VRFY-011\")"
+      ],
+      [
+        "entry",
+        "changed-registry",
+        "reject",
+        1,
+        0.16,
+        8.68,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "changed-k",
+        "reject",
+        1,
+        0.03,
+        8.55,
+        "Error: OboroError(\"OBR-VRFY-011\")"
+      ],
+      [
+        "entry",
+        "changed-catalog",
+        "reject",
+        1,
+        0.16,
+        8.67,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "changed-last-output",
+        "reject",
+        1,
+        1.21,
+        9.76,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "flipped-claims_last_reply",
+        "reject",
+        1,
+        1.2,
+        9.7,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "flipped-mixed",
+        "reject",
+        1,
+        0.88,
+        9.4,
+        "Error: OboroError(\"OBR-WIRE-002\")"
+      ],
+      [
+        "entry",
+        "flipped-coefficient",
+        "reject",
+        1,
+        1.21,
+        9.76,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "flipped-round",
+        "reject",
+        1,
+        1.26,
+        9.92,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "flipped-terminal",
+        "reject",
+        1,
+        1.27,
+        10.8,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "entry",
+        "flipped-embedding",
+        "reject",
+        1,
+        0.16,
+        8.95,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "entry",
+        "flipped-opening",
+        "reject",
+        1,
+        291.55,
+        300.32,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ]
+    ]
+  },
+  "honest": {
+    "prior": {
+      "native_s": 299.015,
+      "wall_s": 307.735
+    },
+    "entry": {
+      "native_s": 294.375,
+      "wall_s": 305.935
+    },
+    "relative_wall_change_pct": -0.585
+  },
+  "rejected": {
+    "entry": 14,
+    "prior": 2,
+    "changed_failure_reasons": [
+      "changed-last-output"
+    ],
+    "first_projection_native_s": [1.21, 1.2, 0.88, 1.21, 1.26, 1.27, 1.41],
+    "paired_native_s": [
+      [
+        "flipped-claims",
+        201.1,
+        1.21
+      ],
+      [
+        "flipped-recursive",
+        201.47,
+        1.41
+      ]
+    ]
+  }
+}

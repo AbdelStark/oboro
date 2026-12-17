@@ -6239,3 +6239,30 @@ after worker admission with the original 1.35–1.65 GPU-s
 per reply forecast and setup-through-release condition.
 Then compare holding the registered sources on the same
 graph schedule.
+
+### 2026-12-17 · Indexed entry projection, job 3237
+
+[Independent check on the H100 node](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3237.json).
+One fixed 53,437,962,240-byte public receipt from 3114
+arm 3. No new proving clock. Every honest process reproduced
+the full accepted native response byte for byte. Adapter
+wall was 308.06 and 303.81 s on 1efc068 versus 307.82 and
+307.65 s on 568ebe4. The median changed by −0.59%. All 14
+mutations rejected. Flipping the last reply's output now
+fails the first projection binding before graph replay
+(`OBR-WIRE-009` instead of `OBR-VRFY-011`).
+
+The seven early projection mutations cost 0.88–1.41 s
+native each, all below 10 s as predicted. In opposite run
+orders the claim and recursive flips took 201.10 and
+201.47 s on the old receiver versus 1.21 and 1.41 s on
+the new. The adapter still spends time on artifact I/O.
+Keep checking the whole honest artifact and the final
+opening. This only shortens the experimental loop.
+
+Use 1efc068 as the issuance control for the selected 16/23
+test. Its producer matches the 3114 overlap arm. Apply the
+same receiver to the quarter-table candidate 553f78c.
+Keep the 16.7–18.3 s prediction, two run orders, all
+mutations and all 227 candidate or 226 control tests.
+No CO-9 or PQ milestone for this diagnostic.
