@@ -5984,3 +5984,35 @@ catalog and generation check, if needed, has no proof result.
 The forecast is
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 The open PQ condition still bars every milestone.
+
+### 2026-12-17 · Verify the entry projection before replaying the graph
+
+This is an isolated receiver experiment. The CO-9 gain is
+**zero**. Every indexed receiver in 3114 spends about 200 s
+before testing the first projection opening. In arm 0 the
+honest native run took 299.86 s. The first claim, last reply's
+first claim, mixed version, coefficient, round, terminal and
+recursive mutations cost 199.26–201.66 s each. Eliminating
+the graph work on these seven invalid sessions would save
+about 1,400 s per full gate run. The accepted path still
+needs the entire graph and all openings.
+
+**Hypothesis before implementation.** Authenticate the complete
+first Query projection over all positions after checking the
+embedding paths. Its inputs depend only on those embeddings
+and the registered first RMSNorm. Keep both reads, their
+SHA-512 comparison, all opening budgets and the immutable
+first-pass bytes through graph replay. Compare the computed
+graph inputs to the authenticated words. Never return an
+individual reply early. Keep the receiver independent and
+the opening order, challenge schedule and proof unchanged.
+
+Use the 161 public parts of 3114 arm 3, retained by link
+after honest acceptance and outside the timed session.
+On the same H100 node and 15 verifier CPUs, compare honest
+runs in opposite orders and require the complete outputs
+to agree. Compare representative early failures on both
+revisions and require all 14 original mutations to reject
+on the new one. Predict below 10 s native per early
+first-projection rejection and honest wall within 5%.
+Do not count this as an issuance or soundness result.
