@@ -8048,3 +8048,30 @@ capacity to every row. Include the corrected one-shot test
 from 3505. Predict 53,760 resident frames, 0.20–0.65
 GPU-s/reply saved and receiver wall within 5%. Require
 all frames, fresh openings and independent checks.
+
+### 2026-12-17 · Insert one mask per equal subset of a warp
+
+**Before prototyping.** Job 3510 attributes 53.887 summed
+seconds to the lengths readback, including the preceding
+pack work. The queue prices removal of that entire wait
+at 0.634 GPU-s/reply and all encoding at 1.898. A 4–15%
+cut in the wait alone models 0.024–0.097. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The five archived tiles replayed in 3483 have 116,540,160
+row labels. Counting distinct labels in each of 3,641,880
+consecutive warps leaves 7,041,770 mask insertions (6.04%).
+The exact frequency of a label must still count every row.
+
+Try one compare-and-swap chain and one population-count
+update per group of identical masks. Broadcast the winning
+slot within that group. Keep the same grouping, sorting,
+member order and wire, including failure precedence on
+mixed invalid and over-capacity inputs. Exercise partial
+warps and equal-frequency keys. Do not change any other
+kernel in this comparison. Predict 4–15% less elapsed time
+inside pack across the five archived tiles at panel 256.
+The saved atomics compete with synchronization and code
+size. Compare repeated orders on one H100 with the same
+weights, input, claims, rank metadata and fold checks.
+No CO-9 inference from the tile times. Require a clear
+win before taking this to a full session.
