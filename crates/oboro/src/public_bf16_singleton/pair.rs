@@ -395,6 +395,81 @@ impl ReplaySequence {
     }
 }
 
+/// Four consecutive layers. Only the group owning this value can
+/// advance these K/V histories, and a failed group drops the pipeline.
+pub(crate) struct ReplayStripe {
+    first: usize,
+    replay: ReplaySequence,
+}
+
+impl ReplayStripe {
+    pub(crate) const LAYERS: usize = 4;
+
+    pub(crate) fn new(
+        shape: &SingletonShape,
+        epsilon: u32,
+        first: usize,
+    ) -> Result<Self, NativeFpError> {
+        if first >= shape.layers || first % Self::LAYERS != 0 {
+            return Err(NativeFpError::Shape);
+        }
+        Ok(Self {
+            first,
+            replay: ReplaySequence::new(shape, epsilon)?,
+        })
+    }
+
+    pub(crate) fn advance<S: ReplaySource>(
+        &mut self,
+        prior: &[u32],
+        token: u32,
+        source: &mut S,
+        row: &mut Option<super::ReplayRow>,
+    ) -> Result<Option<SingletonResult>, S::Error> {
+        let graph = &mut self.replay.graph;
+        if graph.tokens != prior || prior.len() >= MAX_SEQUENCE_POSITIONS {
+            return Err(NativeFpError::Shape.into());
+        }
+        let step = super::Step {
+            shape: &graph.shape,
+            token,
+            epsilon: graph.epsilon_bits,
+        };
+        let current = match row.take() {
+            None if self.first == 0 => super::ReplayRow::start(step, source)?,
+            Some(r) if r.blocks.len() == self.first && r.token == token => r,
+            _ => return Err(NativeFpError::Shape.into()),
+        };
+        let end = (self.first + Self::LAYERS).min(graph.shape.layers);
+        let mut pending = Vec::with_capacity(end - self.first);
+        let next = current.layers(
+            step,
+            end,
+            source,
+            &mut Position::Sequence {
+                prior_tokens: prior,
+                history: &graph.history,
+                pending: &mut pending,
+            },
+            self.replay.traces.as_mut(),
+        )?;
+        if pending.len() != end - self.first {
+            return Err(NativeFpError::Shape.into());
+        }
+        let result = if end == graph.shape.layers {
+            Some(next.finish(step, source)?)
+        } else {
+            *row = Some(next);
+            None
+        };
+        for (history, current) in graph.history[self.first..end].iter_mut().zip(&pending) {
+            history.push(current);
+        }
+        graph.tokens.push(token);
+        Ok(result)
+    }
+}
+
 /// Execute the complete position-zero graph first. Its per-layer key/value
 /// projection outputs are the only history supplied to the second graph. Each
 /// source must authenticate the same registered model, the ordered token pair,

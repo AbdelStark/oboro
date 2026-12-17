@@ -5,6 +5,7 @@
 //! A complete reply can instead open each registered tile once for all its groups.
 mod indexed;
 mod openings;
+mod pipeline;
 use crate::public_bf16_projection::slices::IndexedReader;
 use indexed::IndexedSession;
 
@@ -14,7 +15,7 @@ use crate::public_bf16_projection::{
     raw_claims_frame_digest, ClaimsReader, SharedCohortActivations, CLAIMS_PACKED_VERSION,
     MAX_SESSION_REPLIES,
 };
-use crate::public_bf16_singleton::{CausalSequence, ReplaySequence, ReplaySource};
+use crate::public_bf16_singleton::{CausalSequence, ReplaySequence, ReplaySource, ReplayStripe};
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_ir::native_fp::Bf16DigitGrid;
 use oboro_pcs::udr::require_policy3_security;
@@ -397,8 +398,13 @@ impl ModelRegistry {
             1
         };
 
-        // Each reply replays its own graph from its own empty history, so the
-        // replies are independent here and take one thread each.
+        // Histories are independent across replies. Each in-flight
+        // indexed group retains its original 1 GiB claim budget.
+        let workers = if indexed.is_some() {
+            (parallelism / replies.len()).clamp(1, 3)
+        } else {
+            1
+        };
         let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
         for &(b, g, tokens) in &groups {
             work[b].push(ReplayGroup {
@@ -422,8 +428,9 @@ impl ModelRegistry {
         } else {
             None
         };
-        let replay =
-            |b: usize, groups| self.replay_reply(&shape, replies[b], groups, limits, indexed);
+        let replay = |b: usize, groups| {
+            self.replay_reply(&shape, replies[b], groups, limits, indexed, workers)
+        };
         let replayed: Vec<_> = if parallelism == 1 || work.len() == 1 {
             work.into_iter()
                 .enumerate()
@@ -627,13 +634,14 @@ impl ModelRegistry {
     /// results and, by group and slot, the input every position took; Key, Value
     /// and Up record none, as they must take their member's.
     #[allow(clippy::type_complexity)]
-    fn replay_reply<S: SingletonReceipts>(
+    fn replay_reply<S: SingletonReceipts + Send>(
         &self,
         shape: &SingletonShape,
         (request, embeddings): SessionReply,
         groups: Vec<ReplayGroup<'_, S>>,
         limits: &WireLimits,
         indexed: Option<&IndexedSession<'_>>,
+        workers: usize,
     ) -> Result<
         (
             Vec<SingletonResult>,
@@ -643,18 +651,12 @@ impl ModelRegistry {
         OboroError,
     > {
         let mut graph = ReplaySequence::new(shape, EPSILON_BITS)?;
-        let mut results = Vec::with_capacity(embeddings.len());
-        let mut inputs = Vec::with_capacity(groups.len());
-        let mut digests = Vec::with_capacity(groups.len());
-        for (
-            g,
-            ReplayGroup {
+        let checked = pipeline::groups(groups, &mut graph, workers, |g, group, mut mode| {
+            let ReplayGroup {
                 tokens,
                 mut source,
                 mut entry,
-            },
-        ) in groups.into_iter().enumerate()
-        {
+            } = group;
             let mut frames = Vec::with_capacity(PROJECTION_COUNT);
             let mut group_digests = Vec::with_capacity(PROJECTION_COUNT);
             let mut remaining = indexed.map(|_| indexed::CLAIM_BYTES);
@@ -708,22 +710,59 @@ impl ModelRegistry {
                 .collect::<Result<Vec<_>, _>>()?;
             let mut taken = vec![Vec::new(); PROJECTION_COUNT];
             let start = g * REPLY_GROUP_POSITIONS;
-            for (p, &token) in tokens.iter().enumerate() {
-                let mut replay = DerivedReplay {
-                    registry: self,
-                    embedding: (token, &embeddings[start + p].0),
-                    readers: &mut readers,
-                    inputs: &mut taken,
-                    slot: 0,
-                    cached_grid: None,
-                    limits,
+            let mut rows: Vec<_> = tokens.iter().map(|_| None).collect();
+            let mut results = Vec::with_capacity(tokens.len());
+            let chunk = match &mode {
+                pipeline::Mode::Serial(_) => shape.layers,
+                pipeline::Mode::Pipeline(..) => ReplayStripe::LAYERS,
+            };
+            for first in (0..shape.layers).step_by(chunk) {
+                let mut stripe = match &mode {
+                    pipeline::Mode::Serial(_) => None,
+                    pipeline::Mode::Pipeline(previous, _) => {
+                        Some(pipeline::receive(previous, shape, first)?)
+                    }
                 };
-                let result = graph.append(token, &mut replay)?;
-                if replay.slot != PROJECTION_COUNT {
-                    return Err(invalid("unconsumed generation projection"));
+                let slot = projection_slot(ProjectionRole::Query(first))?;
+                for (p, &token) in tokens.iter().enumerate() {
+                    let mut replay = DerivedReplay {
+                        registry: self,
+                        embedding: (token, &embeddings[start + p].0),
+                        readers: &mut readers,
+                        inputs: &mut taken,
+                        slot,
+                        cached_grid: None,
+                        limits,
+                    };
+                    let result = match (&mut mode, &mut stripe) {
+                        (pipeline::Mode::Serial(seq), _) => Some(seq.append(token, &mut replay)?),
+                        (_, Some(graph)) => graph.advance(
+                            &request.inputs()[..start + p],
+                            token,
+                            &mut replay,
+                            &mut rows[p],
+                        )?,
+                        _ => return Err(invalid("missing replay history")),
+                    };
+                    if let Some(result) = result {
+                        if replay.slot != PROJECTION_COUNT {
+                            return Err(invalid("unconsumed generation projection"));
+                        }
+                        request.check_feedback(start + p, result.token_id)?;
+                        results.push(result);
+                    } else if replay.slot != projection_slot(ProjectionRole::Query(first + chunk))?
+                    {
+                        return Err(invalid("incomplete generation layer stripe"));
+                    }
                 }
-                request.check_feedback(start + p, result.token_id)?;
-                results.push(result);
+                if let (pipeline::Mode::Pipeline(_, Some(tx)), Some(stripe)) = (&mode, stripe) {
+                    // A disconnected successor has already failed. Its join
+                    // supplies that error without masking it as a send error.
+                    let _ = tx.send(stripe);
+                }
+            }
+            if results.len() != tokens.len() {
+                return Err(invalid("missing replay results"));
             }
             for reader in readers.into_iter().flatten() {
                 match reader {
@@ -731,6 +770,13 @@ impl ModelRegistry {
                     Reader::Indexed(r) => r.finish()?,
                 }
             }
+            Ok((results, taken, group_digests))
+        })?;
+        let mut results = Vec::with_capacity(embeddings.len());
+        let mut inputs = Vec::with_capacity(checked.len());
+        let mut digests = Vec::with_capacity(checked.len());
+        for (group_results, taken, group_digests) in checked {
+            results.extend(group_results);
             inputs.push(taken);
             digests.push(group_digests);
         }
