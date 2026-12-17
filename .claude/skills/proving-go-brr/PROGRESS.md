@@ -8245,3 +8245,24 @@ one product table live until its checked last round and
 wipe. Keep the original fallback serialized. Rerank
 after the matched release comparisons. No throughput
 claim from the port or a host test.
+
+### 2026-12-17 · Reprice the indexed terminal after rank packing
+
+Before porting 1c79511 and 1a162e5 alongside the permit,
+the 3687 candidate arms leave 44.697 and 45.134 summed
+seconds outside the same five opening parts. Removing
+all of this time from the 16/23 queue is worth 0.648
+and 0.495 GPU-s/reply, halving it 0.353 and 0.260.
+Digit lanes overlap other intervals. Subtracting them
+again gives negative time for at least one worker.
+Do not use that smaller residual to attribute costs.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Both changes affect the end of the product proof. The
+first drops its device storage before starting the next
+tile. The second keeps the value already checked and
+absorbed, then enforces consistency on real source
+polynomials. Check both late-error tests, both storage
+modes, opening bytes under equal test salts and all
+rejection cases on the integrated branch. Keep 0.10–0.35
+as the end-to-end forecast and reprice after interleaving.
