@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -1229,6 +1230,32 @@ def put_prefill(torch, capture, size, sinks):
             sink.put(host.numpy().view(np.uint16))
 
 
+@contextmanager
+def prefill_copies(torch, sinks):
+    """Overlap at most the preceding capture with the next graph step."""
+    stream = torch.cuda.Stream()
+    pending = None
+
+    def copy(capture, size):
+        # The worker owns capture until every blocking copy has finished.
+        with torch.cuda.stream(stream):
+            put_prefill(torch, capture, size, sinks)
+        return time.monotonic()
+
+    def send(capture, size):
+        nonlocal pending
+        if pending is not None:
+            pending.result()
+        stream.wait_stream(torch.cuda.current_stream())
+        pending = pool.submit(copy, capture, size)
+        return pending
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        yield send
+        if pending is not None:
+            pending.result()
+
+
 def profiled(torch, label, run):
     """Under OBORO_GEN_PROFILE, print where the device and the host spend `run`."""
     if not os.environ.get("OBORO_GEN_PROFILE"):
@@ -1277,29 +1304,32 @@ def generate(graph, prompts, outs, started, chunks=None):
     # attends the keys of earlier chunks, so the captures do not depend on the chunks.
     graph.configure_prefill_ozaki(chunks, len(prompts))
     offset = 0
-    for size in chunks:
-        rows_at = [
-            (b, i) for b in range(len(prompts)) for i in range(offset, offset + size)
-        ]
-        tokens = torch.tensor(
-            [histories[b][i] for b, i in rows_at], dtype=torch.long, device="cuda"
-        )
-        chunk_cap = torch.empty((len(rows_at), WORDS), dtype=torch.int16, device="cuda")
-        chosen, widths = profiled(
-            torch,
-            f"prefill {offset}+{size}",
-            lambda: graph.step(tokens, rows_at, chunk_cap, False),
-        )
-        put_prefill(torch, chunk_cap, size, sinks)
-        del chunk_cap
-        widths, chosen = widths.cpu().numpy(), chosen.tolist()
-        for b in range(len(prompts)):
-            block = slice(b * size, (b + 1) * size)
-            winners[b] += chosen[block]
-            grids[b].append(widths[block])
-        if first_chunk_seconds is None:
-            first_chunk_seconds = time.monotonic() - stream_start
-        offset += size
+    with prefill_copies(torch, sinks) as send:
+        for size in chunks:
+            rows_at = [
+                (b, i) for b in range(len(prompts)) for i in range(offset, offset + size)
+            ]
+            tokens = torch.tensor(
+                [histories[b][i] for b, i in rows_at], dtype=torch.long, device="cuda"
+            )
+            chunk_cap = torch.empty((len(rows_at), WORDS), dtype=torch.int16, device="cuda")
+            chosen, widths = profiled(
+                torch,
+                f"prefill {offset}+{size}",
+                lambda: graph.step(tokens, rows_at, chunk_cap, False),
+            )
+            copied = send(chunk_cap, size)
+            del chunk_cap
+            widths, chosen = widths.cpu().numpy(), chosen.tolist()
+            for b in range(len(prompts)):
+                block = slice(b * size, (b + 1) * size)
+                winners[b] += chosen[block]
+                grids[b].append(widths[block])
+            if first_chunk_seconds is None:
+                first_copy = copied
+                first_chunk_seconds = time.monotonic() - stream_start
+            offset += size
+    first_chunk_seconds = max(first_chunk_seconds, first_copy.result() - stream_start)
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
     # Return the chunk buffers, cached Ozaki int8 weight splits, and scratch to the device:
