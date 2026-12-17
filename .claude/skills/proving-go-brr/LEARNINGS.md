@@ -3649,3 +3649,23 @@ Even with all ranges on device, the lane schedule
 was 50.782 s versus 46.425 s in 3510. Worker time
 is influenced by simultaneous archive publication.
 Keep the 32 MiB starting point for the paired tests.
+
+### Read unary runs on all finite inputs
+
+[UnaryRuns](../../../formal/UnaryRuns.lean) connects the
+signed seven-byte progressions, sentinels, directory
+offsets and full coverage to lookup. Use group 4 or 5
+and the lower endpoint for SiLU. Retain the sign at zero.
+The 111-module build, finite suite, fresh replay and
+both kernel checks of 2,600 exported declarations passed.
+
+Against 5251a5c the Lean reader and Rust agreed on 768
+nonfinite cases, 15,566 empty sets, 179,862 singletons
+and 412 pairs over the three operators. Both accepted
+one short fixture and rejected the same 16 malformed
+byte strings. Regenerated unary and 1,024-position
+rotary tables matched both embedded images bytewise.
+The local replay bundle has SHA-256
+`5a20392e8b2ebae618085ed66927d3f523b5a67c4c5221273162e01212397095`.
+This finite comparison does not certify the directed
+interval generators.

@@ -1571,6 +1571,37 @@ words as in the other arithmetic modules. They do
 not establish machine-code correspondence or an
 independent trust root for any table.
 
+### Unary runs and the two embedded tables
+
+[UnaryRuns](UnaryRuns.lean) reads the domain and seven
+little-endian offsets. Each of the six consecutive groups
+covers 32,640 magnitudes. Seven-byte records supply the
+exclusive end, lower and upper admitted magnitudes and
+a signed stride. The empty sentinel is distinct from a
+zero output. `safe` transfers the endpoint checks through
+each of the three allowed strides. Every nonempty record
+produces one or two consecutive finite codes without a
+signed or unsigned wrap. `located` identifies the entry
+for any covered input. `header` checks all record ranges
+and the exact file length. `same` preserves the lookup
+on conversion to an array. A nonfinite operand has no
+entry. Rust rejects this at the input boundary.
+
+The operator record specializes `CausalHeads` with
+groups 0 and 1 for the exponential and 4 and 5 for
+SiLU. For SiLU, `low` selects the lower endpoint and
+copies the input sign even at zero. RMS and both
+embedded images are explicit arguments.
+
+A separate finite run compared all 196,608 operator
+and raw-word cases against Rust at 5251a5c. Both
+accepted the short valid fixture and rejected the same
+16 malformed encodings. The repository's directed
+interval generators reproduced all 29,961 unary and
+262,144 rotary bytes. These checks do not prove the
+interval generators correct.
+
+
 
 
 [DirectBF16.lean](DirectBF16.lean) treats the final
@@ -2317,6 +2348,7 @@ cp formal/TensorRows.lean formal/ProjectionBlock.lean formal/LayerSchedule.lean 
 cp formal/SoftmaxSum.lean formal/SoftmaxRatio.lean "$d/proof/"
 cp formal/RotaryWords.lean formal/StableTerms.lean "$d/proof/"
 cp formal/AttentionDot.lean formal/CausalHeads.lean "$d/proof/"
+cp formal/UnaryRuns.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2441,6 +2473,7 @@ lean -DwarningAsError=true -o RotaryWords.olean RotaryWords.lean
 lean -DwarningAsError=true -o StableTerms.olean StableTerms.lean
 lean -DwarningAsError=true -o AttentionDot.olean AttentionDot.lean
 lean -DwarningAsError=true -o CausalHeads.olean CausalHeads.lean
+lean -DwarningAsError=true -o UnaryRuns.olean UnaryRuns.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2954,6 +2987,11 @@ leanexport CausalHeads -- \
   CausalHeads.ordered CausalHeads.preserve CausalHeads.update CausalHeads.entries \
   CausalHeads.block >causalheads.ndjson
 leanchecker-paranoid --from-export causalheads.ndjson
+leanexport UnaryRuns -- \
+  UnaryRuns.limits UnaryRuns.safe UnaryRuns.coverage UnaryRuns.located \
+  UnaryRuns.header UnaryRuns.finite UnaryRuns.found UnaryRuns.accepted \
+  UnaryRuns.low UnaryRuns.same UnaryRuns.rejected >unaryruns.ndjson
+leanchecker-paranoid --from-export unaryruns.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
