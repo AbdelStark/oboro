@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3438,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "7f915c2c51be3ab8e69ee9d54bd2dbea870462ed",
+  "elapsed_seconds": 1524,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "6249ed97f2d18a40051d98f06aabd067e04f157d4ce4c1dc6a5d0a5c1b94e12c",
+  "stage_sha256": {
+    "wave.sh": "fc3ea1745c5f09bf1cf74e6a010c52f17036957e0abde95f6eaed1e241c6c2f1",
+    "compare-wave.py": "29c16287cfb5a84585383d6f5ba9adabaf22bec2761b1f3ed11f07ee86495db6"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Independent CPU receivers on the original 3406 arm 3 public receipt. No new generation, issuance, PQ claim or CO-9 time.",
+  "usage_wrapper_sha256": "5e59545d272d8541b9503a848a9471da15ebfae20a60c4207352cad6aa2377ea",
+  "control": "1efc068a9c5d0658f9788c9c1ca81f4d296eb7a9",
+  "receipt": {
+    "arm": 3,
+    "bytes": 53437644800,
+    "catalog_sha512": "470a1bcd5ead6f689d576b05687fa7cc1afc7f057ff633db060a96ef9da6c3c6390baf76d0af17c9974c8a5b6482e7ae3234b18700ba43ec92463c5cc0494ea0",
+    "changed_registry_sha512": "dd56b25b19ffcbe2649130fef6066dc01b09e5cc37c634311b2b3c63c567c22288db678236faf7d37bdf963d0fe36c4199bd46de87d52a938546b6b0de9422ba",
+    "claims": {
+      "frames": 53760,
+      "sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+      "status": "match"
+    },
+    "native_sha256": "db9e2876fafa82002a3c0c3ea7b7b05cb270a3cd631fd7228e3ac9932ab81864",
+    "parts": 161,
+    "registry_sha512": "72f15e4fe79c5ba0aa3de44349a4fc25c26adf7723833d9a131969011cb13e328f10f7858855311c1d84faba931618da77851580985c38b5cd0f2e3451215d82",
+    "source_job": 3406
+  },
+  "negative_controls": 227,
+  "verifier_tests": 93,
+  "verifier_features": [
+    "verifier-only",
+    "simd-sha512",
+    "parallel-reply"
+  ],
+  "receiver_sha256": {
+    "wave": "74f8630741047cc708f40110d7371bd8e2ebe0d1543806356962c0f1ed22cb35",
+    "prior": "60e590ede1c2560b9e8db3fbfc6e794494f72cfc73c367e7a30188cec73bcc0e"
+  },
+  "timings": {
+    "method": "Four independent processes on one saved public receipt. Each adapter wall includes proof preparation inside the adapter, process exit and cleanup. It excludes creation of the job and mutation files. The first four responses were byte-identical to the accepted native output from job 3406 arm 3, including 5,115 positions and 163,680 block results. Two early failures ran in opposite orders. Peak KiB and user and system CPU time come from the receiver parent reading getrusage(RUSAGE_CHILDREN) for its only child. The pipelined receiver checked all 14 original controls. The changed model is the original re-registration from that job.",
+    "columns": [
+      "way",
+      "label",
+      "verdict",
+      "exit",
+      "native_s",
+      "wall_s",
+      "peak_kib",
+      "user_s",
+      "system_s",
+      "last"
+    ],
+    "values": [
+      [
+        "wave",
+        "honest",
+        "accept",
+        0,
+        200.28,
+        214.6,
+        20313180,
+        2051.2447,
+        45.5793,
+        ""
+      ],
+      [
+        "prior",
+        "honest",
+        "accept",
+        0,
+        294.28,
+        303.15,
+        17129472,
+        1644.5324,
+        39.8985,
+        ""
+      ],
+      [
+        "prior",
+        "honest",
+        "accept",
+        0,
+        294.03,
+        302.85,
+        17286952,
+        1646.0832,
+        37.5926,
+        ""
+      ],
+      [
+        "wave",
+        "honest",
+        "accept",
+        0,
+        199.98,
+        208.66,
+        20271784,
+        2047.3107,
+        45.4386,
+        ""
+      ],
+      [
+        "wave",
+        "flipped-claims",
+        "reject",
+        1,
+        1.21,
+        9.71,
+        469592,
+        1.8382,
+        0.2887,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "prior",
+        "flipped-claims",
+        "reject",
+        1,
+        1.21,
+        9.65,
+        469596,
+        1.8425,
+        0.2881,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "prior",
+        "flipped-recursive",
+        "reject",
+        1,
+        1.37,
+        10.07,
+        487528,
+        2.0261,
+        0.2917,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "wave",
+        "flipped-recursive",
+        "reject",
+        1,
+        1.39,
+        9.89,
+        483896,
+        2.034,
+        0.2983,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "wave",
+        "changed-output",
+        "reject",
+        1,
+        0.2,
+        8.77,
+        57412,
+        0.0768,
+        0.091,
+        "Error: OboroError(\"OBR-VRFY-011\")"
+      ],
+      [
+        "wave",
+        "changed-registry",
+        "reject",
+        1,
+        0.16,
+        8.89,
+        55560,
+        0.0387,
+        0.0932,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "changed-k",
+        "reject",
+        1,
+        0.03,
+        8.65,
+        12656,
+        0.0038,
+        0.0019,
+        "Error: OboroError(\"OBR-VRFY-011\")"
+      ],
+      [
+        "wave",
+        "changed-catalog",
+        "reject",
+        1,
+        0.16,
+        8.63,
+        55588,
+        0.034,
+        0.097,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "changed-last-output",
+        "reject",
+        1,
+        1.21,
+        9.68,
+        469588,
+        1.8381,
+        0.2868,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "flipped-claims_last_reply",
+        "reject",
+        1,
+        1.21,
+        9.63,
+        467796,
+        1.8248,
+        0.309,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "flipped-mixed",
+        "reject",
+        1,
+        0.88,
+        9.34,
+        387140,
+        0.5943,
+        0.2682,
+        "Error: OboroError(\"OBR-WIRE-002\")"
+      ],
+      [
+        "wave",
+        "flipped-coefficient",
+        "reject",
+        1,
+        1.23,
+        9.71,
+        471364,
+        1.8673,
+        0.2829,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "flipped-round",
+        "reject",
+        1,
+        1.26,
+        9.78,
+        469612,
+        1.8895,
+        0.2851,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "flipped-terminal",
+        "reject",
+        1,
+        1.25,
+        9.83,
+        469560,
+        1.8853,
+        0.2849,
+        "Error: OboroError(\"OBR-WIRE-009\")"
+      ],
+      [
+        "wave",
+        "flipped-embedding",
+        "reject",
+        1,
+        0.16,
+        8.83,
+        57452,
+        0.0412,
+        0.0925,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ],
+      [
+        "wave",
+        "flipped-opening",
+        "reject",
+        1,
+        193.0,
+        201.87,
+        20303956,
+        2043.1054,
+        45.2478,
+        "Error: OboroError(\"OBR-PCS-005\")"
+      ]
+    ]
+  },
+  "honest": {
+    "prior": {
+      "native_s": 294.155,
+      "wall_s": 303.0,
+      "peak_kib": 17208212.0,
+      "user_s": 1645.3078,
+      "system_s": 38.74555
+    },
+    "wave": {
+      "native_s": 200.13,
+      "wall_s": 211.63,
+      "peak_kib": 20292482.0,
+      "user_s": 2049.2777,
+      "system_s": 45.50895
+    },
+    "relative_wall_change_pct": -30.155
+  },
+  "pairs": [
+    {
+      "wave": 0,
+      "prior": 1,
+      "wall_saved_pct": 29.21,
+      "extra_peak_kib": 3183708
+    },
+    {
+      "wave": 3,
+      "prior": 2,
+      "wall_saved_pct": 31.101,
+      "extra_peak_kib": 2984832
+    }
+  ],
+  "rejected": {
+    "wave": 14,
+    "prior": 2,
+    "changed_failure_reasons": [],
+    "first_projection_native_s": [1.21, 1.21, 0.88, 1.23, 1.26, 1.25, 1.39],
+    "paired_native_s": [
+      [
+        "flipped-claims",
+        1.21,
+        1.21
+      ],
+      [
+        "flipped-recursive",
+        1.37,
+        1.39
+      ]
+    ]
+  }
+}

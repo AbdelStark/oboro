@@ -2705,3 +2705,16 @@ and Nanoda checked exports with 17,425 and 31,491 declarations.
 A successful Rust verification must still yield the required
 records, weights, schedules and checks under trusted
 registration. The concrete PQ gate remains unverified.
+
+### Parallel graph replay at an unchanged proof boundary
+
+[3438](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3438.json)
+kept each layer's KV history in chronological order across
+groups. Each worker received the entire preceding prefix
+at its layers before using it. Three groups per reply
+reduced the adapter median by 91.37 s on one fixed receipt.
+Budget roughly 2.94 GiB more peak memory and 410.73
+additional CPU seconds per session in this measurement.
+These are real receiver costs. The 15-core allocation and
+the two passes stayed the same. Late failures still need
+the full causal replay and almost all openings.

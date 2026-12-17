@@ -7068,3 +7068,28 @@ All four pairs improved by 1.218–1.753 s. Carry this into
 a full comparison. Even eliminating the remaining residual
 would save only 0.103 s per reply. Focus the next generator
 test on prefill. No issuance, verification or milestone here.
+
+### 2026-12-17 · Independent receiver across consecutive groups, job 3438
+
+[Same archived receipt](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3438.json)
+from 3406 arm 3 in all four processes. The order was
+7f915c2, 1efc068, 1efc068, 7f915c2. The independent adapter
+median went from 303.00 to 211.63 s. The two reductions
+were 29.21% and 31.10%. The native medians were 294.155
+and 200.13 s. Output was byte-identical across processes
+and to the original 3406 verification. Peak RSS increased
+by 2.94 GiB at the median and at most 3.04 GiB by pair.
+Median user plus system CPU increased 24.39%.
+
+Checked 93 verifier tests and 227 negative controls.
+All 14 external mutations failed with the original error,
+including the wrong model and a bit in the late opening.
+The seven early projection failures took 0.88–1.39 s
+native. The last opening took 193.00 s before rejection.
+
+**Reflection.** The 30.16% median saving exceeded the
+225–275 s forecast and both orders cleared 12%. The
+additional memory stayed below 10 GiB. Keep three groups
+in flight per reply when 15 CPUs are available for five
+replies. Use this receiver in both arms of the panel test.
+There is no CO-9 saving here. The PQ gate stays open.
