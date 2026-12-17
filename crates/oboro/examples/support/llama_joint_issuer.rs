@@ -361,28 +361,36 @@ impl RegisteredSlot<'_> {
         // packed planes when this tile's opening names its columns.
         let words = &self.weights[tile.start * k..tile.end * k];
         let (level, id) = (&anchor.levels[0], anchor.source_ids[0]);
-        let packed = match planes {
-            Some(packed) => packed,
-            None => {
-                let started = profile::start();
-                let packed = Bf16ResidentSource::planes(words, k, anchor.weight_grid, level)?;
-                profile::add(profile::PLANES, started);
-                packed
-            }
+        let built;
+        let source = if let SessionFormat::Indexed(_, Some(held)) = &session.format {
+            counts.retained_sources += 1;
+            held.get(&(slot as usize, tile.start))
+                .ok_or("missing retained source")?
+        } else {
+            let packed = match planes {
+                Some(packed) => packed,
+                None => {
+                    let started = profile::start();
+                    let packed = Bf16ResidentSource::planes(words, k, anchor.weight_grid, level)?;
+                    profile::add(profile::PLANES, started);
+                    packed
+                }
+            };
+            let salts = singleton_tiles::tile_salts(
+                anchor,
+                words,
+                &self.directory.join(format!("{}.salts", tile.start)),
+            )?;
+            let started = profile::start();
+            built = Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?;
+            profile::add(profile::SOURCE_TREE, started);
+            counts.base_source_builds += 1;
+            counts.reconstruct += start.elapsed();
+            &built
         };
-        let salts = singleton_tiles::tile_salts(
-            anchor,
-            words,
-            &self.directory.join(format!("{}.salts", tile.start)),
-        )?;
-        let started = profile::start();
-        let source = Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?;
-        profile::add(profile::SOURCE_TREE, started);
-        if source.tree.root() != anchor.root {
-            return Err("reconstructed BF16 source root differs from registry".into());
+        if source.tree.root() != anchor.root || source.tree.source_id() != id {
+            return Err("BF16 source differs from registered tile".into());
         }
-        counts.reconstruct += start.elapsed();
-        counts.base_source_builds += 1;
         let prepare = |counts: &mut IssuanceCounts| -> Result<_> {
             if issued.iter().any(Option::is_some) {
                 return Err("cannot mix preissued OBPC and whole-session receipts".into());
@@ -398,7 +406,7 @@ impl RegisteredSlot<'_> {
             counts.tile_timings.contractions += start.elapsed();
             Ok((expected, plan))
         };
-        let opening = if let SessionFormat::Indexed(tiles) = &session.format {
+        let opening = if let SessionFormat::Indexed(tiles, _) = &session.format {
             let registered = tiles
                 .iter()
                 .find(|t| {
@@ -416,7 +424,7 @@ impl RegisteredSlot<'_> {
             });
             append_during_opening(&session.parts, &name, &frames, counts, || {
                 let salts = singleton_tiles::successor_salts(anchor)?;
-                let tree = TileSource::Streamed(&source);
+                let tree = TileSource::Streamed(source);
                 Ok(match products {
                     IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
                     IndexedTile::Host(frames, sums) => {
@@ -474,7 +482,7 @@ impl RegisteredSlot<'_> {
                 gpu,
                 &source.packed,
                 &source.tree,
-                &(&source, gpu),
+                &(source, gpu),
                 &mut singleton_tiles::salt_rng()?,
                 &limits,
             )?;
@@ -505,7 +513,7 @@ impl RegisteredSlot<'_> {
                 gpu,
                 &source.packed,
                 &source.tree,
-                &(&source, gpu),
+                &(source, gpu),
                 singleton_tiles::successor_salts(anchor)?,
                 &limits,
                 || encoding_start = Instant::now(),
@@ -523,10 +531,53 @@ impl RegisteredSlot<'_> {
     }
 }
 
+pub(super) type Sources = std::collections::BTreeMap<(usize, usize), Bf16ResidentSource>;
+
+/// Model-only registration results for one immutable range. No codewords or receipts.
+pub(super) struct RegisteredRange {
+    pub slots: Range<usize>,
+    pub weights: Vec<(Vec<u16>, [u8; 64])>,
+    pub sources: Sources,
+}
+
+impl RegisteredRange {
+    pub(super) fn serve(&self) -> Result<()> {
+        use std::io::Read;
+        let words: usize = self.weights.iter().map(|(w, _)| w.len()).sum();
+        let planes: usize = self.sources.values().map(|s| s.packed.len()).sum();
+        let leaves: usize = self
+            .sources
+            .values()
+            .map(|s| 1usize << s.tree.depth())
+            .sum();
+        println!(
+            "registered {} {} {} {} {} {}",
+            self.slots.start,
+            self.slots.end,
+            self.sources.len(),
+            words * 2,
+            planes,
+            leaves
+        );
+        std::io::stdout().flush()?;
+        // An empty pipe cancels the worker before it reopens CUDA.
+        let mut handoff = String::new();
+        std::io::stdin().take(65537).read_to_string(&mut handoff)?;
+        if handoff.is_empty() {
+            return Ok(());
+        }
+        let args: Vec<_> = handoff.splitn(10, '\0').map(String::from).collect();
+        if handoff.len() > 65536 || args.len() != 9 || args.iter().any(String::is_empty) {
+            return Err("invalid registration handoff".into());
+        }
+        run_session(&args, "reply-indexed", Some(self))
+    }
+}
+
 enum SessionFormat<'a> {
     Complete,
     Windowed,
-    Indexed(Vec<RegisteredTile<'a>>),
+    Indexed(Vec<RegisteredTile<'a>>, Option<&'a Sources>),
 }
 
 /// The archives a session's workers append to, and the number of groups per reply.
@@ -647,6 +698,7 @@ impl IssuanceCounts {
         self.tile_timings.openings += other.tile_timings.openings;
         self.tile_timings.encoding += other.tile_timings.encoding;
         self.base_source_builds += other.base_source_builds;
+        self.retained_sources += other.retained_sources;
         self.receipts_generated += other.receipts_generated;
         self.receipts_published += other.receipts_published;
         self.receipts_reused += other.receipts_reused;
@@ -762,7 +814,7 @@ fn prove_reply(
         if cohorts.len() != session.parts.len() {
             return Err("expected one archive per cohort".into());
         }
-        let member = if matches!(session.format, SessionFormat::Indexed(_)) {
+        let member = if matches!(session.format, SessionFormat::Indexed(..)) {
             Some(activation_member(*slot as usize)?)
         } else {
             None
@@ -1034,13 +1086,14 @@ fn report(
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
         slots.start,
         slots.end,
         counts.base_source_builds,
+        counts.retained_sources,
         counts.receipts_generated,
         counts.receipts_published,
         counts.receipts_reused,
@@ -1104,7 +1157,11 @@ fn next_early_target(done: usize, early: usize, first_groups: usize, batch_group
 /// `BB/group-GG.tar` for every group of reply `BB`, and `openings.tar`. The
 /// caller creates them, with the embedding members, and writes their trailers
 /// once every worker has finished.
-pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
+pub(super) fn run_session(
+    args: &[String],
+    stage: &str,
+    held: Option<&RegisteredRange>,
+) -> Result<()> {
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
         return Err(
             "expected RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS..."
@@ -1129,7 +1186,10 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
                 &bytes,
                 &limits,
             )?;
-            (SessionFormat::Indexed(tiles), rest)
+            (
+                SessionFormat::Indexed(tiles, held.map(|h| &h.sources)),
+                rest,
+            )
         }
         _ => return Err("unsupported session format or missing indexed catalog".into()),
     };
@@ -1155,19 +1215,38 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
     let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
     let gpu = open_backend()?;
-    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;
     let started = Instant::now();
-    let mut weights = Vec::with_capacity(slots.len());
-    for slot in slots.clone() {
-        let role = projection_role(slot)?;
-        let (rows, k) = projection_shape(role)?;
-        let t = Instant::now();
-        weights.push(cp.read_bf16_words(&projection_name(role), rows * k)?);
-        source_read += t.elapsed();
-    }
+    let mut loaded = Vec::with_capacity(slots.len());
+    let weights = if let Some(held) = held {
+        if stage != "reply-indexed"
+            || !shards.is_empty()
+            || slots != held.slots
+            || slots.len() != held.weights.len()
+        {
+            return Err("wrong retained registration range".into());
+        }
+        let mut count = 0;
+        for slot in slots.clone() {
+            count += registry.tiles(projection_role(slot)?)?.len();
+        }
+        if held.sources.len() != count {
+            return Err("wrong retained source count".into());
+        }
+        &held.weights
+    } else {
+        let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
+        for slot in slots.clone() {
+            let role = projection_role(slot)?;
+            let (rows, k) = projection_shape(role)?;
+            let t = Instant::now();
+            loaded.push(cp.read_bf16_words(&projection_name(role), rows * k)?);
+            source_read += t.elapsed();
+        }
+        &loaded
+    };
     let directories: Vec<_> = slots
         .clone()
         .map(|slot| Path::new(private).join(format!("{slot:03}")))
@@ -1313,7 +1392,7 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
         SessionFormat::Complete => {
             registry.session_interactive_bits(&refs)?;
         }
-        SessionFormat::Indexed(_) => {
+        SessionFormat::Indexed(..) => {
             registry.indexed_session_interactive_bits(&refs, &limits)?;
         }
         SessionFormat::Windowed => {}
@@ -1378,12 +1457,12 @@ pub(super) fn run_session(args: &[String], stage: &str) -> Result<()> {
     let planes = planes.as_deref().unwrap_or_default();
     // A full 32-position OBIC frame needs at most 32,528,640 aligned bytes.
     #[cfg(feature = "cuda")]
-    if matches!(session.format, SessionFormat::Indexed(_)) {
+    if matches!(session.format, SessionFormat::Indexed(..)) {
         gpu.enable_scratch_arena(32 << 20)?;
     }
     let result = prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts);
     #[cfg(feature = "cuda")]
-    if matches!(session.format, SessionFormat::Indexed(_)) {
+    if matches!(session.format, SessionFormat::Indexed(..)) {
         gpu.release_scratch_arena()?;
     }
     result?;
@@ -1484,7 +1563,8 @@ mod tests {
             levels: vec![level(0, 1, 3), level(1, 1, 2)],
             source_ids: vec![19, 20],
         };
-        let a = singleton_tiles::register_tile(&gpu, &w, anchor, &dir.join("0.salts")).unwrap();
+        let (a, original) =
+            singleton_tiles::register_tile(&gpu, &w, anchor, &dir.join("0.salts")).unwrap();
         let anchors = [a];
         let slot = RegisteredSlot {
             directory: &dir,
@@ -1674,7 +1754,7 @@ mod tests {
             let pin = sha512(&catalog);
             let enrolled = || RegisteredTile::single(anchor, &pin, &catalog, &limits).unwrap();
             let indexed = Session {
-                format: SessionFormat::Indexed(vec![enrolled()]),
+                format: SessionFormat::Indexed(vec![enrolled()], None),
                 parts: vec![archive("i0.tar"), archive("i1.tar"), archive("i2.tar")],
                 openings: archive("indexed.tar"),
                 groups: vec![1, 2],
@@ -1704,7 +1784,7 @@ mod tests {
 
             // A read-only second part must suppress even a valid opening.
             let broken = Session {
-                format: SessionFormat::Indexed(vec![enrolled()]),
+                format: SessionFormat::Indexed(vec![enrolled()], None),
                 parts: vec![
                     archive("partial.tar"),
                     File::open(dir.join("i1.tar")).unwrap(),
@@ -1755,6 +1835,46 @@ mod tests {
                     vec![expected.clone(), expected[..1].to_vec()]
                 ]
             );
+            // The very source retained at registration must suffice without the salt file.
+            let keep = dir.join("held-salts");
+            fs::rename(dir.join("0.salts"), &keep).unwrap();
+            let saved = Sources::from([((0, 0), original)]);
+            let wrong = Bf16ResidentSource::build(
+                &gpu,
+                &w,
+                anchor.k,
+                anchor.weight_grid,
+                &anchor.levels[0],
+                anchor.source_ids[0],
+                vec![[42; 64]; 16],
+            )
+            .unwrap();
+            let mut used = IssuanceCounts::default();
+            let retained = |sources| Session {
+                format: SessionFormat::Indexed(vec![enrolled()], Some(sources)),
+                parts: vec![archive("r0.tar"), archive("r1.tar"), archive("r2.tar")],
+                openings: archive("retained.tar"),
+                groups: vec![1, 2],
+            };
+            let empty = Sources::new();
+            let fresh = Sources::from([((0, 0), wrong)]);
+            for bad in [&empty, &fresh] {
+                assert!(prove_reply(&lane, &[], &[], &gpu, &retained(bad), 1, &mut used).is_err());
+                assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
+            }
+            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 1, &mut used).unwrap();
+            assert_eq!((used.base_source_builds, used.retained_sources), (0, 1));
+            assert_eq!(["r0.tar", "r1.tar", "r2.tar"].map(members), frames);
+            let held_proof = members("retained.tar");
+            assert_eq!(held_proof.len(), 1);
+            let batch = Cohort::split_replies(&views, &[1, 2]).unwrap();
+            assert_eq!(
+                enrolled()
+                    .verify_indexed_opening(&batch, &held_proof[0].1, &limits)
+                    .unwrap(),
+                got
+            );
+            fs::rename(keep, dir.join("0.salts")).unwrap();
             assert!(verify(&views, &[2, 1]).is_err());
             for wrong in [&[0, 3][..], &[1, 1], &[1, 3], &[3, 0]] {
                 assert!(Cohort::split_replies(&views, wrong).is_err());

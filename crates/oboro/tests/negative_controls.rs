@@ -3066,6 +3066,12 @@ fn nc32_15_indexed_first_fold_alias_rejected_with_honest_terminal() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_16_indexed_rejects_stale_tree_with_identical_weights_and_claims() {
+    input_slice_opening::indexed::stale_registered_tree();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

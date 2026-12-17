@@ -75,7 +75,7 @@ pub(super) fn register_tile(
     raw_tile: &[u16],
     mut template: Bf16ProjectionAnchor,
     salt_path: &Path,
-) -> Result<Bf16ProjectionAnchor> {
+) -> Result<(Bf16ProjectionAnchor, Bf16ResidentSource)> {
     check_tile(&template, raw_tile)?;
     let mut salts = Redacted::new(oboro::prover::sample_leaf_salts(
         &mut salt_rng()?,
@@ -92,7 +92,7 @@ pub(super) fn register_tile(
         std::mem::take(salts.expose_secret_mut()),
     )?;
     template.root = source.tree.root();
-    Ok(template)
+    Ok((template, source))
 }
 
 /// The persisted leaf salts of a tile whose words fit its registered geometry.
@@ -263,7 +263,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oboro-bf16-tile-test-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let salts = dir.join("salts");
-        let a = register_tile(&backend, &raw, anchor.clone(), &salts).unwrap();
+        let (a, _) = register_tile(&backend, &raw, anchor.clone(), &salts).unwrap();
         check_cpu_registration(&a, &raw, &salts).unwrap();
         let context = PublicProjectionContext {
             registry_sha512: [2; 64],

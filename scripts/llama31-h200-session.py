@@ -44,21 +44,93 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def indexed_ranges():
+    wide = [(224, 225), *((i + 4, i + 6) for i in range(0, 224, 7))]
+    narrow = [(0, 4), *((i + 6, min(i + 11, 224)) for i in range(0, 224, 7))]
+    return [pair for both in zip(wide, narrow, strict=True) for pair in both]
+
+
+class RegisteredRanges:
+    """The registering process owns the checked weights and trees until its single session."""
+
+    def __init__(self, lanes):
+        self.ranges = indexed_ranges() if lanes > 9 else LANES
+        self.workers = {}
+
+    def register(self, issuer, reg, shards, pair, log):
+        first, end = pair
+        env = dict(os.environ, OBORO_EARLY_GROUPS="0", OBORO_TILE_WORKERS="1",
+                   GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
+        with log.with_suffix(".stderr").open("xb") as err:
+            worker = subprocess.Popen(
+                ["nice", "-n", "10", issuer, "register-indexed", reg, "128000", str(first), str(end), *shards],
+                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
+        self.workers[pair] = worker
+        line = worker.stdout.readline(256)
+        with log.open("xb") as out:
+            out.write(line)
+        if not line.startswith(f"registered {first} {end} ".encode()) or not line.endswith(b"\n"):
+            raise ValueError(f"registration failed for slots {first}..{end}")
+        tiles, weights, planes, leaves = map(int, line.split()[3:])
+        if min(tiles, weights, planes, leaves) < 1:
+            raise ValueError("empty registered source")
+        return tiles, weights, planes, leaves
+
+    def issue(self, pair, args, log):
+        worker = self.workers[pair]
+        if worker.stdin.closed:
+            raise RuntimeError("registered range already used")
+        payload = b"\0".join(map(os.fsencode, args))
+        data, _ = worker.communicate(payload)
+        if worker.returncode:
+            raise subprocess.CalledProcessError(worker.returncode, worker.args)
+        with log.open("xb") as out:
+            out.write(data)
+        row = json.loads(data)
+        if row["base_source_builds"] or row["retained_sources"] < 1:
+            raise ValueError("registered source was rebuilt or skipped")
+
+    def close(self):
+        for worker in self.workers.values():
+            if not worker.stdin.closed:
+                worker.stdin.close()
+        for worker in self.workers.values():
+            worker.wait()
+            worker.stdout.close()
+
+
 def setup(base, session, shards, *, run_command=measured, changed_k_control=False,
-          register_workers=4, indexed=False, prepare=None):
+          register_workers=4, indexed=False, prepare=None, held=None):
+    if held is not None and not indexed:
+        raise ValueError("registered ranges require indexed proofs")
     if indexed and changed_k_control:
         raise ValueError("the indexed registrar requires the pinned checkpoint")
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
-    # The head has sixteen tiles. Assign it a lane while the layers register.
-    ranges = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
+
     def register(pair):
         a, b = pair
-        run_command([issuer, "register", reg, "128000", str(a), str(b), *shards],
-                 session / f"register-{a:03}.log")
+        log = session / f"register-{a:03}.log"
+        if held is not None:
+            return held.register(issuer, reg, shards, pair, log)
+        return run_command([issuer, "register", reg, "128000", str(a), str(b), *shards], log)
+
     with ThreadPoolExecutor(register_workers) as pool:
-        list(pool.map(register, ranges))
+        reports = list(pool.map(register, held.ranges if held is not None else LANES))
+    timing = {}
+    if held is not None:
+        count, weights, planes, leaves = map(sum, zip(*reports, strict=True))
+        if (count != 336 or leaves != count * (1 << 19)
+                or len(held.workers) != len(reports) or any(p.poll() is not None for p in held.workers.values())):
+            raise ValueError("incomplete model source registration")
+        timing["retained"] = dict(tiles=count, workers=len(reports), weight_bytes=weights, plane_bytes=planes,
+                                  salt_bytes=64 * leaves, merkle_bytes=64 * (2 * leaves - count))
+        if Path("/proc/self/status").exists():
+            # A sum across the waiting workers can double count shared mappings.
+            timing["retained"]["worker_rss_kib"] = sum(
+                int(Path(f"/proc/{p.pid}/status").read_text().split("VmRSS:")[1].split()[0])
+                for p in held.workers.values())
     if changed_k_control:
         run_command([issuer, "enroll-changed-k-control", session / "enrolled", reg, *shards],
                     session / "enroll.json")
@@ -67,7 +139,6 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         pin = read(session / "seal.json")["registry_sha512"]
         run_command([issuer, "enroll-full-embedding", session / "enrolled",
                   reg / "public/registry.bin", pin, *shards], session / "enroll.json")
-    timing = {}
     if indexed:
         registry = session / "enrolled/public/registry.bin"
         pin = read(session / "enroll.json")["registry_sha512"]
@@ -151,7 +222,10 @@ class Lanes:
         early_batch_groups=None,
         windowed=False,
         indexed_pin=None,
+        held=None,
     ):
+        if held is not None and indexed_pin is None:
+            raise ValueError("registered ranges require a catalog")
         if windowed and indexed_pin is not None:
             raise ValueError("cannot combine windowed and indexed proofs")
         stage, reg = release / "staged", session / "enrolled/public/registry.bin"
@@ -180,13 +254,16 @@ class Lanes:
             catalog = [session / "norms.bin", indexed_pin]
 
         def start(first, end):
+            args = [stage, session / "reg/registration", ",".join(captures), self.pin,
+                    f"@{self.go(first)}", str(first), str(end), *catalog]
+            log = release / f"tiles-{first:03}.json"
+            if held is not None:
+                return self.pool.submit(held.issue, (first, end), args, log)
             env = dict(os.environ, OBORO_EARLY_GROUPS="0" if whole else str(EARLY),
                        OBORO_TILE_WORKERS="1" if whole else ("4" if first == 224 else "2"),
                        GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)
             return self.pool.submit(
-                run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
-                              ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *catalog, *shards],
-                release / f"tiles-{first:03}.json", env=env)
+                run_command, ["nice", "-n", "10", base / "issuer", stage_name, *args, *shards], log, env=env)
 
         # Only the legacy issuer has prefill work. Queueing a device context
         # while other lanes prove can exceed the orphaned-worker timeout.
@@ -229,11 +306,9 @@ class Lanes:
                 # The head and gate/up need twice the row stride. Preserve the
                 # original queue up to 12 workers. Quarter scratch buys five
                 # more units at higher concurrency, reserving room for retries.
-                wide = [(224, 225), *((i + 4, i + 6) for i in range(0, 224, 7))]
-                narrow = [(0, 4), *((i + 6, min(i + 11, 224)) for i in range(0, 224, 7))]
-                self.ranges = [pair for both in zip(wide, narrow, strict=True) for pair in both]
+                self.ranges = indexed_ranges()
                 self.running = [None] * len(self.ranges)
-                costs = [2, 1] * len(wide)
+                costs = [2, 1] * (len(self.ranges) // 2)
                 free = 23 if lanes > 12 else 18
                 lanes = min(lanes, 16)
 
