@@ -1538,3 +1538,42 @@ pub(crate) fn resident_digests() {
         .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
         .is_err());
 }
+
+pub(crate) fn power_of_two_cut() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::OboroError;
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    // At 1024 the lower midpoint is 1022, the upper one is 1028.
+    let x = [
+        vec![vec![0x4480, 0xbf80, 0, 0xbf80, 0, 0, 0]],
+        vec![vec![0x4480, 0xbf80, 0, 0xc000, 0, 0, 0]],
+    ];
+    let full = [-2, -3].map(|d| [d, 8].repeat(ROWS));
+    let frames = std::array::from_fn::<_, 2, _>(|i| {
+        tile.indexed_claims(&x[i], &full[i..=i], &limits).unwrap()
+    });
+    let c = cohorts(&f, &tile, &x, &frames);
+    let proof = tile
+        .prove_indexed_opening(
+            &[&c],
+            &full,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    let words = tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(words[0][0][0], [0x4480; ROWS]);
+    assert_eq!(words[0][1][0], [0x447f; ROWS]);
+    // A symmetric half-ulp test would allow dropping the -3 as well.
+    let forged = [frames[0].clone(), frames[0].clone()];
+    let bad = cohorts(&f, &tile, &x, &forged);
+    assert!(matches!(
+        tile.verify_indexed_opening(&[&bad], &proof, &limits),
+        Err(OboroError::NativeFp(NativeFpError::EnclosureMismatch))
+    ));
+}

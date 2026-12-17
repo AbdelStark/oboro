@@ -366,6 +366,27 @@ fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
 #[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     check_diagonals(gpu);
+    // The rank stream of a single row is one zero byte. Bit 1
+    // of its little-endian mask omits the low digit, bit 0 keeps it.
+    for (high, radius, exponent, mask) in [
+        (8, 2, 0, 2), // shorter lower half-ulp at 1024
+        (8, 3, 0, 1),
+        (1, 64, -140, 1),   // odd subnormal at both ties
+        (2, 64, -140, 2),   // even subnormal
+        (128, 64, -140, 2), // full interval at the first normal
+        (255, 64, 113, 1),  // upper tie would overflow
+        (0, 1, -266, 1),    // signed zeros disagree
+    ] {
+        for sign in [-1, 1] {
+            let position = [oboro_cuda::IndexedClaimPosition {
+                bounds: &[radius, high],
+                exponent,
+                products: &[-sign * radius, sign * high],
+            }];
+            let frame = gpu.try_pack_indexed(1, &position).unwrap().unwrap();
+            assert_eq!(frame[..3], [0, mask, 0]);
+        }
+    }
     {
         // Charge every remaining byte. Even one extra per-call allocation must fail.
         let arena = gpu.hbm_arena();

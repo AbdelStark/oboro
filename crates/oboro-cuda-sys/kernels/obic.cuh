@@ -33,24 +33,79 @@ __device__ __forceinline__ unsigned round_word(Wide x, int exponent) {
     return unit >= 121 ? INVALID : sign | (unsigned(unit + 134) << 7) | (kept - 128);
 }
 
+struct Radii {
+    Wide full[15];
+    unsigned local[15];
+
+    __device__ void set(unsigned j, const int32_t *bound) {
+        Wide r = 0;
+        for (unsigned i = j; i; --i) r = 128 * r + bound[i - 1];
+        full[j] = r;
+        // In units of 128^j/1024 the bound is below
+        // 1024 * (2 * 16384 * 127^2) / 127 < 2^32.
+        if (j < 2) {
+            local[j] = unsigned(r) << (10 - 7 * j);
+        } else {
+            unsigned shift = 7 * j - 10;
+            local[j] = unsigned(r >> shift) | unsigned((r & ((Wide(1) << shift) - 1)) != 0);
+        }
+    }
+};
+
+// Nonnegative center in units of 2^e, e >= -133. The interval is
+// symmetric and a nonzero radius about zero has opposite endpoint signs.
+__device__ __forceinline__ bool same_cell(uint64_t h, unsigned radius, int e) {
+    if (!h) return !radius;
+    int bit = 63 - __clzll(h);
+    int top = e + bit;
+    // In 1/128 units even the smallest possible step is integral.
+    int shift = bit < -126 - e ? -126 - e : bit;
+    uint64_t step = uint64_t(1) << shift;
+    uint64_t scaled = h << 7;
+    unsigned q = unsigned(scaled >> shift);
+    uint64_t twice = (scaled & (step - 1)) * 2;
+    if (top > 127 || (top == 127 && q == 255 && twice >= step)) return false;
+    if (!radius) return true;
+    // The nearest boundary is the midpoint between q and q+1,
+    // except just above a power of two with a shorter preceding bin.
+    // Distances in 1/1024 units are even, so a sticky low bit is exact.
+    uint64_t gap = (twice > step ? twice - step : step - twice) * 4;
+    if (q == 128 && top > -126) {
+        uint64_t lower = (step + twice * 2) * 2;
+        if (lower < gap) gap = lower;
+    }
+    bool even = !((q + unsigned(twice > step)) & 1);
+    return radius < gap || (radius == gap && even);
+}
+
+__device__ __forceinline__ unsigned cut(const int32_t *row, const Radii &radii,
+                                        unsigned width, int exponent) {
+    int64_t center = 0;
+    for (unsigned j = width; j--;) {
+        // A previous magnitude below 2^55 leaves room for *128 + i32.
+        center = 128 * center + row[j];
+        uint64_t h = center < 0 ? -center : center;
+        int e = exponent + 7 * int(j);
+        if (h >= (uint64_t(1) << 55) || e < -133) break;
+        if (same_cell(h, radii.local[j], e)) return j;
+    }
+    // Full dyadic check for extreme grids and long cancellation tails.
+    Wide high = 0;
+    for (unsigned j = width; j--;) {
+        high += Wide(row[j]) * (Wide(1) << (7 * j));
+        Wide radius = radii.full[j];
+        unsigned low = round_word(high - radius, exponent);
+        if (low != INVALID && (!radius || low == round_word(high + radius, exponent))) return j;
+    }
+    return width;
+}
+
 __device__ __forceinline__ unsigned schedule(const int32_t *row, const int32_t *bound,
-                                             const Wide *radii, unsigned width, int exponent) {
+                                             const Radii &radii, unsigned width, int exponent) {
     for (unsigned j = 0; j < width; ++j) {
         if (row[j] < -bound[j] || row[j] > bound[j]) return 0;
     }
-    // width <= 15 and each magnitude <= 2 * 16384 * 127^2. The full
-    // weighted bound is at most 127 * 2^15 * (2^105 - 1) < 2^127.
-    Wide high = 0;
-    unsigned start = width;
-    do {
-        --start;
-        high += Wide(row[start]) * (Wide(1) << (7 * start));
-        Wide radius = radii[start];
-        unsigned low = round_word(high - radius, exponent);
-        if (low != INVALID && (!radius || low == round_word(high + radius, exponent))) break;
-        if (!start) return 0;
-    } while (start);
-
+    unsigned start = cut(row, radii, width, exponent);
     unsigned mask = 0;
     while (start < width) {
         mask |= 1u << start;
@@ -168,16 +223,12 @@ void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
     const unsigned width = plan[1];
     unsigned *length = out + blockIdx.x;
     uint8_t *dst = reinterpret_cast<uint8_t *>(out + gridDim.x) + blockIdx.x * (pitch - 4);
-    __shared__ Wide radii[15];
+    __shared__ Radii radii;
     __shared__ uint16_t labels[8192], members[8192];
     __shared__ unsigned keys[LIMIT], counts[LIMIT], ranks[LIMIT], order[LIMIT], flags;
     if (!t) flags = 0;
     if (t < LIMIT) keys[t] = counts[t] = 0;
-    if (t < width) {
-        Wide radius = 0;
-        for (unsigned i = t; i; --i) radius = 128 * radius + plan[3 + i - 1];
-        radii[t] = radius;
-    }
+    if (t < width) radii.set(t, plan + 3);
     __syncthreads();
     for (unsigned i = t; i < rows; i += 256) {
         unsigned mask = schedule(products + i * width, plan + 3, radii, width, plan[2]);

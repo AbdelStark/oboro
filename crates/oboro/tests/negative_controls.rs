@@ -3096,6 +3096,12 @@ fn nc32_20_indexed_final_digest_substitutions_rejected() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_21_indexed_symmetric_power_of_two_cut_rejected() {
+    input_slice_opening::indexed::power_of_two_cut();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
