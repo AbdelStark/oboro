@@ -22,8 +22,8 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 from llama31_l1_capture import HIGH, LOW, OFFSETS, SLOTS, STRIDE, VOCAB, check_feedback
@@ -1243,6 +1243,17 @@ def profiled(torch, label, run):
     return result
 
 
+def kv_checksums(torch, keys, values):
+    # Recreate kv_digest's layer, position, (key, value), head, lane order.
+    checks = []
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        for k, v in zip(keys, values, strict=True):
+            pairs = torch.stack((k.transpose(1, 2), v.transpose(1, 2)), dim=2)
+            payload = pairs.contiguous().cpu().numpy()
+            checks.append((pool.submit(hashlib.sha512, payload), payload.nbytes))
+    return [(job.result().hexdigest(), size) for job, size in checks]
+
+
 def generate(graph, prompts, outs, started, chunks=None):
     """Prefill each request, then decode all of them together, one position per step.
     Returns one finalizer per request."""
@@ -1403,14 +1414,12 @@ def generate(graph, prompts, outs, started, chunks=None):
         pending_handoff = None
     generated = time.monotonic() - decode_start
     contexts, graph.host_contexts = graph.host_contexts, 0
+    checks = kv_checksums(torch, graph.keys, graph.values)
     peak = torch.cuda.max_memory_allocated()
     jobs = []
-    for b, (prompt, out) in enumerate(zip(prompts, outs, strict=True)):
-        keys = graph.keys[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
-        values = graph.values[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
-        final_kv = kv.kv_digest(SimpleNamespace(keys=keys, values=values), single.STEPS)
+    for b, (prompt, out, (final_kv, kv_bytes)) in enumerate(zip(prompts, outs, checks, strict=True)):
         jobs.append(
-            lambda b=b, prompt=prompt, out=out, final_kv=final_kv, kv_bytes=keys.nbytes * 2: finish(
+            lambda b=b, prompt=prompt, out=out, final_kv=final_kv, kv_bytes=kv_bytes: finish(
                 sinks[b],
                 out,
                 prompt,
