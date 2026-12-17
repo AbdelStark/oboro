@@ -18,6 +18,19 @@ const OPENING: [u8; 4] = *b"OBIO";
 const MIDDLE: usize = MAX_GROUPS - 1;
 const COEFFICIENTS: usize = 2 * MIDDLE + 1;
 
+type Activation<'a> = (F, &'a [u16], Bf16DigitGrid);
+
+fn cpu_input(k: usize, inputs: &[Activation<'_>], powers: &[F]) -> Result<Vec<F>, OboroError> {
+    let mut acc = vec![[0i64; 16]; k];
+    joint::fold_activations_tiled(&mut acc, inputs, powers)?;
+    let mut input: Vec<_> = acc
+        .into_iter()
+        .map(|x| F::from_m31_limbs(x.map(M31::from_i64)))
+        .collect();
+    input.resize(k.next_power_of_two(), F::ZERO);
+    Ok(input)
+}
+
 struct Position<'a> {
     lambda: F,
     input: &'a [u16],
@@ -353,7 +366,7 @@ impl RegisteredTile<'_> {
             rows,
             columns,
             value,
-        } = batch.finish(a, check, terminal)?;
+        } = batch.finish(a, check, terminal, cpu_input)?;
         a.claim(&rows, &columns, value).verify_encoded_compact(
             &mut transcript,
             body,
@@ -424,6 +437,7 @@ impl Batch<'_> {
         a: &Bf16ProjectionAnchor,
         check: Product,
         terminal: F,
+        fold: impl FnOnce(usize, &[Activation<'_>], &[F]) -> Result<Vec<F>, OboroError>,
     ) -> Result<Prepared, OboroError> {
         self.transcript
             .absorb_bytes(b"indexed-terminal", &terminal.to_le_bytes())?;
@@ -446,13 +460,7 @@ impl Batch<'_> {
         let p = powers(check.z, MAX_GROUPS);
         let mut rows = F::outer_product(&p[..a.weight_grid.len()], &row_equality(h));
         rows.resize(rows.len().next_power_of_two(), F::ZERO);
-        let mut acc = vec![[0i64; 16]; a.k];
-        joint::fold_activations_tiled(&mut acc, &inputs, &p)?;
-        let mut input: Vec<_> = acc
-            .into_iter()
-            .map(|x| F::from_m31_limbs(x.map(M31::from_i64)))
-            .collect();
-        input.resize(a.k.next_power_of_two(), F::ZERO);
+        let input = fold(a.k, &inputs, &p)?;
         Ok(Prepared {
             transcript: self.transcript,
             rows,

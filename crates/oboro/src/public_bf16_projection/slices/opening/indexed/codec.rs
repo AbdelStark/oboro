@@ -2,7 +2,7 @@
 //! one mask and one packed matrix per rank, in order of original rows.
 use super::*;
 #[cfg(feature = "proving")]
-use oboro_ir::native_fp::input_slices::GroupedInput;
+use oboro_ir::native_fp::input_slices::{GroupedInput, IndexedInputs};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -13,6 +13,7 @@ pub struct RetainedIndexed<'a, 'd> {
     pub(super) tile: &'a RegisteredTile<'a>,
     pub(super) inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     pub(super) session: oboro_cuda::IndexedSession<'d>,
+    pub(super) lanes: &'a [u8],
     pub(super) frames: std::sync::Arc<[Vec<u8>]>,
     pub(super) positions: Vec<Position<'a>>,
     pub(super) schedules: Schedules,
@@ -54,7 +55,7 @@ impl RegisteredTile<'_> {
         &'a self,
         mut session: oboro_cuda::IndexedSession<'d>,
         inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
-        mut prepared: &[GroupedInput<'_>],
+        activations: &'a IndexedInputs<'_>,
         limits: &WireLimits,
     ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
@@ -63,6 +64,7 @@ impl RegisteredTile<'_> {
         let limits = opening_limits(limits)?;
         let cap = cap(&limits);
         let mut frames = Vec::with_capacity(inputs.len());
+        let mut prepared = activations.rows();
         let mut positions = Vec::new();
         let mut schedules = Schedules::default();
         for &(_, activations) in inputs {
@@ -116,6 +118,7 @@ impl RegisteredTile<'_> {
             tile: self,
             inputs,
             session,
+            lanes: activations.lanes(),
             frames: frames.into(),
             positions,
             schedules,

@@ -86,13 +86,13 @@ __device__ __forceinline__ void gemv_volatile_zero_u32(void* dst) {
 // shared-memory word per column. Each selector below chooses byte j of both inputs.
 __device__ __forceinline__ void store_transposed(uint8_t* tile, unsigned column, unsigned krow,
                                                  uint32_t v0, uint32_t v1,
-                                                 uint32_t v2, uint32_t v3) {
+                                                 uint32_t v2, uint32_t v3, uint32_t flip = 0) {
     #pragma unroll
     for (unsigned j = 0; j < 4; ++j) {
         const auto pair01 = __byte_perm(v0, v1, 0x40 + 0x11 * j);
         const auto pair23 = __byte_perm(v2, v3, 0x40 + 0x11 * j);
         *reinterpret_cast<uint32_t*>(tile + tile_offset(column + j, krow)) =
-            __byte_perm(pair01, pair23, 0x5410);
+            __byte_perm(pair01, pair23, 0x5410) ^ flip;
     }
 }
 
@@ -214,9 +214,9 @@ __device__ __forceinline__ void store_challenge_tile(const uint32_t* challenge, 
 template<bool Packed, bool SplitK>
 __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_t* weights,
                                           uint32_t* out, uint32_t k, uint32_t cols,
-                                          uint32_t degree) {
+                                          uint32_t degree, uint32_t biased) {
     const unsigned blocks = cols / 64 + (cols % 64 != 0);
-    if (k > 65793 || (degree != 12 && degree != 16) ||
+    if (k > 65793 || (degree != 12 && degree != 16) || biased > 1 ||
         blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
         gridDim.x != blocks || gridDim.z != 1 ||
         (!SplitK && gridDim.y != 1) ||
@@ -282,6 +282,8 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
         }
     };
 
+    // (digit + 128) ^ 128 is the signed digit. K padding multiplies zero challenge bytes.
+    const uint32_t flip = biased ? 0x80808080u : 0u;
     const auto prepare_stage = [&](unsigned global_tile, unsigned slot) {
         const unsigned base = global_tile * 32u;
         if (fast_a_async) {
@@ -292,7 +294,7 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
                     raw_a[slot] + (krow + i) * 64u + column);
             }
             store_transposed(reinterpret_cast<uint8_t*>(a_tile), column, krow,
-                             words[0], words[1], words[2], words[3]);
+                             words[0], words[1], words[2], words[3], flip);
         } else if (cols % 4u == 0u) {
             uint32_t words[4];
             #pragma unroll
@@ -304,13 +306,13 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
                     : 0u;
             }
             store_transposed(reinterpret_cast<uint8_t*>(a_tile), column, krow,
-                             words[0], words[1], words[2], words[3]);
+                             words[0], words[1], words[2], words[3], flip);
         } else {
             for (unsigned i = tid; i < 32u * 64u; i += 128u) {
                 const unsigned row = i / 64u;
                 const unsigned col = col_base + i % 64u;
                 a_tile[tile_offset(i % 64u, row)] = base + row < k_end && col < cols
-                    ? weights[size_t{base + row} * cols + col] : 0;
+                    ? static_cast<int8_t>(weights[size_t{base + row} * cols + col] ^ (flip & 255u)) : 0;
             }
         }
         if (!Packed) {
@@ -404,14 +406,14 @@ void oboro_pack_challenge_sm90(const uint32_t* challenge, uint8_t* tiles, uint32
 
 extern "C" __global__ __launch_bounds__(128)
 void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
-                     uint32_t k, uint32_t cols, uint32_t degree) {
-    gemv_impl<false, false>(challenge, weights, out, k, cols, degree);
+                     uint32_t k, uint32_t cols, uint32_t degree, uint32_t biased) {
+    gemv_impl<false, false>(challenge, weights, out, k, cols, degree, biased);
 }
 
 extern "C" __global__ __launch_bounds__(128)
 void oboro_gemv_packed_sm90(const uint32_t* tiles, const int8_t* weights, uint32_t* out,
-                            uint32_t k, uint32_t cols, uint32_t degree) {
-    gemv_impl<true, false>(tiles, weights, out, k, cols, degree);
+                            uint32_t k, uint32_t cols, uint32_t degree, uint32_t biased) {
+    gemv_impl<true, false>(tiles, weights, out, k, cols, degree, biased);
 }
 
 // Wave-quantized Split-K GEMV for small-R K/V tiles: gridDim.y = split_k in 1..=32.
@@ -419,14 +421,14 @@ void oboro_gemv_packed_sm90(const uint32_t* tiles, const int8_t* weights, uint32
 // oboro_gemv_splitk_reduce_sm90 without non-canonical 32-bit atomics.
 extern "C" __global__ __launch_bounds__(128)
 void oboro_gemv_splitk_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* partials,
-                            uint32_t k, uint32_t cols, uint32_t degree) {
-    gemv_impl<false, true>(challenge, weights, partials, k, cols, degree);
+                            uint32_t k, uint32_t cols, uint32_t degree, uint32_t biased) {
+    gemv_impl<false, true>(challenge, weights, partials, k, cols, degree, biased);
 }
 
 extern "C" __global__ __launch_bounds__(128)
 void oboro_gemv_splitk_packed_sm90(const uint32_t* tiles, const int8_t* weights, uint32_t* partials,
-                                   uint32_t k, uint32_t cols, uint32_t degree) {
-    gemv_impl<true, true>(tiles, weights, partials, k, cols, degree);
+                                   uint32_t k, uint32_t cols, uint32_t degree, uint32_t biased) {
+    gemv_impl<true, true>(tiles, weights, partials, k, cols, degree, biased);
 }
 
 // Deterministic canonical M31 reduction across split_k Split-K partial slices.
