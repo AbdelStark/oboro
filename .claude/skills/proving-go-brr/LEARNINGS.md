@@ -3603,3 +3603,23 @@ The 108-module rebuild, finite suite, fresh replay and
 both independent exports (4,040 and 13,771 declarations)
 passed. The table contents and correspondence of the
 executing verifier remain separate. No security promotion.
+
+### Use the accumulation order of each attention branch
+
+[AttentionDot](../../../formal/AttentionDot.lean)
+checks a four-accumulator score tree and the serial
+zero-skipping value tree against the product list.
+The first has depth 34 for a 128-word dot. The second
+has depth at most the visible row count. The first
+position still requires the key dot to succeed even
+though the value head is copied bitwise.
+[CausalHeads](../../../formal/CausalHeads.lean)
+connects the group and lane offsets to the heads in
+order and preserves 1,024-word history rows on a
+successful block.
+
+The 110-module rebuild, finite suite, fresh replay
+and both exports (13,199 and 5,408 declarations)
+passed. Exact input widening, execution correspondence,
+table identity and the external security gate remain
+separate.

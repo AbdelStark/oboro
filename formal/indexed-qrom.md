@@ -1531,6 +1531,47 @@ function are inputs here. This leaves table identity,
 their construction and the correspondence of the
 executing verifier as separate obligations.
 
+### Scores, values and causal head indexing
+
+[AttentionDot](AttentionDot.lean) instantiates the
+rounding result with the actual reduction orders in
+`causal_attention_cached`. In each of the 32
+iterations of a 128-word dot loop, four adjacent
+products enter four separate running sums. A balanced
+pair of additions and a final addition give depth 34.
+For each value column, the probability loop elides a
+term only for word zero. Its depth is at most the length
+of the visible history. In both cases the integer sum
+is exactly the ordered sum of products on the BF16 grid.
+For finite inputs of the prescribed lengths, both
+fallback profiles and the fast certificate therefore
+give the same rounded result, including failure on
+overflow. `signedScale` ties the sign-preserving table
+lookup to the real midpoint test for division by
+$\sqrt{128}$.
+
+[CausalHeads](CausalHeads.lean) maps head $4b+g$ to
+the $b$-th key and value head. The cache for each of
+the eight groups appends that slice of the current
+rotated key and unrotated value. At position zero,
+require the key dot to succeed and copy the value
+head bitwise, retaining signed zero. At each later
+position, form one score per visible row in chronological
+order, use the shifted normalizer on that list and run
+the value operation for each of the 128 columns. The
+word at output offset $128a+j$ then comes from lane
+$j$ of head $a$. Theorems `update` and `block` preserve
+the 1,024-word history invariant through a successful
+seven-projection layer. The resulting operator record
+can be used directly in `LayerSchedule` with the
+chosen tables, RMS and SiLU.
+
+These arguments use exact widening of finite BF16
+words as in the other arithmetic modules. They do
+not establish machine-code correspondence or an
+independent trust root for any table.
+
+
 
 [DirectBF16.lean](DirectBF16.lean) treats the final
 conversion in `public_bf16_singleton::arithmetic::nearest`
@@ -2275,6 +2316,7 @@ cp formal/MagnitudeWords.lean formal/MagnitudeRound.lean "$d/proof/"
 cp formal/TensorRows.lean formal/ProjectionBlock.lean formal/LayerSchedule.lean "$d/proof/"
 cp formal/SoftmaxSum.lean formal/SoftmaxRatio.lean "$d/proof/"
 cp formal/RotaryWords.lean formal/StableTerms.lean "$d/proof/"
+cp formal/AttentionDot.lean formal/CausalHeads.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2397,6 +2439,8 @@ lean -DwarningAsError=true -o SoftmaxSum.olean SoftmaxSum.lean
 lean -DwarningAsError=true -o SoftmaxRatio.olean SoftmaxRatio.lean
 lean -DwarningAsError=true -o RotaryWords.olean RotaryWords.lean
 lean -DwarningAsError=true -o StableTerms.olean StableTerms.lean
+lean -DwarningAsError=true -o AttentionDot.olean AttentionDot.lean
+lean -DwarningAsError=true -o CausalHeads.olean CausalHeads.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2898,6 +2942,18 @@ leanexport StableTerms -- \
   StableTerms.maximal StableTerms.same StableTerms.shiftWord StableTerms.choice \
   StableTerms.observed StableTerms.packed StableTerms.normalizedRows >stableterms.ndjson
 leanchecker-paranoid --from-export stableterms.ndjson
+leanexport AttentionDot -- \
+  AttentionDot.skip AttentionDot.valueLoop AttentionDot.scoreLoop AttentionDot.limits \
+  AttentionDot.exactDot AttentionDot.checked AttentionDot.packed AttentionDot.finiteDot \
+  AttentionDot.signedScale >attentiondot.ndjson
+leanchecker-paranoid --from-export attentiondot.ndjson
+leanexport CausalHeads -- \
+  CausalHeads.grouped CausalHeads.flat CausalHeads.size CausalHeads.entry \
+  CausalHeads.append CausalHeads.bindRow CausalHeads.first CausalHeads.column \
+  CausalHeads.many CausalHeads.extended CausalHeads.headSize CausalHeads.linear \
+  CausalHeads.ordered CausalHeads.preserve CausalHeads.update CausalHeads.entries \
+  CausalHeads.block >causalheads.ndjson
+leanchecker-paranoid --from-export causalheads.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
