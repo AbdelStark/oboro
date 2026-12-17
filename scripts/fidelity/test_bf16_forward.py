@@ -753,6 +753,31 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(out_sw), ops.multiply(ops.silu(gate), up))
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_residual_norm_respects_order_at_bf16_midpoint(self):
+        p, torch = self.gen.ptr, self.torch
+        h = 4096
+        # The tiny squares disappear after 2,048 ones. In the reverse
+        # order they move 259/256 just below its halfway boundary.
+        big, tiny = [0x3F80] * 2048, [0x3480] * 2047
+        a = self.dev([[w] + rest for w in (0x3F60, 0xBF60) for rest in (big + tiny, tiny + big)])
+        gamma = self.dev([0x3F94] + [0x3F80] * (h - 1))
+        out = torch.empty_like(a)
+        eps = 1.0 - (2048.0 + (7 / 8) ** 2) / h
+        errors = torch.zeros_like(self.errors)
+
+        def run():
+            self.k.residual_rmsnorm_l2(
+                p(a), h, None, 0, None, 0, p(gamma), p(out), h, None, 0, None, 0,
+                None, h, 4, eps, p(errors), self.stream,
+            )
+            return self.host(out)[:, 0].tolist()
+
+        self.assertEqual(run(), [0x3F82, 0x3F81, 0xBF82, 0xBF81])
+        self.assertEqual(errors.item(), 0)
+        gamma[0] = 0x7F80
+        run()
+        self.assertEqual(errors.item(), 4)
+
     def test_fused_qkv_scatter_and_swiglu_decode_gemv_match_host_oracle(self):
         import canonical_linear as linear
 
