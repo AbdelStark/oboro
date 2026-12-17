@@ -2933,3 +2933,16 @@ and both independent export checks passed for the new
 theorem (3,000 declarations). Rust and Lean matched on
 26 matrices and rejected all 130 malformed fixtures.
 This local parsing result does not close the PQ gate.
+
+### 2026-12-17 · Derive the panel bounds from the decoder
+
+[CanonicalPanels](../../../formal/CanonicalPanels.lean) connects
+the successful prefix and cohort parses to the 160 panels,
+5,115 input lengths, canonical 198-byte anchors and the same
+source sequence in the suffix. The anchor stores 16-bit query
+counts. The recursive transcript uses 32 bits. Every reconstructed
+anchor and all 25,575 input preimages matched the five archived
+tiles from 2955. All 76 modules compiled from clean sources.
+The new module passed fresh kernel replay and two independent
+export checks over 19,451 declarations. The log still needs
+a correspondence proof with the executable verifier.

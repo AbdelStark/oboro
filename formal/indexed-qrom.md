@@ -1102,6 +1102,35 @@ assumed lower bound on the wire. The three parser helpers
 now have names accessible to the proof. Their bodies are
 unchanged.
 
+[CanonicalPanels.lean](CanonicalPanels.lean) connects this
+bound to the actual operands of a joint prefix. The schedule
+determines each position count including the last 31 of
+each request. For every successful `cohort` the returned
+list has exactly the input length and every input has
+`2*k` bytes. The exact anchor payload is 198 bytes. Its
+11-byte level records contain 16-bit query counts, whereas
+the interlevel transcript uses 32-bit counts. The same
+source sequence, first height and root are supplied to
+the suffix check. `receive` derives all 160 panel conditions
+and the 5,115-position count for `ReceiptLog.Received`.
+It takes the original context, digest and ordered row
+calls on the log, the canonical anchor bytes and successful
+decodes. The only dimension lower bounds it needs are
+1,024 rows and 4,096 input words. It still requires a
+successful product and linked suffix, and an external
+connection to the enrolled source and to executed
+instructions.
+
+As an independent host check on the five archived tiles
+from [2955](../docs/measurements/llama31-8b-indexed-transcript-host-2955.json),
+reconstruct all 198 bytes from the registered root, raw
+weight digest, geometry and frozen levels. Each payload
+occurred 160 times in the scalar observer. Each digest
+matched the corresponding context at byte 163. Every
+input preimage was present at the expected width for
+all 25,575 positions. The smallest frame was 207,804
+bytes. These sample sizes play no role in the bound.
+
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
 with arbitrary weights under an unauthenticated root, or
@@ -1687,6 +1716,7 @@ cp formal/EmbeddingPaths.lean formal/ReplyFeedback.lean formal/LowestWinner.lean
 cp formal/OrdinaryCalls.lean "$d/proof/"
 cp formal/ReceiptLog.lean "$d/proof/"
 cp formal/PackingCost.lean "$d/proof/"
+cp formal/CanonicalPanels.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1776,6 +1806,7 @@ lean -DwarningAsError=true -o LowestWinner.olean LowestWinner.lean
 lean -DwarningAsError=true -o OrdinaryCalls.olean OrdinaryCalls.lean
 lean -DwarningAsError=true -o ReceiptLog.olean ReceiptLog.lean
 lean -DwarningAsError=true -o PackingCost.olean PackingCost.lean
+lean -DwarningAsError=true -o CanonicalPanels.olean CanonicalPanels.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2111,6 +2142,10 @@ leanchecker-paranoid --from-export receiptlog.ndjson
 leanexport PackingCost -- \
   PackingCost.frame_lower >packingcost.ndjson
 leanchecker-paranoid --from-export packingcost.ndjson
+leanexport CanonicalPanels -- \
+  CanonicalPanels.layout CanonicalPanels.lengths CanonicalPanels.consumed CanonicalPanels.payload_length \
+  CanonicalPanels.panel CanonicalPanels.panels CanonicalPanels.receive >canonicalpanels.ndjson
+leanchecker-paranoid --from-export canonicalpanels.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
