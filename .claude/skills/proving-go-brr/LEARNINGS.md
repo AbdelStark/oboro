@@ -2736,3 +2736,12 @@ rejected a reserved field value on each segment and caught
 every high-padding mutation in the 14 unaligned cases
 of 1–16 cells. The transcript still needs to supply these
 plans and messages in order. This does not close the PQ gate.
+
+### Trace output can dominate the measured call
+
+[3443](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3443.json)
+printed three records per 256-position panel directly to
+the job log. A 160-frame packing call exceeded 2.5 seconds
+at all three widths. The same run's controls needed only
+30–226 ms. Time the entire unmodified call on the same node
+before assigning costs from instrumented code.

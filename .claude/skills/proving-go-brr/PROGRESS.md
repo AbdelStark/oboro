@@ -7113,3 +7113,21 @@ drops below 15% for both wide shapes and the 4,096-row pack
 falls below 160 ms. Keep the original kernel and cycle
 predictions. Moving diagnostics alone has zero projected
 production saving. No receipt or rung claim.
+
+### 2026-12-17 · Perturbed pack diagnostics, job 3443
+
+[All four processes](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3443.json)
+completed with matching frame, directory, folded and round
+hashes. Each build passed 232 negative tests, 24 CUDA system
+tests, five resident tests, parity and the zero-spill gate.
+
+| Rows | Control pack ms | Instrumented pack ms | Unassigned time |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 30.052 | 2,559.042 | 98.72% |
+| 4,096 | 114.420 | 2,693.942 | 95.55% |
+| 8,192 | 225.575 | 2,795.154 | 91.86% |
+
+**Reflection.** Every shape exceeded the 15% perturbation
+limit. The unassigned interval includes synchronous printing
+between measurements. Reject precise attribution. Rerun
+with local output as specified above. No receipt or rung.
