@@ -183,7 +183,7 @@ class SessionIssue(unittest.TestCase):
             self.assertEqual(calls, ["reply-indexed"])
 
     def test_registered_source_handoff_is_single_use_and_reaps_failures(self):
-        for fault in ("", "range", "issue", "abort"):
+        for fault in ("", "range", "issue", "abort", "malformed"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
                 script = base / "issuer"
@@ -202,6 +202,9 @@ assert (a, b) == (first, end) and Path(go[1:]).read_text() == "request"
 assert Path(capture).name == "capture" and norm == "ab"*64
 if fault == "issue":
     sys.exit(1)
+if fault == "malformed":
+    print("truncated")
+    sys.exit(0)
 print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
 """)
                 script.chmod(0o700)
@@ -223,9 +226,14 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                             if fault == "issue":
                                 with self.assertRaises(subprocess.CalledProcessError):
                                     lanes.finish(["request"], 1)
+                            elif fault == "malformed":
+                                with self.assertRaises(ValueError):
+                                    lanes.finish(["request"], 1)
+                                self.assertEqual((base / "tiles-224.json").read_bytes(), b"truncated\n")
                             else:
                                 rows, _ = lanes.finish(["request"], 1)
                                 self.assertEqual(rows[0]["retained_sources"], 16)
+                                self.assertGreater(rows[0]["handoff_us"], 0)
                 child = held.workers[224, 225]
                 held.close()
                 self.assertEqual(child.poll(), 1 if fault == "issue" else 0)

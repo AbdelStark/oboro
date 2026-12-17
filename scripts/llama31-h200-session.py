@@ -81,12 +81,19 @@ class RegisteredRanges:
         if worker.stdin.closed:
             raise RuntimeError("registered range already used")
         payload = b"\0".join(map(os.fsencode, args))
+        started = time.monotonic_ns()
         data, _ = worker.communicate(payload)
+        elapsed = (time.monotonic_ns() - started) // 1000
         if worker.returncode:
             raise subprocess.CalledProcessError(worker.returncode, worker.args)
-        with log.open("xb") as out:
-            out.write(data)
-        row = json.loads(data)
+        try:
+            row = json.loads(data)
+        except ValueError:
+            with log.open("xb") as out:
+                out.write(data)
+            raise
+        row["handoff_us"] = elapsed
+        record(log, row)
         if row["base_source_builds"] or row["retained_sources"] < 1:
             raise ValueError("registered source was rebuilt or skipped")
 

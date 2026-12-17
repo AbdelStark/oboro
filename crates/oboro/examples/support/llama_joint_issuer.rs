@@ -1067,6 +1067,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
             Duration::ZERO,
             Duration::ZERO,
         ],
+        [Duration::ZERO; 3],
     );
     Ok(())
 }
@@ -1083,9 +1084,10 @@ fn report(
     slots: &std::ops::Range<usize>,
     counts: &IssuanceCounts,
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
+    [registry, backend_open, backend_close]: [Duration; 3],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"registry_us":{},"backend_open_us":{},"backend_close_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -1099,6 +1101,9 @@ fn report(
         counts.indexed_device_frames,
         counts.indexed_resident_frames,
         worker.as_micros(),
+        registry.as_micros(),
+        backend_open.as_micros(),
+        backend_close.as_micros(),
         early.as_micros(),
         waited.as_micros(),
         weight_read.as_micros(),
@@ -1161,6 +1166,7 @@ pub(super) fn run_session(
     stage: &str,
     held: Option<&RegisteredRange>,
 ) -> Result<()> {
+    let entered = Instant::now();
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
         return Err(
             "expected RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS..."
@@ -1213,6 +1219,7 @@ pub(super) fn run_session(
     let early_batch = env("OBORO_EARLY_BATCH", 4)?.max(1);
     let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
+    let opening = Instant::now();
     let gpu = open_backend()?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
@@ -1465,17 +1472,25 @@ pub(super) fn run_session(
         gpu.release_scratch_arena()?;
     }
     result?;
+    let closing = Instant::now();
+    drop(gpu);
+    let closed = closing.elapsed();
     report(
         "llama31_public_reply_issuance",
         (targets.len(), 0..targets.iter().map(|t| t.3).sum()),
         &slots,
         &counts,
         [
-            started.elapsed(),
+            closing.duration_since(started),
             source_read,
             capture_read,
             early_wall,
             waited,
+        ],
+        [
+            opening.duration_since(entered),
+            started.duration_since(opening),
+            closed,
         ],
     );
     Ok(())

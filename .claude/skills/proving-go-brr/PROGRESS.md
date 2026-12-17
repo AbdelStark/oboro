@@ -7345,3 +7345,29 @@ in 326 s and full CI after the first-chunk timer fix in 545 s.
 The arm with transfers enabled records the later of compute
 and copy completion for the first chunk. Only the diagnostic
 warmups time inner sink operations.
+
+### 2026-12-17 · Account for time outside the worker timer
+
+**Diagnostic prediction before instrumentation.** In the
+first three runs of 3463, the difference between the
+modification times of each `go-NNN` and `tiles-NNN.json`
+exceeds the reported worker time by a summed 80.44,
+91.21 and 82.61 seconds for 66 ranges. The first 15
+owners have median differences of 1.74, 1.96 and 1.87 s.
+These are rough file-clock observations, sensitive to
+timestamping and different from CPU and queue wall.
+Including each measured difference in the 16/23 queue
+changes its predicted wall from 43.86 to 50.05, 48.21
+to 54.07 and 48.55 to 54.80 s. Deleting the difference
+would be worth about 1.17–1.25 GPU-s/reply in that model.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Instrument both arms of the next comparison. Keep the
+existing worker clock and separately measure registry and
+catalog checks, GPU open, GPU close and the parent span
+through worker exit using monotonic clocks. Predict >50%
+of the difference in opening and closing the GPU backend
+combined and <10% in catalog checks. The remaining span
+includes dispatch, host teardown and process reaping.
+Use the parent span as an additional queue replay input.
+No change to the CO-9 numerator or proof operations.

@@ -529,7 +529,7 @@ def session_run(a, base, scratch, stack):
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
     threads = {}  # thread-seconds by issuer phase, summed over the lanes
     cpu = {}  # on-CPU seconds by opening part, summed over the lanes
-    walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
+    walls = ("worker_us", "early_claims_wall_us", "request_wait_us", "handoff_us")
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
     if a.indexed:
         if (len(lanes) != out["retained"]["workers"]
