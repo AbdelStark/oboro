@@ -321,6 +321,51 @@ pub(crate) fn challenge_order() {
     }
 }
 
+pub(crate) fn stale_registered_tree() {
+    // All weights, activations and claims are identical. Only the L0 salts change.
+    let old = fixture(1);
+    let mut new = fixture(1);
+    let a = &mut new.registry.anchor;
+    new.source = Bf16DigitSource::build(
+        &CpuReferenceGpuBackend,
+        &fixture_weights(1, 1),
+        K,
+        a.weight_grid,
+        &a.levels[0],
+        a.source_ids[0],
+        (0..32u8).map(|i| sha512(&[99, i])).collect(),
+    )
+    .unwrap();
+    a.root = new.source.tree.root();
+    new.registry.pin = pin(a, &new.registry.norms);
+    assert_ne!(old.registry.anchor.root, a.root);
+    assert_eq!(old.source.packed, new.source.packed);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let limits = WireLimits::default();
+    let earlier = tile(&old);
+    let current = tile(&new);
+    let first = cohorts(&old, &earlier, &inputs, &frames);
+    let second = cohorts(&new, &current, &inputs, &frames);
+    let past = reissue(&old, &first[0], Order::Honest);
+    let fresh = reissue(&new, &second[0], Order::Honest);
+    assert_eq!(
+        earlier
+            .verify_indexed_opening(&[&first], &past, &limits)
+            .unwrap(),
+        current
+            .verify_indexed_opening(&[&second], &fresh, &limits)
+            .unwrap()
+    );
+    // Retain every fresh product message. Swap only the recursive opening.
+    let offset = 16 + 64 * query(&new, &second[0], Order::Honest).message.len();
+    let forged = envelope(b"OBIO", &[&fresh[16..offset], &past[offset..]].concat());
+    let error = current
+        .verify_indexed_opening(&[&second], &forged, &limits)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "OBR-PCS-005");
+}
+
 pub(crate) fn nonzero_padding() {
     reject_selector(Order::NonzeroPadding);
 }

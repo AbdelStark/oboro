@@ -182,6 +182,54 @@ class SessionIssue(unittest.TestCase):
             lanes.finish(["request"], 1)
             self.assertEqual(calls, ["reply-indexed"])
 
+    def test_registered_source_handoff_is_single_use_and_reaps_failures(self):
+        for fault in ("", "range", "issue", "abort"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                script = base / "issuer"
+                script.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+_, cmd, reg, token, first, end, fault = sys.argv
+assert (cmd, token, first, end) == ("register-indexed", "128000", "224", "225")
+print("registered", first, "223" if fault == "range" else end, 16, 1048576, 2097152, 4194304, flush=True)
+args = sys.stdin.buffer.read()
+if fault in ("range", "abort"):
+    assert not args
+    sys.exit(0)
+stage, private, capture, pin, go, a, b, catalog, norm = args.decode().split("\\0")
+assert (a, b) == (first, end) and Path(go[1:]).read_text() == "request"
+assert Path(capture).name == "capture" and norm == "ab"*64
+if fault == "issue":
+    sys.exit(1)
+print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
+""")
+                script.chmod(0o700)
+                held = driver.RegisteredRanges(1)
+                self.addCleanup(held.close)
+                if fault == "range":
+                    with self.assertRaises(ValueError):
+                        held.register(script, base, [fault], (224, 225), base / "reg.log")
+                else:
+                    held.register(script, base, [fault], (224, 225), base / "reg.log")
+                    if fault != "abort":
+                        (base / "enrolled/public").mkdir(parents=True)
+                        (base / "enrolled/public/registry.bin").write_bytes(b"registry")
+                        driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
+                        driver.stage_parts(base, 1)
+                        with patch.object(driver, "LANES", [(224, 225)]):
+                            lanes = driver.Lanes(base, base, base, [base / "capture"], ["unused"],
+                                                 indexed_pin="ab" * 64, held=held)
+                            if fault == "issue":
+                                with self.assertRaises(subprocess.CalledProcessError):
+                                    lanes.finish(["request"], 1)
+                            else:
+                                rows, _ = lanes.finish(["request"], 1)
+                                self.assertEqual(rows[0]["retained_sources"], 16)
+                child = held.workers[224, 225]
+                held.close()
+                self.assertEqual(child.poll(), 1 if fault == "issue" else 0)
+
     def test_indexed_slot_coverage_and_peak_stride_under_out_of_order_completion(self):
         for limit, fault in [(9, None), (10, None), (12, None), (13, None),
                              (16, None), (33, None), (12, "worker"), (16, "worker"), (16, "range")]:

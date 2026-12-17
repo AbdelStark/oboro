@@ -467,7 +467,11 @@ def session_run(a, base, scratch, stack):
         prepare = PreparedGenerator(base, src, scratch, a.prefill_chunk, chunks)
         stack.callback(prepare.close)
     registration_start = now()
-    driver["setup"](base, session, shards, indexed=a.indexed, prepare=prepare)
+    held = None
+    if a.indexed:
+        held = driver["RegisteredRanges"](a.lanes)
+        stack.callback(held.close)
+    driver["setup"](base, session, shards, indexed=a.indexed, prepare=prepare, held=held)
     catalog_pin = None
     if a.indexed:
         norms = json.loads((session / "norms.json").read_bytes())
@@ -476,6 +480,7 @@ def session_run(a, base, scratch, stack):
         setup = json.loads((session / "commit-time.json").read_bytes())
         out["graph_seconds"] = setup["graph_seconds"]
         out["graph_wait_seconds"] = setup["graph_wait_seconds"]
+        out["retained"] = setup["retained"]
     out["commit_s"] = round(now() - registration_start, 2)
     pin = json.loads((session / "enroll.json").read_bytes())["registry_sha512"]
 
@@ -501,6 +506,7 @@ def session_run(a, base, scratch, stack):
         early_batch_groups=early_batch,
         windowed=a.windowed,
         indexed_pin=catalog_pin,
+        held=held,
     )
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks, prepared=prepare)
@@ -526,6 +532,10 @@ def session_run(a, base, scratch, stack):
     walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
     if a.indexed:
+        if (len(lanes) != out["retained"]["workers"]
+                or sum(x["retained_sources"] for x in lanes) != out["retained"]["tiles"]
+                or any(x["base_source_builds"] or x["weight_read_us"] for x in lanes)):
+            raise ValueError("wrong retained source inventory")
         out["indexed_device_frames"] = sum(x["indexed_device_frames"] for x in lanes)
         out["indexed_resident_frames"] = sum(x["indexed_resident_frames"] for x in lanes)
         if (not 0 <= out["indexed_resident_frames"] <= out["indexed_device_frames"] <= 336 * 160
