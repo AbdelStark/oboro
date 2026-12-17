@@ -3041,3 +3041,19 @@ Only the probe changed. A width of 4,096 would have
 hidden this error. The largest allocation was
 6,033,899,712 bytes. Capacity 32 and 256 produced
 identical digests through the final fold.
+
+### 2026-12-17 · Derive the ordinal used by the projection receipt
+
+[PositionOrder](../../../formal/PositionOrder.lean)
+derives the exact 160 frame widths and 5,115 offsets
+from the transcript prefix. The map from request, group
+and local row to a live assignment is total, covers
+every assignment and is injective, including the first
+and last. Successful decoding links the selected raw
+claim, descriptor and authenticated activation to that
+assignment. The receipt lemma takes the original BF16
+words with implicit zero padding. Caller-supplied request,
+location and enrollment checks remain hypotheses.
+All 80 modules compiled, the finite suite passed, and
+fresh replay and both export checks passed for the new
+proof, with 20,338 declarations. No PQ promotion.

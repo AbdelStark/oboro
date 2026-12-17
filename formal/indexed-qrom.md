@@ -1196,6 +1196,25 @@ and lowest occupied bits of the original BF16 operands
 matched all 25,575 descriptors on the five tiles, including
 the local indices, row digests and context fields.
 
+[PositionOrder.lean](PositionOrder.lean) connects these reads to
+the table. For request $b < 5$, group $g < 32$ and local position
+$i$ in the actual group, the assignment index is
+$1023 b + 32 g + i$. Each group has 32 positions except the last,
+which has 31. This gives a bijection onto all 5,115 live indices,
+including the separately represented first one. The proof uses
+the parsed prefix, the decoded frame and ordered input hashes to
+select the same packet, descriptor, packed claim and reading
+locally and in the flattened table. On a log without aliases,
+a second decoding of the same requests cannot switch readings.
+
+The receipt lemma now takes the little-endian BF16 input row
+itself and pads it to the declared width. It still needs
+registered weights, covering norms, checked endpoints and a
+received tile. Request and group binding still takes the
+caller-supplied digest at $b$ and checked group number $g$.
+Proving that the production receiver supplies these arguments
+remains a separate obligation.
+
 
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
@@ -1785,6 +1804,7 @@ cp formal/PackingCost.lean "$d/proof/"
 cp formal/CanonicalPanels.lean "$d/proof/"
 cp formal/FrozenRelease.lean "$d/proof/"
 cp formal/JointFields.lean formal/RequestBindings.lean "$d/proof/"
+cp formal/PositionOrder.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1878,6 +1898,7 @@ lean -DwarningAsError=true -o CanonicalPanels.olean CanonicalPanels.lean
 lean -DwarningAsError=true -o FrozenRelease.olean FrozenRelease.lean
 lean -DwarningAsError=true -o JointFields.olean JointFields.lean
 lean -DwarningAsError=true -o RequestBindings.olean RequestBindings.lean
+lean -DwarningAsError=true -o PositionOrder.olean PositionOrder.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2230,6 +2251,11 @@ leanexport RequestBindings -- \
   RequestBindings.decoded RequestBindings.canonical RequestBindings.groupSize RequestBindings.unique \
   RequestBindings.lengths RequestBindings.shared RequestBindings.binding >requestbindings.ndjson
 leanchecker-paranoid --from-export requestbindings.ndjson
+leanexport PositionOrder -- \
+  PositionOrder.order PositionOrder.extent PositionOrder.index PositionOrder.unique \
+  PositionOrder.covers PositionOrder.locate PositionOrder.stable PositionOrder.words \
+  PositionOrder.receipt PositionOrder.binding >position.ndjson
+leanchecker-paranoid --from-export position.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
