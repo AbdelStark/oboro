@@ -6357,3 +6357,29 @@ columns while keeping every product message unchanged. Both
 the biased live input and a nonzero padded input rejected.
 The latter even preserves the terminal dot. Keep the 3232
 performance forecast for a full H100 comparison. No rung.
+
+### 2026-12-17 · Test wider resident packing without changing OBIC
+
+**Prediction before integrating 3107.** Removing all
+encoding from 3249's 16-worker traces would save 3.14 and
+2.94 GPU-s/reply in the queue model. Removing 15% would
+save 0.50 and 0.51. The isolated 3107 packer on identical
+grids saved 25–45% by batching up to 256 positions per
+call. The end-to-end phase also includes host validation
+and transfers, with many workers sharing the device.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+projections for session cost.
+
+Where the allocated device scratch permits it, pack up to
+eight consecutive cohorts at a time. Split the compact
+payload back into the original frames using checked
+per-position lengths. Keep all byte and tile limits, the
+ninth-rank retry, the original cohort order and transcript.
+Never mix activation groups or permit an external frame
+larger than 32 positions. Test a boundary shift with an
+otherwise valid signed product and a malformed cross-frame
+length. Predict 10–22% lower summed encoding time,
+0.25–0.80 GPU-s/reply saved, median independent verification
+within 5% and identical ordered claims, subject to all
+existing controls. Reprice from a current full trace before
+submission. No rung with the PQ gate open.
