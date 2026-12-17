@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3457,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "a50ee0405682c4eef311e890a18caa2564191b9d",
+  "elapsed_seconds": 359,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "36a9ac381a19878942bef18bf1cdedca0ca5da6247caabc60835207a10032e2c",
+  "stage_sha256": {
+    "capture.sh": "8e9b4ecf52ee67583e89c17146beede8541bf296f29b513e9393227ab9ce35f6",
+    "capture.py": "db5e4044601b0a5ceeeef636fd85637869383398697eb7d2af75a45dfe17c99a"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "control": "2da890257207cebfafa1746470da2407118fc824",
+  "checks": {
+    "negative_controls": 226,
+    "forward_control": 27,
+    "forward_extents": 28,
+    "final_kv_sha512": [
+      "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+      "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+      "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+      "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9"
+    ],
+    "kv_per_request_bytes": 134086656,
+    "all_ten_final_kv_match": true,
+    "first_digest_matches_public_512_generation": true
+  },
+  "warmup_sink_seconds": {
+    "columns": [
+      "enqueue",
+      "enqueue_in_prefill",
+      "finish"
+    ],
+    "borrowed": [
+      [0.004321150598116219, 0.00030816090293228626, 0.0001984550035558641],
+      [0.00287493976065889, 0.00022153317695483565, 0.00017675600247457623],
+      [0.0027519388240762055, 0.00019166810670867562, 0.0001804849598556757],
+      [0.0025904318899847567, 0.0001961410162039101, 0.0001757090212777257],
+      [1.3814426835160702, 1.0449534968938679, 0.00023778597824275494]
+    ],
+    "extents": [
+      [0.0023071966134011745, 0.00017010694136843085, 0.5127166680176742],
+      [0.001415116188582033, 0.00015580991748720407, 0.0002718290197663009],
+      [0.001344298361800611, 0.00016417278675362468, 0.00015948800137266517],
+      [0.0012695411569438875, 0.00013332004891708493, 0.00014896696666255593],
+      [0.0013293445226736367, 0.00015719985822215676, 0.37118314299732447]
+    ]
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "change": "scripts/llama31-device-generate.py:Sink",
+    "note": "Two warmups instrumented around the capture queues and finish calls, then two four-run blocks in opposite order on one H100. Each process generates all five replies greedily. Timing medians cover the eight unmodified runs. Wall is e2e.generate duration including startup and teardown. After decode is batch total less setup, prefill and decode. It includes finishing capture sinks. Each launcher has one child, whose peak RSS is in KiB. No issuance, publication or verifier.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "variant",
+      "wall",
+      "rss_kib",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes",
+      "after_decode_seconds"
+    ],
+    "values": [
+      [
+        0,
+        "borrowed",
+        19.499126761977095,
+        5343736,
+        6.583929400949273,
+        1.2423676120233722,
+        4.101068298041355,
+        6.473058748990297,
+        17.669775638962165,
+        43278376960,
+        0.5117191909812391
+      ],
+      [
+        1,
+        "extents",
+        18.912415339029394,
+        5347044,
+        6.525042383000255,
+        1.0127618809929118,
+        2.98508708702866,
+        6.370964584988542,
+        16.926731598039623,
+        43278376960,
+        1.045637543022167
+      ],
+      [
+        2,
+        "extents",
+        18.758878996013664,
+        5345556,
+        6.5647737520048395,
+        1.0219320239848457,
+        3.018078552035149,
+        6.2953668250120245,
+        16.869274660013616,
+        43278376960,
+        0.9910555309616029
+      ],
+      [
+        3,
+        "borrowed",
+        19.15527019498404,
+        5344816,
+        6.448560621996876,
+        1.2256833169958554,
+        4.100015266041737,
+        6.470032026001718,
+        17.523220837989356,
+        43278376960,
+        0.5046129239490256
+      ],
+      [
+        4,
+        "borrowed",
+        19.320180160983,
+        5345592,
+        6.564066043996718,
+        1.255119369016029,
+        4.079854121024255,
+        6.504672005015891,
+        17.655726628028788,
+        43278376960,
+        0.5071344579919241
+      ],
+      [
+        5,
+        "extents",
+        18.817056448024232,
+        5346884,
+        6.610751543950755,
+        1.0684496530448087,
+        3.0920786420465447,
+        6.3002695420291275,
+        16.797958741954062,
+        43278376960,
+        0.7948590139276348
+      ],
+      [
+        6,
+        "borrowed",
+        19.25072229502257,
+        5345560,
+        6.5378082250244915,
+        1.3360434289788827,
+        4.1470713570015505,
+        6.432534825988114,
+        17.623671083012596,
+        43278376960,
+        0.5062566749984398
+      ],
+      [
+        7,
+        "extents",
+        18.74616355600301,
+        5346360,
+        6.438600947032683,
+        1.0599736779695377,
+        2.9655266539775766,
+        6.3416505989735015,
+        16.982181660016067,
+        43278376960,
+        1.2364034600323066
+      ],
+      [
+        8,
+        "extents",
+        18.71662413101876,
+        5345764,
+        6.4998779949964955,
+        1.0589973350288346,
+        3.0522671810467727,
+        6.2897765330271795,
+        16.802713283046614,
+        43278376960,
+        0.9607915739761665
+      ],
+      [
+        9,
+        "borrowed",
+        19.292253989027813,
+        5343824,
+        6.543487510993145,
+        1.3103365479619242,
+        4.10209419898456,
+        6.463548286992591,
+        17.621093989000656,
+        43278376960,
+        0.5119639920303598
+      ]
+    ]
+  },
+  "timed_medians": {
+    "extents": {
+      "wall": 18.752521,
+      "rss_kib": 5346062.0,
+      "setup_seconds": 6.532326,
+      "first_prefill_chunk_seconds": 1.059486,
+      "prefill_seconds": 3.035173,
+      "decode_and_finalize_seconds": 6.297818,
+      "total_seconds": 16.835994,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 0.975924
+    },
+    "borrowed": {
+      "wall": 19.271488,
+      "rss_kib": 5345188.0,
+      "setup_seconds": 6.540648,
+      "first_prefill_chunk_seconds": 1.282728,
+      "prefill_seconds": 4.101055,
+      "decode_and_finalize_seconds": 6.46679,
+      "total_seconds": 17.622383,
+      "peak_tensor_bytes": 43278376960.0,
+      "after_decode_seconds": 0.506696
+    }
+  },
+  "change": {
+    "wall": -0.518967,
+    "rss_kib": 874.0,
+    "setup_seconds": -0.008322,
+    "first_prefill_chunk_seconds": -0.223242,
+    "prefill_seconds": -1.065882,
+    "decode_and_finalize_seconds": -0.168972,
+    "total_seconds": -0.786389,
+    "peak_tensor_bytes": 0.0,
+    "after_decode_seconds": 0.469228
+  },
+  "pairs": [
+    {
+      "borrowed": 3,
+      "extents": 2,
+      "wall_saved": 0.396391,
+      "prefill_saved": 1.081937,
+      "rss_kib_delta": 740,
+      "residual_saved": -0.486443
+    },
+    {
+      "borrowed": 4,
+      "extents": 5,
+      "wall_saved": 0.503124,
+      "prefill_saved": 0.987775,
+      "rss_kib_delta": 1292,
+      "residual_saved": -0.287725
+    },
+    {
+      "borrowed": 6,
+      "extents": 7,
+      "wall_saved": 0.504559,
+      "prefill_saved": 1.181545,
+      "rss_kib_delta": 800,
+      "residual_saved": -0.730147
+    },
+    {
+      "borrowed": 9,
+      "extents": 8,
+      "wall_saved": 0.57563,
+      "prefill_saved": 1.049827,
+      "rss_kib_delta": 1940,
+      "residual_saved": -0.448828
+    }
+  ]
+}

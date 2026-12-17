@@ -2797,3 +2797,15 @@ discharge of FO-QROM-1 or FO-PCS-3. All 69 indexed modules
 compiled from source, the finite checks passed and fresh
 Lean replay, Lean export and Nanoda passed for the new
 module (18,410 exported declarations).
+
+### 2026-12-17 · Capture queues and finalization
+
+In 3457 a50ee04 took 1.066 s off prefill but returned
+0.469 s after decode. Hashing completed private extents
+let the only borrower release a pinned slot after a
+successful write. It required another read of 28.17 GB
+per generation. The median whole-process saving was
+0.519 s over all five requests. Include the drain and
+a byte-for-byte independent readback when changing the
+queue. A short read, failed write or failed hash must
+invalidate the whole capture before issuing.

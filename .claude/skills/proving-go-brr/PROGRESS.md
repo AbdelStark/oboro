@@ -7217,3 +7217,28 @@ a completed extent. Fix a50ee04 models the initial position,
 moves the extent test out of the CUDA class and leaves the
 generator unchanged. Both tests passed 96 consecutive
 local repeats apiece before the new run.
+
+### 2026-12-17 · Completed capture extents, job 3457
+
+[H100 results](../../../docs/measurements/llama31-8b-h100-indexed-capture-3457.json) for a50ee04
+versus 2da8902. All ten generations matched all pins for
+all five requests including their final KV hashes. Both
+builds passed the forward suites (28 and 27 checks). The
+candidate passed 226 negative controls. Each generation's
+5,115 positions were read back independently.
+
+| Median seconds per generation | Borrowed | Completed extents |
+| --- | ---: | ---: |
+| Prefill | 4.101 | 3.035 |
+| Decode and finalize steps | 6.467 | 6.298 |
+| After decode | 0.507 | 0.976 |
+| Whole process | 19.271 | 18.753 |
+
+The instrumented warmups spent 1.046 and 0.001 s waiting
+to enqueue prefill. The saved wait comes partly due at
+join. All four uninstrumented pairs still improved by
+0.396–0.576 s wall. Both time predictions held. Peak RSS
+rose 874 KiB at the median. Peak live tensors did not change.
+Carry this to the loaded issuer for a comparison where
+the generator shares host resources with the registered
+sources. This job alone has no CO-9 or security result.
