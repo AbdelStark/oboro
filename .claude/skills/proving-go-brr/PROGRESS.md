@@ -8455,3 +8455,22 @@ Predict 18–50% less self time overall in the 64
 calls, 0.07–0.22 s less decode, at most 0.10 s process
 regression. Compare on the same captured generation
 gates with the full 29 tests on both builds first.
+
+### 2026-12-17 · Differential replay of the full stripe schedule
+
+[A local CPU check](../../../docs/measurements/llama31-8b-indexed-synthetic-schedule-3687.json)
+at 5251a5c used the first 512 tokens of each 2955 arm 2
+request. The deterministic synthetic model generated
+all subsequent tokens. Compare a serial reference
+using uncached attention to eight four-layer stripes
+using head-major K/V history. All 5,115 positions,
+1,150,875 ordered projection calls, 6,390,067,200 input
+words and 656,029,440 logits matched. Check the entire
+cache after each group, including the final short group.
+All 160 group digests matched across the proving build
+and two clean verifier-only builds.
+
+**Scope.** This exercises the control flow and cache
+under LayerSchedule. Scalar local operators are shared
+and matrices are synthetic. No GPU, checkpoint, receipt
+or security result from this check.

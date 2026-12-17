@@ -3623,3 +3623,16 @@ and both exports (13,199 and 5,408 declarations)
 passed. Exact input widening, execution correspondence,
 table identity and the external security gate remain
 separate.
+
+### Replay the same dimensions without a second 8B checkpoint
+
+The [stripe comparison](../../../docs/measurements/llama31-8b-indexed-synthetic-schedule-3687.json)
+uses a single signed unit at one column of each synthetic
+matrix row. This makes the exact answer one bit change
+apart from mathematical zero. Check all requested words
+before handing the result to the next stripe. A full
+160-group sweep visits 335,216,640 new K/V words and
+checks 5,536,153,600 including prior prefixes. The
+group logs bind winners, logits and block hashes across
+feature sets. The local bundle has SHA-256
+`feeaca823d0abe2724b238091f6b41a1487f9589732a188db877136c8b546e82`.
