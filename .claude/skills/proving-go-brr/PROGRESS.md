@@ -8867,3 +8867,24 @@ and controls. Expect 0.5–1.0 s less residual, CO-9
 0.10–0.28 lower and unchanged verification within 5%
 on SXM. Reprice the change from a fresh measurement
 on any other hardware.
+
+### 2026-12-17 · Reprice longer reduction for the down projection
+
+With the mapped generator in 3947 the control spent
+5.854 s across 511 decode steps plus finalization.
+If all 64 long L2 calls still cost 0.852308 ms per
+step, deletion saves 0.436 s for five replies or
+0.087 GPU-s/reply before overlap. At 0.401147 ms
+this gives a 0.046 saving. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Apply 4f7db56 plus e4cd728 to 124772e. Widen only
+for at most eight rows with K above 4096. Keep the
+4,096 norm and the strict test that caught 3872.
+Expect a 0.15–0.32 s decode reduction in the session
+and a 0.01–0.07 CO-9 saving on SXM. Keep the
+verifier within 5%, exact captures, pins and every
+previous rejection. Reprice the combined generator
+against a fresh control on NVL before submission.
+The small isolated effect alone is unlikely to
+resolve above release jitter.
