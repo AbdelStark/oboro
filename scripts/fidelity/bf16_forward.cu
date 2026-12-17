@@ -2923,8 +2923,8 @@ extern "C" int oboro_bf16_row_l2(const uint16_t *x, int ldx, int k, int rows, do
                                  double *out, cudaStream_t stream) {
     if (!x || !out || k < 1 || k > 16384 || ldx < k || rows < 1 || !(scale >= 0.0))
         return cudaErrorInvalidValue;
-    // Decode has too few rows to hide a long per-thread reduction.
-    int threads = rows <= 8 && k >= 4096 ? 1024 : 256;
+    // Match the fused RMS reduction at 4096. Only widen long decode rows.
+    int threads = rows <= 8 && k > 4096 ? 1024 : 256;
     row_l2_norms<<<rows, threads, 0, stream>>>(x, ldx, k, scale, out);
     return cudaGetLastError();
 }
