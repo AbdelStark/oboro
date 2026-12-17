@@ -8427,3 +8427,31 @@ Dependent deletion estimates in seconds per reply are
    0.394–0.415, activation folds 0.254–0.288. Test the
    allocator separately with exact live and wipe counts.
    Include publication, shutdown and sync in every score.
+
+### 2026-12-17 · L2 device check halted, job 3872
+
+[First device suite](../../../docs/measurements/llama31-8b-h100-indexed-l2-failed-3872.json)
+at 4f7db56 passed 226 negative controls. One of 29
+forward tests failed. At width 4,096, four of the
+five standalone upper bounds differed from the fused
+kernel, maximum absolute difference 2.84217e−14.
+The run stopped before generation. No speed result.
+
+**Reflection.** Matching the integer lower bound alone
+does not reproduce the upward tree. The fused operator
+uses the original 256 threads. Preserve this parity
+without changing the test.
+
+### 2026-12-17 · Constrain the L2 change to widths over 4,096
+
+Keep the exact fused/standalone comparison. The only
+eligible calls in this generator are now 32 down
+projections at width 14,336, half of 64 calls and
+77.78% of terms. Applying a 50–77.78% cost share to
+0.857273 ms per step and the original forecast gives
+0.077–0.221 s over 511 steps for five replies.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Predict 18–50% less self time overall in the 64
+calls, 0.07–0.22 s less decode, at most 0.10 s process
+regression. Compare on the same captured generation
+gates with the full 29 tests on both builds first.

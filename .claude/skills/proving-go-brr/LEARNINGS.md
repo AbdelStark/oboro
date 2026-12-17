@@ -3577,3 +3577,12 @@ consecutive group of eight. Doubling vector width on
 this Xeon did not justify adding a production backend.
 This comparison uses synthetic contents of the exact
 archived lengths and one timing thread.
+
+### Keep the shared RMS and L2 reduction order at 4,096
+
+[Job 3872](../../../docs/measurements/llama31-8b-h100-indexed-l2-failed-3872.json)
+changed the grouping of positive upward sums and
+failed the fused parity test. The complete finite
+grid enclosure and the bitwise equality to fused
+normalization are separate checks. Run both before
+benchmarking a revised bound.
