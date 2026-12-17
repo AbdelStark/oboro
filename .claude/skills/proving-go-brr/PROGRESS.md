@@ -5908,3 +5908,25 @@ and under 4 GiB extra host RSS. Confirm the full 50 KV
 checksums, all captures and greedy feedback. Reconsider
 overlap only after the drain shrinks. Analytical prices
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Recheck prefill overlap after shortening the final drain
+
+**Prediction before combining.** The mapped 3482 generator
+spent 2.831 s in prefill, 5.796 in decode and 0.523 after
+decode. Eliminating each separately would be worth 0.566,
+1.159 and 0.105 GPU-s/reply on the generator clock before
+overlap. The four measured prefill copies total 1.210 s in
+its instrumented run. Overlap only copies of completed prompt
+chunks with the next chunk's evaluation, retaining ordered
+release and bounded pinned storage. The prior 3470 comparison
+saved 0.850 s of prefill but extended the final drain by 0.911.
+With read-only mapping, hashing still needs about 7.44 s per
+thread. Some of the prefill gain can still move to shutdown.
+Use `e8250f8` as control and add only `dca6ca7` on top.
+
+Predict 0.45–0.90 s less prefill, 0.08–0.40 s less total
+process time per session, up to 3.6 GB additional device
+allocation. Check the original pins and KV stream on both
+sides. Keep overlap only with consistent total savings and
+no hidden increase in retained buffers. These extrapolations
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
