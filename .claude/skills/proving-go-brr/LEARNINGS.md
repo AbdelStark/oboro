@@ -4014,3 +4014,27 @@ same loop. The Linux shared memory cost remains
 unmeasured. [Reader data](../../../docs/measurements/llama31-8b-capture-slot-reader-host-4135.json)
 includes the paired timings and replay checksum.
 These are CPU diagnostics only.
+
+### Read packed words at their actual bit positions
+
+[BitWindow](../../../formal/BitWindow.lean) characterizes
+all successful little-endian bit reads. [FixedPacking](../../../formal/FixedPacking.lean)
+checks the 64-bit loads for widths through 14 and 28,
+the 39-bit scalar buffer bound and equivalence of the
+union and minimum-width tests. [UnpackTrace](../../../formal/UnpackTrace.lean)
+shows an accepted read trace yields the array in the
+frame model and consumes exactly the declared bytes.
+The trace starts at a byte boundary. Tag choice and
+exception reconstruction are separate.
+
+Fresh and exported kernel checks passed. Nanoda checked
+2,527, 2,678 and 2,690 declarations. The clean build
+of 139 modules and the finite checks passed. Two
+exports of e622304 had the same SHA-512. Rust, Lean
+and Python agreed on all 1,085,568 words, unions and
+end positions at widths 0 to 32 and lengths 1 to 256.
+The raw reader rejected 8,192 truncations and 22,528
+individual padding-bit changes. Local replay bundle
+`unpack-words-4135.tar.gz` has SHA-256
+`1467f4af9ddd9432e5da226b6001a9d94af9d74adc88b0df2f4bb23ead7bbbee`.
+This CPU check leaves the concrete proof gate open.

@@ -1049,6 +1049,32 @@ encodings. In particular it need not select the cheapest mode
 or authorize the restored size. The Rust receiver must still
 enforce those checks.
 
+[BitWindow.lean](BitWindow.lean) gives each field a bit
+address, with the low bit first within every byte. A read
+succeeds exactly for the value with those bits and zeros
+above its declared width, provided they fit in the frame.
+The proof handles unaligned starts and zero widths. It
+derives the exact cursor advance and the zero padding check.
+
+[FixedPacking.lean](FixedPacking.lean) and
+[UnpackTrace.lean](UnpackTrace.lean) relate
+[`unpack_fixed`](../crates/oboro/src/public_bf16_projection/packed.rs)
+to `PackingWire.fixed`. A 64-bit load at a byte boundary
+can skip up to seven bits and extract four values of at
+most 14 bits or two of at most 28 bits. The scalar tail
+starts at the next field, including when a byte was only
+partially consumed. Its buffer contains at most 39 bits.
+Every required refill is within the payload. On exit
+the buffer contains exactly the padding, and the next
+byte is the end of the declared span. Setting the top
+bit in the union is equivalent to attaining the minimum
+width in at least one entry. Thus an accepted trace
+of these loads, refills and stores supplies both the
+decoded array and the exact next cursor. This treats
+the field operations, leaving the choice of tag, the
+exception updates and compilation to machine code
+outside this result.
+
 [FrozenDecoder.lean](FrozenDecoder.lean) supplies a particular
 `DecodeTile` to `CausalEvaluation.bound`. Its only parameter
 is the array of fixed registered sources. Every other input to
@@ -2708,6 +2734,7 @@ cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
 cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
+cp formal/BitWindow.lean formal/FixedPacking.lean formal/UnpackTrace.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2858,6 +2885,9 @@ lean -DwarningAsError=true -o ScheduleDirectory.olean ScheduleDirectory.lean
 lean -DwarningAsError=true -o RankedRows.olean RankedRows.lean
 lean -DwarningAsError=true -o RankOffsets.olean RankOffsets.lean
 lean -DwarningAsError=true -o MaskIterator.olean MaskIterator.lean
+lean -DwarningAsError=true -o BitWindow.olean BitWindow.lean
+lean -DwarningAsError=true -o FixedPacking.olean FixedPacking.lean
+lean -DwarningAsError=true -o UnpackTrace.olean UnpackTrace.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3507,6 +3537,23 @@ leanexport MaskIterator -- \
   MaskIterator.assigned MaskIterator.decoded MaskIterator.covered MaskIterator.ordered \
   MaskIterator.keys MaskIterator.multiplier >mask-iterator.ndjson
 leanchecker-paranoid --from-export mask-iterator.ndjson
+leanexport BitWindow -- \
+  BitWindow.unique BitWindow.empty BitWindow.byte BitWindow.join \
+  BitWindow.merge BitWindow.slice BitWindow.extract BitWindow.scan \
+  BitWindow.bits_read BitWindow.rest BitWindow.little_reads BitWindow.on_wire \
+  BitWindow.aligned BitWindow.walk BitWindow.available BitWindow.read_iff >bit-window.ndjson
+leanchecker-paranoid --from-export bit-window.ndjson
+leanexport FixedPacking -- \
+  FixedPacking.next FixedPacking.extend FixedPacking.walk FixedPacking.align_run \
+  FixedPacking.initial FixedPacking.push FixedPacking.sufficient FixedPacking.block \
+  FixedPacking.zero FixedPacking.minimal_iff FixedPacking.grouped FixedPacking.lanes \
+  FixedPacking.init FixedPacking.exhausted FixedPacking.refill FixedPacking.pop \
+  FixedPacking.fits FixedPacking.done >fixed-packing.ndjson
+leanchecker-paranoid --from-export fixed-packing.ndjson
+leanexport UnpackTrace -- \
+  UnpackTrace.emit UnpackTrace.first UnpackTrace.split_at UnpackTrace.covered \
+  UnpackTrace.state UnpackTrace.can_fetch UnpackTrace.endByte UnpackTrace.accepted >unpack-trace.ndjson
+leanchecker-paranoid --from-export unpack-trace.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
