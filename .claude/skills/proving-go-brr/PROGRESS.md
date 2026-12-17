@@ -8700,3 +8700,21 @@ less prefill, a 0.25–0.75 s larger residual and a
 0.05–0.16 GPU-s/reply lower CO-9 with the receiver
 within 5%. Compare with the measured parent before
 the H100 trial.
+
+### 2026-12-17 · Reprice directed attention in the retained generator
+
+The first three 4135 runs spend 6.996–7.042 s decoding
+and finalizing. Removing this entire part would save
+about 1.4 GPU-s/reply. At 2.834 ms per step in 3450,
+eliminating attention alone over 511 steps would save
+0.290 GPU-s/reply. Its measured isolated reduction of
+0.698 ms suggests 0.071.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Bring 04f383c onto ac4aa53. Keep separate outward
+bounds for the dot products, exact retry on uncertainty,
+the signed-zero rule and all 53,760 original claim bytes
+per ordered digest. Expect 0.25–0.50 s less decode,
+0.04–0.13 less CO-9 and independent verification within
+5%. Check both orders and reprice against the measured
+parent before the full trial.
