@@ -187,8 +187,8 @@ def sync_part(path):
 
 def publish_parts(stage, destination, parts):
     """Publish the complete stage and report when the last part was synced."""
-    for path in parts:
-        sync_part(path)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(sync_part, parts))
     files_synced_ns = time.monotonic_ns()
     for folder in sorted({path.parent for path in parts} - {stage}):
         sync_directory(folder)
@@ -381,10 +381,14 @@ class Lanes:
 
 def write_back(parts, done):
     """Flush independent parts while issuers append. Publication syncs them again."""
+    def flush(path):
+        if not done.is_set():
+            sync_part(path)
+
     with ThreadPoolExecutor(max_workers=8) as pool:
         while not done.wait(1):
             # Consume every result before another pass so even a late error aborts publication.
-            list(pool.map(sync_part, parts))
+            list(pool.map(flush, parts))
 
 
 def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured,
