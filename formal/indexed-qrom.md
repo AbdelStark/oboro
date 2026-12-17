@@ -686,6 +686,39 @@ the symbol event and predecessor reader are visible there.
 A checked Merkle bundle and matching symbol payload suffice
 for the full traversal.
 
+[PcsLevel.lean](PcsLevel.lean) connects the distinct-column
+mix to all four row rounds. A completed prefix supplies the
+algebraic `Step`, an extended hash chain and the next parser
+position. For a partial prefix, `before` propagates a wrong
+claim to whichever probe the deterministic parser reaches.
+It cannot look ahead to choose another continuation. Both
+results assume a recorded query and authenticated symbols.
+`PcsBarrier` supplies the query.
+
+[PcsBarrier.lean](PcsBarrier.lean) reads the linked raw
+preimage and determines the query key from the public address.
+The pending probe has no access to the query answer. When
+that answer is recorded, the outgoing chain uses the full
+expansion endpoint. [PcsTransition.lean](PcsTransition.lean)
+connects each barrier to its symbol event and to one round
+of mixing and four row reductions. The successor reader
+uses byte 145 of the raw preimage, so all of its paths are
+available in the localized slice. The parser needs only this
+root from the descriptor. The accepted case uses the actual
+descriptor.
+
+[PcsReplay.lean](PcsReplay.lean) chains all three transitions
+and the terminal check. The terminal preimage commits to 16
+row weights, 64 column weights and a value before its last
+64 coefficients. The parser fixes the coefficients before
+seeing the seed. For a wrong starting claim, `beforeInitial`
+covers every successfully parsed prefix and `complete`
+derives a replay of false for a complete message trace.
+The premises include a usable parser at the earlier boundary,
+the good expansion table, the exact message checks, visibility
+of the queried data and the terminal equalities. There is
+no hypothesis that each challenge is already recorded.
+
 At each level consider the physical folded predecessor with
 unavailable columns retained as unavailable. In an unmarked
 prefix either it is far or the coefficients of its unique
@@ -821,9 +854,10 @@ how a checked successor bundle provides the required row folds.
 `composed` chains three four-round steps and the final check on
 64 coefficients to derive a replay of false. Its inputs still
 include a good expansion table, recorded probes, authentication
-of the queried symbols, and the verifier's equalities. Relating
-these inputs to **all** accepted byte strings and constructing
-a parser whose prefixes satisfy the quantum theorem remain open.
+of the queried symbols, and the verifier's equalities. The message replay above
+supplies the recorded probes. Relating the remaining inputs
+to **all** accepted byte strings and integrating the initial
+algebraic boundary remain open.
 
 The last folded row is the next physical predecessor. In the
 absence of marks the inductive condition holds there. At the
@@ -1139,6 +1173,8 @@ cp formal/PcsFrames.lean "$d/proof/"
 cp formal/PcsMix.lean "$d/proof/"
 cp formal/PcsRows.lean "$d/proof/"
 cp formal/PcsSymbols.lean "$d/proof/"
+cp formal/PcsLevel.lean "$d/proof/"
+cp formal/PcsBarrier.lean formal/PcsTransition.lean formal/PcsReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1196,6 +1232,10 @@ lean -DwarningAsError=true -o PcsFrames.olean PcsFrames.lean
 lean -DwarningAsError=true -o PcsMix.olean PcsMix.lean
 lean -DwarningAsError=true -o PcsRows.olean PcsRows.lean
 lean -DwarningAsError=true -o PcsSymbols.olean PcsSymbols.lean
+lean -DwarningAsError=true -o PcsLevel.olean PcsLevel.lean
+lean -DwarningAsError=true -o PcsBarrier.olean PcsBarrier.lean
+lean -DwarningAsError=true -o PcsTransition.olean PcsTransition.lean
+lean -DwarningAsError=true -o PcsReplay.olean PcsReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1383,6 +1423,23 @@ leanexport PcsSymbols -- \
   PcsSymbols.required PcsSymbols.verified PcsSymbols.decoded PcsSymbols.guarded \
   PcsSymbols.localize PcsSymbols.folded PcsSymbols.bundled >pcssym.ndjson
 leanchecker-paranoid --from-export pcssym.ndjson
+leanexport PcsLevel -- \
+  PcsLevel.mixPlaced PcsLevel.rowPlaced PcsLevel.afterMix PcsLevel.vector \
+  PcsLevel.afterRows PcsLevel.complete PcsLevel.moveMix PcsLevel.moveRows \
+  PcsLevel.rowPrefix PcsLevel.before >pcslevel.ndjson
+leanchecker-paranoid --from-export pcslevel.ndjson
+leanexport PcsBarrier -- \
+  PcsBarrier.chosen PcsBarrier.blind PcsBarrier.ordered PcsBarrier.complete \
+  PcsBarrier.before >pcsbarrier.ndjson
+leanchecker-paranoid --from-export pcsbarrier.ndjson
+leanexport PcsTransition -- \
+  PcsTransition.localRoot PcsTransition.reached PcsTransition.linked PcsTransition.before \
+  PcsTransition.complete >pcstransition.ndjson
+leanchecker-paranoid --from-export pcstransition.ndjson
+leanexport PcsReplay -- \
+  PcsReplay.decoded PcsReplay.localVector PcsReplay.finalPrefix PcsReplay.finish \
+  PcsReplay.before PcsReplay.visible PcsReplay.beforeInitial PcsReplay.complete >pcsreplay.ndjson
+leanchecker-paranoid --from-export pcsreplay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

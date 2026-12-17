@@ -2468,3 +2468,21 @@ three of 800 real cohorts each contained a single ninth-rank
 position. Require fallback of the full retained session there.
 Omitting those cohorts only in the positive CPU differential
 leaves 25,479 positions at each of the 32 and 256 limits.
+
+### 2026-12-17 · Opening replay at the recorded transcript boundary
+
+[The four-level parser](../../../formal/PcsReplay.lean) now
+connects the three successor barriers and the terminal barrier
+to the algebraic opening replay, with both partial and complete
+message traces. The terminal coefficient vector starts after
+115 header bytes and 81 field elements. The query probe depends
+on its key and the earlier root. It does not depend on the
+answer it tests. Each successor reader uses the raw digest
+at byte 145.
+
+A fresh build of all 47 modules, the finite checks, fresh
+kernel replay and the exported proofs of the four new modules
+passed. This removes the per-probe recording premise from the
+opening trace result. A typed trace and a good expansion table
+are still premises. No claim about all Rust receipts, no PQ
+promotion and no benchmark change.
