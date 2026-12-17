@@ -810,6 +810,49 @@ and authenticated symbols at each edge. It does not by itself
 prove that the receiver implements those functions or that its
 decoder, registry and graph jointly supply those premises.
 
+[PackingWire.lean](PackingWire.lean) reads an OBIC frame in
+the model. It checks the header and exact byte exhaustion,
+reads columns of at most 256 entries and implements zero,
+fixed width, indexed and bitmap exceptions, and Rice codes
+with unary escapes. It records each output row's index within
+its rank so that the grouped sums come back in output order.
+`rank_word` justifies using the unsigned words of the rank
+column directly. `active` identifies an active sum from its
+directory and local offset. This decoder may accept additional
+encodings. In particular it need not select the cheapest mode
+or authorize the restored size. The Rust receiver must still
+enforce those checks.
+
+[FrozenDecoder.lean](FrozenDecoder.lean) supplies a particular
+`DecodeTile` to `CausalEvaluation.bound`. Its only parameter
+is the array of fixed registered sources. Every other input to
+the decoder comes from the attached bytes. The field positions
+in the joint context give the grid exponent and digit count.
+The function reads the actual BF16 input preimages, in order,
+pairs them with the unpacked positions, flattens the cohorts
+and requires 5,115 positions. `ordinal` assigns the first
+position to zero. A reserved empty rank handles padded rows,
+and padded positions have no scheduled diagonals. Neither
+uses the first live mask.
+
+`receipt` derives the edge relation for a live row from those
+panels, a registered weight row and norm bounds, the integer
+span and two endpoint tests, and a complete product and
+opening transcript. It derives the activation representation,
+padding and input norm bounds from the decoder. This leaves
+the implementation question of whether an accepted Rust
+computation always supplies the same panels, messages,
+registered data and operand words.
+
+After compilation run `bash /path/to/oboro/formal/check-packing.sh`
+in the proof directory. This compares the Lean decoder with
+the five-mode Rust fixtures, including ragged heights, signed
+extremes, zero-width exceptions and Rice escapes. A separate
+[host comparison](../docs/measurements/llama31-8b-indexed-packing-host-2955.json) decoded
+800 actual frames from job 2955. The Rust and Lean readouts
+agreed byte for byte on all 116,540,160 rank and mask pairs
+and 293,258,012 active sums. These are finite checks.
+
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
 directory after compilation below. It runs Rust from a temporary
@@ -1366,6 +1409,7 @@ cp formal/LoggedOracle.lean "$d/proof/"
 cp formal/QueryFrames.lean "$d/proof/"
 cp formal/BaseColumns.lean "$d/proof/"
 cp formal/CausalEvaluation.lean "$d/proof/"
+cp formal/PackingWire.lean formal/FrozenDecoder.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1439,6 +1483,8 @@ lean -DwarningAsError=true -o LoggedOracle.olean LoggedOracle.lean
 lean -DwarningAsError=true -o QueryFrames.olean QueryFrames.lean
 lean -DwarningAsError=true -o BaseColumns.olean BaseColumns.lean
 lean -DwarningAsError=true -o CausalEvaluation.olean CausalEvaluation.lean
+lean -DwarningAsError=true -o PackingWire.olean PackingWire.lean
+lean -DwarningAsError=true -o FrozenDecoder.olean FrozenDecoder.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1695,6 +1741,16 @@ leanexport CausalEvaluation -- \
   CausalEvaluation.dispute_sent CausalEvaluation.discrepancy CausalEvaluation.single \
   CausalEvaluation.first_error CausalEvaluation.witness CausalEvaluation.bound >causalevaluation.ndjson
 leanchecker-paranoid --from-export causalevaluation.ndjson
+leanexport PackingWire -- \
+  PackingWire.rank_word PackingWire.signed_range PackingWire.round_trip PackingWire.active >packingwire.ndjson
+leanchecker-paranoid --from-export packingwire.ndjson
+leanexport FrozenDecoder -- \
+  FrozenDecoder.readAt FrozenDecoder.byteAt FrozenDecoder.faithful FrozenDecoder.padding \
+  FrozenDecoder.extent FrozenDecoder.location FrozenDecoder.valid FrozenDecoder.activation \
+  FrozenDecoder.assigned FrozenDecoder.reported FrozenDecoder.noTail FrozenDecoder.noPosition \
+  FrozenDecoder.panel FrozenDecoder.frames FrozenDecoder.count FrozenDecoder.covers \
+  FrozenDecoder.enclosure FrozenDecoder.receipt >frozendecoder.ndjson
+leanchecker-paranoid --from-export frozendecoder.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

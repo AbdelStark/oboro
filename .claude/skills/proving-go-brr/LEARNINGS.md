@@ -2626,3 +2626,23 @@ Nanoda, with 31,388 declarations for the last export.
 The bound below 2⁻¹⁷⁹ applies to the logged program. This
 still needs a correspondence argument for the implementation.
 No status change to the PQ gate.
+
+### 2026-12-17 · Decode the attached public panels before checking the graph
+
+[The Lean decoder](../../../formal/FrozenDecoder.lean) fixes
+the source table before any queries. Each other operand and
+group comes from the ordered context, input and claim preimages.
+A reserved empty rank handles padded rows. The receiver's
+two endpoint tests and the local span checks now feed the
+edge relation on this particular decoding. Additional
+canonical mode and size checks still belong to Rust.
+
+[Five archived tiles](../../../docs/measurements/llama31-8b-indexed-packing-host-2955.json)
+gave the same 1,639,192,688 output bytes in Rust and Lean,
+including all active signed sums. The five-mode fixture
+test matched 26 cases and rejected 130 malformed cases.
+Both fresh kernel replays, the 61-module clean build and
+finite checks passed. Independent exports of the packing
+and decoder theorems passed Lean and Nanoda with 1,672
+and 18,988 declarations. This still leaves the correspondence
+for all Rust acceptances and the PQ gate open.
