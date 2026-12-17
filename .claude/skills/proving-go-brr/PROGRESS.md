@@ -7919,3 +7919,31 @@ The longer drain and process exit consumed the prefill
 gain. Peak tensor allocation rose 3,525,312,512 bytes.
 Drop speculative copies. Keep the mapped reader. No
 receipt, CO-9 time or milestone.
+
+### 2026-12-17 · Two independent registrations and the raw checkpoint, job 3504
+
+[CPU scan](../../../docs/measurements/llama31-8b-checkpoint-bounds-3504.json)
+on 15 pinned cores read all 8,030,261,248 BF16 words.
+The 291 tensor digests, embedding hash and 65 normalization
+vectors agreed. The independent grid scan matched 225
+projection descriptors. The maxima of absolute value,
+row sum of magnitudes and sum of squares agreed on all
+1,947 planes in each of two catalogs from 2955 and 3484.
+The salted roots themselves were outside this check.
+
+| Quantity | Count |
+| --- | ---: |
+| Projection words | 7,504,658,432 |
+| Live digits | 44,612,714,496 |
+| Padded digits | 46,231,715,840 |
+| Nonzero digits | 13,491,686,985 |
+| Occupied row planes | 6,011,039 of 8,915,456 |
+| All-zero tile planes | 5 of 1,947 |
+
+**Reflection.** Nonzero density was 30.24% live and
+29.18% padded, below 35% as predicted. Whole-plane
+skips would cover only five planes. Retaining the
+two-byte BF16 words through transfer would reduce
+the projection payload by 67.53%. That byte count
+is not an elapsed time. Price actual duplicate transfers
+on the instrumented build. No CO-9 or security claim.

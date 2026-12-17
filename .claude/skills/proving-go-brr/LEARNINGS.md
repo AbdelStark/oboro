@@ -3204,3 +3204,23 @@ rose 0.452 s. The instrumented warmups still spent
 timed pair saved at least 0.727 s in prefill. No pair
 saved even 0.007 s in process time. The earlier conclusion
 from 3470 survives a change in capture I/O.
+
+### Raw BF16 occupancy and catalog reproduction
+
+[Job 3504](../../../docs/measurements/llama31-8b-checkpoint-bounds-3504.json)
+reproduced both catalogs from the physical checkpoint.
+Compute the lowest occupied bit over the **entire**
+projection, then scan each tile independently at that
+scale. The independent CPU check found 13,491,686,985
+nonzero base-128 digits. An average live word has
+1.798 nonzero digits. Only 5 of 1,947 tile planes
+were all zero. Omitting full planes on sparsity alone
+would miss most of the available bytes.
+
+Synthetic tests included every BF16 bit pattern and
+the partial last tile. The local archive reproduced the
+measurement from the recorded CPU output and rejected
+four changed inputs. A fresh raw pass needs checkpoint
+4699cc75. Neither the finite check nor the density
+calculation discharges the registration assumption on
+the actual PCS codewords.
