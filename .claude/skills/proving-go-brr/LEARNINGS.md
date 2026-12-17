@@ -2370,3 +2370,19 @@ symbols. The 41-module clean build, finite checks, fresh replay,
 leanchecker-paranoid and nanoda passed (18,511 declarations,
 SHA-256 `11961284113d497ea81f2fc0c54ca005a734fb816a6b57325214514ef3749b20`).
 The concrete PQ obligation remains open.
+
+### 2026-12-17 · Separate model setup from request work on both clocks
+
+[Job 3308](../../../docs/measurements/llama31-8b-h100-indexed-3308.json)
+measured 14.665 versus 22.240 s generation for the same
+five requests. Loading the pinned weights, building the
+batch-five CUDA graph and checking model pins took 7.533
+and 7.594 s inside the model catalog interval. The whole
+registration grew by 1.425 s. Median registration through
+release still fell by 6.225 s. Keep the extra clock and
+exclude all prompt reads, caches, captures and generation
+from model-only work. Sorted by potential queue reduction,
+encoding costs up to 2.31–3.13 GPU-s/reply, duplicated
+model work 2.32–2.39, recursion 1.47–1.60 and row folding
+1.01–1.31. These are isolated deletions replayed on the
+two preload arms. They cannot be added.

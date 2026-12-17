@@ -16,6 +16,7 @@
 | Indexed, shared activation preparation | **21.111 median**, 53.44 GB for five replies | 6.98 time, PQ unverified | [2955, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2955.json) |
 | Indexed, publish during opening | **18.590 median**, 53.44 GB for five replies | 7.92 time, PQ unverified | [3114, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3114.json) |
 | Indexed, 16 workers | **18.472 median**, 53.44 GB for five replies | 7.97× time, PQ unverified | [3249, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3249.json) |
+| Indexed, model-only graph preload | **16.666 median**, 53.44 GB for five replies | 8.84× time, PQ unverified | [3308, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3308.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -6444,3 +6445,49 @@ CPU counter excludes helpers. Also record process CPU ticks
 by phase. Nested clocks overlap. Keep this instrumentation
 on the prototype branch. Use the breakdown to choose the
 next structural change after the controlled comparisons.
+
+### 2026-12-17 · Model-only preload, job 3308
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3308.json)
+compared e4b32f5 to 553f78c on one H100 SXM with the
+same 16-worker queue, 23 admission units and 15 task CPUs.
+The two pairs reduced elapsed prove time by 10.11% and
+6.68%. Arm order was 16.478, 18.332, 18.060, 16.854.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| e4b32f5 | 2.933 | 13.566 | 0.138 | 0.029 | 16.666 | 306.125 |
+| 553f78c | 4.448 | 13.459 | 0.259 | 0.030 | 18.196 | 305.245 |
+
+Setup increased 1.425 s per session. The median time from
+registration through release fell from 266.205 to 259.980 s,
+including model loading. For the earlier revision this uses
+the sum of the two rounded clocks. The 7.533 and 7.594 s
+preloads needed less than 16 microseconds of extra wait each.
+All five generations still start after the clock begins.
+
+The four full reference comparisons matched every generated
+token, vocabulary digest, position, layer state and ordered
+claims pin. Four honest accepts, 56 rejections, 908 passing
+negative tests, 1,344 fresh openings. The 8.84× time ratio
+to 10116 remains **unverified**. The public interactive
+estimate does not discharge concrete PQ soundness.
+
+**Reflection.** Generation took 14.665 s and saved 7.575 s
+per session. The 1.530 GPU-s/reply reduction, setup cost,
+complete clock and 0.29% verifier change met the predictions.
+The absolute 16.666 beat 16.82–17.12 partly because the
+same-job control beat 3249. Issuance accounts for 81.4% of
+the remaining time. Reuse prepared model sources next.
+
+### 2026-12-17 · Full retained-source comparison
+
+Compare a0d7144 to e4b32f5 twice in opposite orders after
+the instrumented session. Use the same memory reservation
+in each arm. The 3308 candidate queues replay in 60.34 and
+63.10 s. Removing the weight read and source reconstruction
+would save 2.32 and 2.39 GPU-s/reply at unchanged other
+service times. This derived estimate supports the earlier
+1.25–2.25 prediction, or 14.416–15.416 GPU-s/reply. Keep
+the 5 s registration, 3 s full-clock gain and 5% verifier
+checks. Require 336 validated sources and no rebuilds.

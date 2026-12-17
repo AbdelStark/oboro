@@ -753,3 +753,32 @@ with `rev1=553f78c57b2e9157a68d798702b66644023414ae`
 and `rev2=1efc068a9c5d0658f9788c9c1ca81f4d296eb7a9`. Set
 `--lanes 16` on C and `--lanes 12` on D, then
 `export ARMS="$c;$d;$d;$c"`.
+
+## Loading the model while registering it
+
+[Job 3308](llama31-8b-h100-indexed-3308.json) overlapped
+model-only GPU preparation with the CPU catalog in arms 0
+and 3. The generator receives the actual prompts only after
+the prove clock starts. All arms used the 16-worker queue.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | e4b32f5 | 176.32 | 14.76 | 82.39 | 16.478 | 304.17 | 156.36 | 48,352 |
+| 1 | 553f78c | 175.29 | 22.16 | 91.66 | 18.332 | 305.37 | 160.06 | 52,416 |
+| 2 | 553f78c | 175.16 | 22.32 | 90.30 | 18.060 | 305.12 | 162.04 | 50,470 |
+| 3 | e4b32f5 | 176.98 | 14.57 | 84.27 | 16.854 | 308.08 | 157.22 | 52,058 |
+
+Median generation was 14.665 versus 22.240 seconds per
+session. CO-9 fell **8.41% to 16.666 GPU-s/reply**.
+From registration through release the median was 259.980
+versus 266.205 seconds. The candidate uses one enclosing
+timer. The control sums its rounded registration and prove
+clocks. Every honest verification accepted, all 56 controls
+rejected and all ordered claim digests matched. PQ remains
+unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=e4b32f5789d262da0d91b531281b17e05063866a`
+and `rev2=553f78c57b2e9157a68d798702b66644023414ae`. Set
+`--lanes 16` on both arms and
+`export ARMS="$c;$d;$d;$c"`.
