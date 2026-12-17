@@ -166,6 +166,19 @@ class DeviceTests(unittest.TestCase):
             * 2.0 ** self.rng.integers(-spread, spread, size=shape)
         )
 
+    def test_final_kv_chronological_checksums(self):
+        n = 7
+        rng = np.random.default_rng(20261217)
+        keys, values = rng.integers(0, 65536, size=(2, 3, 32, 8, n + 2, 128), dtype=np.uint16)
+        dk, dv = (self.dev(a)[:, :, :, :n] for a in (keys, values))
+        expected = []
+        for k, v in zip(keys, values, strict=True):
+            view = SimpleNamespace(keys=k.swapaxes(1, 2), values=v.swapaxes(1, 2))
+            expected.append((self.gen.kv.kv_digest(view, n), 32 * n * 2 * 8 * 128 * 2))
+        self.assertEqual(self.gen.kv_checksums(self.torch, dk, dv), expected)
+        self.assertEqual(self.gen.kv_checksums(self.torch, dk[:1], dv[:1]), expected[:1])
+        self.assertNotEqual(self.gen.kv_checksums(self.torch, dv, dk), expected)
+
     def test_add_multiply_and_silu(self):
         p = self.gen.ptr
         a, b = self.words((3, 4096)), self.words((3, 4096))
