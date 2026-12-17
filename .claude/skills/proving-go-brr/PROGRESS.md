@@ -6491,3 +6491,28 @@ service times. This derived estimate supports the earlier
 1.25–2.25 prediction, or 14.416–15.416 GPU-s/reply. Keep
 the 5 s registration, 3 s full-clock gain and 5% verifier
 checks. Require 336 validated sources and no rebuilds.
+
+### 2026-12-17 · Ordered normalization on the H100, job 3360
+
+[Generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-rms-3360.json)
+compared 3703848 with 97160e0 on one H100. Both versions
+passed 26 forward tests, including the opposite-order BF16
+midpoint cases for both signs. The prototype passed 226
+negative tests. All 12 generations matched all five sets of
+tokens, winners, vocabulary digests, grids and captures.
+
+| Phase | Ordered | Certified interval |
+| --- | ---: | ---: |
+| 65 RMSNorm calls at step 700, ms | 2.294 | 1.271 |
+| Full step 700, GPU self ms | 12.998 | 11.988 |
+| Decode with finalization, median s | 7.020 | 6.462 |
+| Generation process wall, median s | 21.348 | 20.772 |
+
+**Reflection.** After two warmups, all four measured pairs
+saved 0.529–0.582 s in decode. The 0.558 s difference in
+medians cleared the predicted 0.45 s. The per-step component
+missed 1.25 ms by 0.021 ms. Two extra profile runs were
+excluded from the medians. Keep the candidate for the full
+comparison. This is roughly 0.112 s per reply in decode and
+does not by itself address the much larger issuance cost.
+No receipt or CO-9 claim.

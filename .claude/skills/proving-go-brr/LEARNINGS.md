@@ -2400,3 +2400,21 @@ discrepancy. The 42-module clean build, finite checks, fresh
 replay, leanchecker-paranoid and nanoda passed (18,446
 declarations, SHA-256 `07ac1460b480dc7579a991469cfcc67d3bcbb0a9f007e183cb967885885b2adf`).
 These conditional results leave the PQ gate open.
+
+### 2026-12-17 · Rounding can depend on summation order in RMSNorm
+
+The 4,096-term binary64 sum loses tiny squares after large
+ones. Set one BF16 input to ±7/8, its scale to 37/32, 2,048
+inputs to one, and the remaining 2,047 to 2^-22. With the
+test epsilon the two orders give BF16 magnitudes 0x3f82
+and 0x3f81. Enclose the sequential sum and retry the
+ordered pass whenever an endpoint could round differently.
+
+In [3360](../../../docs/measurements/llama31-8b-h100-indexed-rms-3360.json)
+the 65 calls at step 700 took 1.271 versus 2.294 ms.
+The separate 64 L2 reductions stayed at 0.857 ms. The
+first kernel still costs over half of the ordered version.
+The measured timing includes fallback. It supplies no
+per-row hardware retry count. On the host, all four
+constructed halfway cases required retry and 50 ordinary
+test rows took the fast path.
