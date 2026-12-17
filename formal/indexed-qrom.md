@@ -651,12 +651,35 @@ every absent rank or column with a zero contribution.
 positions in order, and proves the middle check of
 `PointGrammar` from the receiver comparison at 14.
 
-Both results use the decoded rank and mask guards.
-The second also uses the recorded offset, the chunk
-bounds and the association of each position with its
-weighted result. The implementation must still establish
-these conditions, equivalence of the bit iterator to
-the sorted start array and fidelity of dictionary reads.
+[RankOffsets.lean](RankOffsets.lean) starts at successful
+`PackingWire.frame` reads. The matrix decoder preserves
+its allocated length through every column update. The
+first loop maintains the count of earlier occurrences of
+each live rank and appends that count to the offset array.
+The second loop writes exactly one matrix for each used
+rank. Its height is the length of the original member list
+and its width the number of sorted set bits. `live_cell`
+proves the array access succeeds, so no default value is
+used for a transmitted group. `factors` derives both the
+middle coefficient and the link for any ordered partition
+of the decoded positions. It uses the two digit limits,
+the receiver's shift test on each mask, sufficient padded
+row space and the physical folds in position order.
+
+[MaskIterator.lean](MaskIterator.lean) treats the
+[range iterator](../crates/oboro-ir/src/native_fp/input_slices/grouped.rs)
+with the width bit set. This fits in 16 bits even
+at width 15. `clear` proves that AND with the
+predecessor removes exactly the lowest set bit.
+`walk` and `keys` give the successive start and stop
+pairs in strict start order. The sentinel stops the
+iterator within 16 visits. Each selected start in those
+ranges agrees with the last eligible bit from the
+decoded array. `multiplier` connects the result to the
+terminal dot product. The overlong-range rejection
+further restricts this domain. Concrete dictionary,
+byte, field and control-flow execution still need to
+supply the modeled operations.
 
 1. The group discrepancy is the difference of the two proposed
    middle coefficients, one computed with the true diagonals
@@ -2684,6 +2707,7 @@ cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerificatio
 cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
 cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
+cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2832,6 +2856,8 @@ lean -DwarningAsError=true -o SignedRows.olean SignedRows.lean
 lean -DwarningAsError=true -o TiledInput.olean TiledInput.lean
 lean -DwarningAsError=true -o ScheduleDirectory.olean ScheduleDirectory.lean
 lean -DwarningAsError=true -o RankedRows.olean RankedRows.lean
+lean -DwarningAsError=true -o RankOffsets.olean RankOffsets.lean
+lean -DwarningAsError=true -o MaskIterator.olean MaskIterator.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3467,6 +3493,20 @@ leanexport RankedRows -- \
   RankedRows.batch RankedRows.regroup RankedRows.absent RankedRows.skip \
   RankedRows.complete RankedRows.middle >ranked-rows.ndjson
 leanchecker-paranoid --from-export ranked-rows.ndjson
+leanexport RankOffsets -- \
+  RankOffsets.init RankOffsets.bump RankOffsets.scan RankOffsets.number \
+  RankOffsets.order RankOffsets.bind RankOffsets.give RankOffsets.check \
+  RankOffsets.anyResult RankOffsets.running RankOffsets.ranged RankOffsets.matrix_size \
+  RankOffsets.read_ranks RankOffsets.next RankOffsets.parsed RankOffsets.ordered \
+  RankOffsets.column_size RankOffsets.schedules RankOffsets.decoded RankOffsets.read_all \
+  RankOffsets.directory RankOffsets.live_cell RankOffsets.mask_test RankOffsets.factors >rank-offsets.ndjson
+leanchecker-paranoid --from-export rank-offsets.ndjson
+leanexport MaskIterator -- \
+  MaskIterator.clear MaskIterator.lowest MaskIterator.step MaskIterator.below \
+  MaskIterator.word MaskIterator.leading MaskIterator.walk MaskIterator.complete \
+  MaskIterator.assigned MaskIterator.decoded MaskIterator.covered MaskIterator.ordered \
+  MaskIterator.keys MaskIterator.multiplier >mask-iterator.ndjson
+leanchecker-paranoid --from-export mask-iterator.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

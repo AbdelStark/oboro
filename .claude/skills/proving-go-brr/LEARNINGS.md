@@ -3973,3 +3973,26 @@ the original rows matched both factors, including
 seven zero-weight ranks. Local CPU replay bundle
 `ranked-rows-4135.tar.gz` has SHA-256
 `2aa44dc519a76e573ec35087659c3ab79944e310139d7da9e1741a4183f611f2`.
+
+### Derive the rank offsets and the width sentinel
+
+[RankOffsets](../../../formal/RankOffsets.lean) connects a
+successful frame read to the middle coefficient and the
+terminal lookup in the grouped product proof. The counts
+follow from the earlier ranks and the exact matrix size.
+No stored entry reads the default cell. Empty and uneven
+partitions preserve the two factors, given the physical
+folds, the digit bounds, enough padded rows and the mask
+shift check. [MaskIterator](../../../formal/MaskIterator.lean)
+models the low-bit removal with the width sentinel and
+proves equality to the ascending list of starts.
+
+Fresh and exported kernel checks passed. Nanoda checked
+18,756 and 3,995 declarations. All 136 modules built
+from scratch and the finite checks passed. The separate
+iterator replay on the ranked-rows fixture agreed on
+all 65,519 keys and all 143 positions. Local supplement
+`mask-iterator-4135.tar.gz` has SHA-256
+`ba25d66f794dcfe409069c620c57125c21999a72d5c3df7936886845633fb8b4`.
+This leaves implementation correspondence open, including
+the supplied folds and byte operations. No gate change.
