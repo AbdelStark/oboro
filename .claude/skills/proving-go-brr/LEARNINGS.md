@@ -3120,3 +3120,35 @@ again after unpacking the local supplement. All 85 modules
 compiled from a clean directory, with fresh replay and two
 independent export checks on 1,810 and 8,639 declarations
 for these additions. No hardware or concrete PQ claim.
+
+### 2026-12-17 · Derive the row envelope from enrollment
+
+[CatalogNorm](../../../formal/CatalogNorm.lean) proves
+the six consistency inequalities and width bounds even
+when different rows attain the maxima. The zero tail of
+a down projection matters. Its authenticated bound uses
+14,336 live coordinates inside a padded 16,384.
+[CatalogWire](../../../formal/CatalogWire.lean) and
+[CatalogRows](../../../formal/CatalogRows.lean) connect
+an independently computed catalog to the actual bound
+required by `PositionOrder.receipt`. This still requires
+trusted registration, the checked row and the logged
+receipt. It does not derive trust from validation.
+
+For the 2955 arm 2 and 3484 arm 0 archives, the Rust
+verifier and executable Lean reader agreed on all
+1,947 nine-byte records in each 17,603-byte catalog.
+The comparison included the tile index, projection
+slot, first row, plane number and live K. Both readers
+rejected the same 31 malformed or mismatched files.
+Rust also rejected a separate one-byte change in
+each record under the original pin and rejected
+lower byte and source allowances. These finite checks
+cover the observed layouts.
+
+The two exports of Rust 5e1d748 agreed byte for byte.
+The local supplement passed after archive extraction.
+All 88 modules compiled from scratch. Fresh replay and
+both export checkers accepted the additions over 5,321,
+3,184 and 20,565 declarations respectively. No change
+to the public interactive ledger or the PQ gate.

@@ -1316,6 +1316,47 @@ digits, 143 took six and five took seven. In one file
 14 malformed or inventory-changing files tested with
 recomputed file digests.
 
+[CatalogNorm.lean](CatalogNorm.lean) treats the three
+per-plane maxima as distinct. The maximum absolute value,
+maximum row sum of magnitudes and maximum sum of squares
+need not use the same row. The theorem derives all six
+inequalities in `PlaneNorm::validate` and the wire and
+product bounds. In particular the row attaining the maximum
+sum gives the Cauchy bound. Padded coordinates contribute
+zero, so the inequality uses the live width, including
+14,336 for a down projection.
+
+[CatalogWire.lean](CatalogWire.lean) describes OBNX with
+the registry digest in the first 64 payload bytes. It
+derives the exact size and the ordered nine-byte entries
+from the actual digit counts. With an independent registrar
+pin on the same recorded tape, the absence of an alias
+forces the reader to recover the supplied values and zeros
+on unused planes. Valid inequalities alone would not
+authenticate even one bound.
+
+[CatalogRows.lean](CatalogRows.lean) feeds that result
+into `PositionOrder.receipt`. It derives the required
+`Covers` conditions, width bound and cap from the
+registered source geometry, zero padding, absent higher
+planes and the independent catalog pin computed from the
+enrolled table. It retains the premises about registered
+weight representation, receiver row checks, recorded calls
+and successful receipt verification. In particular the
+proof does not turn a file chosen by the issuer into a
+trusted enrollment.
+
+For the 2955 arm 2 and 3484 arm 0 archives, the Rust
+verifier and executable Lean reader agreed on all
+1,947 nine-byte records in each 17,603-byte catalog.
+The comparison included the tile index, projection
+slot, first row, plane number and live K. Both readers
+rejected the same 31 malformed or mismatched files.
+Rust also rejected a separate one-byte change in
+each record under the original pin and rejected
+lower byte and source allowances. These finite checks
+cover the observed layouts.
+
 
 This bound applies when registration and authentication
 records appear on the protected tape. Registering a tree
@@ -1908,6 +1949,7 @@ cp formal/JointFields.lean formal/RequestBindings.lean "$d/proof/"
 cp formal/PositionOrder.lean "$d/proof/"
 cp formal/DigitSupport.lean formal/GridScan.lean formal/ScannedRows.lean "$d/proof/"
 cp formal/TileMap.lean formal/ModelImage.lean "$d/proof/"
+cp formal/CatalogNorm.lean formal/CatalogWire.lean formal/CatalogRows.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2007,6 +2049,9 @@ lean -DwarningAsError=true -o GridScan.olean GridScan.lean
 lean -DwarningAsError=true -o ScannedRows.olean ScannedRows.lean
 lean -DwarningAsError=true -o TileMap.olean TileMap.lean
 lean -DwarningAsError=true -o ModelImage.olean ModelImage.lean
+lean -DwarningAsError=true -o CatalogNorm.olean CatalogNorm.lean
+lean -DwarningAsError=true -o CatalogWire.olean CatalogWire.lean
+lean -DwarningAsError=true -o CatalogRows.olean CatalogRows.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2393,6 +2438,17 @@ leanexport ModelImage -- \
   ModelImage.routing ModelImage.sources ModelImage.dimensions ModelImage.fixed \
   ModelImage.installed ModelImage.preimage >modelimage.ndjson
 leanchecker-paranoid --from-export modelimage.ndjson
+leanexport CatalogNorm -- \
+  CatalogNorm.covers CatalogNorm.validate CatalogNorm.widths CatalogNorm.padded >catalognorm.ndjson
+leanchecker-paranoid --from-export catalognorm.ndjson
+leanexport CatalogWire -- \
+  CatalogWire.member CatalogWire.total CatalogWire.length CatalogWire.header \
+  CatalogWire.frame CatalogWire.piece CatalogWire.restore CatalogWire.decoded \
+  CatalogWire.restoreAll CatalogWire.checked >catalogwire.ndjson
+leanchecker-paranoid --from-export catalogwire.ndjson
+leanexport CatalogRows -- \
+  CatalogRows.limit CatalogRows.exactBounds CatalogRows.authenticated CatalogRows.row >catalogrows.ndjson
+leanchecker-paranoid --from-export catalogrows.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
