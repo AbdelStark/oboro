@@ -2305,3 +2305,16 @@ in the other. Do not extrapolate fixed-time service to
 a busier GPU. Removing all model reads and reconstruction
 from the actual 16/23 traces would save 2.45 and 2.51
 GPU-s/reply, holding everything else fixed.
+
+### 2026-12-17 · The terminal input is a signed GEMV
+
+Use position equality coefficients times the digit powers.
+The position mixing coefficient belongs to the selector.
+The initial augmented contraction has a final unit lane,
+but the terminal fold must omit it and undo the byte bias.
+In the [CPU replay](../../../docs/measurements/llama31-8b-indexed-terminal-host-2955.json)
+all 106,016 digit rows across five tiles gave exactly the
+recorded predecessor columns. The largest single reduction
+was 29,036 against the 65,793 signed limit. These counts
+are from actual inputs, not worst-case limits. The CPU
+verifier still derives the vector from the BF16 words.

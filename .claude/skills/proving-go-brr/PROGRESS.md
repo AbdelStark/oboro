@@ -6341,3 +6341,19 @@ through release, the 3 s setup and 5% receiver budgets,
 every mutation and all 227 tests. The selected H100
 job has a 115-minute limit to fit before the next
 scheduled allocation. The previous comparison took 74:49.
+
+### 2026-12-17 · Compare terminal folds on five archived openings
+
+[CPU differential](../../../docs/measurements/llama31-8b-indexed-terminal-host-2955.json)
+on f737ed8 used the original ordered activation words and
+field draws from the five-tile replay of 2955 arm 2. The
+proposed issuer fold agreed with both the original scalar
+path and all 1,310,720 recorded column weights. Each tile
+detected a coefficient swap, a coefficient increment and a
+flipped digit bias. This tests correctness only.
+
+The new NC32.17 reissues valid PCS tails for wrong terminal
+columns while keeping every product message unchanged. Both
+the biased live input and a nonzero padded input rejected.
+The latter even preserves the terminal dot. Keep the 3232
+performance forecast for a full H100 comparison. No rung.
