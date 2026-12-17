@@ -8023,3 +8023,28 @@ summed allocator wait on the instrumented build, then
 0.08–0.27 GPU-s/reply saved, receiver within 5%, if
 comparing full sessions. Require all gates. Discard if
 it costs time or oversubscribes the card.
+
+### 2026-12-17 · Reprice nine device ranks over the overlapping issuer
+
+Before integration, replay the 16/23 weighted queue with
+file handoffs from 3484 and the first frame-reuse trace of
+3547. Replace only the measured contractions, encoding and
+row folds of the three fallback ranges with the medians of
+the same slots one or two layers away. Charge between zero
+and one ninth more row-fold time in all lanes.
+
+| Input | No surcharge | Half | Full |
+| --- | ---: | ---: | ---: |
+| 3484 arm 0 | 0.293 | 0.268 | 0.243 |
+| 3484 arm 3 | 0.568 | 0.542 | 0.517 |
+| 3547 arm 0 | 0.302 | 0.279 | 0.256 |
+
+The units are GPU-s/reply saved, all
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep 5e1d748 as the immediate control for isolation. Decide
+on frame recycling separately after the other sessions.
+No scheduling by the known mask positions. Apply the same
+capacity to every row. Include the corrected one-shot test
+from 3505. Predict 53,760 resident frames, 0.20–0.65
+GPU-s/reply saved and receiver wall within 5%. Require
+all frames, fresh openings and independent checks.
