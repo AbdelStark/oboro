@@ -54,10 +54,12 @@ impl<'a> Cohort<'a> {
 /// BF16 outputs in reply, cohort, position, row order.
 pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
 
-enum Protocol {
+type CohortDigests = ([u8; 64], [u8; 64]);
+
+enum Protocol<'h> {
     Slices,
     Grouped,
-    Indexed,
+    Indexed(Option<&'h [CohortDigests]>),
 }
 
 struct BoundCohort<'a> {
@@ -181,9 +183,16 @@ fn draw_positions(
 }
 
 impl RegisteredTile<'_> {
+    fn check_location(&self, ctx: &PublicProjectionContext) -> Result<(), OboroError> {
+        if (ctx.registry_sha512, ctx.source_slot, ctx.output_row_offset) != self.location() {
+            return Err(invalid("wrong slice projection context"));
+        }
+        Ok(())
+    }
+
     fn absorb<'a>(
         &self,
-        protocol: Protocol,
+        protocol: Protocol<'_>,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
     ) -> Result<(Transcript512, Vec<BoundCohort<'a>>), OboroError> {
@@ -195,17 +204,26 @@ impl RegisteredTile<'_> {
         {
             return Err(invalid("invalid sliced reply or cohort count"));
         }
-        let (mut tr, magic) = match protocol {
-            Protocol::Slices => (Transcript512::new(b"OBORO-public-bf16-slices-v1"), CLAIMS),
+        let (mut tr, magic, ready) = match protocol {
+            Protocol::Slices => (
+                Transcript512::new(b"OBORO-public-bf16-slices-v1"),
+                CLAIMS,
+                None,
+            ),
             Protocol::Grouped => (
                 Transcript512::new(b"OBORO-public-bf16-grouped-diagonals-v1"),
                 grouped::CLAIMS,
+                None,
             ),
-            Protocol::Indexed => (
+            Protocol::Indexed(prepared) => (
                 Transcript512::new(b"OBORO-public-bf16-indexed-diagonals-v1"),
                 indexed::CLAIMS,
+                prepared,
             ),
         };
+        if ready.is_some_and(|d| d.len() != replies.iter().map(|r| r.len()).sum::<usize>()) {
+            return Err(invalid("wrong indexed digest count"));
+        }
         let batch = if replies.len() > 1 {
             RegimeFlags::B_SYNC
         } else {
@@ -228,31 +246,34 @@ impl RegisteredTile<'_> {
             tr.absorb_u64(b"reply-cohorts", reply.len() as u64)?;
             // The workers never see the transcript. Absorb the results
             // in reply and cohort order before drawing any challenge.
-            let parts = joint::ordered_chunks(reply, cohort_workers(reply.len()), |chunk| {
-                let mut contexts = Vec::with_capacity(chunk.len());
-                for c in chunk {
-                    let ctx = &c.context;
-                    if (ctx.registry_sha512, ctx.source_slot, ctx.output_row_offset)
-                        != self.location()
-                    {
-                        return Err(invalid("wrong slice projection context"));
+            let computed;
+            let digests = if let Some(saved) = ready {
+                &saved[bound.len()..bound.len() + reply.len()]
+            } else {
+                let parts = joint::ordered_chunks(reply, cohort_workers(reply.len()), |chunk| {
+                    let mut contexts = Vec::with_capacity(chunk.len());
+                    for c in chunk {
+                        let ctx = &c.context;
+                        self.check_location(ctx)?;
+                        check_cohort(c.activations, self.anchor.k, limits)?;
+                        open_frame(c.frame, magic, VERSION, cap(limits))?;
+                        let grids = c
+                            .activations
+                            .iter()
+                            .map(|row| Bf16DigitGrid::from_words(row))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if grids.iter().any(|g| g.len() > MAX_PLANES) {
+                            return Err(invalid("unsupported activation width"));
+                        }
+                        let context = self.anchor.joint_context(ctx, c.activations, &grids);
+                        contexts.push(context);
                     }
-                    check_cohort(c.activations, self.anchor.k, limits)?;
-                    open_frame(c.frame, magic, VERSION, cap(limits))?;
-                    let grids = c
-                        .activations
-                        .iter()
-                        .map(|row| Bf16DigitGrid::from_words(row))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    if grids.iter().any(|g| g.len() > MAX_PLANES) {
-                        return Err(invalid("unsupported activation width"));
-                    }
-                    let context = self.anchor.joint_context(ctx, c.activations, &grids);
-                    contexts.push(context);
-                }
-                Ok(contexts.into_iter().zip(frame_digests(chunk, |c| c.frame)))
-            })?;
-            for (c, (context, hash)) in reply.iter().zip(parts.into_iter().flatten()) {
+                    Ok(contexts.into_iter().zip(frame_digests(chunk, |c| c.frame)))
+                })?;
+                computed = parts.into_iter().flatten().collect::<Vec<_>>();
+                &computed
+            };
+            for (c, &(context, hash)) in reply.iter().zip(digests) {
                 tr.absorb_digest(b"joint-context", &context)?;
                 tr.absorb_digest(b"joint-claims", &hash)?;
                 bound.push(BoundCohort {

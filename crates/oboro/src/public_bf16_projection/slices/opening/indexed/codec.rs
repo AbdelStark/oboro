@@ -15,6 +15,7 @@ pub struct RetainedIndexed<'a, 'd> {
     pub(super) session: oboro_cuda::IndexedSession<'d>,
     pub(super) lanes: &'a [u8],
     pub(super) frames: std::sync::Arc<[Vec<u8>]>,
+    pub(super) digests: Vec<CohortDigests>,
     pub(super) positions: Vec<Position<'a>>,
     pub(super) schedules: Schedules,
     pub(super) limits: WireLimits,
@@ -27,6 +28,35 @@ struct PackedFrame<'a> {
     plans: Vec<GroupedDiagonals>,
     layout: Vec<[u32; 9]>,
     bytes: Vec<u8>,
+}
+
+#[cfg(feature = "proving")]
+type Emit<'s, T> = dyn FnMut(T) -> Result<(), OboroError> + Send + 's;
+
+#[cfg(feature = "proving")]
+fn stream<T: Send>(
+    depth: usize,
+    produce: impl FnOnce(&mut Emit<'_, T>) -> Result<bool, OboroError>,
+    mut consume: impl FnMut(T) -> Result<(), OboroError> + Send,
+) -> Result<bool, OboroError> {
+    if depth == 0 {
+        return produce(&mut consume);
+    }
+    std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::sync_channel(depth);
+        let worker = std::thread::Builder::new()
+            .spawn_scoped(scope, move || rx.into_iter().try_for_each(consume))
+            .map_err(|_| invalid("cannot start indexed frame worker"))?;
+        let result = produce(&mut |part| {
+            tx.send(part)
+                .map_err(|_| invalid("indexed frame worker stopped"))
+        });
+        drop(tx);
+        worker
+            .join()
+            .map_err(|_| invalid("indexed frame worker panicked"))??;
+        result
+    })
 }
 
 #[cfg(feature = "proving")]
@@ -100,13 +130,12 @@ impl RegisteredTile<'_> {
             if !remaining.is_empty() {
                 return Err(invalid("trailing resident claims"));
             }
-            frames.push(part.bytes);
-            Ok(())
+            Ok::<_, OboroError>((part.bytes, part.rows))
         };
 
         // Keep CUDA on the caller. Only immutable final frames cross the queue.
         let cohorts = (session.pack_limit() / MAX_POSITIONS).clamp(1, 8);
-        let mut pack = |emit: &mut dyn FnMut(PackedFrame<'a>) -> Result<(), OboroError>| {
+        let pack = |emit: &mut Emit<'_, PackedFrame<'a>>| {
             let mut prepared = activations.rows();
             let cap = cap(&limits);
             for chunk in inputs.chunks(cohorts) {
@@ -160,25 +189,29 @@ impl RegisteredTile<'_> {
             }
             Ok(true)
         };
-        let complete = if inputs.len() <= cohorts {
-            pack(&mut unpack)?
-        } else {
-            std::thread::scope(|scope| {
-                let (tx, rx) = std::sync::mpsc::sync_channel(cohorts);
-                let worker = std::thread::Builder::new()
-                    .spawn_scoped(scope, move || rx.into_iter().try_for_each(unpack))
-                    .map_err(|_| invalid("cannot start indexed frame decoder"))?;
-                let result = pack(&mut |part| {
-                    tx.send(part)
-                        .map_err(|_| invalid("indexed frame decoder stopped"))
-                });
-                drop(tx);
-                worker
-                    .join()
-                    .map_err(|_| invalid("indexed frame decoder panicked"))??;
-                result
-            })?
+        // Hash only the immutable final buffers. Each complete quartet
+        // has independent SHA-512 padding, including a short last cohort.
+        let depth = if inputs.len() <= cohorts { 0 } else { cohorts };
+        let mut digests = Vec::with_capacity(inputs.len());
+        let mut contexts = Vec::with_capacity(4);
+        let digest = |(bytes, rows): (Vec<u8>, &[GroupedInput<'_>])| {
+            let (ctx, words) = &inputs[frames.len()];
+            self.check_location(ctx)?;
+            open_frame(&bytes, CLAIMS, VERSION, cap(&limits))?;
+            let grids = rows.iter().map(GroupedInput::grid).collect::<Vec<_>>();
+            contexts.push(self.anchor.joint_context(ctx, words, &grids));
+            frames.push(bytes);
+            if contexts.len() == 4 || frames.len() == inputs.len() {
+                let hashes = frame_digests(&frames[digests.len()..], Vec::as_slice);
+                digests.extend(contexts.drain(..).zip(hashes));
+            }
+            Ok(())
         };
+        let complete = stream(
+            depth,
+            |push| stream(depth, pack, |part| push(unpack(part)?)),
+            digest,
+        )?;
         if !complete {
             session.close()?;
             return Ok(None);
@@ -189,6 +222,7 @@ impl RegisteredTile<'_> {
             session,
             lanes: activations.lanes(),
             frames: frames.into(),
+            digests,
             positions,
             schedules,
             limits,

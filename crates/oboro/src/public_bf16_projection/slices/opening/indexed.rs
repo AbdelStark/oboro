@@ -179,9 +179,11 @@ impl RegisteredTile<'_> {
         &self,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
+        prepared: Option<&[CohortDigests]>,
     ) -> Result<(Batch<'a>, Vec<BoundCohort<'a>>), OboroError> {
         let a = self.anchor;
-        let (mut transcript, mut bound) = self.absorb(Protocol::Indexed, replies, limits)?;
+        let (mut transcript, mut bound) =
+            self.absorb(Protocol::Indexed(prepared), replies, limits)?;
         let count = bound
             .iter()
             .map(|b| b.cohort.activations.len())
@@ -218,7 +220,7 @@ impl RegisteredTile<'_> {
             + Sync,
     ) -> Result<(Batch<'a>, TileOutputs, Vec<D>), OboroError> {
         let a = self.anchor;
-        let (mut batch, bound) = self.indexed_challenges(replies, limits)?;
+        let (mut batch, bound) = self.indexed_challenges(replies, limits, None)?;
         let limbs: Vec<_> = batch
             .alpha
             .iter()

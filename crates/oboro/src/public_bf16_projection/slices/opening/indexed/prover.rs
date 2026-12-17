@@ -131,7 +131,9 @@ impl RetainedIndexed<'_, '_> {
             .collect::<Vec<_>>();
         let replies = Cohort::split_replies(&cohorts, groups)?;
         // No frames or positions can be supplied between absorption and folding.
-        let (mut batch, bound) = self.tile.indexed_challenges(&replies, &self.limits)?;
+        let (mut batch, bound) =
+            self.tile
+                .indexed_challenges(&replies, &self.limits, Some(&self.digests))?;
         let mut lambdas = bound.into_iter().flat_map(|b| b.positions);
         for p in &mut self.positions {
             p.lambda = lambdas
