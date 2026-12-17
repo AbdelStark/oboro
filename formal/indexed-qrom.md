@@ -1499,6 +1499,39 @@ ties. These results concern independent normalization
 of the supplied exponential representatives. The
 choice of those representatives remains separate.
 
+### Rotary words and shifted exponential representatives
+
+[RotaryWords](RotaryWords.lean) reads adjacent
+little-endian bytes from a fixed 1,024 by 128 table.
+Within each head it uses one pair of coefficients for
+lanes $j$ and $64+j$, for $0\le j<64$. The first
+result adds the individually rounded products of $a$
+with $c$ and the sign-flipped $b$ with $s$. The
+second adds rounded $bc$ and $as$. The sign flip
+preserves the exponent and magnitude, including at
+zero. `components` covers both lanes and `rotated`
+binds every successful output to its input pair using
+the direct product and residual sum definitions.
+
+[StableTerms](StableTerms.lean) selects a maximum of
+a nonempty row of scores. Each equal value, including
+a tie across signs of zero, contributes 0x3f80. In
+units of $2^{-266}$ the magnitude of the rounded
+difference is compared to $2^{273}$. At or above
+that threshold the term is zero. For smaller negative
+shifts, `choice` binds the lookup key to the rounded
+difference and selects the first admitted magnitude.
+`observed` gives the relation for the whole row and
+the existence of a unit term. `normalizedRows`
+supplies the normalization premises above and proves
+that packing the result loses no bits.
+
+The bytes for the rotary table and the unary lookup
+function are inputs here. This leaves table identity,
+their construction and the correspondence of the
+executing verifier as separate obligations.
+
+
 [DirectBF16.lean](DirectBF16.lean) treats the final
 conversion in `public_bf16_singleton::arithmetic::nearest`
 on values exactly representable in binary64 on the product
@@ -2241,6 +2274,7 @@ cp formal/DotWindow.lean "$d/proof/"
 cp formal/MagnitudeWords.lean formal/MagnitudeRound.lean "$d/proof/"
 cp formal/TensorRows.lean formal/ProjectionBlock.lean formal/LayerSchedule.lean "$d/proof/"
 cp formal/SoftmaxSum.lean formal/SoftmaxRatio.lean "$d/proof/"
+cp formal/RotaryWords.lean formal/StableTerms.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2361,6 +2395,8 @@ lean -DwarningAsError=true -o ProjectionBlock.olean ProjectionBlock.lean
 lean -DwarningAsError=true -o LayerSchedule.olean LayerSchedule.lean
 lean -DwarningAsError=true -o SoftmaxSum.olean SoftmaxSum.lean
 lean -DwarningAsError=true -o SoftmaxRatio.olean SoftmaxRatio.lean
+lean -DwarningAsError=true -o RotaryWords.olean RotaryWords.lean
+lean -DwarningAsError=true -o StableTerms.olean StableTerms.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -2854,6 +2890,14 @@ leanexport SoftmaxRatio -- \
   SoftmaxRatio.room SoftmaxRatio.tie SoftmaxRatio.rounds SoftmaxRatio.cap \
   SoftmaxRatio.zero SoftmaxRatio.unique SoftmaxRatio.all >softmaxratio.ndjson
 leanchecker-paranoid --from-export softmaxratio.ndjson
+leanexport RotaryWords -- \
+  RotaryWords.flip RotaryWords.products RotaryWords.sums RotaryWords.exactPair \
+  RotaryWords.lanes RotaryWords.components RotaryWords.mapped RotaryWords.rotated >rotarywords.ndjson
+leanchecker-paranoid --from-export rotarywords.ndjson
+leanexport StableTerms -- \
+  StableTerms.maximal StableTerms.same StableTerms.shiftWord StableTerms.choice \
+  StableTerms.observed StableTerms.packed StableTerms.normalizedRows >stableterms.ndjson
+leanchecker-paranoid --from-export stableterms.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

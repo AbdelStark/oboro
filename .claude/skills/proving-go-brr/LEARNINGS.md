@@ -3586,3 +3586,20 @@ failed the fused parity test. The complete finite
 grid enclosure and the bitwise equality to fused
 normalization are separate checks. Run both before
 benchmarking a revised bound.
+
+### Match rotary and stable softmax inputs before checking ratios
+
+[RotaryWords](../../../formal/RotaryWords.lean) treats the
+table as little-endian pairs of bytes. Toggle the second
+input's sign before its product in the lower lane and
+round each product before the add. In
+[StableTerms](../../../formal/StableTerms.lean) use a
+numerical maximum, handle ties including signed zero
+before lookup, and clamp shifts at or below −128 before
+rounding them to BF16. Every maximum supplies the unit
+term required by the normalization proof.
+
+The 108-module rebuild, finite suite, fresh replay and
+both independent exports (4,040 and 13,771 declarations)
+passed. The table contents and correspondence of the
+executing verifier remain separate. No security promotion.
