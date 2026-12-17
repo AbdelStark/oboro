@@ -2745,3 +2745,15 @@ the job log. A 160-frame packing call exceeded 2.5 seconds
 at all three widths. The same run's controls needed only
 30–226 ms. Time the entire unmodified call on the same node
 before assigning costs from instrumented code.
+
+### Attribute packing time after buffering the trace
+
+[3447](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3447.json)
+repeated 3443 with the output copied to the shared log
+after each process exited. The same 4,096-row probe then
+needed 117.627 ms. Frame construction took a median
+65.405 ms, scratch sizing and zero fill 19.176, the
+packing kernel 5.843. On the synthetic 8,192-row shape
+these were 130.926, 50.776 and 10.259 ms respectively.
+The host phase includes first writes to newly allocated
+pages. Test reuse separately from the cost of the copies.

@@ -7131,3 +7131,29 @@ tests, five resident tests, parity and the zero-spill gate.
 limit. The unassigned interval includes synchronous printing
 between measurements. Reject precise attribution. Rerun
 with local output as specified above. No receipt or rung.
+
+### 2026-12-17 · Same trace with local logging, job 3447
+
+[Four fresh processes](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3447.json)
+on 67669bd used the same 3443 instrumentation and wrote
+their outputs to job-local files. Both builds passed 24
+system tests, five resident tests, parity, 232 negatives
+and the zero-spill gate. All 132 trials matched the reference
+hashes for frame, layout, rank fold and sumcheck outputs.
+
+| Rows | Control pack ms | Probe pack ms | Change | Kernel | Resize | Frame copy |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 30.232 | 33.122 | +9.56% | 6.96% | 4.26% | 49.00% |
+| 4,096 | 115.695 | 117.627 | +1.67% | 4.94% | 16.01% | 56.04% |
+| 8,192 | 226.308 | 227.739 | +0.63% | 4.49% | 22.30% | 57.70% |
+
+**Reflection.** Local logging met the perturbation limit
+and 160 ms prediction. The kernel forecast was wrong. Its
+share was under 5% on both wider shapes. Planning including
+histogram construction took 53–55% of sampled block cycles,
+above the 20% forecast. Value coding cost more than ranks
+as predicted. The phase shares use summed measured times.
+Each trial copies payloads into a fresh large vector. This
+is a different allocation pattern from one buffer per
+cohort in the complete issuer. Test allocation and copy
+costs before more arithmetic work. No CO-9 or rung claim.
