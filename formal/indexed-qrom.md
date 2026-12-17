@@ -1,11 +1,12 @@
 # A candidate compressed-oracle argument for the public indexed session
 
-**Status.** Lean proves a conditional bound below $2^{-179}$
-for the [indexed message game](IndexedParser.lean). It checks
-the quantum transfer, the deterministic parser, all prefix
-obligations and replay from a false accepted message trace.
-Showing that every false receipt accepted by the implementation
-gives such a trace in the modeled game remains open. [Finite checks](finite_checks/indexed_qrom.py)
+**Status.** Lean proves a bound below $2^{-179}$ for a
+[wrong release](CausalEvaluation.lean) in the fixed-schedule
+[oracle program](LoggedOracle.lean). It checks the quantum
+transfer, deterministic parser, prefix obligations, replay and
+a first-error reduction for adaptive graphs. Showing that
+every false receipt accepted by the implementation gives
+such an event in this model remains open. [Finite checks](finite_checks/indexed_qrom.py)
 cover small cases and arithmetic. The [formal registry](obligations.json)
 keeps FO-QROM-1 and FO-PCS-3 open.
 
@@ -753,6 +754,43 @@ to a log. Applying the theorem to a production acceptance
 still requires that translation, including the decoder,
 registration, execution graph and query schedule.
 
+[BaseColumns.lean](BaseColumns.lean) supplies the initial
+symbol from two Q44 walks with the same source, dimensions
+and root. One covers every column at registration, the other
+covers the opened subset. Uniqueness of raw preimages
+identifies the salted leaf words. Packing into 31 or 32 bits
+is injective on canonical M31 cells. The receiver reinserts
+zero rows in the physical rectangle and extends the digit
+axis to eight with zero planes. `encode` commutes the Circle
+generator with linear combinations of M31 rows in the
+extension field. `first` then supplies the exact source read
+required at the product-to-PCS handoff. Its premises include
+a correctly registered matrix, physical layout, word
+expansion and a common authenticated root. It does not check
+the Rust packer or infer registration from a norm pin.
+
+[CausalEvaluation.lean](CausalEvaluation.lean) composes rows
+without assuming which one is wrong. A graph may return a
+result of any type or ask for one BF16 dot and choose its next
+graph from the returned word. A receipt must use **both**
+operands of that edge, satisfy the enclosure checks and have a
+complete product and opening transcript for the decoded tile.
+`Product` does not assume a discrepancy. `first_error` follows
+the exact branch until the first different answer, including a
+finite answer to an overflowing dot. There it constructs the
+false row for the same log. No union over the number of graph
+edges or positions is needed.
+
+`CausalEvaluation.bound` applies to the event that **some**
+graph with this acceptance relation releases a value different
+from its own exact evaluation. This covers data-dependent
+choices such as greedy feedback when the two evaluations use
+the same continuation functions. The relation requires the
+actual operands and authenticated symbols at each edge. It
+does not by itself prove that the receiver implements those
+functions or that its decoder, registry and graph jointly
+supply those premises.
+
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
 directory after compilation below. It runs Rust from a temporary
@@ -1306,6 +1344,8 @@ cp formal/PlaneBounds.lean formal/GroupEnvelope.lean formal/BinaryRounding.lean 
 cp formal/DecodedProjection.lean "$d/proof/"
 cp formal/LoggedOracle.lean "$d/proof/"
 cp formal/QueryFrames.lean "$d/proof/"
+cp formal/BaseColumns.lean "$d/proof/"
+cp formal/CausalEvaluation.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1377,6 +1417,8 @@ lean -DwarningAsError=true -o Bf16Grid.olean Bf16Grid.lean
 lean -DwarningAsError=true -o DecodedProjection.olean DecodedProjection.lean
 lean -DwarningAsError=true -o LoggedOracle.olean LoggedOracle.lean
 lean -DwarningAsError=true -o QueryFrames.olean QueryFrames.lean
+lean -DwarningAsError=true -o BaseColumns.olean BaseColumns.lean
+lean -DwarningAsError=true -o CausalEvaluation.olean CausalEvaluation.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1625,6 +1667,13 @@ leanexport QueryFrames -- \
   QueryFrames.query QueryFrames.bundled QueryFrames.level QueryFrames.finish \
   QueryFrames.opened QueryFrames.trace QueryFrames.bound >queryframes.ndjson
 leanchecker-paranoid --from-export queryframes.ndjson
+leanexport BaseColumns -- \
+  BaseColumns.injective BaseColumns.binding BaseColumns.encode BaseColumns.indexed \
+  BaseColumns.Shape.live BaseColumns.Shape.omitted BaseColumns.symbol BaseColumns.first >basecolumns.ndjson
+leanchecker-paranoid --from-export basecolumns.ndjson
+leanexport CausalEvaluation -- \
+  CausalEvaluation.dispute_sent CausalEvaluation.single CausalEvaluation.first_error CausalEvaluation.bound >causalevaluation.ndjson
+leanchecker-paranoid --from-export causalevaluation.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

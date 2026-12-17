@@ -2556,3 +2556,27 @@ export checked 31,407 declarations. Still need the faithful
 decoder, registration and execution trace, query count and
 implementation correspondence. No change to the security
 floor or public benchmark status.
+
+### 2026-12-17 · Derive the first-error step for the indexed session
+
+[BaseColumns.first](../../../formal/BaseColumns.lean) ties
+a public M31 codeword opened through Q44 to the first folded
+symbol of the product claim. The registered and subset paths
+share a source, padded geometry and root. The full word must
+have been registered correctly. The compact wire must actually
+supply the checked M31 cells.
+
+[CausalEvaluation.bound](../../../formal/CausalEvaluation.lean)
+bounds the wrong release event below 2⁻¹⁷⁹ for a fixed oracle
+program, decoder and source list. Given a graph whose next
+dot may depend on every earlier word, the first incorrect
+answer supplies the false-row event. There is no independence
+assumption across adaptive graph edges. This is a theorem for
+the modeled receipt relation, which includes checking the
+operands and opening. It still needs the implementation
+correspondence and the concrete schedule.
+
+The 59-module build, finite checks, two fresh kernel replays,
+both independent exports and both Nanoda checks passed.
+The release theorem export checked 31,380 declarations.
+No speed or milestone claim.
