@@ -853,6 +853,27 @@ extremes, zero-width exceptions and Rice escapes. A separate
 agreed byte for byte on all 116,540,160 rank and mask pairs
 and 293,258,012 active sums. These are finite checks.
 
+[OpeningWire.lean](OpeningWire.lean) connects the OBIO v1
+prefix to the product check. Its reader consumes the magic,
+version, three zero bytes and little-endian extent, then 29
+coefficients, two words per round and one terminal word.
+Every word has 16 canonical little-endian M31 limbs. The
+parser returns a distinct suffix for the compact PCS. The
+two inverse theorems identify every accepted prefix with its
+canonical encoding and show that every aligned encoding of
+the right length decodes. They make no claim about the suffix
+itself. The Rust size and allocation limits still apply.
+
+`product` starts with these bytes. It checks which polynomial
+and pair messages were absorbed, including the sequence numbers
+and rejection sampling, and gives the running sum computed
+by the two-word loop. The equation for the middle coefficient
+and the check against the folded terminal factor remain
+explicit hypotheses. The result supplies `CausalEvaluation.Product`
+to `FrozenDecoder.receipt`, with exactly the logged terminal
+value and the next digest. At 26 rounds the PCS begins at byte
+5,264, counting from the start of the header.
+
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
 directory after compilation below. It runs Rust from a temporary
@@ -1410,6 +1431,7 @@ cp formal/QueryFrames.lean "$d/proof/"
 cp formal/BaseColumns.lean "$d/proof/"
 cp formal/CausalEvaluation.lean "$d/proof/"
 cp formal/PackingWire.lean formal/FrozenDecoder.lean "$d/proof/"
+cp formal/OpeningWire.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1485,6 +1507,7 @@ lean -DwarningAsError=true -o BaseColumns.olean BaseColumns.lean
 lean -DwarningAsError=true -o CausalEvaluation.olean CausalEvaluation.lean
 lean -DwarningAsError=true -o PackingWire.olean PackingWire.lean
 lean -DwarningAsError=true -o FrozenDecoder.olean FrozenDecoder.lean
+lean -DwarningAsError=true -o OpeningWire.olean OpeningWire.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1751,6 +1774,12 @@ leanexport FrozenDecoder -- \
   FrozenDecoder.panel FrozenDecoder.frames FrozenDecoder.count FrozenDecoder.covers \
   FrozenDecoder.enclosure FrozenDecoder.receipt >frozendecoder.ndjson
 leanchecker-paranoid --from-export frozendecoder.ndjson
+leanexport OpeningWire -- \
+  OpeningWire.size OpeningWire.read OpeningWire.unique OpeningWire.consumed \
+  OpeningWire.headerSize OpeningWire.pairsLength OpeningWire.fieldCount OpeningWire.split_pairs \
+  OpeningWire.read_payload OpeningWire.parsed OpeningWire.partition OpeningWire.decode_encode \
+  OpeningWire.steps OpeningWire.value OpeningWire.product >openingwire.ndjson
+leanchecker-paranoid --from-export openingwire.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

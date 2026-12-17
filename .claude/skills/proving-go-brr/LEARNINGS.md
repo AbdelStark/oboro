@@ -2659,3 +2659,19 @@ GPU-s/reply. Changing a scheduling dependency can expose
 more file wait. Count only the exposed publication counter.
 The separate append counter overlaps proof work. Report the
 observed offset without assigning causality from two pairs.
+
+### Product message bytes and the compact opening
+
+[OpeningWire.lean](../../../formal/OpeningWire.lean) checks
+the header, payload partition and canonical field reader
+in both directions. Its event theorem uses the actual
+sumcheck pairs and the final reported word. All 62 modules
+compiled from source. Fresh kernel replay took 5m47s. Lean
+and Nanoda replayed the exported theorems with 17,838
+declarations. The five 2955 samples start their PCS bodies
+at offsets 5,008, 4,880, 5,264, 5,264 and 5,264. An independent
+layout check rejected 6,480 single header-byte or noncanonical
+limb substitutions. This local reader check supplements the
+earlier receiver mutations. The proof still needs the middle
+and terminal equalities and a successful PCS check on the
+suffix. No change to the PQ gate.
