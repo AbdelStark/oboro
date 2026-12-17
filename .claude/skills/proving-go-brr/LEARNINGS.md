@@ -2593,3 +2593,14 @@ Measure both. Do not mix this with retaining a complete L0
 codeword. The second transform and salted openings remain.
 No state carried between sessions. All arms shared the same
 380 GiB Slurm reservation and ran serially.
+
+### 2026-12-17 · Repeated endpoint tests are a poor proxy for packing time
+
+[3405](../../../docs/measurements/llama31-8b-h100-indexed-cut-3405.json)
+saved 0.88–1.83% of isolated packing and 0.05–1.40% of
+contraction through release. One Key pair lost on both.
+The old and new implementations agreed on the three device
+fixtures even after 8,123,392 signed boundary checks on the
+CPU. Coverage of the narrow path in 2955 and cheap local
+comparisons did not establish its share of elapsed time.
+Keep dfa1846 as an isolated experiment.

@@ -6771,3 +6771,32 @@ issuer would still leave 14.585 s of generation for five
 requests, nearly twice the 7.3625 s budget. Both the exact
 generator and the proof path have to change. The panels
 alone cannot deliver the target.
+
+### 2026-12-17 · Indexed cut diagnostic, job 3405
+
+[Isolated H100 trials](../../../docs/measurements/llama31-8b-h100-indexed-cut-3405.json)
+compared dfa1846 to 67669bd with fixed 256-position calls.
+Use two opposite orders, 10 timed trials per process and
+shape, after one warmup. The control selects the cut by
+rounding both endpoints. The candidate measures the distance
+to the nearest boundary, with the original wide fallback.
+
+| Rows | Pack control ms | Candidate ms | Pack saved | Total saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 29.826 | 29.563 | 0.88% | 0.05% |
+| 4,096 | 115.242 | 113.597 | 1.43% | 1.40% |
+| 8,192 repeated Query | 227.240 | 223.072 | 1.83% | 1.24% |
+
+Each build passed the spill gate, 24 low-level tests, five
+resident tests and device parity. All 232 and 233 negative
+tests passed. The three shapes matched the 3109 frame,
+directory, folded and round-message references, including
+the real Key claims from 2861. No complete verification
+or milestone. These are isolated timings.
+
+**Reflection.** Both timing predictions missed. The joint
+packing interval gives little support for attributing a
+third of it to the old cut search. The change would save
+only about 0.02 GPU-s/reply at 1.83% of the 3363 packing cap,
+a derived first-order estimate. Keep the simpler control.
+Measure the rest of the packing stages before another change.
