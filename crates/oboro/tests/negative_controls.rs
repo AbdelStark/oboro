@@ -3123,6 +3123,12 @@ fn nc32_25_interleaved_openings_reject_both_context_swaps() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
+    input_slice_opening::indexed::hidden_product();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

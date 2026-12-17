@@ -1505,6 +1505,7 @@ impl Bf16ProjectionAnchor {
         let claims = self.claims_digests(&cohort, 1, cap, None)?;
         let proof = self.prepare_joint(&cohort, &claims, 0, 1, false)?.open(
             self,
+            None,
             backend,
             packed_weights,
             tree,
@@ -1733,7 +1734,15 @@ impl Bf16ProjectionAnchor {
         let l0_layout = self.validate_portable_compact(&nested)?;
         let proof = self
             .prepare_joint(&bound, claims, replies, 1, false)?
-            .open_selected(self, backend, packed_weights, tree, source, successor_salts)?;
+            .open_selected(
+                self,
+                None,
+                backend,
+                packed_weights,
+                tree,
+                source,
+                successor_salts,
+            )?;
         start_encoding();
         let mut opening = begin_frame(
             OPENING,
