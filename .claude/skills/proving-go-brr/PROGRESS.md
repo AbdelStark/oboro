@@ -7767,3 +7767,32 @@ known fallback positions. It leaves the cost of the
 extra fold channel across all 336 tiles open. Reprice
 after measuring frame reuse. The remaining whole-session
 coverage, CO-9 time, verifier and PQ gates are unverified.
+
+### 2026-12-17 · Measure device transfers on the complete issuing path
+
+The first verified 3484 arm used 155.081 summed worker s
+for encoding and 35.549 for the row fold. In a 16/23 queue
+with measured handoffs, eliminating encoding alone saves
+2.060 GPU-s/reply. Recursive opening is worth 1.703,
+the rounding proof 0.800, contraction 0.752, the row fold
+0.650, device sums 0.428, weight GEMV 0.414 and the
+activation fold 0.209. These are dependent estimates,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The remaining arms are still needed to score the pipeline.
+
+**Prediction before instrumentation.** The 3363 registry
+gives 46,231,715,840 bytes of live weight planes with
+dyadic K over all 336 tiles. At 5.5 input digits, activation
+lanes take about 60.84 GB before the unit lane. In a
+separate diagnostic on 5f837bc, predict 105–130 GB
+uploaded to resident contraction, 51.140 GB of actual
+claims bodies less 16 bytes per frame, and over 35 GB
+of additional operand uploads through ordinary device
+calls (GEMV and opening). Count each direction at the
+driver call site. Separate time in GPU calls from CPU
+wall and cleanup, including mandatory wipes. Do not
+synchronize extra kernels or treat waiting at readback
+as isolated transfer time. Test compact operand reuse
+only if the repeated volumes survive this profile. One
+full diagnostic session can check these counts and all
+receipt controls. No timing win or milestone from it.
