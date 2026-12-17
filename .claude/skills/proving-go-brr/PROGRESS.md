@@ -26,6 +26,7 @@
 | Indexed, transfer profile | **13.824 diagnostic**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3510, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json) |
 | Indexed, frame reuse | **14.215 median**, 53.44 GB for five replies | 10.36× time, PQ unverified | [3547, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3547.json) |
 | Indexed, nine ranks | **13.858 median**, 53.44 GB for five replies | 10.63× time, PQ unverified | [3687, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3687.json) |
+| Indexed, larger GEMV arena | **14.260 diagnostic**, 53.44 GB for five replies | 10.33× time, PQ unverified | [3882, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -8474,3 +8475,32 @@ and two clean verifier-only builds.
 under LayerSchedule. Scalar local operators are shared
 and matrices are synthetic. No GPU, checkpoint, receipt
 or security result from this check.
+
+### 2026-12-17 · Reuse the complete retained GEMV allocation, job 3882
+
+[One instrumented H100 session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json)
+at 52f2a09 compared counts to 494a7f8 in 3510. Setup
+168.84 s, then 3.070 generation, 11.000 issuance
+(10.157 lanes and 0.843 shutdown), 0.158 durability
+and 0.032 other per reply. CO-9 **14.260 GPU-s/reply**.
+Independent verification took 321.81 s. All 5,115
+positions, 163,680 blocks and 53,760 frames matched.
+The receiver accepted all 336 fresh salted openings.
+All 14 controls rejected, 234 negative tests passed.
+**Diagnostic only, unverified.** No milestone.
+
+| Proof calls across 66 ranges | 3882 | 3510 |
+| --- | ---: | ---: |
+| Allocation and free pairs | 2,338 | 8,066 |
+| Allocated decimal GB, cumulative | 1,852.570 | 1,989.331 |
+| Summed host seconds in both calls | 29.265 | 40.279 |
+| Confirmed wipe synchronizations | 4,836 | 4,836 |
+
+**Reflection.** Allocation pairs fell 71.01%, more than
+the 28–42% expectation. The larger slab also served
+other kernels. Summed host time fell 27.34%, within
+20–40%. The highest sample was 63,842 MiB. The
+two sessions were unpaired. Release was 0.436 slower
+per reply and the earlier receiver took 304.58 s.
+No case for carrying the extra reservation forward
+on these numbers.

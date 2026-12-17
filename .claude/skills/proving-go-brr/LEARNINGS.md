@@ -3636,3 +3636,16 @@ checks 5,536,153,600 including prior prefixes. The
 group logs bind winners, logits and block hashes across
 feature sets. The local bundle has SHA-256
 `feeaca823d0abe2724b238091f6b41a1487f9589732a188db877136c8b546e82`.
+
+### Measure remaining allocations by bytes and latency
+
+[Job 3882](../../../docs/measurements/llama31-8b-h100-indexed-3882.json)
+retained a 272.125 MiB arena in each issued range.
+Cumulative allocated bytes fell only 6.87% despite
+5,728 fewer allocation/free pairs. Transfers across
+the 336 tiles still totaled 289.557 GB up, 73.356
+GB down. Added capacity cannot eliminate copies.
+Even with all ranges on device, the lane schedule
+was 50.782 s versus 46.425 s in 3510. Worker time
+is influenced by simultaneous archive publication.
+Keep the 32 MiB starting point for the paired tests.
