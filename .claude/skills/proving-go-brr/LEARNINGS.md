@@ -2718,3 +2718,21 @@ additional CPU seconds per session in this measurement.
 These are real receiver costs. The 15-core allocation and
 the two passes stayed the same. Late failures still need
 the full causal replay and almost all openings.
+
+### Compact Q44 suffix and recorded column checks
+
+[CompactCells.lean](../../../formal/CompactCells.lean)
+and [CompactPaths.lean](../../../formal/CompactPaths.lean)
+connect segment decoding, the recorded salted leaf calls
+and the sibling walk to both kinds of bundle. Only the
+end of the cell stream can have padding. Restoring zeros
+and decoding 16-limb extension words both precede the
+corresponding leaf hash. Lean and Nanoda accepted the
+exports with 8,086 and 17,628 declarations. All 66 modules
+compiled from source and fresh kernel replay took 4m56s
+and 5m16s. The five 2955 tile openings gave 20 segments. The independent Python check
+matched every 32-bit leaf cell and all siblings and salts,
+rejected a reserved field value on each segment and caught
+every high-padding mutation in the 14 unaligned cases
+of 1–16 cells. The transcript still needs to supply these
+plans and messages in order. This does not close the PQ gate.

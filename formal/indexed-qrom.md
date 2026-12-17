@@ -891,6 +891,38 @@ from the actual frame decoder at the recovered challenges.
 The Rust implementation still has to extract the same
 membership lists, canonical sums and schedules.
 
+[CompactCells.lean](CompactCells.lean) treats the compact
+Q44 segments in the remaining suffix. The decoder takes
+the sibling count, leaf count and transmitted row count
+from the plan. It consumes the siblings, salts and a single
+stream of little-endian 31-bit M31 cells. The reserved
+representative is rejected. Only the end of the last column
+gets padding and all unused bits must be zero. `partition`
+is an equivalence with the exact encoding. `leaf_cells`
+identifies the restored 32-bit words with the extension
+coefficient order in each successor leaf.
+
+[CompactPaths.lean](CompactPaths.lean) connects this
+decoder to the Q44 walk. The sorted plan gives one slot
+per distinct query. Each recorded leaf uses its own index,
+salt and restored cells. The walk consumes exactly the
+decoded siblings. `base` gives the bundle used by
+`BaseColumns.first` after filling the omitted zeros.
+`folded` supplies the recorded successor symbol directly
+from the compact segment and checked walk. These results
+still require the plan from the actual query transcript,
+the root comparison, the recorded path computations and
+the registered shape.
+
+In the five 2955 samples, an independent reader matched
+all 20 segments against the recorded Rust leaf payloads.
+It consumed 90,034 siblings and 18,148 salts, expanded
+6,983,712 transmitted cells and restored 2,074,592 zeros.
+The 33,985,532 segment bytes, the three roots, 36 quadratic
+coefficients and 64 terminal coefficients per opening
+exhausted each suffix. This is a sample check of the
+layout, separate from the Lean theorems.
+
 [AuthenticatedGraph.lean](AuthenticatedGraph.lean) extends
 the event of `CausalEvaluation.bound`. It includes a collision
 anywhere on the selected raw tape, inconsistent values on
@@ -1473,6 +1505,7 @@ cp formal/PackingWire.lean formal/FrozenDecoder.lean "$d/proof/"
 cp formal/OpeningWire.lean "$d/proof/"
 cp formal/RankedFactors.lean "$d/proof/"
 cp formal/AuthenticatedGraph.lean "$d/proof/"
+cp formal/CompactCells.lean formal/CompactPaths.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -1551,6 +1584,8 @@ lean -DwarningAsError=true -o FrozenDecoder.olean FrozenDecoder.lean
 lean -DwarningAsError=true -o OpeningWire.olean OpeningWire.lean
 lean -DwarningAsError=true -o RankedFactors.olean RankedFactors.lean
 lean -DwarningAsError=true -o AuthenticatedGraph.olean AuthenticatedGraph.lean
+lean -DwarningAsError=true -o CompactCells.olean CompactCells.lean
+lean -DwarningAsError=true -o CompactPaths.olean CompactPaths.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -1830,6 +1865,17 @@ leanchecker-paranoid --from-export rankedfactors.ndjson
 leanexport AuthenticatedGraph -- \
   AuthenticatedGraph.consistent AuthenticatedGraph.successor AuthenticatedGraph.bound >authenticatedgraph.ndjson
 leanchecker-paranoid --from-export authenticatedgraph.ndjson
+leanexport CompactCells -- \
+  CompactCells.bit CompactCells.limb CompactCells.read CompactCells.packed \
+  CompactCells.chunks CompactCells.rows CompactCells.split CompactCells.word \
+  CompactCells.leaf_cells CompactCells.aligned CompactCells.parsed CompactCells.bytes \
+  CompactCells.column_order CompactCells.digest_bits CompactCells.digest_size CompactCells.block_ok \
+  CompactCells.partition CompactCells.footprint CompactCells.canonical >compactcells.ndjson
+leanchecker-paranoid --from-export compactcells.ndjson
+leanexport CompactPaths -- \
+  CompactPaths.distinct CompactPaths.scheduled CompactPaths.at_slot CompactPaths.restored \
+  CompactPaths.unique CompactPaths.base CompactPaths.successor CompactPaths.folded >compactpaths.ndjson
+leanchecker-paranoid --from-export compactpaths.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
