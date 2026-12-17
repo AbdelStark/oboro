@@ -10,7 +10,7 @@ open JointPrefix JointInputs
 open TableShape (Assignment Model geometry)
 open M31Tower (E16)
 open OracleAddress HashDependencies
-open DecodedProjection (Tile Row Position weight schedule claims Bad wrong dispute error DecodeTile)
+open DecodedProjection (Tile Row Position weight schedule claims wrong dispute error DecodeTile)
 open RowBindings (Index)
 noncomputable section
 set_option maxHeartbeats 800000
@@ -64,11 +64,11 @@ inductive Product (d : Tile) (prev : Digest) : Handoff.Claim → Prop where
       (accepted : OpeningReplay.Accepted value (b.factor x b.z) r) :
       Product d prev (b.report (mixLog ++ (u,h)::(used ++ log) ++ [(a,w)]) r w (m+1))
 
-theorem dispute_sent (received : Product d prev claim) (failure : Bad d) :
-    Handoff.Sent (dispute d (error failure)) prev claim := by
+theorem dispute_sent (received : Product d prev claim) (failure : wrong d) :
+    Handoff.Sent (dispute d failure) prev claim := by
   cases received with
   | intro b pre used log c h w last out s j m u a r value v x streams msg mid rnd polys endMsg yes =>
-    exact .intro (b.boundary (error failure)) pre used log c h w last out s j m u a r value v x
+    exact .intro (b.boundary failure) pre used log c h w last out s j m u a r value v x
       streams msg mid rnd polys endMsg yes
 
 structure Edge where
@@ -93,20 +93,30 @@ inductive Enclosed (d : Tile) : Edge → ℕ → Prop where
         radius (schedule d r i) (bound #used p q)) = some u) :
       Enclosed d ⟨d.width,wv,xv⟩ u
 
-def Receipt (src : IndexedParser.SourceId) (f : DecodeTile)
-    (tape db : History) (e : Edge) (u : ℕ) :=
-  ∃ tile past rs prev bs d claim, past ⊆ db ∧ check past = some (rs,prev) ∧
-    List.Forall₂ (Attached db) rs bs ∧ f tile past bs = some d ∧ Enclosed d e u ∧
+def VerifiedTile (src : IndexedParser.SourceId) (f : DecodeTile)
+    (tape db : History) (d : Tile) :=
+  ∃ tile past rs prev bs claim, past ⊆ db ∧ check past = some (rs,prev) ∧
+    List.Forall₂ (Attached db) rs bs ∧ f tile past bs = some d ∧
     Product d prev claim ∧ claim.log ⊆ db ∧
     QueryFrames.Opening tape db (src tile) claim.initial claim.digest claim.seq
 
+theorem discrepancy (ok : VerifiedTile src f tape db d) (fail : wrong d) :
+    QueryFrames.FalseClaim src f tape db := by
+  obtain ⟨tile,past,rs,prev,bs,claim,sub,head,seen,dec,msgs,mem,opening⟩ := ok
+  exact ⟨tile,past,rs,prev,bs,d,claim,sub,head,seen,dec,⟨fail,dispute_sent msgs fail⟩,mem,opening⟩
+
+def Receipt (src : IndexedParser.SourceId) (f : DecodeTile)
+    (tape db : History) (e : Edge) (u : ℕ) :=
+  ∃ d, VerifiedTile src f tape db d ∧ Enclosed d e u
+
 theorem single {e : Edge} {u : ℕ} (receipt : Receipt src f tape db e u)
-    (fail : e.exact ≠ some u) : QueryFrames.FalseRow src f tape db := by
-  obtain ⟨tile,past,rs,prev,bs,d,claim,sub,head,seen,dec,edge,msgs,mem,opening⟩ := receipt
+    (fail : e.exact ≠ some u) : QueryFrames.FalseClaim src f tape db := by
+  obtain ⟨d,ok,edge⟩ := receipt
+  apply discrepancy ok
+  apply error
   cases edge with
   | intro r i w x wg xg used p q u left right pw qx pad k checked lo hi =>
-    have bad : Bad d := ⟨r,i,w,x,wg,xg,used,p,q,u,left,right,pw,qx,pad,k,checked,lo,hi,fail⟩
-    exact ⟨tile,past,rs,prev,bs,d,claim,sub,head,seen,dec,⟨bad,dispute_sent msgs bad⟩,mem,opening⟩
+    exact ⟨r,i,w,x,wg,xg,used,p,q,u,left,right,pw,qx,pad,k,checked,lo,hi,fail⟩
 
 /-- A fixed causal computation. Its next query, or even its
 stopping decision, can depend on all earlier output words. -/
@@ -130,7 +140,7 @@ inductive Accepted (src : IndexedParser.SourceId) (f : DecodeTile) (tape db : Hi
 /-- The first wrong answer suffices, without guessing an error
 index or assuming that different tiles are independent. -/
 theorem first_error (accept : Accepted src f tape db g result) (fail : exact g ≠ some result) :
-    QueryFrames.FalseRow src f tape db := by
+    QueryFrames.FalseClaim src f tape db := by
   induction accept with
   | finish v => exact (fail rfl).elim
   | @ask e next u result ok _ ih =>
@@ -143,28 +153,35 @@ open Cslib Cslib.Crypto.QROM Cslib.Quantum
 open scoped BigOperators
 variable {W : Type} [Fintype W]
 
-def wrongRelease (src : IndexedParser.SourceId) (f : DecodeTile)
-    (keep : Fin Calls → Bool) (a : Inputs W) :=
-  ∃ (R : Type) (g : Graph R) (result : R),
-    Accepted src f (List.ofFn fun i => saved (selected keep) firstSlot.isLt i a)
-      (retained (saved (selected keep) firstSlot.isLt) firstSlot a) g result ∧
-    exact g ≠ some result
+def Failure (src : IndexedParser.SourceId) (f : DecodeTile) (tape db : History) :=
+  (∃ (R : Type) (g : Graph R) (result : R),
+    Accepted src f tape db g result ∧ exact g ≠ some result) ∨
+  ∃ d, VerifiedTile src f tape db d ∧ DecodedProjection.FalseInteger d
+
+theorem witness (bad : Failure src f tape db) : QueryFrames.FalseClaim src f tape db := by
+  rcases bad with ⟨_,_,_,accept,fail⟩ | ⟨d,ok,fail⟩
+  · exact first_error accept fail
+  · exact discrepancy ok (DecodedProjection.integer fail)
+
+def win (src : IndexedParser.SourceId) (f : DecodeTile) (a : Inputs W) :=
+  Failure src f (List.ofFn fun i => saved firstSlot.isLt i a)
+    (retained (saved firstSlot.isLt) firstSlot a)
 
 open Classical in
-/-- The event ranges over all adaptive graphs and released results
-for one oracle program, public source list and fixed tile decoder. -/
+/-- One bound for the union of a wrong release on any adaptive
+graph and an incorrect integer on any verified tile. -/
 theorem bound (src : IndexedParser.SourceId) (f : DecodeTile)
-    (keep : Fin Calls → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
+    (keep : Fin Calls → W → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
     (𝔼 h : Address → Digest,
       Expose.chance (LoggedOracle.program (selected keep) initial work gates)
-        (wrongRelease src f keep) h) < 1 / 2^179 := by
+        (win src f) h) < 1 / 2^179 := by
   refine lt_of_le_of_lt ?_ (QueryFrames.bound src f keep work gates)
   refine expect_le_expect fun h _ => ?_
   unfold Expose.chance measureProb
   apply sum_le_sum_of_subset_of_nonneg _ (fun _ _ _ => sq_nonneg _)
   intro a ha
-  obtain ⟨mem,_,_,_,accept,fail⟩ := mem_filter.mp ha
-  exact mem_filter.mpr ⟨mem,first_error accept fail⟩
+  obtain ⟨mem,bad⟩ := mem_filter.mp ha
+  exact mem_filter.mpr ⟨mem,witness bad⟩
 
 end
 end CausalEvaluation

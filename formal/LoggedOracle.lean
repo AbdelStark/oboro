@@ -1,6 +1,6 @@
 import DecodedProjection
 
-/-! A coherent fixed-budget oracle program with a protected record of selected calls. -/
+/-! A coherent fixed-budget oracle program with a protected record of adaptively selected calls. -/
 
 namespace LoggedOracle
 
@@ -76,20 +76,22 @@ private def exchange (i : Fin q) (both : Bool) : Basis X Y W q → Basis X Y W q
     (if both then (t i).1 else x, (t i).2, w,
       Function.update t i (if both then x else (t i).1, y))
 
-omit [Fintype X] [Fintype Y] [Fintype W] [AddCommGroup Y] in
-private theorem involution (i : Fin q) (both : Bool) :
-    Function.Involutive (exchange (X := X) (Y := Y) (W := W) i both) := by
-  rintro ⟨x,y,w,t⟩
-  cases both <;> simp [exchange]
-
-variable (save : Fin q → Bool) (start : X) (initialWork : W)
+variable (save : Fin q → W → Bool) (start : X) (initialWork : W)
     (g : ℕ → Gate X Y W q)
+
+private def choose (i : Fin q) (both : Bool) (a : Basis X Y W q) :=
+  if save i a.2.2.1 then exchange i both a else a
+
+omit [Fintype X] [Fintype Y] [Fintype W] [AddCommGroup Y] in
+private theorem choose_twice (i : Fin q) (both : Bool) :
+    Function.Involutive (choose (X := X) (Y := Y) save i both) := by
+  rintro ⟨x,y,w,t⟩
+  cases hs : save i w <;> cases both <;> simp [choose, hs, exchange]
 
 private def move (n : ℕ) (both : Bool) : Basis X Y W q ≃ Basis X Y W q :=
   if h : n < q then
-    if save ⟨n,h⟩ then
-      ⟨exchange ⟨n,h⟩ both, exchange ⟨n,h⟩ both, involution _ _, involution _ _⟩
-    else Equiv.refl _
+    ⟨choose save ⟨n,h⟩ both, choose save ⟨n,h⟩ both,
+      choose_twice _ _ _, choose_twice _ _ _⟩
   else Equiv.refl _
 
 private def perm (n : ℕ) (both : Bool) : State X Y W q →ₗᵢ[ℂ] State X Y W q :=
@@ -127,32 +129,31 @@ private theorem run (h : X → Y) (n : ℕ) :
 omit [AddCommGroup Y] in
 private theorem perm_apply (n : ℕ) (both : Bool) (ψ : State X Y W q) (a : Basis X Y W q) :
     (perm save n both ψ).ofLp a = ψ.ofLp
-      (if h : n < q then if save ⟨n,h⟩ then exchange ⟨n,h⟩ both a else a else a) := by
+      (if h : n < q then choose save ⟨n,h⟩ both a else a) := by
   change ψ.ofLp ((move save n both).symm a) = _
   unfold move
   by_cases h : n < q
   · rw [dite_eq_left h, dite_eq_left h]
-    by_cases keep : save ⟨n,h⟩ = true
-    · rw [ite_eq_left keep, ite_eq_left keep]
-      rfl
-    · rw [ite_eq_right keep, ite_eq_right keep]
-      rfl
+    rfl
   · rw [dite_eq_right h, dite_eq_right h]
     rfl
 
-private theorem update_amplitude (h : X → Y) (i : Fin q) (ψ : State X Y W q)
+/-- For every value of the work control, the two exchanges and
+one query implement either a clean record or the original XOR. -/
+theorem update_amplitude (h : X → Y) (i : Fin q) (ψ : State X Y W q)
     (x : X) (y : Y) (w : W) (t : Tape X Y q) :
     (perm save i.val true (valueOracle addStep h (perm save i.val false ψ))).ofLp
-      (x,y,w,t) = if save i then ψ.ofLp ((t i).1,y,w,
+      (x,y,w,t) = if save i w then ψ.ofLp ((t i).1,y,w,
         Function.update t i (x,(t i).2 - h (t i).1)) else ψ.ofLp (x,y-h x,w,t) := by
-  cases hs : save i <;>
-    simp [perm_apply, hs, exchange, valueOracle_apply, addStep_apply]
+  cases hs : save i w <;>
+    simp [perm_apply, choose, hs, exchange, valueOracle_apply, addStep_apply]
 
 private def Invariant (h : X → Y) (n : ℕ) (a : Basis X Y W q) : Prop :=
   (n = 0 → a.1 = start) ∧ ∀ i : Fin q,
     let pair := a.2.2.2 i
-    if i.val < n ∧ save i then
-      h pair.1 = pair.2 ∧ (i.val = 0 → pair.1 = start)
+    if i.val < n then
+      (h pair.1 = pair.2 ∧ (i.val = 0 → pair.1 = start)) ∨
+        (i.val ≠ 0 ∧ pair = (start,0))
     else pair = (start,0)
 
 private theorem seed_hit (a : Basis X Y W q)
@@ -161,8 +162,9 @@ private theorem seed_hit (a : Basis X Y W q)
   by_contra bad
   exact hit (by simp [seed, EuclideanSpace.single, bad])
 
-private theorem valid (h : X → Y) (n : ℕ) (bound : n ≤ q) (a : Basis X Y W q)
-    (hit : (raw save start initialWork g h n).ofLp a ≠ 0) : Invariant save start h n a := by
+private theorem valid (firstCall : ∀ (i : Fin q), i.val = 0 → ∀ w, save i w = true)
+    (h : X → Y) (n : ℕ) (bound : n ≤ q) (a : Basis X Y W q)
+    (hit : (raw save start initialWork g h n).ofLp a ≠ 0) : Invariant start h n a := by
   induction n generalizing a with
   | zero =>
     rw [raw] at hit
@@ -174,16 +176,15 @@ private theorem valid (h : X → Y) (n : ℕ) (bound : n ≤ q) (a : Basis X Y W
     obtain ⟨x,y,w,active⟩ := origin _ _ a hit
     rw [update_amplitude save h i] at active
     refine ⟨by simp, fun j => ?_⟩
-    by_cases keep : save i = true
+    by_cases keep : save i w = true
     · rw [ite_eq_left keep] at active
       obtain ⟨first,prior⟩ := ih (by omega) _ active
       by_cases same : j = i
       · subst j
         have blank := prior i
         simp [i] at blank
-        simp only [i, Nat.lt_succ_self, true_and, show save ⟨n,bound⟩ = true from keep,
-          ↓reduceIte]
-        exact ⟨(sub_eq_zero.mp blank.2).symm,first⟩
+        simp only [i, Nat.lt_succ_self, ↓reduceIte]
+        exact Or.inl ⟨(sub_eq_zero.mp blank.2).symm,first⟩
       · have diff : j.val ≠ n := fun he => same (Fin.ext he)
         have earlier : j.val < n ↔ j.val < n + 1 := by omega
         simpa only [Function.update_of_ne same, earlier] using prior j
@@ -191,33 +192,45 @@ private theorem valid (h : X → Y) (n : ℕ) (bound : n ≤ q) (a : Basis X Y W
       have prior := (ih (by omega) _ active).2 j
       by_cases same : j = i
       · subst j
-        simpa [keep] using prior
+        have ne : i.val ≠ 0 := fun h0 => keep (firstCall i h0 w)
+        simp only [i, Nat.lt_succ_self, ↓reduceIte]
+        exact Or.inr ⟨ne,by simpa [i] using prior⟩
       · have diff : j.val ≠ n := fun he => same (Fin.ext he)
         have earlier : j.val < n ↔ j.val < n + 1 := by omega
         simpa only [earlier] using prior
 
 variable (pos : 0 < q)
 
-/-- Reuse the initial answer for unused slots. -/
+open Classical in
+/-- Blank slots reuse the first valid answer. A real call to the
+initial address also has this answer, even if its digest is zero. -/
 def saved (j : Fin q) (a : Basis X Y W q) : X × Y :=
-  a.2.2.2 (if save j then j else ⟨0,pos⟩)
+  let t := a.2.2.2
+  if (t j).1 = (t ⟨0,pos⟩).1 then t ⟨0,pos⟩ else t j
 
 theorem normalized : ‖(program save start initialWork g).init‖ = 1 := by
   classical
   simp only [program, seed, EuclideanSpace.single, PiLp.norm_single, norm_one]
 
-theorem recorded (first : save ⟨0,pos⟩ = true) (h : X → Y) (a : Basis X Y W q)
+theorem recorded (first : ∀ w, save ⟨0,pos⟩ w = true) (h : X → Y) (a : Basis X Y W q)
     (hit : ((program save start initialWork g).runAt addStep h q).ofLp a ≠ 0)
-    (j : Fin q) : h (saved save pos j a).1 = (saved save pos j a).2 ∧
-      (j.val = 0 → (saved save pos j a).1 = start) := by
+    (j : Fin q) : h (saved pos j a).1 = (saved pos j a).2 ∧
+      (j.val = 0 → (saved pos j a).1 = start) := by
   rw [run, perm_apply, dite_eq_right (lt_irrefl q)] at hit
-  have inv := (valid save start initialWork g h q le_rfl a hit).2
-  by_cases keep : save j = true
-  · simpa [saved, keep] using inv j
-  · have other : j.val ≠ 0 := fun he => keep ((congrArg save (Fin.ext he)).trans first)
-    have one := inv ⟨0,pos⟩
-    simp [first,pos] at one
-    simpa [saved, keep, other] using one.1
+  have inv := (valid save start initialWork g
+    (fun i eq => by rw [show i = ⟨0,pos⟩ from Fin.ext eq]; exact first) h q le_rfl a hit).2
+  have zero := inv ⟨0,pos⟩
+  simp [pos] at zero
+  have slot := inv j
+  simp only [j.isLt, ↓reduceIte] at slot
+  unfold saved
+  dsimp only
+  split
+  · exact ⟨zero.1,fun _ => zero.2⟩
+  · next diff =>
+    rcases slot with actual | ⟨_,empty⟩
+    · exact actual
+    · exact (diff (by rw [empty,zero.2])).elim
 
 open OracleAddress HashDependencies
 open ExpansionMasks (GoodTable scheme)
@@ -227,16 +240,16 @@ abbrev Inputs (W : Type) := Basis Address Digest W Calls
 def firstSlot : Fin Calls := ⟨0,by unfold Calls; positivity⟩
 
 /-- Slot zero is always the initialization frame. -/
-def selected (keep : Fin Calls → Bool) (i : Fin Calls) : Bool := i.val == 0 || keep i
+def selected (keep : Fin Calls → W → Bool) (i : Fin Calls) (w : W) : Bool := i.val == 0 || keep i w
 
-variable (keep : Fin Calls → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls)
+variable (keep : Fin Calls → W → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls)
 
-private theorem certified {q : ℕ} (take : Fin q → Bool) (start : X)
+private theorem certified {q : ℕ} (take : Fin q → W → Bool) (start : X)
     (work : W) (gs : ℕ → Gate X Digest W q)
-    (pos : 0 < q) (first : take ⟨0,pos⟩ = true) :
-    Authentic (program take start work gs) q (saved take pos) ∧
+    (pos : 0 < q) (first : ∀ w, take ⟨0,pos⟩ w = true) :
+    Authentic (program take start work gs) q (saved pos) ∧
     ∀ h a, ((program take start work gs).runAt addStep h q).ofLp a ≠ 0 →
-      (saved take pos ⟨0,pos⟩ a).1 = start := by
+      (saved pos ⟨0,pos⟩ a).1 = start := by
   have inv := recorded take start work gs pos first
   exact ⟨fun h a hit j => (inv h a hit j).1,fun h a hit => (inv h a hit ⟨0,pos⟩).2 rfl⟩
 
@@ -248,14 +261,14 @@ theorem conditional (win : Inputs W → Prop)
     (interpret : ∀ t, GoodTable codec t → ∀ h a,
       ((program (selected keep) OracleAddress.initial work gates).runAt addStep
         (Expose.patch (ExpansionMasks.exposed codec) t h) Calls).ofLp a ≠ 0 →
-      win a → ¬ Expose.collision (saved (selected keep) firstSlot.isLt) a →
-      ¬ (scheme codec t).Collides (retained (saved (selected keep) firstSlot.isLt) firstSlot a) →
-      Trace t src f (retained (saved (selected keep) firstSlot.isLt) firstSlot a)) :
+      win a → ¬ Expose.collision (saved firstSlot.isLt) a →
+      ¬ (scheme codec t).Collides (retained (saved firstSlot.isLt) firstSlot a) →
+      Trace t src f (retained (saved firstSlot.isLt) firstSlot a)) :
     (𝔼 h : Address → Digest,
       Expose.chance (program (selected keep) OracleAddress.initial work gates) win h) < 1 / 2^179 := by
-  have cert := certified (selected keep) OracleAddress.initial work gates firstSlot.isLt rfl
+  have cert := certified (selected keep) OracleAddress.initial work gates firstSlot.isLt (fun _ => rfl)
   exact DecodedProjection.conditional (program (selected keep) OracleAddress.initial work gates)
-    (saved (selected keep) firstSlot.isLt) firstSlot win src f
+    (saved firstSlot.isLt) firstSlot win src f
     (normalized (selected keep) OracleAddress.initial work gates).le cert.1 cert.2 interpret
 
 end

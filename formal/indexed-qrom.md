@@ -1,7 +1,8 @@
 # A candidate compressed-oracle argument for the public indexed session
 
 **Status.** Lean proves a bound below $2^{-179}$ for a
-[wrong release](CausalEvaluation.lean) in the fixed-schedule
+[wrong release or false grouped integer](CausalEvaluation.lean)
+in the adaptive
 [oracle program](LoggedOracle.lean). It checks the quantum
 transfer, deterministic parser, prefix obligations, replay and
 a first-error reduction for adaptive graphs. Showing that
@@ -21,8 +22,9 @@ trees, the registry and the separate norm pin. The argument allows
 adaptive choices of tokens, claims and proof bytes for the
 [RFC 0024](../docs/rfcs/RFC-0024-indexed-public-sessions.md) shape of
 five 512+512 requests. Each reply contributes 31 groups of 32 and
-one of 31 positions. An error is acceptance of any false reply
-or incorrect released graph result. Public disclosure is intended.
+one of 31 positions. An error is acceptance of a false reply, an incorrect released
+graph result or any incorrect grouped integer, including one
+hidden by rounding. Public disclosure is intended.
 The argument does not address private proofs, World B, other
 formats or a prover-chosen registration.
 
@@ -94,27 +96,36 @@ $$
 
 The formal result covers this transfer, including its constants.
 
-[LoggedOracle.lean](LoggedOracle.lean) constructs such an
-experiment with a fixed schedule of saved and unsaved calls.
-Start in one basis state. Query the initialization frame first.
-An unsaved call has the usual quantum XOR action. On a saved
-call swap the active response with an unused zero slot before
-the query, then swap the address and response into that slot.
-Later arbitrary work isometries may be controlled by all the
-records but may not overwrite them. The program spends one
-oracle call in either case. Unused slots read back the initial
-record. `recorded` proves by induction on the supported basis
-states that every saved answer is correct on every table, even
-with adaptive addresses and coherent work. `conditional`
-specializes the decoded-row bound to this program. There is
-no log authenticity, initialization or norm premise left.
+[LoggedOracle.lean](LoggedOracle.lean) fixes the total
+number of calls. Which ones are saved can depend on the work
+register at that step, including the results of earlier
+calls. Start in one basis state and record the initialization
+frame first. Two exchanges use the same work control. It is
+unchanged by the oracle. On the saved branch, swap the active
+response with an unused zero slot before the query, then swap
+the address and response into that slot. On the other branch,
+apply only the ordinary quantum XOR. `update_amplitude` proves
+this action coefficient by coefficient for arbitrary states.
+Either branch costs one oracle call. Subsequent work
+isometries may use the records as controls but cannot
+overwrite them.
 
-This does not show that an arbitrary schedule can be padded to
-a fixed schedule under the budget, that a given implementation
-matches the program, or that its acceptance implies the
-requisite decoded trace. In particular copying an arbitrary
-adversarial quantum query would change the experiment. Only
-the designated transcript and authentication calls are saved.
+`recorded` proves by induction that every readout is correct on
+each supported basis state on every table. A blank slot uses
+the record in slot zero. A real query of that same address
+has the same answer, even when the digest itself is zero.
+`conditional` specializes the decoded-claim bound to this
+program. No authenticity, initialization or norm premise remains.
+
+Ordinary adversarial quantum queries can run without being
+copied. The classical registration and receiver calls needed
+for replay must be recorded. A shorter computation can use
+the remaining calls at the initial address with a blank
+response. There is no need to reserve two calls at each
+possible switch of roles. One must still show that the
+implementation uses the budget, that its classical checks
+can be represented by this program and that a false
+acceptance supplies the relevant records.
 
 ## Separate raw collisions and index expansion
 
@@ -728,7 +739,10 @@ and the inputs still have to be those of the correct graph edge.
 disputed model from a decoded tile of digit pairs, ranks,
 schedules and integers. The decoder sees only the header and
 attached inputs. A failure at a single checked BF16 row now
-implies a field discrepancy via `Bf16Grid.row`. The theorem
+implies a field discrepancy via `Bf16Grid.row`. The separate
+`integer` lemma needs only the bounds, the span check and an
+incorrect group. Its difference survives the field embedding
+even if both BF16 endpoints are correct. The theorem
 `DecodedProjection.conditional` carries the same bound to this
 trace. It still requires a fixed decoder and the correspondence
 of its accepted traces, sources and authenticated inputs to the
@@ -736,7 +750,7 @@ concrete game. The bound is conditional on those obligations.
 
 [QueryFrames.lean](QueryFrames.lean) removes the external
 table from the **event**. For a fixed decoder and source list
-it asks whether the saved records contain a false decoded row
+it asks whether the saved records contain a false indexed claim
 with the accepted message sequence. `Blocks` checks the
 individual `indices` preimages and answers, including the
 short last block. `query` recovers the ordered distinct
@@ -746,13 +760,13 @@ symbols must replay independently of the expander layout.
 levels and the final check then give `PcsReplay.Sent`.
 
 `QueryFrames.bound` is a probability bound below $2^{-179}$
-on **this log event** in the fixed-schedule program. The
+on **this log event** in the adaptive program. The
 decoder and source list may be arbitrary but must be fixed
 before the oracle. The event is existential across all 336
 tiles. It has no premise about a verifier translating success
 to a log. Applying the theorem to a production acceptance
 still requires that translation, including the decoder,
-registration, execution graph and query schedule.
+registration, execution graph and query budget.
 
 [BaseColumns.lean](BaseColumns.lean) supplies the initial
 symbol from two Q44 walks with the same source, dimensions
@@ -778,18 +792,23 @@ complete product and opening transcript for the decoded tile.
 `Product` does not assume a discrepancy. `first_error` follows
 the exact branch until the first different answer, including a
 finite answer to an overflowing dot. There it constructs the
-false row for the same log. No union over the number of graph
+false indexed claim for the same log. No union over the number of graph
 edges or positions is needed.
 
-`CausalEvaluation.bound` applies to the event that **some**
-graph with this acceptance relation releases a value different
-from its own exact evaluation. This covers data-dependent
-choices such as greedy feedback when the two evaluations use
-the same continuation functions. The relation requires the
-actual operands and authenticated symbols at each edge. It
-does not by itself prove that the receiver implements those
-functions or that its decoder, registry and graph jointly
-supply those premises.
+`CausalEvaluation.bound` covers the **union** of two events.
+
+* Some graph using this relation releases a value different
+  from its own exact evaluation. This includes greedy feedback
+  whenever both evaluations use the same continuations.
+* Some verified tile has a checked grouped integer different
+  from the actual group, even if the BF16 bits and the greedy
+  decision happen to be correct.
+
+`witness` puts both events inside the same false-claim event,
+without adding two error budgets. It needs the actual operands
+and authenticated symbols at each edge. It does not by itself
+prove that the receiver implements those functions or that its
+decoder, registry and graph jointly supply those premises.
 
 For an optional differential, run
 `bash /path/to/oboro/formal/check-bf16.sh` in the proof
@@ -1289,7 +1308,8 @@ lean +leanprover/lean4:v4.33.1 -DwarningAsError=true formal/FieldPrefix.lean
 
 The toy checks enumerate
 masked limbs, partial repetition-code tables and database
-updates, and check the compression matrix at 16 answers.
+updates, check the compression matrix at 16 answers, and
+test 8,192 controlled calls over every two-bit oracle.
 They cannot certify a quantum reduction. The two main points
 for review are whether **every** accepted trace yields the
 specified positive certificate and whether the listed pointers
@@ -1658,10 +1678,10 @@ leanexport Bf16Grid -- \
   Bf16Grid.row Bf16Grid.edges >bf16grid.ndjson
 leanchecker-paranoid --from-export bf16grid.ndjson
 leanexport DecodedProjection -- \
-  DecodedProjection.error DecodedProjection.chosen DecodedProjection.trace DecodedProjection.conditional >decodedprojection.ndjson
+  DecodedProjection.error DecodedProjection.integer DecodedProjection.chosen DecodedProjection.trace DecodedProjection.conditional >decodedprojection.ndjson
 leanchecker-paranoid --from-export decodedprojection.ndjson
 leanexport LoggedOracle -- \
-  LoggedOracle.normalized LoggedOracle.recorded LoggedOracle.conditional >logged.ndjson
+  LoggedOracle.update_amplitude LoggedOracle.normalized LoggedOracle.recorded LoggedOracle.conditional >logged.ndjson
 leanchecker-paranoid --from-export logged.ndjson
 leanexport QueryFrames -- \
   QueryFrames.query QueryFrames.bundled QueryFrames.level QueryFrames.finish \
@@ -1672,7 +1692,8 @@ leanexport BaseColumns -- \
   BaseColumns.Shape.live BaseColumns.Shape.omitted BaseColumns.symbol BaseColumns.first >basecolumns.ndjson
 leanchecker-paranoid --from-export basecolumns.ndjson
 leanexport CausalEvaluation -- \
-  CausalEvaluation.dispute_sent CausalEvaluation.single CausalEvaluation.first_error CausalEvaluation.bound >causalevaluation.ndjson
+  CausalEvaluation.dispute_sent CausalEvaluation.discrepancy CausalEvaluation.single \
+  CausalEvaluation.first_error CausalEvaluation.witness CausalEvaluation.bound >causalevaluation.ndjson
 leanchecker-paranoid --from-export causalevaluation.ndjson
 ```
 

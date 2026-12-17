@@ -111,6 +111,31 @@ def local_blocks():
     return m
 
 
+def logged_calls():
+    """Enumerate both branches of a controlled query over a two-bit oracle."""
+    letters = range(4)
+    count = 0
+    for table in product(letters, repeat=4):
+        for x, y, keep in product(letters, letters, range(2)):
+            # Swap a blank response in before a saved query, then swap both.
+            active, slot = y, 0
+            if keep:
+                active, slot = slot, active
+            active ^= table[x]
+            if keep:
+                active, slot = slot, active
+            xp, pair = (0, (x, slot)) if keep else (x, (0, 0))
+            seen = (0, table[0]) if pair[0] == 0 else pair
+            assert table[seen[0]] == seen[1]
+            if keep:
+                assert (xp, active, seen) == (0, y, (x, table[x]))
+            else:
+                assert (xp, active, pair) == (x, y ^ table[x], (0, 0))
+            count += 1
+    assert count == 8192
+    return count
+
+
 def run():
     # Tightening the numerical inputs would not validate the reduction.
     m = 1 << 512
@@ -142,7 +167,7 @@ def run():
     assert Fraction(1, 1 << 180) < bound < Fraction(1, 1 << 179)
     assert sessions * bound < Fraction(1, 1 << 159)
     return dict(scope="Conditional arithmetic only. FO-QROM-1 and FO-PCS-3 remain open.",
-                toy_blocks=prefixes(), toy_partial_tables=partial_words(),
+                toy_logged_calls=logged_calls(), toy_blocks=prefixes(), toy_partial_tables=partial_words(),
                 toy_delayed_links=delayed_links(), toy_oracle_range=local_blocks(),
                 step_density_bits_floor=384, conditional_total_bits_floor=179)
 

@@ -162,7 +162,7 @@ theorem opened {src k : ℕ} {a : PcsReplay.Initial} {prev : Digest}
   exact .intro b c e p q r y z w i j h hp hq hr (finish agree last)
 
 open JointInputs (Attached)
-open DecodedProjection (DecodeTile Bad dispute error)
+open DecodedProjection (DecodeTile wrong dispute)
 open LoggedOracle (Gate Inputs selected firstSlot saved)
 open Cslib Cslib.Crypto.QROM Cslib.Quantum
 open scoped BigOperators
@@ -171,13 +171,13 @@ variable {src : IndexedParser.SourceId} {f : DecodeTile}
 
 /-- An event on two lists of records. The first is the whole log,
 the second its projection to ordinary hash calls. -/
-def FalseRow (src : IndexedParser.SourceId) (f : DecodeTile) (tape db : History) :=
+def FalseClaim (src : IndexedParser.SourceId) (f : DecodeTile) (tape db : History) :=
   ∃ tile past rs prev bs d claim, past ⊆ db ∧ JointPrefix.check past = some (rs,prev) ∧
     List.Forall₂ (Attached db) rs bs ∧ f tile past bs = some d ∧
-    (∃ h : Bad d, Handoff.Sent (dispute d (error h)) prev claim) ∧
+    (∃ h : wrong d, Handoff.Sent (dispute d h) prev claim) ∧
     claim.log ⊆ db ∧ Opening tape db (src tile) claim.initial claim.digest claim.seq
 
-theorem trace (agree : Matches tape t) (hit : FalseRow src f tape db) :
+theorem trace (agree : Matches tape t) (hit : FalseClaim src f tape db) :
     DecodedProjection.Trace t src f db := by
   obtain ⟨tile,past,rs,prev,bs,d,claim,sub,head,seen,ok,bad,mem,last⟩ := hit
   exact ⟨tile,past,rs,prev,bs,d,claim,sub,head,seen,ok,bad,mem,opened agree last⟩
@@ -185,36 +185,36 @@ theorem trace (agree : Matches tape t) (hit : FalseRow src f tape db) :
 variable {W : Type} [Fintype W]
 
 open Classical in
-private theorem table {n : ℕ} (save : Fin n → Bool) (start : Address)
+private theorem table {n : ℕ} (save : Fin n → W → Bool) (start : Address)
     (work : W) (gs : ℕ → Gate Address Digest W n)
-    (pos : 0 < n) (first : save ⟨0,pos⟩ = true) (h : Address → Digest)
+    (pos : 0 < n) (first : ∀ w, save ⟨0,pos⟩ w = true) (h : Address → Digest)
     (a : LoggedOracle.Basis Address Digest W n)
     (hit : ((LoggedOracle.program save start work gs).runAt addStep
         (Expose.patch (exposed codec) t h) n).ofLp a ≠ 0) :
-    Matches (List.ofFn fun i => saved save pos i a) t := by
+    Matches (List.ofFn fun i => saved pos i a) t := by
   intro x v seen exp
   obtain ⟨i,hi⟩ := List.mem_ofFn.mp seen
   have inv := (LoggedOracle.recorded save start work gs pos first
     (Expose.patch (exposed codec) t h) a hit i).1
-  change saved save pos i a = (x,v) at hi
+  change saved pos i a = (x,v) at hi
   rw [hi] at inv
   simpa only [Expose.patch,ite_eq_left exp] using inv
 
-def win (src : IndexedParser.SourceId) (f : DecodeTile) (keep : Fin Calls → Bool) (a : Inputs W) :=
-  FalseRow src f (List.ofFn fun i => saved (selected keep) firstSlot.isLt i a)
-    (retained (saved (selected keep) firstSlot.isLt) firstSlot a)
+def win (src : IndexedParser.SourceId) (f : DecodeTile) (a : Inputs W) :=
+  FalseClaim src f (List.ofFn fun i => saved firstSlot.isLt i a)
+    (retained (saved firstSlot.isLt) firstSlot a)
 
 open Classical in
 /-- No correspondence hypothesis for this log-defined event. The
 decoder and the public source identifiers are fixed before sampling. -/
 theorem bound (src : IndexedParser.SourceId) (f : DecodeTile)
-    (keep : Fin Calls → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
+    (keep : Fin Calls → W → Bool) (work : W) (gates : ℕ → Gate Address Digest W Calls) :
     (𝔼 h : Address → Digest,
       Expose.chance (LoggedOracle.program (selected keep) OracleAddress.initial work gates)
-        (win src f keep) h) < 1 / 2^179 := by
-  refine LoggedOracle.conditional keep work gates (win src f keep) src f ?_
+        (win src f) h) < 1 / 2^179 := by
+  refine LoggedOracle.conditional keep work gates (win src f) src f ?_
   intro t _ h a hit won _ _
-  exact trace (table (selected keep) OracleAddress.initial work gates firstSlot.isLt rfl h a hit) won
+  exact trace (table (selected keep) OracleAddress.initial work gates firstSlot.isLt (fun _ => rfl) h a hit) won
 
 end
 end QueryFrames

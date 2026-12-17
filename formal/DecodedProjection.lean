@@ -81,6 +81,41 @@ theorem error {d : Tile} (bad : Bad d) : wrong d := by
   simp only [PointGrammar.errors,PointGrammar.indexed]
   exact sub_ne_zero.mpr delta
 
+/-- A false transmitted integer, including a change leaving the
+rounded word unchanged. The premise is independent of the output. -/
+def FalseInteger (d : Tile) :=
+  ∃ (r : Row d) (i : Position d) (g : Start) (used : Finset (Index d.width))
+    (p q : Fin 8 → Norm),
+    (∀ a, Covers (p a) (planes (weight d r) a)) ∧
+    (∀ b, Covers (q b) (planes (d.x (d.slot i)) b)) ∧
+    (∀ j ∉ used, ∀ b, planes (d.x (d.slot i)) b j = 0) ∧
+    Checked (schedule d r i) (bound #used p q) (claims d r i) ∧
+    claims d r i g ≠ GroupEnvelope.group (schedule d r i)
+      (diagonal (planes (weight d r)) (planes (d.x (d.slot i)))) g
+
+private theorem unequal {K I : Type} [Field K] [CharP K 2147483647] [Fintype I]
+    {s : Schedule} {w x : I → Pair} {c : Start → ℤ} {g : Start}
+    {p q : Fin 8 → Norm} {used : Finset I}
+    (pw : ∀ a, Covers (p a) (planes w a)) (qx : ∀ b, Covers (q b) (planes x b))
+    (pad : ∀ i ∉ used, ∀ b, planes x b i = 0)
+    (check : Checked s (bound #used p q) c)
+    (ne : c g ≠ GroupEnvelope.group s (diagonal (planes w) (planes x)) g) :
+    (c g : K) ≠ IndexedClaims.groupSum (GroupedPoint.raw (lift (planes w)) (lift (planes x)))
+      (GroupedPoint.reversed s g) := by
+  have limit := GroupEnvelope.group_le (s := s) (exactDot pw qx pad) g
+  have span := (Nat.add_le_add_right limit _).trans (check.span g)
+  rw [Nat.add_comm] at span
+  rw [GroupEnvelope.group_cast]
+  exact sub_ne_zero.mp (IndexedClaims.faithful span ne)
+
+theorem integer {d : Tile} (bad : FalseInteger d) : wrong d := by
+  obtain ⟨r,i,g,_,_,_,pw,qx,pad,check,ne⟩ := bad
+  let _ : CharP E16 2147483647 := M31Tower.characteristic
+  have delta := unequal (K := E16) pw qx pad check ne
+  refine ⟨(r,i,g),?_⟩
+  simp only [PointGrammar.errors,PointGrammar.indexed]
+  exact sub_ne_zero.mpr delta
+
 abbrev DecodeTile := Fin 336 → History → List Bytes → Option Tile
 
 def dispute (d : Tile) (h : wrong d) : Dispute :=
@@ -94,14 +129,14 @@ def disputed (f : DecodeTile) : Decode :=
 variable {f : DecodeTile} {tile : Fin 336} {past db : History} {bs : List Bytes}
     {d : Tile} {t : Address → Digest} {src : IndexedParser.SourceId}
 
-theorem chosen (ready : f tile past bs = some d) (bad : Bad d) :
-    disputed f tile past bs = some (dispute d (error bad)) := by
-  simp only [disputed,ready,Option.bind_some,dite_eq_left (error bad)]
+theorem chosen (ready : f tile past bs = some d) (bad : wrong d) :
+    disputed f tile past bs = some (dispute d bad) := by
+  simp only [disputed,ready,Option.bind_some,dite_eq_left bad]
 
 def Trace (t : Address → Digest) (src : IndexedParser.SourceId) (f : DecodeTile) (db : History) :=
   ∃ tile past rs prev bs d claim, past ⊆ db ∧ check past = some (rs,prev) ∧
     List.Forall₂ (Attached db) rs bs ∧ f tile past bs = some d ∧
-    (∃ h : Bad d, Handoff.Sent (dispute d (error h)) prev claim) ∧
+    (∃ h : wrong d, Handoff.Sent (dispute d h) prev claim) ∧
     claim.log ⊆ db ∧ PcsReplay.Sent t db (src tile) claim.initial claim.digest claim.seq
 
 theorem trace (hit : Trace t src f db) : IndexedParser.Trace t src (disputed f) db := by
@@ -115,7 +150,7 @@ variable {W : Type} [Fintype W]
 
 open Classical in
 /-- The remaining interpretation premise now asks for an accepted
-trace with a false BF16 output. No field discrepancy is assumed. -/
+trace with a nonzero discrepancy in its indexed claims. -/
 theorem conditional (B : Expose.Trial Address W) (saved : Expose.Log Address W)
     (j : Fin Calls) (win : Address × Digest × W → Prop)
     (src : IndexedParser.SourceId) (f : DecodeTile)

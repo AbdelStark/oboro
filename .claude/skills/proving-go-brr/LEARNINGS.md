@@ -2604,3 +2604,25 @@ fixtures even after 8,123,392 signed boundary checks on the
 CPU. Coverage of the narrow path in 2955 and cheap local
 comparisons did not establish its share of elapsed time.
 Keep dfa1846 as an isolated experiment.
+
+### 2026-12-17 · Select recorded calls adaptively and protect the integers
+
+[LoggedOracle](../../../formal/LoggedOracle.lean) uses one
+query per step whether or not a work-controlled exchange
+records it. The same control survives until the inverse
+exchange. An ordinary quantum query is untouched by either.
+A blank slot gets the first answer on readout, which also
+handles a real zero digest at that address. The finite check
+covered all 8,192 combinations of two-bit tables, queries,
+initial responses and branch choices.
+
+[CausalEvaluation.bound](../../../formal/CausalEvaluation.lean)
+now covers the union of a wrong released result and any
+incorrect checked grouped integer, including correct output
+bits for the wrong integer. A single event inside the saved
+records suffices. All 59 modules built from source, a fresh
+kernel replay passed and independent exports passed Lean and
+Nanoda, with 31,388 declarations for the last export.
+The bound below 2⁻¹⁷⁹ applies to the logged program. This
+still needs a correspondence argument for the implementation.
+No status change to the PQ gate.
