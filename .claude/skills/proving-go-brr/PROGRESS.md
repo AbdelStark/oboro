@@ -6834,3 +6834,29 @@ the honest output bytes and all 14 independent mutations
 rejected. Require sequential parity in tests for partial
 groups and failures. This is solely a receiver experiment.
 No change to the security gate or proving headline.
+
+### 2026-12-17 · Decompose the H100 packing call before further kernel work
+
+**Diagnostic prediction before instrumentation.** The wide
+control in 3405 spent 227.240 ms in pack and 380.224 ms
+through release. Query took 115.242 and 215.709 ms. These
+intervals include host mask plans, reserving and clearing
+scratch, device planning and packing, gathering, returning
+the layout and rebuilding 160 frames. Eliminating the
+entire interval in isolation could save up to 59.77% and
+53.42% of those respective medians. The much smaller
+queue estimate from 3363 is at most 1.228 GPU-s/reply.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 67669bd time the dispatch boundaries with synchronization
+and sample thread zero's cycle differences within each block.
+Also separate host frame assembly and the driver's calls.
+Repeat the same three fixtures and both process orders as
+3405, with and without instrumentation. Require all four
+sets of hashes to agree. Compare the total clocks first.
+Predict device packing at least 40% of the interval on
+4,096 and 8,192 rows, under 20% of sampled block cycles in
+schedule selection, and more cycles in value packing than
+in rank packing. Treat a probe moving pack time over 15%
+as too intrusive for precise attribution. There is no
+proving benchmark in this diagnostic.
