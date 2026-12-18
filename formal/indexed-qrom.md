@@ -639,6 +639,29 @@ the 128 scale steps and index $14-j$ against the mask
 evaluation, including omitted diagonals. `receiver`
 uses this directory on the 5,115 decoded positions.
 
+[ScheduleTable.lean](ScheduleTable.lean) and
+[ScheduleRemap.lean](ScheduleRemap.lean) give the entry vector
+a second representation, an extensional map on the ordered
+pair of width and UInt16 mask. `faithful` rules out aliasing
+of these keys. `insert` preserves agreement between the
+vector and the map on a hit and on a miss. `built` constructs
+the per-worker and shared tables, including the actual
+UInt16 conversions, and proves that every remap index is
+in bounds. Repeated keys and empty workers are allowed.
+
+[RankStores.lean](RankStores.lean) models the second use of
+the callback. Each member receives the rank given by the
+current length of the position's ID vector. `bounded` and
+`restored` show that the row writes are in bounds and that
+a subsequent read gives the original rank.
+[ReceiverSchedules.lean](ReceiverSchedules.lean) uses this
+array to look up the worker ID, then the entry. `loadAll`
+resolves every live row to the decoded schedule for any
+ordered worker partition of the accepted panels. The
+model uses ordinary finite-map lookup and insertion laws
+and the worker order. It does not verify the BTreeMap
+implementation, thread scheduler or compiled control flow.
+
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
 earlier equal ranks gives the append index for the
@@ -2857,6 +2880,7 @@ cp formal/BitWindow.lean formal/FixedPacking.lean formal/UnpackTrace.lean "$d/pr
 cp formal/RiceWindow.lean formal/PatchWords.lean formal/RiceColumn.lean formal/PatchIndex.lean formal/PatchBitmap.lean formal/BitmapBytes.lean formal/BlockMatrix.lean "$d/proof/"
 cp formal/MemberScan.lean formal/GroupVisits.lean formal/ReceiverPosition.lean formal/ReceiverFrame.lean "$d/proof/"
 cp formal/VisitorFolds.lean formal/ReceiverPanel.lean formal/ReceiverDirectory.lean formal/VisitorMiddle.lean "$d/proof/"
+cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean formal/ReceiverSchedules.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3025,6 +3049,10 @@ lean -DwarningAsError=true -o VisitorFolds.olean VisitorFolds.lean
 lean -DwarningAsError=true -o ReceiverPanel.olean ReceiverPanel.lean
 lean -DwarningAsError=true -o ReceiverDirectory.olean ReceiverDirectory.lean
 lean -DwarningAsError=true -o VisitorMiddle.olean VisitorMiddle.lean
+lean -DwarningAsError=true -o ScheduleTable.olean ScheduleTable.lean
+lean -DwarningAsError=true -o ScheduleRemap.olean ScheduleRemap.lean
+lean -DwarningAsError=true -o RankStores.olean RankStores.lean
+lean -DwarningAsError=true -o ReceiverSchedules.olean ReceiverSchedules.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3759,6 +3787,20 @@ leanexport VisitorMiddle -- \
   VisitorMiddle.padded VisitorMiddle.sum VisitorMiddle.heights VisitorMiddle.all_starts \
   VisitorMiddle.inner VisitorMiddle.size VisitorMiddle.position VisitorMiddle.products >visitor-middle.ndjson
 leanchecker-paranoid --from-export visitor-middle.ndjson
+leanexport ScheduleTable -- \
+  ScheduleTable.narrow ScheduleTable.read ScheduleTable.faithful ScheduleTable.initial \
+  ScheduleTable.insert ScheduleTable.run ScheduleTable.atIndex ScheduleTable.raw >schedule-table.ndjson
+leanchecker-paranoid --from-export schedule-table.ndjson
+leanexport ScheduleRemap -- \
+  ScheduleRemap.complete ScheduleRemap.one ScheduleRemap.orderedChunks ScheduleRemap.built >schedule-remap.ndjson
+leanchecker-paranoid --from-export schedule-remap.ndjson
+leanexport RankStores -- \
+  RankStores.size RankStores.update RankStores.stored RankStores.aligned \
+  RankStores.bounded RankStores.restored >rank-stores.ndjson
+leanchecker-paranoid --from-export rank-stores.ndjson
+leanexport ReceiverSchedules -- \
+  ReceiverSchedules.callbacks ReceiverSchedules.keys ReceiverSchedules.batches ReceiverSchedules.loadAll >receiver-schedules.ndjson
+leanchecker-paranoid --from-export receiver-schedules.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

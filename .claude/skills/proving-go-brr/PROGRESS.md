@@ -9183,3 +9183,26 @@ constructed schedule relation using the prefix, grid
 scans, masks and ordered worker partitions. The relation
 to all compiled calls, including schedule interning and
 challenge extraction, remains open. No security promotion.
+
+### 2026-12-18 · Replay schedule indices after worker merge
+
+[CPU comparison](../../../docs/measurements/llama31-8b-indexed-schedule-replay-2955.json) on five public
+tiles from 2955. One worker and four workers reproduced every
+one of 116,540,160 ranks and 80,105 schedule IDs per run. Both
+verified the openings and recovered the original BF16 output
+digests. `evidence_class: "cpu_host_surrogate"`.
+
+| Receiver workers | Worker entries | ID changes | Final entries |
+| ---: | ---: | ---: | ---: |
+| 1 | 190 | 0 | 190 |
+| 4 | 617 | 426 | 190 |
+
+**Reflection.** In the five tiles, 54 masks occur at more than
+one width, counting masks separately per tile. The comparison
+caught a same-mask substitution at the wrong width on each
+tile, and a skipped remap on every four-worker tile. A shared
+index keyed only by mask would lose information. The proofs
+now resolve a row to the decoded schedule under ordinary map
+laws and ordered worker inputs. The challenge stream and the
+connection to compiled execution remain open. No GPU score or
+milestone.

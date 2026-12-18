@@ -4150,3 +4150,17 @@ obligations open.
   The signed i32 bound must also cover the minimum value.
   The replay shares the row weights and cannot check their
   derivation independently.
+
+### Width and mask both identify a schedule
+
+[2955 schedule replay](../../../docs/measurements/llama31-8b-indexed-schedule-replay-2955.json) used an
+instrumented export of `6610205`. First occurrence in the
+independently decoded position order reproduced both Rust
+directories, even with 426 changed IDs across four workers.
+The final tables have 44, 49, 37, 36 and 24 entries. They
+include 15, 8, 12, 12 and 7 masks respectively used at more
+than one width. The 170 structural record mutations and 15
+wrong ID substitutions all failed the comparison. A new
+lookup must preserve both key components and remap each
+worker's entries. This check covers the selected public
+receipts and establishes no verifier speedup.
