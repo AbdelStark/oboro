@@ -12182,3 +12182,50 @@ The monitor samples at one and two seconds. Neither
 node-wide dirty pages nor cgroup block counters identify
 Ceph writes by this job. No speed claim, wire proposal or
 new GPU allocation follows from the model alone.
+### 2026-12-18 · Reprice durable publication on 57 retained runs
+
+[Clock replay and sensitivity](../../../docs/measurements/llama31-8b-indexed-durable-boundary-4135.json) ·
+The dirty-page prediction held on 25 of the 26 SXM
+releases waiting over four seconds. Within the conservative
+window, the median decrease was 5.495 GB with 0.071 job
+CPUs busy. The exception fell 2.929 GB. All measured
+cgroup block deltas in those windows were zero. Page
+counts cover the entire node. Neither counter attributes
+Ceph traffic to this process.
+
+| Board | Runs | Median final wait for five, s | Above 4 s |
+| --- | ---: | ---: | ---: |
+| H100 SXM | 37 | 5.545 | 26 |
+| H100 NVL | 9 | 0.104 | 0 |
+| B300 | 11 | 0.065 | 0 |
+
+Fitting one effective rate on the first 24 SXM runs
+predicted 12 of 13 later combined clocks within 10%.
+The worst error was 10.56% on 4135 arm 3. Leaving out
+each whole job in turn gave 37/37. A constant clock
+worked just as well. The 37 releases differ in size by
+only 1,085,440 bytes. Treat saturation as a scenario.
+
+**Re-rank.** A 53.44 GB release needs 7.26 GB/s to fit
+the 7.3625-second session target even with free generation.
+The 4135 bf76a12 arms price a 25% lane cut at 2.141
+GPU-s/reply with fixed final cost and zero with saturated
+service. Under the latter assumption, the two-sided
+inventory cut saves 1.412 ± 0.006 for USTAR padding
+before new arithmetic costs. The activation-only choice
+saves 0.640. Do not add these to encoder savings.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Test the prepared full-session comparison on the next
+   SXM allocation. Recheck the combined clock and page
+   counters. A new lane schedule can just move the wait.
+2. Vary bytes independently of lanes. The first experiment
+   should preserve the binding and all arithmetic while
+   distinguishing the proposed storage effect from a
+   constant clock.
+3. Reconsider the number of sums required. Even the
+   cheaper two-sided inventory still needs 6.26 GB/s.
+   A faster transport alone cannot eliminate generation.
+
+No measured board improvement or milestone. Twenty-two
+changed cases failed and the fresh extraction matched.

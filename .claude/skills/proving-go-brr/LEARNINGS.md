@@ -4749,3 +4749,22 @@ groups. Keep subnormals, round outward at every
 addition and send any possible zero or saturation
 to exact arithmetic. A sticky product can be lost
 when both endpoint operations use nearest rounding.
+### 2026-12-18 · Measure issuance through the last directory sync
+
+In the [retained SXM sample](../../../docs/measurements/llama31-8b-indexed-durable-boundary-4135.json),
+a model charging only the actual lane clock predicted
+2 of 13 later releases within 10%. Charging an effective
+byte rate from earlier jobs gave 12 of 13, as did a
+constant duration. Nearly identical release sizes
+cannot distinguish these explanations. The observed
+page decrease is also consistent with overlapping
+writeback, but the counters cover unrelated processes.
+
+Time shutdown and file synchronization together. Use
+the same physical board and vary the byte count without
+changing the arithmetic before pricing a new format.
+For job 4135 a saturated service would value the
+two-sided split at about 1.41 GPU-s/reply, substantially
+more than the earlier encoder-only estimate. Neither
+estimate measures a new implementation. The corresponding
+NVL and B300 waits all stayed below 0.19 seconds for five.
