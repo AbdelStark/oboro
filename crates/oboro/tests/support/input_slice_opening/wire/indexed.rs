@@ -1550,6 +1550,7 @@ pub(crate) enum FrameUse {
     Fresh,
     Stale,
     Interleaved,
+    Cached,
 }
 
 /// Four same-sized frames and one final frame with its own mask and context.
@@ -1627,12 +1628,13 @@ pub(crate) fn resident_digests(mode: FrameUse) {
         })
         .collect();
     let data = IndexedInputs::pack(&[zero[0].as_slice(); 5]).unwrap();
+    let cache = oboro::public_bf16_projection::slices::IndexedActivationCache::new(&data);
     let released = std::rc::Rc::new(std::cell::Cell::new(false));
     let issue = || {
-        tile.try_resident_indexed_claims(
+        tile.try_shared_indexed_claims(
             Box::new(Zero(0, released.clone())),
             &inputs,
-            &data,
+            &cache,
             &limits,
         )
         .unwrap()
@@ -1661,7 +1663,7 @@ pub(crate) fn resident_digests(mode: FrameUse) {
             .prove_releasing(groups, &backend, source(), salts(), || {
                 assert!(released.get(), "product storage still live");
                 let next = tile
-                    .try_resident_indexed_claims(Box::<Zero>::default(), &changed, &data, &limits)
+                    .try_shared_indexed_claims(Box::<Zero>::default(), &changed, &cache, &limits)
                     .unwrap()
                     .unwrap();
                 assert_eq!(next.frames(), &frames);
@@ -1709,6 +1711,21 @@ pub(crate) fn resident_digests(mode: FrameUse) {
         assert!(verify_other(&refs));
         assert!(!verify(&refs));
         refs[4].context = inputs[4].0;
+    }
+    if matches!(mode, FrameUse::Cached) {
+        // The products and frame bytes do not distinguish signed zeros.
+        let mut signed = zero.clone();
+        signed[0][K - 1] = 0x8000;
+        changed[4].0 = inputs[4].0;
+        changed[4].1 = &signed;
+        assert!(tile
+            .try_shared_indexed_claims(Box::<Zero>::default(), &changed, &cache, &limits,)
+            .is_err());
+        let again = issue().prove(groups, &backend, source(), salts()).unwrap();
+        assert_eq!(again, proof);
+        refs[4].activations = &signed;
+        assert!(!verify(&refs));
+        return;
     }
     if matches!(mode, FrameUse::Stale) {
         let mut header = frames[4].clone();

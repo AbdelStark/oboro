@@ -8,6 +8,53 @@ use oboro_ir::native_fp::input_slices::{GroupedInput, IndexedInputs};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+/// Hashes only the original public activation words. Each tile still
+/// validates those words and binds its own context and frame.
+#[cfg(feature = "proving")]
+pub struct IndexedActivationCache<'a, 'w> {
+    inputs: &'a IndexedInputs<'w>,
+    groups: Vec<std::sync::OnceLock<(usize, Vec<[u8; 64]>)>>,
+}
+
+#[cfg(feature = "proving")]
+impl<'a, 'w> IndexedActivationCache<'a, 'w> {
+    pub fn new(inputs: &'a IndexedInputs<'w>) -> Self {
+        let n = inputs
+            .rows()
+            .len()
+            .min(MAX_SESSION_REPLIES * MAX_REPLY_COHORTS);
+        Self {
+            inputs,
+            groups: (0..n).map(|_| std::sync::OnceLock::new()).collect(),
+        }
+    }
+
+    pub fn inputs(&self) -> &'a IndexedInputs<'w> {
+        self.inputs
+    }
+
+    // indexed_plans compared every word to the packed rows before emit.
+    // The same flat input may have different cohort cuts on another call.
+    fn hashes(
+        &self,
+        group: usize,
+        first: usize,
+        xs: &[Vec<u16>],
+    ) -> Result<std::borrow::Cow<'_, [[u8; 64]]>, OboroError> {
+        let cell = self
+            .groups
+            .get(group)
+            .ok_or_else(|| invalid("missing indexed group"))?;
+        let compute = || row_digests(xs, u16::to_le_bytes);
+        let (start, hashes) = cell.get_or_init(|| (first, compute()));
+        Ok(if *start == first && hashes.len() == xs.len() {
+            std::borrow::Cow::Borrowed(hashes)
+        } else {
+            std::borrow::Cow::Owned(compute())
+        })
+    }
+}
+
 /// Freshly encoded public frames. Only the issuer can use their retained
 /// values. Untrusted frames always go through the full independent decoder.
 #[cfg(feature = "proving")]
@@ -94,11 +141,29 @@ impl RegisteredTile<'_> {
     /// assignments. Do not publish a partial tile if a cohort needs a retry.
     pub fn try_resident_indexed_claims<'a, 'd>(
         &'a self,
-        mut session: oboro_cuda::IndexedSession<'d>,
+        session: oboro_cuda::IndexedSession<'d>,
         inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
         activations: &'a IndexedInputs<'_>,
         limits: &WireLimits,
     ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        self.try_shared_indexed_claims(
+            session,
+            inputs,
+            &IndexedActivationCache::new(activations),
+            limits,
+        )
+    }
+
+    /// Issue against a shared activation member. Claims and all transcript
+    /// challenges remain scoped to this tile.
+    pub fn try_shared_indexed_claims<'a, 'd>(
+        &'a self,
+        mut session: oboro_cuda::IndexedSession<'d>,
+        inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
+        cache: &IndexedActivationCache<'a, '_>,
+        limits: &WireLimits,
+    ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        let activations = cache.inputs;
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
             return Err(invalid("wrong indexed group count"));
         }
@@ -196,12 +261,19 @@ impl RegisteredTile<'_> {
         let depth = if inputs.len() <= cohorts { 0 } else { cohorts };
         let mut digests = Vec::with_capacity(inputs.len());
         let mut contexts = Vec::with_capacity(4);
+        let anchor = sha512(&self.anchor.canonical_payload());
+        let mut first = 0;
         let digest = |(bytes, rows): (Vec<u8>, &[GroupedInput<'_>])| {
             let (ctx, words) = &inputs[frames.len()];
             self.check_location(ctx)?;
             open_frame(&bytes, CLAIMS, VERSION, cap(&limits))?;
             let grids = rows.iter().map(GroupedInput::grid).collect::<Vec<_>>();
-            contexts.push(self.anchor.joint_context(ctx, words, &grids));
+            let hashes = cache.hashes(frames.len(), first, words)?;
+            first += words.len();
+            contexts.push(
+                self.anchor
+                    .joint_context_with_digests(ctx, &anchor, &hashes, &grids),
+            );
             frames.push(bytes);
             if contexts.len() == 4 || frames.len() == inputs.len() {
                 let hashes = frame_digests(&frames[digests.len()..], Vec::as_slice);
@@ -430,4 +502,29 @@ pub(super) fn read_position(
         visit(s, &members, &sums)?;
     }
     Ok(words)
+}
+
+#[cfg(all(test, feature = "proving"))]
+#[test]
+fn shared_row_hashes_respect_recuts_and_concurrent_readers() {
+    use std::borrow::Cow;
+    let rows = [0, 0x8000, 0x3f80, 0xbf80, 0x4100].map(|w| vec![w; 7]);
+    let data = IndexedInputs::pack(&rows.each_ref().map(Vec::as_slice)).unwrap();
+    let cache = IndexedActivationCache::new(&data);
+    let at = |first: usize, count: usize| {
+        let slice = &rows[first..first + count];
+        let cached = cache.hashes(0, first, slice).unwrap();
+        assert_eq!(cached.as_ref(), row_digests(slice, u16::to_le_bytes));
+        cached
+    };
+    std::thread::scope(|s| {
+        let left = s.spawn(|| at(0, 4));
+        let right = at(0, 4);
+        let other = left.join().unwrap();
+        assert!(std::ptr::eq(other.as_ref(), right.as_ref()));
+    });
+    assert!(matches!(at(1, 4), Cow::Owned(_)));
+    assert!(matches!(at(0, 3), Cow::Owned(_)));
+    assert!(matches!(at(0, 4), Cow::Borrowed(_)));
+    assert!(cache.hashes(5, 0, &rows).is_err());
 }

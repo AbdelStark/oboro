@@ -3135,6 +3135,13 @@ fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Cached);
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

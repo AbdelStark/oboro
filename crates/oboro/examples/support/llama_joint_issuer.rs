@@ -6,7 +6,9 @@ use oboro::public_bf16_model::{
     activation_member, BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, RetainedIndexed, TileSource};
+use oboro::public_bf16_projection::slices::{
+    Cohort, IndexedActivationCache, RegisteredTile, RetainedIndexed, TileSource,
+};
 use oboro::public_bf16_projection::{
     profile, Bf16ProjectionAnchor, PublicProjectionContext, MAX_SESSION_REPLIES,
 };
@@ -39,7 +41,7 @@ fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
     registered: &'a RegisteredTile<'a>,
     plan: &joint_contractions::Contraction<'d>,
-    prepared: &'a joint_contractions::IndexedInputs<'a>,
+    prepared: &IndexedActivationCache<'a, 'a>,
     inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
     counts: &mut IssuanceCounts,
@@ -50,7 +52,7 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let tile = registered.try_resident_indexed_claims(session, inputs, prepared, limits)?;
+        let tile = registered.try_shared_indexed_claims(session, inputs, prepared, limits)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
         if let Some(tile) = tile {
@@ -337,7 +339,7 @@ impl RegisteredSlot<'_> {
         (slot, anchor): (u32, &Bf16ProjectionAnchor),
         tile: std::ops::Range<usize>,
         planes: Option<Vec<i8>>,
-        indexed: Option<&joint_contractions::IndexedInputs<'_>>,
+        indexed: Option<&IndexedActivationCache<'_, '_>>,
         product: &Mutex<()>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
@@ -402,7 +404,13 @@ impl RegisteredSlot<'_> {
                 .map(|((_, x), y)| (*x, y.as_slice()))
                 .collect();
             let start = Instant::now();
-            let plan = joint_contractions::prepare(gpu, anchor, &source.packed, &pairs, indexed)?;
+            let plan = joint_contractions::prepare(
+                gpu,
+                anchor,
+                &source.packed,
+                &pairs,
+                indexed.map(IndexedActivationCache::inputs),
+            )?;
             counts.tile_timings.contractions += start.elapsed();
             Ok((expected, plan))
         };
@@ -878,6 +886,7 @@ fn prove_reply(
         } else {
             None
         };
+        let cached = indexed.as_ref().map(IndexedActivationCache::new);
         let product = Mutex::new(());
         each_item(group, workers, counts, |tile, counts| {
             let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
@@ -891,7 +900,7 @@ fn prove_reply(
                 at,
                 rows.clone(),
                 planes,
-                indexed.as_ref(),
+                cached.as_ref(),
                 &product,
                 counts,
             )

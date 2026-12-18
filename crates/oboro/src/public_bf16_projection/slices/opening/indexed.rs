@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 mod codec;
 #[cfg(feature = "proving")]
-pub use codec::RetainedIndexed;
+pub use codec::{IndexedActivationCache, RetainedIndexed};
 #[cfg(all(test, feature = "cuda"))]
 mod device_tests;
 #[cfg(feature = "proving")]

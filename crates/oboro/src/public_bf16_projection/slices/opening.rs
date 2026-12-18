@@ -9,7 +9,7 @@ mod indexed;
 pub use grouped::RetainedDiagonals;
 pub(crate) use indexed::IndexedReader;
 #[cfg(feature = "proving")]
-pub use indexed::RetainedIndexed;
+pub use indexed::{IndexedActivationCache, RetainedIndexed};
 
 const OPENING: [u8; 4] = *b"OBXO";
 const EXT_BYTES: usize = 64;
