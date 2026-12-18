@@ -9206,3 +9206,34 @@ now resolve a row to the decoded schedule under ordinary map
 laws and ordered worker inputs. The challenge stream and the
 connection to compiled execution remain open. No GPU score or
 milestone.
+
+### 2026-12-18 · Price the digit representation before changing a format
+
+The full raw tensors containing all five archived 2955 tiles
+are available locally. Their SHA-512 digests match the pinned
+registry. This allows a new CPU surrogate. Previous count
+and width checks kept the original diagonals. Recompute the
+integer products of the raw operands before projecting costs.
+
+Use the same radix 128, digit counts, per-tile norm rule,
+endpoint test, signed span cap, 256-row codec and rank order.
+Compare the original signed magnitudes with centered lower
+digits, keeping the original magnitude split on a carry out.
+Also try moving the binary unit down within the unused top
+bits. Separately price per-row norms, charging for the extra
+catalog and identifying the extra receiver work. Count exact
+bytes from the current packer without sending a new proof.
+Require byte identity on the original 800 frames, exact
+integer reconstruction for the alternatives and the five
+pinned BF16 digests.
+
+**Prediction.** Centering may save 5–12% on the selected
+759,915,347 frame bytes by shrinking both the omitted tail
+and the signed sums. Predict under 5% from per-row norms.
+Job 4135 gives a 1.878–1.910 GPU-s/reply ceiling on exposed
+claim encoding alone. Even if its service scaled with size,
+a 10% cut would only suggest about 0.19 GPU-s/reply there.
+Disk savings depend on overlap. Do not extrapolate these five
+tiles into a session or change the registered digits without
+a new RFC, hardware parity, receiver and security analysis.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
