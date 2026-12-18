@@ -10792,3 +10792,23 @@ The original 4349 allocation remains failed.
 on the recorded traces. The short reader uses row and frame
 pins. Its assumptions still need a general argument linking
 the implementation to those inputs. No CO-9 credit.
+
+### 2026-12-18 · Tie recursive hash inputs to typed states
+
+The five small openings matched all 20 barriers and 15
+symbol digests from separately evaluated states. The older
+typed reduction leaves the row and weight lists in each
+hash preimage as inputs. Use the actual padded high-row
+coefficients, the four equality factors at each later
+level, the evolving weight vector and the checked symbols.
+Build the seven SHA-512 preimages per tile from these
+fields, and connect their logged answers to the ordered
+fold scan. Keep the arithmetic interpretation of raw words,
+the registry and oracle history explicit.
+
+**Prediction before building.** Expect the compiled byte
+writer to match each of the 35 small preimages and all
+2,352 full preimages. Changes to lengths, level, source,
+old or new root, states and coefficients must disagree.
+Recheck all Lean modules and fresh exports. Local proof
+and byte checks only, zero expected CO-9 effect.
