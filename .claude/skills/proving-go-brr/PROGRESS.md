@@ -12155,3 +12155,30 @@ The callback models an oracle on the observed inputs.
 Keep binding, field arithmetic, input enrollment,
 implementation correspondence and the concrete
 noninteractive gate separate. No milestone credit.
+### 2026-12-18 · Reprice durable bytes against the original SXM clocks
+
+A short queue does not guarantee an earlier durable release.
+In 4135 the shutdown plus file sync cost 6.94–9.86 s for
+five replies. One arm waited 8.10 s in shutdown, so moving
+that wait to a different phase could look like a win. Removing
+all of shutdown and fsync would save 1.39–1.97 GPU-s per
+reply if other costs stayed fixed. The previous price for
+smaller claims charged only the encoder, even though the
+changed bytes would also reach durable storage.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before replay.** Across retained H100 SXM
+releases, predict at least 70% of runs with a final wait
+above four seconds will show a simultaneous fall of at
+least 3 GB of node-wide dirty bytes and fewer than two
+busy job CPUs on average over the observed drain. Test
+whether a single sustained write-rate model can predict
+the combined lane and durability clock within 10% on
+held-out jobs. If it cannot, separate the storage-heavy
+and storage-light cases. Charge overlap only once. Compare
+the conditional value of faster lanes, smaller claims and
+a perfectly hidden sync, and check other boards separately.
+The monitor samples at one and two seconds. Neither
+node-wide dirty pages nor cgroup block counters identify
+Ceph writes by this job. No speed claim, wire proposal or
+new GPU allocation follows from the model alone.
