@@ -4274,3 +4274,11 @@ remaining tape directly to the next step. A counter-only
 check would miss a changed preimage at the same position.
 The archived tiles needed no retry. A forced retry in the
 last coordinate still has to leave space for the terminal.
+
+Pin the lane count for every retained range. The four-lane
+worker receives its group cap at registration, even when
+no CUDA context is retained. A mismatched count at release
+could violate the intended memory budget. In the equal
+product control, changing the activation rekeys the early
+transcript. Both crossed openings already fail the middle
+coefficient comparison before the terminal check.

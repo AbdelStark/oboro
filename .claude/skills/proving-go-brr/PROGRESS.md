@@ -9787,3 +9787,26 @@ counter, root and column alterations. Apply the same
 reader to 4349 once its replay logs are available.
 This targets the correspondence obligation only.
 Deleting this test would save zero GPU-s per reply.
+
+### 2026-12-18 · Four-lane owner checks before scheduling
+
+[7421ec4](https://github.com/AbdelStark/oboro/commit/7421ec4ad8dd7d23fbd7d7541af771df394fb7e1)
+runs two independent activation groups inside each
+whole-layer owner at four lanes. The head keeps one.
+A group has its own product lock. Other schedules
+keep one group, including the 16-lane SXM configuration.
+
+The driver tests first failed on the missing second
+group and a release after a changed lane count. The
+Rust retry test also accepted invalid worker counts.
+All three cases now fail before a worker can publish.
+The two concurrent openings in `nc32_28` give identical
+raw products, outputs and frame bytes on distinct
+activation words. Both cross-checks fail at the middle
+coefficient. The ordinary controls both pass.
+
+The final candidate passed all 14 driver tests, the
+11 release issuer tests, 93 verifier-only tests and 239
+negative controls. Local fast CI took 383 s and full
+CI 666 s. Checked 1,187 files in the staged source
+archive. No hardware observation yet.
