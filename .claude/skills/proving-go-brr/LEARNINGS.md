@@ -4540,3 +4540,17 @@ counters failed with the correct digest and the changed
 digest failed with the correct counter. Appending a
 duplicate of the first remaining event was also rejected.
 These checks supply no concrete QROM bound.
+
+### Job 4858 · B300 two groups per process
+
+The combined D revision saved 9.398 s/reply in issuance
+versus A, or 22.35%. Generation grew by 0.816 s/reply.
+Prefill accounts for most of this gap (15.259 versus
+10.877 s per five) and decode plus finalization occupied
+94.703 versus 94.052. Replaying all 33 assignments in
+order predicted 163.159 versus 163.208 s measured for D
+and 210.147 versus 210.194 for A. Four long-lived owners
+can remove repeated setup. Balancing the same short-lived
+owners has little room. The two-group result isolates the
+combined revision only. Keep the receiver's 2.58 s/session
+increase visible.

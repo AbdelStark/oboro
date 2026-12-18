@@ -34,6 +34,8 @@
 | Indexed NVL, generation and issuer bundle | **23.178** | −2.83% against B, unverified | [4656 C](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
 | Indexed NVL, two activation groups | **17.840** | −21.97% against C, unverified | [4774 D](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) |
 | Indexed B300, control | **63.754** | new device baseline, unverified | [4822 A](../../../docs/measurements/llama31-8b-b300-indexed-4822.json) |
+| Indexed B300, A · control | **63.851** | repeat pair, unverified | [4858 A](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
+| Indexed B300, D · two groups | **55.267** | −13.44% vs A, unverified | [4858 D](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -10984,3 +10986,26 @@ the intermediate rotations and append positions. Require
 the same fully resolved flash result and all existing
 controls. No kernel changes or effect on the score from
 this test change. No timings from 4880.
+
+#### Job 4858 · B300 two-group sessions
+
+The [D A A D comparison](../../../docs/measurements/llama31-8b-b300-indexed-4858.json)
+on b300-cc-1 measured 55.267 versus 63.851 GPU-s/reply,
+13.44% less overall. D won by 13.86% and 13.03% in the
+two orders. That missed the 15–40% prediction. D includes
+all changes between the ports of `bf76a12` and `7421ec4`.
+Generation cost 22.564 versus 21.748 and issuance 32.644
+versus 42.042. Decode plus finalization barely moved,
+despite the shorter generator on H100 NVL. CPU verification
+rose in both orders, averaging 238.29 versus 235.71 s per
+session. The 1,344 openings were fresh. All frozen checks,
+948 controls and 56 changed inputs passed their expected
+outcomes. Concrete PQ assurance remains open. Unverified,
+no milestone.
+
+[Service estimates](../../../docs/measurements/llama31-8b-b300-lane-price-4858.json) put
+the ceiling for removing all backend lifetimes on D at
+8.459 s/reply, against 0.882 from perfect balancing with
+fixed lifetimes. Next measure the generation trace, the
+three-group schedule and four longer-lived owners. Keep
+the unchanged panel staging after job 4851.

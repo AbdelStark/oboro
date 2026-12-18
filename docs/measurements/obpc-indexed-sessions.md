@@ -1127,3 +1127,36 @@ estimated 7.909 seconds. Other timers overlap these costs.
 The replay rejected 13 changed timing inputs. These are
 derived estimates. Use job 4822 as the control only on
 this device and runtime.
+
+## B300 paired schedule, job 4858
+
+[Measurements](llama31-8b-b300-indexed-4858.json) and
+[service-time replay](llama31-8b-b300-lane-price-4858.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 530948f | 290.37 | 110.69 | 274.44 | 54.888 | 239.23 | 169.38 | 48,511 |
+| 1 | 3195eb6 | 293.76 | 108.93 | 318.60 | 63.720 | 236.33 | 165.30 | 48,519 |
+| 2 | 3195eb6 | 288.76 | 108.55 | 319.91 | 63.982 | 235.09 | 165.86 | 48,511 |
+| 3 | 530948f | 297.00 | 114.95 | 278.23 | 55.646 | 237.35 | 170.62 | 48,617 |
+
+On one B300 SXM6 AC with 15 prover CPUs, ports of
+`7421ec4` (D) and `bf76a12` (A) ran in D A A D order.
+Each fresh process issued and durably packed five replies.
+D averaged 55.267 GPU-s/reply, down 13.44% from A's
+63.851. Its two-group schedule includes earlier overlap
+and generator changes. It saved 9.398 s/reply in issuance
+while generation took 0.816 more. The independent
+receiver took 2.58 s longer per five and total CPU cost
+rose by 4.42 CPU-s/reply. All four runs matched the
+5,115 frozen positions and 53,760 original frames, with
+1,344 distinct salted openings across the runs. All 56
+changed inputs were rejected. These are unverified public
+sessions. They earn no H100 or cryptographic milestone.
+
+Replaying four concurrent lanes with fixed service times
+put the two-group backend lifetime ceiling at 8.459
+s/reply and the perfect balancing ceiling at 0.882.
+The Ligerito and claim-encoding estimates overlap with
+other work. They cannot be added to those ceilings.
+The estimator rejected 15 altered inputs.
