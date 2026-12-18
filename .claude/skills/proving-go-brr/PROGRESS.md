@@ -13254,3 +13254,27 @@ modules. Finite checks passed too. The next step removes
 supplied panel hashes and prefix records. This leaves
 the native acceptance and PQ gate open.
 See `docs/measurements/llama31-8b-indexed-fold-inputs-4349.json`.
+
+### 2026-12-18 · Run the recursive sumcheck from decoded weight and row bytes
+
+The fold reader now supplies every batch weight and
+each row triple and challenge. The typed barrier
+witness still supplies field vectors with separate
+encoding equalities and a polynomial evaluation premise.
+Read canonical limbs into the vectors. Check that the
+four triples equal the opened words, compute the starting
+value by the ordered dot and evaluate each quadratic
+with the same halving and multiplication as the product
+loop. Preserve the explicit first-two-sum equality.
+
+Predict agreement on all three batches and all twelve
+updates per tile, 1,008 starting sums and 4,032 updates
+over 4349. Check each next state's value and the
+independently recomputed symbol digest. A changed
+weight, a reordered column, a noncanonical limb, a
+short vector or a changed middle ordinate must fail
+the relevant check. Include a zero-symbol test where
+a weight change is arithmetically invisible and must
+be handled by the transcript. Score CPU checks only.
+The terminal dot and coded symbols remain separate
+obligations. No timing or milestone credit.
