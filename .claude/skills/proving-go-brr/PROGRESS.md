@@ -9237,3 +9237,20 @@ Disk savings depend on overlap. Do not extrapolate these five
 tiles into a session or change the registered digits without
 a new RFC, hardware parity, receiver and security analysis.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Isolate the weight and activation changes
+
+All original frames matched the pins. Centering both operands
+gave 677,590,817 bytes, down 10.83%. Using spare high bits
+on both as well gave 651,752,649, down 14.23%. Moving the
+unit alone increased the cost. Per-row norms alone saved
+6.28% before catalog costs but needed over nine masks at
+943 positions. These are selected CPU inputs.
+
+Now hold one operand fixed at a time. Predict that activation
+centering with the original weight grid saves 3–8% and that
+adding the activation shift alone is insufficient to reach
+the two-sided saving. Complete all 16 combinations. Recheck
+the original integers, outputs and the exact sizes from the
+unmodified packer. This diagnostic can identify a cheaper
+registration path. No inference or proof format changes.
