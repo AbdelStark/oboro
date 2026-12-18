@@ -1,10 +1,12 @@
 import BarrierReplay
 import ReceiverProduct
 import PanelArchive
+import GridReplay
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
-tile and one opening. Field tests, committed contents and every actual hash
-answer are hypotheses. No separate query schedule or parsed suffix is given. -/
+tile and one opening. Every row is rescanned from the hashed bytes. The
+rank visits, field tests, committed contents and actual hash answers are
+hypotheses. No separate query schedule or parsed suffix is given. -/
 namespace ReceiptStream
 open OracleAddress HashDependencies
 open JointInputs (History)
@@ -30,7 +32,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     {registry pin : Digest} {req : Fin 5 → Digest}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
     {d : PanelStream.Tile} {ps : List PanelStream.Panel}
-    {rs : List Record} {chunks : List (List Reading)}
+    {frames : List (List Record)} {chunks : List (List Reading)}
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {body : ByteArray} {ds : Draws} {pa pb pc pd : Path}
     {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ} {parts : List (List E16)}
@@ -45,7 +47,8 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     (height : 1024 ≤ (src tile).rows) (width : 4096 ≤ (src tile).k)
     (sizes : ChallengeReplay.fits (PanelStream.inputs d ps))
     (seen : ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape)
-    (reads : PanelDirectory.Reads d (src tile) tape entries ps rs)
+    (limit : (src tile).rows ≤ 8192)
+    (parsed : List.Forall₂ (GridReplay.Frame (src tile)) ps frames)
     (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
     (jobs : (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d))).flatten =
       chunks.flatten)
@@ -57,7 +60,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
       (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
       pre 330 calls = some (c,s,rest))
-    (ordered : parts.flatten = VisitorMiddle.rowDots b x rs)
+    (ordered : parts.flatten = VisitorMiddle.rowDots b x frames.flatten)
     (columns : BaseColumns.Shape b.hi.length)
     (hp : Logged tape (trace ds.a pa)) (hq : Logged tape (trace ds.b pb))
     (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd))
@@ -79,7 +82,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
           (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining) →
         OpeningReplay.Accepted
           (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
-          (ReceiverTerminal.factor b x t out rs) payload.endValue →
+          (ReceiverTerminal.factor b x t out frames.flatten) payload.endValue →
         ChallengeReplay.log all ⊆ tape →
         (Functional tape → ¬ AuthenticatedGraph.Alias tape →
           ∃ reg : ParcelInputs.Registered tape (anchors image tile).src b columns (digest d.root),
@@ -100,6 +103,8 @@ theorem receive {src : Fin 336 → Source} {image : Image}
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
   refine ⟨payload,tail,v,front,back,link,?_⟩
   intro middle product equal within states
+  have reads := GridReplay.directory d tape ⟨by omega,limit⟩ source.2 parsed
+    (PanelStream.checked start).2.2.2
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
     registered height width sizes seen reads source jobs b x room built front mixed ordered middle product equal v back within
   obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,len,verified⟩ :=

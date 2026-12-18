@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_grid_bytes",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "grid-bytes-4349.tar.gz",
+  "bundle_sha256": "6925e9174250b3d14bba8d4717bd58c9cc47874003c1973b0d02cd95fb28ccdc",
+  "commit": "a2383d250df1e6311c9f6e8fe186279a983f60c3",
+  "observer_job": 4807,
+  "raw_stream_report": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json",
+  "row_digest_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "receipt": "docs/measurements/llama31-8b-indexed-receipt-stream-4349.json",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 206,
+    "finite_checks": "python3 -B formal/check.py",
+    "compiled_reader_workers": 2,
+    "modules": [
+      {
+        "module": "GridBytes",
+        "theorems": [
+          "GridBytes.load",
+          "GridBytes.window",
+          "GridBytes.length",
+          "GridBytes.decoded",
+          "GridBytes.checked"
+        ],
+        "declarations": 867,
+        "export_sha256": "3d187b6fd6bf49d7f579cbb24b0d7d4e5fe4285acc2fe1ae0fcee8942b470b2b",
+        "leanchecker_fresh_s": 90.49
+      },
+      {
+        "module": "GridReplay",
+        "theorems": [
+          "GridReplay.padded",
+          "GridReplay.low",
+          "GridReplay.high",
+          "GridReplay.same",
+          "GridReplay.row",
+          "GridReplay.address",
+          "GridReplay.aligned",
+          "GridReplay.finite",
+          "GridReplay.calls",
+          "GridReplay.accepted",
+          "GridReplay.directory"
+        ],
+        "declarations": 9002,
+        "export_sha256": "afc1dc8dbc6d754220818512ff929ca9a95760be64d84d8d8a1e751ab45c75e9",
+        "leanchecker_fresh_s": 449.54
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28270,
+        "export_sha256": "18bf7c970b86426b85fa921ad74e9b19ea0739f3ccd92979cee9cd20f01f2677",
+        "leanchecker_fresh_s": 501.22
+      }
+    ]
+  },
+  "reference_comparison": {
+    "readers": [
+      "BitWindow.little",
+      "two checked byte loads"
+    ],
+    "independent_integer_oracle": {
+      "single_words": 65536,
+      "boundary_pairs": 9448,
+      "eight_word_rows": 8192,
+      "empty_input": 1
+    },
+    "first_stream_rows": 5115,
+    "first_stream_words": 20951040,
+    "first_stream_descriptors_sha512": "e1da4645bd03a9b6e3773bb355afbd1765640bb157947aadb12e37dc4e0c5c57b0abc5f4a94df0473c954583a95c832dd2f906c50007bd4c85a0a1a8b610824e"
+  },
+  "changed_descriptors_or_rows_rejected": 1548,
+  "checked_rows": 258,
+  "slots": {
+    "bytes": 12780134400,
+    "descriptors_sha512": "70cd99e4dfb268856376c0610e843277d9b6f79597fd626896e7348a4c5f71b185d976ab5287350294e8017527e54a2a646a7b7098b757cdb34688a68749713b",
+    "planes": {
+      "3": 315350,
+      "4": 667594,
+      "5": 150285,
+      "6": 17493,
+      "7": 153
+    },
+    "rows": 1150875,
+    "min_exponent": -49,
+    "max_exponent": -14
+  },
+  "tiles": {
+    "bytes": 20783431680,
+    "descriptors_sha512": "5525a6f784e19243e517cfe831862986d237b7fdffabd1346d09ff7c0c689d5dc5d4d60a7ba978f10b65397023a6a4846080f47f2480f94308a80e1180f402d7",
+    "planes": {
+      "3": 540925,
+      "4": 887201,
+      "5": 269956,
+      "6": 20369,
+      "7": 189
+    },
+    "rows": 1718640,
+    "min_exponent": -49,
+    "max_exponent": -14
+  },
+  "unique": {
+    "bytes": 8757534720,
+    "descriptors_sha512": "afd1c99f3a47baee15152e0eba9a26f810e7a571e320684e189976f1f513c7ff54aec3bec7146660eb472079838619503bc491df528e7ba69c4d21df8e35b658",
+    "planes": {
+      "3": 138258,
+      "4": 381679,
+      "5": 132074,
+      "6": 7749,
+      "7": 75
+    },
+    "rows": 659835,
+    "min_exponent": -49,
+    "max_exponent": -14
+  },
+  "full_sha512": "dd8c983b92801b642707ac5b383eaf812d3d8c17d443fc6745bc971ed0eb1dc4b68bc5cb96a43b090254cd442076a331b0d5ac54fa9db4ca3c54455588ff8f0f",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Check the raw SHA-512 of each little-endian BF16 row and entire shared input. Derive a four-byte signed exponent and one-byte plane count with compiled GridBytes.read. Compare every descriptor and row hash with the independently generated slot pins.",
+    "Unique counts each distinct input once. Slots counts each of 225 projection inputs, including shared K, V and Up. Tiles counts every one of 336 tile inputs. These are input byte counts, excluding output captures. Descriptor digests hash concatenated binary SHA-512 digests in the respective orders.",
+    "On the first and last row of each distinct input, reject changed exponent, digit count, width, truncated row, extra byte and nonfinite word. Both readers also checked all single words and the mixed and empty fixtures against an integer oracle."
+  ],
+  "status": "The grid and input words are now derived from the same raw preimage in the receipt theorem. Rank and visit traces, registration, arithmetic, oracle records and implementation correspondence remain separate."
+}

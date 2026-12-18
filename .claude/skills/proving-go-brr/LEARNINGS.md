@@ -4577,3 +4577,15 @@ coefficient remained canonical. The final state dot
 and every direct expansion disagreed even when the
 test permitted a replacement hash. Keep the end checks
 separate from length, canonicality and digest checks.
+
+### 2026-12-18 · Decode BF16 words without rebuilding the byte array
+
+[Job 4349 inputs](../../../docs/measurements/llama31-8b-indexed-grid-bytes-4349.json). Two checked
+byte loads agree with the general bit window, even
+at an incomplete final word. Enforce the exact row
+length separately. Both signs of zero share the unit
+zero grid. A second pass tightens the least occupied
+bit since the smallest magnitude need not supply it.
+Use the distinct stream count for decoder work and
+the tile count for how many rows enter openings.
+Neither gives the size of the full capture files.

@@ -11161,3 +11161,30 @@ tile. A successful byte scan alone allows this canonical
 change. The terminal arithmetic checks catch it. The
 next check derives the supplied point and value from the
 actual product transcript. No CO-9 result or milestone.
+
+### 2026-12-18 · Deriving the activation grid from the hashed input
+
+[Grid check](../../../docs/measurements/llama31-8b-indexed-grid-bytes-4349.json) on job 4349 inputs.
+
+| Inputs | Rows | BF16 input bytes |
+| --- | ---: | ---: |
+| 129 distinct | 659,835 | 8,757,534,720 |
+| 225 slots | 1,150,875 | 12,780,134,400 |
+| 336 tiles | 1,718,640 | 20,783,431,680 |
+
+The derived descriptor and SHA-512 row pin agreed in
+every case. All 1,548 changes failed. Both compiled
+readers matched 83,177 little-endian test cases and
+each other on 20,951,040 real words. A fresh extraction
+reproduced the entire descriptor report byte for byte.
+
+All 206 Lean modules built with warnings as errors.
+The three exports passed fresh kernel replay, the
+independent checkers and the finite suite. No change
+to the prover, CO-9 timing or security status.
+
+**Reflection.** Reading the authenticated bytes directly
+removed a supplied grid and bit correspondence premise
+from the receipt path. The observed three to seven
+planes are inside the existing eight-plane limit. Keep
+the general bound and derive the signed column range next.

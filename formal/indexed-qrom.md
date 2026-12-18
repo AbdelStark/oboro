@@ -1555,8 +1555,34 @@ symbol premises of `DrawReplay`. The two terminal tests
 remain explicit. This does not establish that a native
 implementation computes those fields correctly.
 
-[ReceiptStream.lean](ReceiptStream.lean) connects this
-scan to the exact product remainder. The registered
+[GridBytes.lean](GridBytes.lean) reads exactly two
+little-endian bytes per BF16 word from the row that
+enters the transcript. Two direct byte loads give the
+same word as the general bit window, including at the
+end of a short buffer. It finds the largest magnitude
+and smallest nonzero magnitude. A second pass tightens
+the least occupied bit when the smallest magnitude has
+trailing zeros. Both signs of zero are allowed.
+An all-zero row uses one digit at exponent zero.
+Empty rows, nonfinite words, wrong lengths and more than
+eight radix-128 digits fail. The exponent is compared as
+a signed 32-bit pattern.
+
+[GridReplay.lean](GridReplay.lean) proves that the
+result matches `GridScan.scan` and that the words recover
+the exact bits at the recorded hash address. Its frame
+trace carries the OBIC header, rank and group reads,
+visitor arithmetic and end cursor. It walks the same
+ordered rows that formed the panel, deriving the grid
+and input witnesses required by `ReceiverPanel.Calls`.
+The frame list and successful prefix links yield
+`PanelDirectory.Reads` in order. This removes a separate
+hypothesis about matching activation preimages from
+the receipt theorem. The native visit trace and the
+registration and hash premises remain explicit.
+
+[ReceiptStream.lean](ReceiptStream.lean) connects the
+barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
 checks. The last product digest and sequence number are
 the inputs of the fold scan. The result contains both an
@@ -3231,6 +3257,7 @@ cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/C
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
 cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/GridBytes.lean formal/GridReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3449,6 +3476,8 @@ lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
 lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
+lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
+lean -DwarningAsError=true -o GridReplay.olean GridReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4364,6 +4393,14 @@ leanchecker-paranoid --from-export barrier-level.ndjson
 leanexport BarrierReplay -- \
   BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
 leanchecker-paranoid --from-export barrier-replay.ndjson
+leanexport GridBytes -- \
+  GridBytes.load GridBytes.window GridBytes.length GridBytes.decoded GridBytes.checked >grid-bytes.ndjson
+leanchecker-paranoid --from-export grid-bytes.ndjson
+leanexport GridReplay -- \
+  GridReplay.padded GridReplay.low GridReplay.high GridReplay.same \
+  GridReplay.row GridReplay.address GridReplay.aligned GridReplay.finite \
+  GridReplay.calls GridReplay.accepted GridReplay.directory >grid-replay.ndjson
+leanchecker-paranoid --from-export grid-replay.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson
