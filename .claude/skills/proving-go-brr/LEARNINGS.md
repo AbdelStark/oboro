@@ -4490,3 +4490,15 @@ shape nor a host memory model predicts the device result.
 Use identical transport when comparing rank decoders.
 The earlier NVL probe did not run, so these measurements
 give no H100 speed claim.
+
+### Preserve draws before deduplication
+
+A sorted plan determines the path, but it loses draw
+order and multiplicity. Keep the four ordered lists from
+the same fold scan that checks every expansion. Feed those
+lists directly to the opening check. The checked parcel
+order then recovers the addresses and evaluated columns.
+On 4349 this needs no additional bytes. On 2955 it detects
+four changed expansion responses that preserve all four
+sets. A canonical changed terminal still needs the terminal
+state digest and coefficient tests.

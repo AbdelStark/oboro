@@ -1506,6 +1506,32 @@ The check accepts different canonical algebraic answers
 and a permutation that preserves the query plan. The
 algebraic and transcript checks still have to bind them.
 
+[DrawStream.lean](DrawStream.lean) keeps the entire ordered
+list returned by every query expansion. The same execution
+supplies the four raw lists to the opening reader, and
+projects to the existing fold scan on the four sorted
+distinct lists. Each stage checks one coefficient per
+distinct address while consuming every query block.
+
+[ParcelInputs.lean](ParcelInputs.lean) identifies the slot
+map of every accepted parcel with the canonical ordered
+plan. It applies the registered base matrix and derives
+the later sources from the new root at byte 145 of each
+transition. [ParcelWork.lean](ParcelWork.lean) derives
+the bounded indices and column evaluations from the
+checked segments. It supplies the input reads for the
+three reductions and the final coefficient test.
+
+[DrawReplay.lean](DrawReplay.lean) combines the scan and
+these reads. Given the registered base, logged calls and
+the typed equations for each barrier, symbol, transition
+and terminal, the receiver obtains `QueryFrames.Opening`
+and an exact re-encoding of the whole byte array. No
+per-level indices, cell values or segment lengths are
+additional premises. Registration, log membership,
+arithmetic, product-to-fold handoff and implementation
+correspondence remain separate obligations.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3166,6 +3192,7 @@ cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/PanelArchive.lean "$d/proof/"
 cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
+cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3375,6 +3402,10 @@ lean -DwarningAsError=true -o ParcelStream.olean ParcelStream.lean
 lean -DwarningAsError=true -o ParcelReplay.olean ParcelReplay.lean
 lean -DwarningAsError=true -o SuffixStream.olean SuffixStream.lean
 lean -DwarningAsError=true -o SuffixReplay.olean SuffixReplay.lean
+lean -DwarningAsError=true -o DrawStream.olean DrawStream.lean
+lean -DwarningAsError=true -o ParcelInputs.olean ParcelInputs.lean
+lean -DwarningAsError=true -o ParcelWork.olean ParcelWork.lean
+lean -DwarningAsError=true -o DrawReplay.olean DrawReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4263,6 +4294,19 @@ leanexport SuffixReplay -- \
   SuffixReplay.step SuffixReplay.suffix SuffixReplay.pairs SuffixReplay.fields \
   SuffixReplay.header SuffixReplay.front SuffixReplay.checked >suffix-replay.ndjson
 leanchecker-paranoid --from-export suffix-replay.ndjson
+leanexport DrawStream -- \
+  DrawStream.projected DrawStream.stepped DrawStream.folded DrawStream.joined >draw-stream.ndjson
+leanchecker-paranoid --from-export draw-stream.ndjson
+leanexport ParcelInputs -- \
+  ParcelInputs.order ParcelInputs.fixed ParcelInputs.root >parcel-inputs.ndjson
+leanchecker-paranoid --from-export parcel-inputs.ndjson
+leanexport ParcelWork -- \
+  ParcelWork.mapped ParcelWork.first ParcelWork.later ParcelWork.chosen \
+  ParcelWork.last >parcel-work.ndjson
+leanchecker-paranoid --from-export parcel-work.ndjson
+leanexport DrawReplay -- \
+  DrawReplay.order DrawReplay.checked >draw-replay.ndjson
+leanchecker-paranoid --from-export draw-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

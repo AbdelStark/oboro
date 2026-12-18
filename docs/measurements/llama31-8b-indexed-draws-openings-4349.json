@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "kind": "Public indexed ordered query and opening replay",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "draws-openings-4349.tar.gz",
+  "bundle_sha256": "4af3d9ea0d7c682372283aa2925076d69f1a8f3cbb1b46c00ca0727890c27984",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "observer_bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "path_report": "docs/measurements/llama31-8b-indexed-path-replay-4349.json",
+  "path_bundle_sha256": "e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556",
+  "openings_archive_sha256": "272469b4741216af1522f6d61ce22322269e5a27a587b9d29255cc61538f2db9",
+  "openings_archive_bytes": 2203084800,
+  "opening_payload_bytes": 2202817473,
+  "opening_directory_sha512": "a2c11967d9b5c4d6a4e6ee86004e3aecdd11222adb447ccc1cafbb908bed77d8abcce9f25468022521f7a88c0cdd0f710478de90801a982f5e520154ed47d5b8",
+  "transcript_sha512": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 199,
+    "finite_checks": "python3 -B formal/check.py",
+    "compiled_reader_workers": 5,
+    "modules": [
+      {
+        "module": "DrawStream",
+        "theorems": [
+          "DrawStream.projected",
+          "DrawStream.stepped",
+          "DrawStream.folded",
+          "DrawStream.joined"
+        ],
+        "declarations": 2436,
+        "export_sha256": "60f2323b388fba7e07eec976cd14abac30c831b75039269ce1889f77efa93fda",
+        "leanchecker_fresh_s": 92.74
+      },
+      {
+        "module": "ParcelInputs",
+        "theorems": [
+          "ParcelInputs.order",
+          "ParcelInputs.fixed",
+          "ParcelInputs.root"
+        ],
+        "declarations": 18204,
+        "export_sha256": "87f64bba8b88cd7bfccb5b7190333cabfda26b136df7a144c19dd9b236d35375",
+        "leanchecker_fresh_s": 580.23
+      },
+      {
+        "module": "ParcelWork",
+        "theorems": [
+          "ParcelWork.mapped",
+          "ParcelWork.first",
+          "ParcelWork.later",
+          "ParcelWork.chosen",
+          "ParcelWork.last"
+        ],
+        "declarations": 18330,
+        "export_sha256": "095a3d56831cf9c8e7555c2d81951795c40ca7b7b0dec675872c6532afb5cf50",
+        "leanchecker_fresh_s": 573.45
+      },
+      {
+        "module": "DrawReplay",
+        "theorems": [
+          "DrawReplay.order",
+          "DrawReplay.checked"
+        ],
+        "declarations": 20164,
+        "export_sha256": "59cd2c0513465ccd01f8a3a8efd465ddac6be3c92ebc32ad6a7539801ada6120",
+        "leanchecker_fresh_s": 594.76
+      }
+    ]
+  },
+  "all_336_tiles": {
+    "controls": null,
+    "counts": {
+      "bytes": 2202817473,
+      "events": 3199630,
+      "fixed": 2214912,
+      "fold_events": 1335694,
+      "initial": 1719552,
+      "leaf_bytes": 2410549376,
+      "leaves": 1219069,
+      "mixed": 1753056,
+      "openings": 336,
+      "packed_bytes": 1733703489,
+      "parcels": 2198883009,
+      "parent_bytes": 937454094,
+      "parents": 7267086,
+      "queries": 1512000,
+      "restored_zeroes": 116219784,
+      "sent": 447407352,
+      "siblings": 6049361,
+      "walks": 1344
+    },
+    "vectors_sha512": "9d0097d332989f5bfd60eabdc02e9e16958fe156232c0add37c4c67f6eeede205523dcbf88a11a5b5b051b00245caf6042a447a7541dde1f093bca84478fd941"
+  },
+  "smaller_sample": {
+    "controls": {
+      "records": 40,
+      "rejected": 39,
+      "same_plan_changes_rejected": 4,
+      "sha512": "2d9ec8f961f35e3999ed1d521cbffff7898c98c2332ed3dcbec21eb28dd07cde0589e6d9cdf3d203de28d892db3239ad08dd4aecdaec3dd086699cbad45ab9d8",
+      "valid_at_this_layer": [
+        "canonical terminal"
+      ]
+    },
+    "counts": {
+      "bytes": 34044172,
+      "events": 47624,
+      "fixed": 32960,
+      "fold_events": 19884,
+      "initial": 25680,
+      "leaf_bytes": 38556160,
+      "leaves": 18148,
+      "mixed": 26090,
+      "openings": 5,
+      "packed_bytes": 27061884,
+      "parcels": 33985532,
+      "parent_bytes": 13952898,
+      "parents": 108162,
+      "queries": 22500,
+      "restored_zeroes": 2074592,
+      "sent": 6983712,
+      "siblings": 90034,
+      "walks": 20
+    },
+    "vectors_sha512": "4be440e988db69fce200e41a193cc201a57158171c452ae413110bf35b5d1fc154bb23aaf758254f08728985eeee0194ede2a59afc89e6040ca3081210177df7"
+  },
+  "method": [
+    "Two Python parsers checked the chronological SHA-512 chain from event zero. One computed the expected draw order. The other reconstructed the paths from the original OBIO using set operations. Both had to agree on every query in order.",
+    "The compiled Lean reader started at event 330, consumed the mix, product, barrier and query records, and passed the resulting ordered lists to the compact opening checker. No query plans, ordered draws or path lengths were supplied. It compared the layer polynomial, product rounds, initial terminal and all three fold messages to the logged bytes.",
+    "The two-endpoint and counter check includes every draw and sorted plan. Each vector hash is SHA-512 of the SHA-512 input and expected answer hashes in order. A clean rebuild from the archived scripts repeated both runs.",
+    "The smaller sample used five openings from job 2955. Controls changed 008-000000. Each level had a reorder of one expansion answer preserving the sorted plan. A canonical changed final coefficient needs the terminal checks and passes this reader."
+  ],
+  "status": "All counts matched. The proof derives the column inputs from the registered base and checked parcels. It assumes log membership, the typed equations and the start state. The product handoff, implementation correspondence and concrete noninteractive soundness remain open.",
+  "split_report": "docs/measurements/llama31-8b-indexed-opening-splits-4349.json",
+  "split_bundle_sha256": "1546456689aa652f925e6b7f366f62e5b4c5eb175ab0b8a488bb4e2824e256fb"
+}

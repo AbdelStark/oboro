@@ -10728,3 +10728,21 @@ to any token, logit, grid, KV or capture pin. At 4822 rates
 Recheck on a full issued session before crediting any
 benefit. No H100 change or cross-board estimate.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · From the four ordered plans to column reads
+
+[Joined replay](../../../docs/measurements/llama31-8b-indexed-draws-openings-4349.json)
+matched all predicted counts. Both Python parsers and
+the compiled Lean reader agreed on 1,512,000 ordered
+draws and 1,219,069 distinct leaf reads. The reader
+consumed all 336 whole openings without supplied plans
+or lengths. A clean archive rebuild reproduced both
+runs. All 199 modules compiled with warnings as errors.
+The four new exports passed fresh kernel replay and two
+independent checkers. This has zero CO-9 effect.
+
+**Reflection.** Thirty-nine of 40 sample changes failed,
+including a same-plan swap at each depth. One canonical
+terminal change still passes this layer. Derive and check
+the terminal preimage next. The log, equations, product
+handoff and concrete post-quantum gate remain open.
