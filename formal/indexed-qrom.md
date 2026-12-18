@@ -1692,10 +1692,9 @@ with zero. The resulting source satisfies the registration used by
 the archive. Its signed digits embed into the weight table at any
 receiver coordinates. All unused digit planes and high rows vanish
 even after Circle encoding, so removing those cells and restoring
-them with the compact reader is an identity. Full authentication
-of these computed columns against the enrolled root remains a
-premise. The construction uses the ordinary digest layout for
-column binding. It leaves the challenge layout unchanged.
+them with the compact reader is an identity. The construction uses
+the ordinary digest layout for column binding and leaves the
+challenge layout unchanged.
 
 [QueryStream.lean](QueryStream.lean) regenerates the eight
 path logs with a hash callback. The first step for each level
@@ -1706,6 +1705,19 @@ pairs in order. It feeds the results into the same suffix
 check. Each call carries its input size bound and the equality
 of its answer to the callback. The callback also validates
 the supplied panel and transcript records.
+
+[RootStream.lean](RootStream.lean) constructs the initial tree
+from those full columns and the registrar's salts. The complete
+level pairs adjacent children in order and has no sibling input.
+[RootTree.lean](RootTree.lean) proves that each step is a valid
+authentication layer and accounts for every call. The base has
+524,288 salted leaves and 524,287 parents.
+[RootReplay.lean](RootReplay.lean) derives full authentication
+of the computed columns from a match with the registered root
+and inclusion of the resulting calls in the oracle history.
+These are registration facts. A verifier need not repeat the
+registration. Honesty of the registrar and correspondence of
+the native column arithmetic remain assumptions.
 
 [QueryReplay.lean](QueryReplay.lean) uses one inclusion of
 the combined record in the verifier history to derive all
@@ -3409,6 +3421,7 @@ cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/
 cp formal/OrderedCohorts.lean "$d/proof/"
 cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
 cp formal/WeightBasis.lean "$d/proof/"
+cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/"
 cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -3644,6 +3657,9 @@ lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
 lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
 lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
 lean -DwarningAsError=true -o WeightBasis.olean WeightBasis.lean
+lean -DwarningAsError=true -o RootStream.olean RootStream.lean
+lean -DwarningAsError=true -o RootTree.olean RootTree.lean
+lean -DwarningAsError=true -o RootReplay.olean RootReplay.lean
 lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
@@ -4621,6 +4637,16 @@ leanexport WeightBasis -- \
   WeightBasis.placed WeightBasis.unused WeightBasis.lifted WeightBasis.embedded \
   WeightBasis.outside WeightBasis.unique WeightBasis.registered WeightBasis.restored >weight-basis.ndjson
 leanchecker-paranoid --from-export weight-basis.ndjson
+leanexport RootStream -- \
+  RootStream.accumulated RootStream.paired >root-stream.ndjson
+leanchecker-paranoid --from-export root-stream.ndjson
+leanexport RootTree -- \
+  RootTree.ordered RootTree.children RootTree.climbed RootTree.leaf \
+  RootTree.linked >root-tree.ndjson
+leanchecker-paranoid --from-export root-tree.ndjson
+leanexport RootReplay -- \
+  RootReplay.restored RootReplay.authenticated RootReplay.coverage >root-replay.ndjson
+leanchecker-paranoid --from-export root-replay.ndjson
 leanexport QueryStream -- \
   QueryStream.joined QueryStream.played QueryStream.responses QueryStream.appended \
   QueryStream.generated >query-stream.ndjson

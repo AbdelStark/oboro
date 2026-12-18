@@ -3,14 +3,14 @@ import ReceiverProduct
 import PanelArchive
 import VisitReplay
 import OrderedCohorts
-import WeightBasis
+import RootReplay
 import QueryReplay
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
-field tests and committed contents are hypotheses. The hash
-callback regenerates the path logs and validates every recorded
-panel and transcript input. Their combined history must be on tape. The receiver takes the enrolled registry bytes and constructs
+field tests remain hypotheses. The hash callback builds the complete
+registration tree and the query paths, and checks panel and transcript
+records. The receiver takes the enrolled registry bytes and constructs
 the padded model from the registered files, the tile descriptor,
 compact column layout, ordered worker chunks,
 global position products, remapped IDs and query schedule. -/
@@ -84,7 +84,11 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
         OpeningReplay.Accepted
           (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
           (ReceiverTerminal.factor b x t out frames.flatten) payload.endValue →
-        ∀ full : WeightBasis.Complete tape (anchors image tile).src (digest d.root) b columns,
+        ∀ salt : ℕ → Block,
+        let registration := RootReplay.registration hash (anchors image tile).src salt b columns
+        ∀ (rootOk : registration.1 = [d.root]) (seen : ChallengeReplay.log registration.2 ⊆ tape),
+        let full := (RootReplay.coverage b columns rootOk seen).2
+        registration.2.length = 1048575 ∧
         ∀ extra : Tape, (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
           BarrierReplay.Recorded hash (anchors image tile).first
             (WeightBasis.registered enrolled file b full fn clean)
@@ -123,7 +127,9 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
-  intro middle product equal full extra states
+  intro middle product equal salt registration rootOk issued full
+  refine ⟨(RootReplay.coverage b columns rootOk issued).1,?_⟩
+  intro extra states
   constructor
   · intro fn clean
     obtain ⟨len,within,answers⟩ := BarrierReplay.calls (states fn clean)

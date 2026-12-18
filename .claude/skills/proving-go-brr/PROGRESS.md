@@ -12538,3 +12538,31 @@ prover tests. Local fast and full CI passed. Fresh
 archive replay reproduced all records and compiler
 checks. There was no issuance or verification.
 No CO-9 score or milestone.
+
+### 2026-12-18 · Construct the entire registered base tree
+
+[Root replay](../../../docs/measurements/llama31-8b-indexed-full-root-5077.json) ·
+The receiver now derives full column authentication
+from the registrar's root match and the inclusion of
+the computed calls. Each tree pairs all children in
+order. It takes no sibling witnesses. The predicted
+524,288 leaves and 524,287 parent calls hold exactly,
+or 352,321,200 calls for 336 registrations. Honest
+enrollment and native arithmetic remain assumptions.
+
+Using the job 5077 arm-zero metadata and the original
+key projection `008-000000`, two CPU registrations
+and two more from a fresh archive all gave identical
+column hashes and four distinct roots. Rust, compiled
+Lean and Python agreed on each full tree. Each trial
+changed a salt, source, field word, position and parent
+order and saw all five roots differ. A changed root
+and short input both failed in the executable. The
+test discarded the salts and columns after use.
+
+All 224 modules built with warnings fatal. Finite
+checks passed. Two independent checkers accepted the
+four exports with 1,466, 2,752, 17,610 and 29,041
+declarations. Fresh kernel replay passed for the
+builder and the receipt theorem. No wire or timing
+change, concrete PQ promotion or milestone.

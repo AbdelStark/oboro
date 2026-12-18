@@ -4851,3 +4851,15 @@ drops it. Reject zero and range ambiguities too.
 Keep the SM 9.0 matrix path until measured there.
 The 12.614 s per-reply decode saving is a prediction
 input. Issuance and receiver time remain separate.
+
+### 2026-12-18 · Keep full tree construction at enrollment
+
+[The checked registration](../../../docs/measurements/llama31-8b-indexed-full-root-5077.json)
+starts at the physical column values and each leaf's
+salt. Pair consecutive children and log their actual
+hash inputs and answers. A singleton at the enrolled
+root then supplies the complete base tree needed in
+the proof. The public receiver still reads only its
+queried paths. When testing with fresh registrations,
+compare every column and reproduce each new root
+independently. Do not retain salts to force equal roots.
