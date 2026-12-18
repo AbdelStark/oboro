@@ -4517,3 +4517,14 @@ descriptor. Within a cohort the row number starts at zero.
 This reproduces the 137,879,280 context input bytes with
 no saved capture. Retain the raw inputs separately for
 the first recursive weight vector.
+
+### Registered and recursive descriptors have different counts
+
+Each public recursive transition starts with 81 bytes
+before the two roots. It uses four bytes per level's
+query count. The enrolled descriptor uses two. Both
+encode the same four numerical counts. The terminal
+preimage has 115 header and root bytes, 81 state words
+and 64 coefficients. A canonical changed coefficient
+can preserve the exact opening shape. Keep the final
+state digest, dot product and symbol checks separate.

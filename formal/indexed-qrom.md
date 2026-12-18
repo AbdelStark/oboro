@@ -1532,6 +1532,29 @@ additional premises. Registration, log membership,
 arithmetic, product-to-fold handoff and implementation
 correspondence remain separate obligations.
 
+[BarrierStream.lean](BarrierStream.lean) constructs the
+three pairs of recursive state and symbol hash inputs and
+the final terminal input. Each descriptor in this hash
+uses a four-byte count. The enrolled tile descriptor uses
+a two-byte count. The reader checks the supported widths,
+the number of state words and symbols, and the complete
+terminal vector length. [BarrierMessages.lean](BarrierMessages.lean)
+identifies the resulting bytes with the typed messages,
+including the old and new roots.
+
+[BarrierLevel.lean](BarrierLevel.lean) fixes the vector in
+each state message to the weights of that same recursive
+state. It starts with the high output equality weights
+times the powers of the polynomial point, padding the
+unused digit rows with zero. Each later row vector uses
+the four challenges of the preceding reduction.
+[BarrierReplay.lean](BarrierReplay.lean) takes the
+logged answers, typed arithmetic and byte encodings of
+those computed fields to discharge the barrier and
+symbol premises of `DrawReplay`. The two terminal tests
+remain explicit. This does not establish that a native
+implementation computes those fields correctly.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3193,6 +3216,7 @@ cp formal/PanelArchive.lean "$d/proof/"
 cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
+cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3406,6 +3430,10 @@ lean -DwarningAsError=true -o DrawStream.olean DrawStream.lean
 lean -DwarningAsError=true -o ParcelInputs.olean ParcelInputs.lean
 lean -DwarningAsError=true -o ParcelWork.olean ParcelWork.lean
 lean -DwarningAsError=true -o DrawReplay.olean DrawReplay.lean
+lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
+lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
+lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
+lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4307,6 +4335,19 @@ leanchecker-paranoid --from-export parcel-work.ndjson
 leanexport DrawReplay -- \
   DrawReplay.order DrawReplay.checked >draw-replay.ndjson
 leanchecker-paranoid --from-export draw-replay.ndjson
+leanexport BarrierStream -- \
+  BarrierStream.stepped BarrierStream.finished >barrier-stream.ndjson
+leanchecker-paranoid --from-export barrier-stream.ndjson
+leanexport BarrierMessages -- \
+  BarrierMessages.descriptor BarrierMessages.header BarrierMessages.transition BarrierMessages.symbols \
+  BarrierMessages.terminal BarrierMessages.linked BarrierMessages.last >barrier-messages.ndjson
+leanchecker-paranoid --from-export barrier-messages.ndjson
+leanexport BarrierLevel -- \
+  BarrierLevel.sent BarrierLevel.lengths BarrierLevel.authenticated >barrier-level.ndjson
+leanchecker-paranoid --from-export barrier-level.ndjson
+leanexport BarrierReplay -- \
+  BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
+leanchecker-paranoid --from-export barrier-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

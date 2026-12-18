@@ -10838,3 +10838,25 @@ it. Also require independent verifier rejection. Combine
 with a faster range schedule only after measuring it.
 No cross-device credit or security change.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Recursive hash inputs on five raw tiles
+
+[Five-tile replay](../../../docs/measurements/llama31-8b-indexed-barrier-inputs-2955.json)
+matched all 35 original answers, 90,869,712 preimage bytes,
+60 interlevel rounds and 1,254 queried terminal symbols.
+Changing the low bit of the first coefficient changed the
+terminal digest and failed both the dot and every queried
+symbol on all five inputs. All 105 changes of individual
+hash inputs changed their answers. A fresh archive build
+reproduced the sample and 20 writer controls.
+
+All 203 Lean modules compiled with warnings as errors.
+The four new modules passed fresh kernel replay and two
+independent export checkers. This adds no CO-9 credit.
+
+**Reflection.** The state hashes now use the weights of
+the same recursive states and row factors from the prior
+round. The words of those fields and the log membership
+are still premises. Continue the independent 336-tile
+run and join the existing product and opening theorems
+at the exact same digest and event number.
