@@ -11520,3 +11520,22 @@ can coexist with misordered rows. Keep both tests.
 The remaining work includes field lowering, the
 receipt's authenticated calls and implementation
 correspondence. No CO-9 timing or PQ milestone.
+### 2026-12-18 · Derive the dot-product partition and schedule table
+
+The ordered-cohort replay matched 383,625 weighted
+entries. The receipt still uses the mathematical dot
+over 15 starts. `WordDot.exact_dot` assumes the chosen
+vector blocks and scalar tail cover its operands.
+The schedule map is also a separate input although
+`ReceiverSchedules.loadAll` already proves it exists.
+
+**Prediction before formalizing.** Derive the split
+from the actual length for every pair array. Prove
+that the largest scalar tail has three groups of
+four followed by up to three pairs. This should
+specialize to 4, 4, 4, 3 on the 15 starts, yielding
+the same dot and ordered sum. Obtain the table and
+map from the successful panel read. Reuse the earlier
+independent machine checks and the ordered-cohort
+replay. No change to proof bytes, timed code or PQ
+status. No CO-9 credit.
