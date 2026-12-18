@@ -874,8 +874,8 @@ fn prove_reply(
     }
     let (group_workers, tile_workers) =
         if matches!(session.format, SessionFormat::Indexed(_, Some(_))) {
-            if !(1..=2).contains(&workers) {
-                return Err("expected one or two retained activation groups".into());
+            if !(1..=3).contains(&workers) {
+                return Err("expected one to three retained activation groups".into());
             }
             (workers, 2)
         } else {
@@ -1995,13 +1995,13 @@ mod tests {
                 assert!(prove_reply(&lane, &[], &[], &gpu, &retained(bad), 1, &mut used).is_err());
                 assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
             }
-            for n in [0, 3] {
+            for n in [0, 4] {
                 assert!(
                     prove_reply(&lane, &[], &[], &gpu, &retained(&saved), n, &mut used).is_err()
                 );
                 assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
             }
-            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 2, &mut used).unwrap();
+            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 3, &mut used).unwrap();
             assert_eq!((used.base_source_builds, used.retained_sources), (0, 1));
             assert_eq!(["r0.tar", "r1.tar", "r2.tar"].map(members), frames);
             let held_proof = members("retained.tar");
