@@ -13667,3 +13667,61 @@ altered product starts failed and all 48 Lean mutation
 checks held. This confirms the order change on the full
 corpus. The arithmetic comparison does not pay for any
 issuance work or close a security gate.
+
+### 2026-12-18 · Job 5167 saves 12.268 GPU-seconds per B300 reply
+
+[Six full sessions](../../../docs/measurements/llama31-8b-b300-indexed-5167.json) ·
+[Worker replay](../../../docs/measurements/llama31-8b-b300-lane-price-5167.json).
+Plan `6c9abc3`. One B300 on b300-cc-1, 16 allocated
+CPUs and 15 for generation, proof and verification.
+Four owners with two concurrent groups each.
+Job elapsed 7919 s. Each row serves five 512+512 requests.
+Setup is outside the proving clock. Generation is included.
+The two middle runs add only the first-rank change to Y.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | b2a6116 | 252.10 | 109.75 | 221.15 | 44.230 | 230.29 | 140.12 | 48,552 |
+| 1 | 6310f6b | 250.75 | 49.41 | 160.44 | 32.088 | 232.53 | 137.08 | 48,544 |
+| 2 | 9647646 | 247.84 | 51.28 | 160.29 | 32.058 | 228.18 | 134.58 | 48,536 |
+| 3 | 9647646 | 292.93 | 49.97 | 156.42 | 31.284 | 237.11 | 131.26 | 48,528 |
+| 4 | 6310f6b | 247.54 | 50.94 | 161.32 | 32.264 | 235.24 | 137.96 | 48,520 |
+| 5 | b2a6116 | 249.44 | 112.88 | 223.29 | 44.658 | 236.53 | 141.30 | 48,512 |
+
+**Result.** Directed decode Y reduced the D mean from
+44.444 to 32.176 GPU-s/reply (27.60%). Savings of
+12.142 and 12.394 s fit the predicted 10–15 s in
+both orders. Generation fell from 22.263 to 10.035 s
+per reply. Issuance stayed close at 22.124 and
+22.083 s, with 0.012 s exposed durability each.
+Verification averaged 233.410 and 233.885 s per five,
+a 0.475 s increase with opposite signs in the two pairs.
+Keep receiver time separate. The isolated decode change
+on SM103 leaves the H100 code path unchanged.
+
+Z averaged 31.671 GPU-s/reply. Issuance at 21.491 s
+was within 5% of Y. Its verification averaged 232.645 s.
+The 0.53% gain missed the predicted 2–10%. Z saved
+4.35 s in forward order and cost 1.87 s in reverse.
+Do not infer a repeatable verifier gain or attribute
+issuer movement to that verifier loop.
+
+All six sessions matched all frozen token, logit,
+capture and ordered claim pins including 53,760
+frames and 51,139,964,587 claim bytes each. The six
+registrations produced 2,016 fresh openings. Each
+independent CPU receiver passed. All 1,470 negative
+controls passed and all 84 changes were rejected.
+The concrete PQ gate remains open. All six sessions
+are unverified and earn no milestone.
+
+**Re-rank.** Y spends 68.6% of the proving clock in
+issuance. Fixed-service replay matches the six host
+clocks to 0.015 s. Cutting the inclusive encoding or
+recursive clocks by one quarter prices at 3.96–4.28
+or 3.79–4.21 s/reply in the two Y runs. Those estimates
+overlap and include waiting for the same device lock.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Measure both sides of that lock on Y before changing
+packing or digit reads. Then compare the three fixed
+prefill schedules. Keep the 16-lane H100 test separate.

@@ -5019,3 +5019,19 @@ differences as the receiver reference. The independent
 blocked dot and interpolation give the same 5,040 sums.
 A zero symbol makes its sampled weight invisible to the
 arithmetic. Keep the separate transcript check.
+
+### Measure directed decode on the actual device path
+
+[Job 5167](../../../docs/measurements/llama31-8b-b300-indexed-5167.json)
+confirmed job 5129's B300 decode gain in both full
+session orders. Four long-lived workers and two groups
+kept average issuance within 0.2%. The reduction came
+from generation. Use `6310f6b` as the B300 control.
+The H100 builds use the existing MMA path.
+
+A 60% local saving on five first-rank samples translated
+to 1.87% faster verification forward and 0.79% slower
+in reverse. Require both orders before counting a gain.
+[Timing replay](../../../docs/measurements/llama31-8b-b300-lane-price-5167.json)
+rejected 102 changes. Supplement `lane-price-5167.tar.gz`
+has SHA-256 `e817feb54490d233b4009d0995a31262150c875f30a61b68126e9700bc71940c`.
