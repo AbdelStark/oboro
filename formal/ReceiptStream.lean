@@ -6,12 +6,12 @@ import OrderedCohorts
 import RootReplay
 import ReceiptCount
 import ProductLoop
-import MixInputs
+import ProductTable
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
-field samples supply the assignment and the product check runs from
-the decoded coefficients. The hash callback builds the complete
+field samples supply the assignment, point and round coordinates.
+The product check runs from the decoded coefficients. The hash callback builds the complete
 registration tree and the query paths, and checks panel and transcript
 records. Each accepted transcript accounts for every field retry and the
 initial record independently of functional or collision hypotheses.
@@ -63,8 +63,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     ∀ (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
       (vs : List E16),
     let columns := RegistryReplay.columns enrolled placed b
-    MixInputs.scan (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
-      pre 330 calls = some (vs,c,s,rest) →
+    ProductTable.load (table (src tile) (batches worker (src tile) d ps).flatten)
+      body pre calls = some (vs,c,s,rest,b,last,m,remaining) →
     let x : Assignment (geometry b.lo b.hi b.pos) 5114 :=
       MixInputs.assignment (b.lo++b.hi).length 5114 vs
     QueryStream.check hash sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
@@ -85,9 +85,6 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
       ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile)
         (batches worker (src tile) d ps)) = some (t,out) ∧
       ∃ link : Linked tape (anchors image tile).src d.root columns a j e f v,
-        ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
-          (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
-          (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining) →
         (ProductLoop.check payload b.z ((b.lo++b.hi)++b.pos)
           (OrderedCohorts.middle b x worker frames)
           (ReceiverTerminal.factor b x t out frames.flatten)).isSome = true →
@@ -115,7 +112,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro image src placed d parsed start replay b vs columns scan x ok used mem a j e f prior
+  intro image src placed d parsed start replay b vs columns loaded x ok used mem a j e f prior
+  obtain ⟨scan,coordinates⟩ := ProductTable.received loaded
   have mixed := MixInputs.assigned scan
   obtain ⟨registered,place,offset,replies⟩ :=
     RegistryReplay.matched size tile registry pin req answer
@@ -137,7 +135,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
-  intro product arithmetic salt registration rootOk issued full
+  intro arithmetic salt registration rootOk issued full
+  have product := coordinates payload tail front
   obtain ⟨middle,_,equal⟩ := (ProductLoop.checked _ _ _ _ _).mp arithmetic
   have inputs := ReceiptCount.panels valid start
   have clock : all.length = endSeq + 1 ∧ all.length ≤ transcriptLimit :=

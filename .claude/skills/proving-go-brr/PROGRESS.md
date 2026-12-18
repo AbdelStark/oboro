@@ -13184,3 +13184,26 @@ next comparison so it cannot change the measured
 decode or first-rank differences. Use the subsequent
 driver profile to price each service before another
 transfer edit. No time ratio transfers to Hopper.
+
+### 2026-12-18 · Product input proof and first full replay
+
+`ProductInputs.start` takes the opening and tape from the
+mix boundary to the first successor. It reconstructs the
+row and position challenges, product point, ordered pairs,
+sampled coordinates and terminal. `ProductTable.load`
+checks the table dimensions before handing those values to
+`ReceiptStream.receive`. The latter now derives the mix scan
+and product transcript checks. All 232 modules compiled
+with warnings fatal. Fresh Lean replay, leanchecker-paranoid
+and nanoda passed for all three changed modules. Finite
+checks passed too.
+
+| 4349 | Points | Coordinates | Opening bytes | Changed records rejected | Gate |
+|---:|---:|---:|---:|---:|---|
+| 336 tiles | 336 | 8,352 | 2,202,817,473 | 37 | unverified |
+
+Each product and handoff matched the separate event and
+opening read. A changed byte beyond this prefix still
+passed this check, as expected. The suffix has its own
+checks. A fresh archive run and the comparison against the
+arithmetic reader remain open in this iteration.

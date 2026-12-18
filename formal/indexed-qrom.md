@@ -736,6 +736,22 @@ an assignment from the ordered values of any assignment
 recovers it pointwise. `ReceiptStream.receive` uses that
 one array for the middle coefficient and the terminal factor.
 
+[ProductInputs.lean](ProductInputs.lean) reads exactly the
+product prefix of the declared OBIO body. The header and
+each 64-byte scalar must be canonical. Its returned payload
+and remainder agree with the bit reader. It samples the
+point after the polynomial, and each coordinate after both
+round values. The last event it absorbs is the terminal value.
+Split the coordinates into low row, high row and position
+segments and retain the unused transcript tail.
+
+[ProductTable.lean](ProductTable.lean) transports the decoded
+model along the verified lengths. The resulting typed table
+has the sampled point and coordinates and the original model
+data. The receiver uses its report in the recursive check.
+The product event check follows from reading this prefix and
+accepting the same bytes in the suffix reader.
+
 [ProductStream.lean](ProductStream.lean) scans the
 polynomial, point challenge, pairs of round values and
 coordinate challenges, then the terminal value. The
@@ -3502,6 +3518,7 @@ cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ProductLoop.lean "$d/proof/"
 cp formal/MixInputs.lean "$d/proof/"
+cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
 cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -3745,6 +3762,8 @@ lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
 lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
 lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
 lean -DwarningAsError=true -o MixInputs.olean MixInputs.lean
+lean -DwarningAsError=true -o ProductInputs.olean ProductInputs.lean
+lean -DwarningAsError=true -o ProductTable.olean ProductTable.lean
 lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
 lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
@@ -4758,6 +4777,13 @@ leanexport MixInputs -- \
   MixInputs.step MixInputs.checked MixInputs.atIndex MixInputs.ordered \
   MixInputs.assigned MixInputs.unique >mix-inputs.ndjson
 leanchecker-paranoid --from-export mix-inputs.ndjson
+leanexport ProductInputs -- \
+  ProductInputs.read ProductInputs.decoded ProductInputs.drawn ProductInputs.paired \
+  ProductInputs.product ProductInputs.lengths ProductInputs.joined >product-inputs.ndjson
+leanchecker-paranoid --from-export product-inputs.ndjson
+leanexport ProductTable -- \
+  ProductTable.received >product-table.ndjson
+leanchecker-paranoid --from-export product-table.ndjson
 leanexport SuffixGuard -- \
   SuffixGuard.combined SuffixGuard.scanned SuffixGuard.checked SuffixGuard.omitted >suffix-guard.ndjson
 leanchecker-paranoid --from-export suffix-guard.ndjson
