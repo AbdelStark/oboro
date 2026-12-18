@@ -4987,3 +4987,9 @@ it at 16,384. Keep that contraction cap explicit.
   comparisons rejected this change at all 84,303 opened
   positions of 4349. This empirical result is specific
   to those coefficients, challenges and positions.
+
+- A correctly rehashed 512+511 request is a legal generic
+  request and fails the 512+512 statement. Check both lengths
+  and the pin. The final reply word is outside the 1,023
+  input positions but is inside the request digest. Changing
+  it changed all 32 group hashes in each of the five requests.

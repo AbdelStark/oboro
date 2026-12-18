@@ -1908,6 +1908,17 @@ factor, the decoded product and the transcript coordinates.
 Agreement with the native tests, pinned files, authenticated
 columns and logged addresses still has to be established.
 
+[SessionInputs.lean](SessionInputs.lean) checks seven byte
+strings against their external SHA-512 pins. It decodes the
+catalog using the pinned registry and the five requests using
+the frozen lengths and vocabulary. The indexed byte reads give
+the same bits as `WireOctets.view`. Given the enrollment, the
+weight manifest, the expected norm pin and the results of all
+336 tile checks with the same pins, `SessionInputs.session`
+constructs an `ArchiveTape.Session` with these exact bytes,
+decoded words and panels. The seven calls here are one shared
+pass. Repeated reads in an implementation still count.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3592,6 +3603,7 @@ cp formal/FoldInputs.lean "$d/proof/"
 cp formal/PanelInputs.lean "$d/proof/"
 cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
+cp formal/SessionInputs.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3843,6 +3855,7 @@ lean -DwarningAsError=true -o PanelInputs.olean PanelInputs.lean
 lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
 lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
+lean -DwarningAsError=true -o SessionInputs.olean SessionInputs.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4890,6 +4903,11 @@ leanchecker-paranoid --from-export digit-suffix.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson
+leanexport SessionInputs -- \
+  SessionInputs.atBit SessionInputs.seen SessionInputs.model SessionInputs.count \
+  SessionInputs.each SessionInputs.decoded SessionInputs.pinned SessionInputs.checked \
+  SessionInputs.session >session-inputs.ndjson
+leanchecker-paranoid --from-export session-inputs.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

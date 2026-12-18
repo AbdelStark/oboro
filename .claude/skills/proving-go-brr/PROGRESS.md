@@ -13540,3 +13540,25 @@ context, omitted level and off-by-one transcript endpoint.
 Keep failures, extra implementation work and actual native
 registration separate. This does not close the concrete
 gate or predict a GPU speedup.
+
+### 2026-12-18 · One set of caller pins for 336 tiles
+
+| Corpus | Tokens | Norms | Groups | Checked contexts | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 5,120 | 1,947 | 160 | 53,760 | unverified |
+
+The c3f1f8c prediction held. All seven pins, 20 token
+changes under their old pin, 45 malformed or wrong-shape
+requests and four changed catalogs failed as intended.
+The 20 valid repinned variants and the vocabulary endpoint
+case passed. The first Python comparison exposed a reused
+loop index in the test. Keeping the tile and level indices
+separate matched every Rust key. A clean extraction repeated
+the comparison and all 238 modules compiled. Fresh replay
+and both independent kernel checks passed.
+
+`SessionInputs.session` uses the caller bytes and the common
+registration to assemble the per-tile results. The seven
+checks count once in this model. See
+`docs/measurements/llama31-8b-indexed-session-inputs-4349.json`.
+No change to the speed or concrete security gates.
