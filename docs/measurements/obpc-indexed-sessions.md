@@ -1,5 +1,11 @@
 # Indexed claims for five Llama 3.1 8B replies
 
+On one H100 SXM, [job 4135](#eight-concurrent-workers-for-the-final-file-sync)
+measured a median **13.452 GPU-s per reply** for a 53.44 GB indexed
+session. The [H100 NVL](#concurrent-groups-on-h100-nvl-job-4774)
+and [B300](#b300-paired-schedule-job-4858) comparisons use separate
+hardware baselines. All three are public experiments.
+
 In the [first comparison](#first-full-session-comparison),
 the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
 the median release from **99.63 to 53.44 GB** (46.37% smaller).

@@ -8,7 +8,11 @@ On an H100 we measured **one receipt for five replies**. On a hosted H200 we mea
 
 ## Five replies on one H100
 
-The fastest measured format cost **21.01 GPU-seconds per reply**. It wrote almost 100 GB to prove the session. Shrinking that receipt to 15 GB took just over nine minutes on the GPU.
+In [job 4135](obpc-indexed-sessions.md#eight-concurrent-workers-for-the-final-file-sync), the indexed prover used 16 lanes and took **13.452 GPU-seconds per reply**. Arms 0 and 3 at `bf76a12` took 67.78 and 66.74 seconds for five replies. The median setup time was 164.49 seconds and the independent CPU check took 209.01 seconds. Each receiver accepted the session and rejected all 14 altered inputs. The [concrete post-quantum bound remains open](#reading-the-checks).
+
+### Earlier comparison with 9 to 11 lanes
+
+The chart and tables below compare the earlier nine-lane indexed build with the complete and windowed formats. The indexed receipt stayed at 53.44 GB as the implementation and scheduling changed.
 
 ![Complete, indexed and windowed receipts trade 21.01, 42.29 and 108.28 GPU-seconds per reply for 99.63, 53.44 and 15.01 GB per five replies, respectively.](../assets/h100.svg)
 
@@ -76,7 +80,7 @@ for concrete post-quantum security remain open, so the runner emits
 
 ### Recalculate the H100 table
 
-Run this from the repository root with Python 3. It reads the checked-in observations and verifies the workload, matching position digests, acceptance and rejection controls. The records contain measurements and hashes. Replaying a receipt requires the [archive parts](../USAGE.md#replay-a-model-receipt).
+Run this from the repository root with Python 3. It checks matching position digests for the earlier comparison and the same ordered claim digest for both indexed builds. It also checks acceptance and rejection controls. Replaying a receipt requires the [archive parts](../USAGE.md#replay-a-model-receipt).
 
 ```sh
 python3 - <<'PY'
@@ -87,6 +91,7 @@ from statistics import median
 
 base = Path("docs/measurements")
 reference = None
+indexed_pins = set()
 
 def two(x):
     return Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -94,30 +99,42 @@ def two(x):
 trials = [
     ("obpc-2115", [1, 2], 7),
     ("indexed-2492", [3, 4], 14),
+    ("indexed-4135", [0, 3], 14),
     ("windowed-lanes-2060", [1], 9),
 ]
 for name, indices, controls in trials:
     path = base / f"llama31-8b-h100-{name}.json"
     run = json.loads(path.read_bytes(), parse_float=Decimal)
-    shape = run["workload"]
-    assert (shape["requests"], shape["verified_positions"]) == (5, 5115)
-    assert shape["prompt_tokens_each"] == shape["output_tokens_each"] == 512
-    assert (shape["tiles"], shape["groups"], shape["archives"]) == (336, 160, 161)
-    values = run["common_verified_values"]
-    hashes = values["capture_sha512"], values["verified_positions_sha256"]
-    assert reference is None or hashes == reference
-    reference = hashes
     rows = [run["observations"][i] for i in indices]
+    if name == "indexed-4135":
+        for row in rows:
+            assert row["identical_replies_to_2042"] and row["lanes"] == 16
+            assert row["fresh_openings"] == 336 and row["reused_openings"] == 0
+            assert row["public_session_checks_pass"] and row["gate_status"] == "unverified"
+    else:
+        shape = run["workload"]
+        assert (shape["requests"], shape["verified_positions"]) == (5, 5115)
+        assert shape["prompt_tokens_each"] == shape["output_tokens_each"] == 512
+        assert (shape["tiles"], shape["groups"], shape["archives"]) == (336, 160, 161)
+        values = run["common_verified_values"]
+        hashes = values["capture_sha512"], values["verified_positions_sha256"]
+        assert reference is None or hashes == reference
+        reference = hashes
+        assert all(row["gates_pass"] for row in rows)
     for row in rows:
-        assert row["gates_pass"] and row["verify"]["verdict"] == "accept"
+        if name.startswith("indexed-"):
+            assert row["claims"]["frames"] == 53760 and row["claims"]["status"] == "match"
+            indexed_pins.add(row["claims"]["sha512"])
+        assert row["verify"]["verdict"] == "accept"
         assert len(row["controls"]) == controls
         assert all(c["verdict"] == "reject" for c in row["controls"].values())
     total = median(r["prove_s"] for r in rows)
     fields = [median(r["commit_s"] for r in rows), total,
-              total * run["bound_gpus"] / shape["requests"],
+              total * run["bound_gpus"] / 5,
               median(r["verify"]["wall_s"] for r in rows),
               median(Decimal(r["proof_bytes"]) for r in rows) / 10**9]
     print(name, *map(two, fields))
+assert len(indexed_pins) == 1
 PY
 ```
 
