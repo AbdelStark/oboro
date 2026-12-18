@@ -10532,3 +10532,30 @@ Do not compare this board's speed with the H100 target.
 The host rank and receiver results earn no proving time.
 All forecasts are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the opening boundaries from the query lists
+
+The last replay was conditional on the four externally
+supplied segment splits for each OBIO opening. Derive
+the sibling and leaf counts from the ordered raw draws
+alone. A pair of present children consumes no sibling.
+An unpaired child consumes exactly one. Prove that the
+result matches any successful walk, including repeated
+draws. Use the existing exact 31-bit reader and its zero
+padding check. Tie the three 64-byte roots, the messages
+and final vector back to the fixed suffix layout.
+
+**Prediction before building.** On the 336 public
+openings of job 4349, expect 1,219,069 leaf salts and
+6,049,361 siblings from 1,512,000 queries, with
+7,267,086 parent calls. The 1,733,703,489 packed bytes
+give 2,198,883,009 bytes in variable segments. The
+fixed suffix overhead is 336 × 103 × 64 = 2,214,912 B.
+This leaves 1,719,552 B for headers and initial algebra
+out of 2,202,817,473 B. Check the exact partition of
+every file and reject shifted edges, truncations, changes
+to queries or path material and leftover data. Keep
+the opening inputs, oracle membership and compiled
+implementation correspondence explicit. Predicted
+CO-9 saving is zero. This addresses a proof obligation
+without changing the protocol.
