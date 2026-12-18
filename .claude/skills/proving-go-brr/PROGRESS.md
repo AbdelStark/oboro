@@ -10074,3 +10074,46 @@ so expect only 0–0.4. Check the original 53,760-frame pin,
 fresh salts, receiver output, all external mutations and
 the full negative suite. No credit from CPU-only tests.
 All estimates are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Download compact claims into final frames
+
+The first H100 NVL pair of group schedules has started.
+The four-session request 4744 was still pending at
+06:42 UTC. Its 78 minutes no longer fit before 08:00,
+so I cancelled it with no allocation and queued 4774
+for two full sessions in D C order. A sub-10% change
+requires a repeat on that board.
+
+There is a separate opportunity in both schedules.
+On 7841e7d the 4656 replay put the zero-cost ceiling
+for claims at 7.075 GPU-s/reply. Allocating those clocks
+using the older 3363 profile gives 4.217 for the pack
+call and 2.309 for unpack. Removing one quarter of
+the former is worth 1.047 in the model. The observed
+3447 host shares were 16–22% for scratch growth and
+56–58% for copying frames at 4,096 and 8,192 rows.
+Job 3461 showed most of the latter came from first
+touch. Job 3547 lost when it tried to recycle pages.
+The final allocation remains necessary.
+
+**Prediction before building.** Keep the compact device
+buffer. Read the directory first. Check every length
+and retry sentinel, then download each frame directly
+into its final bounded body behind the same 16-byte
+header. Delete the worst-pitch host scratch from the
+issuer path and its 51,139,104,427 B of body copies.
+Extra synchronizations, first touch and device contention
+could outweigh that saving. At one extra 10 μs per frame
+the total across all workers would be 0.538 s/session.
+Predict 0.2–0.9 GPU-s/reply saved on a four-lane control,
+no receiver change. Compare against the same revision
+with just this change removed and on the same board.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Require an unequal cohort split, zero and oversized
+lengths in the same panel, short reads, a changed
+boundary at fixed total length and a last-byte change
+after transfer. Preserve error and cleanup paths,
+the nine-mask retry and the exact nonresident path.
+Check every raw frame, full sessions and all controls
+before counting any gain.
