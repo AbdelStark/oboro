@@ -12802,3 +12802,37 @@ held. The positions that are absent matter to the
 arithmetic too. The full product walk can now use a
 separate factor computed from the checked visits.
 This replay changes neither timings nor the security gate.
+
+### 2026-12-18 · Price the zero-plane check before changing two GPU reads
+
+In the second arm of 5077 the 44.028 GPU-s/reply
+include 22.088 for issuance. The separate modeled
+ceilings for deleting all encoding, recursive opening
+and weight GEMV were 15.813, 15.569 and 3.595.
+A whole digit suffix is 25.59% of the two source reads.
+The 4774 NVL model projects at most 0.87 GPU-s/reply
+if GEMV and base fetch both scale linearly. Keep the
+four-owner ordering decision for the nested profile.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before the CPU experiment.** Of 253,952
+physical source rows in 4349, 64,976 rows of width
+262,144 are entire trailing digit planes. Expect the
+registered prefix to preserve both GEMV and independently
+encoded columns, including non-power-of-two row counts,
+with 17,033,068,544 bytes skipped per device read.
+Keep all internal holes. Keep every hash input and the
+physical shape. Do not select the prefix by inspecting
+values. The public packed object is mutable. Check the
+entire omitted suffix once and reject any changed byte.
+
+Reconstruct the original 336 tables with their pins.
+On one host thread expect a full OR scan of all suffixes
+to take under two seconds in total and at most half
+the time of checking bytes individually. Rotate order
+and measure both. Test changes at both ends and inside
+every suffix. Compare full and truncated CPU backend
+contractions and column fetches at reduced width for
+every real row shape. This prices safety and checks
+algebra. It measures no device savings and changes
+neither the format nor the protocol.
