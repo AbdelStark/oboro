@@ -4337,3 +4337,20 @@ uses no hash injectivity premise. Comparing a different
 packet from the same history still needs the no-alias
 condition. Keep the five external caller pins and the
 registration and catalog pins explicit.
+
+### 2026-12-18 · Which bytes can be shared
+
+The receiver authenticates activation rows in the graph
+before the indexed transcript uses them. Reuse applies
+only to those immutable rows in their original order.
+The transcript needs the full raw frame digest. The
+four-quarter frame hash that guards rereads cannot
+stand in for it. A changed sign bit on the last zero
+can leave every dot product unchanged.
+
+The issuer can reuse activation digests across sibling
+tiles with matching position boundaries. A different
+cut needs fresh digests. With direct transfer the packed
+state may advance only after every promised body byte
+has reached the caller. A directory can be valid while
+the final panel is still incomplete.

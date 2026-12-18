@@ -10174,3 +10174,22 @@ frozen CPU and observer digests plus equal directory,
 rank, sumcheck and terminal outputs. The two revisions
 must each pass CUDA parity, spill and negative checks.
 No claim of a hardware gain before this runs.
+
+### 2026-12-18 · Local checks for input reuse and direct transfer
+
+[Host results](../../../docs/measurements/llama31-8b-indexed-transfer-checks.json) for the
+four candidate revisions. All passed fast and full CI.
+
+| Change | Revision | Negative controls | CO-9 |
+| --- | --- | ---: | --- |
+| Read immutable receiver input digests | efada8b | 238 | unverified |
+| Share one activation's prover digests | 37a2f87 | 239 | unverified |
+| Transfer packed bytes to final frames | d9b0c19 | 240 | unverified |
+| Combine transfer with D's two groups | a084f40 | 241 | unverified |
+
+The first tests failed at the missing receiver accessor,
+issuer cache and panel reader. They now pass. The host
+transfer test passed 512 panels and 5,632 expected errors
+under ASan and UBSan. Both group layouts included every
+batch length from 1 to 256. The device-only tests still
+need CUDA. The timing predictions remain open.

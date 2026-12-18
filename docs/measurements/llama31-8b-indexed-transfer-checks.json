@@ -1,0 +1,94 @@
+{
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "hardware_speed_claim": false,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "plan_commits": [
+    "b683de2",
+    "2474b37",
+    "f1f8525"
+  ],
+  "checks": [
+    "scripts/brr/ci-local.sh --fast, then --full in a dedicated target per worktree, dependencies offline",
+    "Release tests on the host. The five device parity cases require a CUDA job. The native Linux-only branches were type-checked separately with placeholder image files, never run in that build.",
+    "CI times identify completed logs and do not compare performance. Local CPU replay ran concurrently."
+  ],
+  "changes": [
+    {
+      "delta": "receiver_row_digests",
+      "commit": "efada8bf08f0aafd7eed4e1fcb192bb75323d82b",
+      "fast_steps": 10,
+      "full_steps": 11,
+      "fast_seconds": 472,
+      "full_seconds": 846,
+      "negative_controls": 238,
+      "examples": 11,
+      "library": 94
+    },
+    {
+      "delta": "issuer_row_digests",
+      "commit": "37a2f87ec4285fe22f9782e17053c848a77ae258",
+      "fast_steps": 10,
+      "full_steps": 11,
+      "fast_seconds": 476,
+      "full_seconds": 878,
+      "negative_controls": 239,
+      "examples": 11,
+      "library": 94,
+      "activation_cache": 1
+    },
+    {
+      "delta": "panel_download",
+      "commit": "d9b0c192c099c36ce7d8fe100e096abc8e001f2a",
+      "fast_steps": 10,
+      "full_steps": 11,
+      "fast_seconds": 531,
+      "full_seconds": 881,
+      "negative_controls": 240,
+      "examples": 11,
+      "library": 94,
+      "activation_cache": 1,
+      "sys": 33,
+      "device_host": 22,
+      "device_only_ignored_here": 5
+    },
+    {
+      "delta": "two_concurrent_groups_and_panel_download",
+      "commit": "a084f4021c607ac3b06460ddc84cb758aef1f5e2",
+      "fast_steps": 10,
+      "full_steps": 11,
+      "fast_seconds": 505,
+      "full_seconds": 808,
+      "negative_controls": 241,
+      "examples": 11,
+      "library": 94,
+      "activation_cache": 1,
+      "sys": 33,
+      "device_host": 22,
+      "device_only_ignored_here": 5
+    }
+  ],
+  "host_only": {
+    "revision": "d9b0c192c099c36ce7d8fe100e096abc8e001f2a",
+    "source_sha256": "537589e4939d40f2db7eaf8d4282bf6e0736643f7f19be9f1a5ba4a5476502ee",
+    "stop_on_sanitizer_failure": true,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "mock": "Host operations against the resident header with device dispatch and transfer simulated.",
+    "cases": 512,
+    "expected_errors": 5632
+  },
+  "controls": [
+    "Reordering immutable cohorts, changing the sign of a final zero and recutting groups",
+    "Truncation, trailing bytes, unequal split, fixed-size boundary shift and a final-byte change after transfer",
+    "Concurrent groups with matching products and distinct inputs must reject each other's opening"
+  ]
+}
