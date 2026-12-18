@@ -504,13 +504,13 @@ impl ModelRegistry {
                 let slot_index = slot;
                 let slot = slot as u32;
                 let input_bytes: usize = shared_acts
-                    .activations
+                    .activations()
                     .iter()
                     .flatten()
                     .map(|row| row.len() * 2)
                     .sum();
                 let max_dx = shared_acts
-                    .grids
+                    .grids()
                     .iter()
                     .flatten()
                     .map(|g| g.len())
@@ -574,14 +574,14 @@ impl ModelRegistry {
                     let decode_bytes = if indexed.is_some() {
                         // u16 ranks, up to two u16 ID slots per live row
                         // including vector slack, and the provisional words.
-                        let positions: usize = shared_acts.activations.iter().map(Vec::len).sum();
+                        let positions: usize = shared_acts.activations().iter().map(Vec::len).sum();
                         8 * tile.rows * positions + (32 << 20)
                     } else if all_v3 {
                         // Streaming OBPC v3 decodes one position at a time into one scratch buffer.
                         4 * tile.rows * (dw + max_dx - 1)
                     } else {
                         shared_acts
-                            .grids
+                            .grids()
                             .iter()
                             .flatten()
                             .map(|g| 4 * tile.rows * (dw + g.len() - 1))
@@ -595,7 +595,7 @@ impl ModelRegistry {
                         if let Some(session) = indexed {
                             return session.verify_frames(
                                 (slot_index, tile_index),
-                                &tile_shared.activations,
+                                &tile_shared,
                                 &frames,
                                 &opening,
                                 limits,

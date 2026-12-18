@@ -389,6 +389,7 @@ impl PublicBf16Projection<'_> {
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
         self.prepare(binding)?.open(
             self.anchor,
+            None,
             backend,
             packed_weights,
             tree,
@@ -485,9 +486,11 @@ fn open_with_backend(
 
 #[cfg(feature = "proving")]
 impl Prepared {
+    #[allow(clippy::too_many_arguments)]
     fn open(
         self,
         anchor: &Bf16ProjectionAnchor,
+        indexed_terminal: Option<F>,
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
@@ -502,6 +505,7 @@ impl Prepared {
         }
         self.open_selected(
             anchor,
+            indexed_terminal,
             backend,
             packed_weights,
             tree,
@@ -510,9 +514,11 @@ impl Prepared {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn open_selected(
         self,
         anchor: &Bf16ProjectionAnchor,
+        indexed_terminal: Option<F>,
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
@@ -534,10 +540,10 @@ impl Prepared {
         let started = profile::start();
         let folded = checked_weight_gemv(backend, &rows, packed_weights, weights.len())?;
         profile::add(profile::WEIGHT_GEMV, started);
-        // The claimed value is what the weights open to, rows^T W columns. The
-        // verifier computes it from the published claims and rejects any difference,
-        // so the prover need not fold its own claims.
-        let value = if !cfg!(miri) && folded.len() >= 16_384 {
+        // The first recursive round checks the indexed terminal against the folded source.
+        let value = if let Some(terminal) = indexed_terminal {
+            terminal
+        } else if !cfg!(miri) && folded.len() >= 16_384 {
             let workers = std::thread::available_parallelism()
                 .map_or(1, |n| n.get())
                 .min(16)

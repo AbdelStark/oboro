@@ -56,12 +56,16 @@ class RegisteredRanges:
     def __init__(self, lanes):
         self.lanes = lanes
         self.ranges = indexed_ranges() if lanes > 9 else LANES
+        # The first eight wide and seven narrow ranges use all 23 units.
+        self.warm = self.ranges[:15] if lanes == 16 else []
         self.workers = {}
 
     def register(self, issuer, reg, shards, pair, log):
         first, end = pair
-        env = dict(os.environ, OBORO_EARLY_GROUPS="0", OBORO_TILE_WORKERS="1",
+        env = dict(os.environ, OBORO_EARLY_GROUPS="0",
+                   OBORO_TILE_WORKERS="2" if self.lanes == 4 and first != 224 else "1",
                    GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
+        env["OBORO_KEEP_DEVICE"] = "1" if pair in self.warm else "0"
         with log.with_suffix(".stderr").open("xb") as err:
             worker = subprocess.Popen(
                 ["nice", "-n", "10", issuer, "register-indexed", reg, "128000", str(first), str(end), *shards],
@@ -93,6 +97,8 @@ class RegisteredRanges:
             with log.open("xb") as out:
                 out.write(data)
             raise
+        if row.get("retained_backend", False) is not (pair in self.warm):
+            raise ValueError("unexpected registration device lifetime")
         row["handoff_us"] = elapsed
         record(log, row)
         if row["base_source_builds"] or row["retained_sources"] < 1:
@@ -275,7 +281,8 @@ class Lanes:
 
         self.start = start
         self.indexed = indexed_pin is not None
-        self.prepare = held is not None and held.lanes == 16
+        self.registered_lanes = held.lanes if held is not None else None
+        self.prepare = held is not None and bool(held.warm)
         self.ranges = held.ranges if self.prepare else LANES
         self.running = [None] * len(self.ranges)
         # Keep a worker for writeback even when every lane is waiting for its pin.
@@ -285,8 +292,7 @@ class Lanes:
             if not whole:
                 self.prime(range(len(LANES)))
             elif self.prepare:
-                # The first eight wide and seven narrow ranges use all 23 units.
-                self.prime(range(15))
+                self.prime(range(len(held.warm)))
         except BaseException:
             self.stop()
             raise
@@ -315,7 +321,7 @@ class Lanes:
         try:
             if lanes < 1:
                 raise ValueError("expected at least one lane")
-            if self.prepare and lanes != 16:
+            if self.registered_lanes is not None and lanes != self.registered_lanes:
                 raise ValueError("lane count changed after preparing registered ranges")
             free = lanes
             costs = [1] * len(self.ranges)

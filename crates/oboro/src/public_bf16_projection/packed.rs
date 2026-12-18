@@ -756,6 +756,61 @@ pub(super) fn read_into(
     Ok(())
 }
 
+// The device rank prefix stores unsigned zigzag codes. For a binary
+// block, Rice and bitmap PFOR cannot beat raw. Sparse indices win
+// exactly when two header bytes plus the ones cost less than the bits.
+// The caller supplies a zeroed block and decodes other modes normally.
+#[cfg(feature = "proving")]
+pub(super) fn read_binary(
+    cur: &mut WireCursor<'_>,
+    block: &mut [u16],
+) -> Result<Option<usize>, OboroError> {
+    let width = block.len().div_ceil(8);
+    let ones = match cur.remaining_bytes() {
+        [0, ..] => {
+            cur.read_u8()?;
+            0
+        }
+        [1, ..] => {
+            cur.read_u8()?;
+            let bits = cur.read_exact(width)?;
+            let mut count = 0;
+            for (dst, &byte) in block.chunks_mut(8).zip(bits) {
+                if dst.len() < 8 && byte >> dst.len() != 0 {
+                    return Err(invalid("nonzero OBPC padding"));
+                }
+                count += byte.count_ones() as usize;
+                for (i, rank) in dst.iter_mut().enumerate() {
+                    *rank = u16::from((byte >> i) & 1);
+                }
+            }
+            if count == 0 || count + 2 < width {
+                return Err(invalid("noncanonical OBPC binary block"));
+            }
+            count
+        }
+        [TAG_PFOR_IDX_BASE, count, 0, ..] => {
+            let count = usize::from(*count);
+            if count == 0 || count + 2 >= width {
+                return Err(invalid("noncanonical OBPC binary block"));
+            }
+            cur.read_exact(3)?;
+            let mut next = 0;
+            for &index in cur.read_exact(count)? {
+                let i = usize::from(index);
+                if i < next || i >= block.len() {
+                    return Err(invalid("noncanonical OBPC PFOR-Index positions"));
+                }
+                block[i] = 1;
+                next = i + 1;
+            }
+            count
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(ones))
+}
+
 pub(super) fn read(
     cur: &mut WireCursor<'_>,
     rows: usize,

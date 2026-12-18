@@ -64,7 +64,8 @@ fn main() {
     let arch_str = arch.to_str().expect("OBORO_CUDA_ARCH must be valid UTF-8");
     let target = ptxas::parse_arch(arch_str).unwrap_or_else(|| {
         panic!(
-            "unsupported OBORO_CUDA_ARCH={arch_str:?}; expected one of: sm_90a, sm_100a, sm_120, sm_120a"
+            "unsupported OBORO_CUDA_ARCH={arch_str:?}, expected one of {}",
+            ptxas::SUPPORTED_ARCHES.map(|arch| arch.code).join(", ")
         )
     });
     assert!(

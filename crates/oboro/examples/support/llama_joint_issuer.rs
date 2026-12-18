@@ -6,7 +6,9 @@ use oboro::public_bf16_model::{
     activation_member, BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::slices::{Cohort, RegisteredTile, RetainedIndexed, TileSource};
+use oboro::public_bf16_projection::slices::{
+    Cohort, IndexedActivationCache, RegisteredTile, RetainedIndexed, TileSource,
+};
 use oboro::public_bf16_projection::{
     profile, Bf16ProjectionAnchor, PublicProjectionContext, MAX_SESSION_REPLIES,
 };
@@ -39,7 +41,7 @@ fn pack_indexed<'a, 'd>(
     gpu: &dyn GpuKernelBackend,
     registered: &'a RegisteredTile<'a>,
     plan: &joint_contractions::Contraction<'d>,
-    prepared: &'a joint_contractions::IndexedInputs<'a>,
+    prepared: &IndexedActivationCache<'a, 'a>,
     inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
     limits: &WireLimits,
     counts: &mut IssuanceCounts,
@@ -50,7 +52,7 @@ fn pack_indexed<'a, 'd>(
     if let Some(session) = resident {
         let start = Instant::now();
         let started = profile::start();
-        let tile = registered.try_resident_indexed_claims(session, inputs, prepared, limits)?;
+        let tile = registered.try_shared_indexed_claims(session, inputs, prepared, limits)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         counts.tile_timings.encoding += start.elapsed();
         if let Some(tile) = tile {
@@ -337,7 +339,8 @@ impl RegisteredSlot<'_> {
         (slot, anchor): (u32, &Bf16ProjectionAnchor),
         tile: std::ops::Range<usize>,
         planes: Option<Vec<i8>>,
-        indexed: Option<&joint_contractions::IndexedInputs<'_>>,
+        indexed: Option<&IndexedActivationCache<'_, '_>>,
+        product: &Mutex<()>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
@@ -401,7 +404,13 @@ impl RegisteredSlot<'_> {
                 .map(|((_, x), y)| (*x, y.as_slice()))
                 .collect();
             let start = Instant::now();
-            let plan = joint_contractions::prepare(gpu, anchor, &source.packed, &pairs, indexed)?;
+            let plan = joint_contractions::prepare(
+                gpu,
+                anchor,
+                &source.packed,
+                &pairs,
+                indexed.map(IndexedActivationCache::inputs),
+            )?;
             counts.tile_timings.contractions += start.elapsed();
             Ok((expected, plan))
         };
@@ -414,6 +423,8 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
+            // Within one activation group only one tile may hold product tables.
+            let mut permit = Some(product.lock().map_err(|_| "product worker panicked")?);
             let (_, plan) = prepare(counts)?;
             let products =
                 pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
@@ -425,7 +436,11 @@ impl RegisteredSlot<'_> {
                 let salts = singleton_tiles::successor_salts(anchor)?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
-                    IndexedTile::Device(tile) => tile.prove(&session.groups, gpu, tree, salts)?,
+                    IndexedTile::Device(tile) => {
+                        tile.prove_releasing(&session.groups, gpu, tree, salts, || {
+                            drop(permit.take())
+                        })?
+                    }
                     IndexedTile::Host(frames, sums) => {
                         let cohorts: Vec<_> = inputs
                             .iter()
@@ -539,8 +554,29 @@ pub(super) struct RegisteredRange {
     pub sources: Sources,
 }
 
+#[cfg(any(feature = "cuda", test))]
+fn ready_to_wait(reserved: u64, live: u64, unconfirmed: u64) -> Result<()> {
+    if reserved != 0 || live != 0 || unconfirmed != 0 {
+        return Err("unreleased registration device buffers".into());
+    }
+    Ok(())
+}
+
 impl RegisteredRange {
-    pub(super) fn serve(&self) -> Result<()> {
+    pub(super) fn serve(&self, gpu: Backend) -> Result<()> {
+        #[cfg(feature = "cuda")]
+        {
+            let usage = gpu.hbm_arena().usage();
+            ready_to_wait(
+                usage.reserved_bytes,
+                usage.live_bytes,
+                usage.unconfirmed_bytes,
+            )?;
+        }
+        // Only the first wave keeps the idle handle. Drop the others before waiting.
+        let saved = (std::env::var_os("OBORO_KEEP_DEVICE").as_deref()
+            == Some(std::ffi::OsStr::new("1")))
+        .then_some(gpu);
         use std::io::Read;
         let words: usize = self.weights.iter().map(|(w, _)| w.len()).sum();
         let planes: usize = self.sources.values().map(|s| s.packed.len()).sum();
@@ -559,7 +595,7 @@ impl RegisteredRange {
             leaves
         );
         std::io::stdout().flush()?;
-        // An empty pipe cancels the worker before it reopens CUDA.
+        // An empty pipe cancels the worker without allocating any session buffers.
         let mut handoff = String::new();
         std::io::stdin().take(65537).read_to_string(&mut handoff)?;
         if handoff.is_empty() {
@@ -569,7 +605,7 @@ impl RegisteredRange {
         if handoff.len() > 65536 || args.len() != 9 || args.iter().any(String::is_empty) {
             return Err("invalid registration handoff".into());
         }
-        run_session(&args, "reply-indexed", Some(self))
+        run_session(&args, "reply-indexed", Some(self), saved)
     }
 }
 
@@ -836,8 +872,17 @@ fn prove_reply(
             ));
         }
     }
-    // Keep only one activation member live, even for a lane covering the entire model.
-    for group in tiles.chunk_by(|a, b| a.0 == b.0) {
+    let (group_workers, tile_workers) =
+        if matches!(session.format, SessionFormat::Indexed(_, Some(_))) {
+            if !(1..=2).contains(&workers) {
+                return Err("expected one or two retained activation groups".into());
+            }
+            (workers, 2)
+        } else {
+            (1, workers)
+        };
+    let groups: Vec<_> = tiles.chunk_by(|a, b| a.0 == b.0).collect();
+    each_item(&groups, group_workers, counts, |group, counts| {
         let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
         let indexed = if member.is_some() {
             let start = Instant::now();
@@ -850,7 +895,9 @@ fn prove_reply(
         } else {
             None
         };
-        each_item(group, workers, counts, |tile, counts| {
+        let cached = indexed.as_ref().map(IndexedActivationCache::new);
+        let product = Mutex::new(());
+        each_item(group, tile_workers, counts, |tile, counts| {
             let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
             let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
             let at = (*slot, *anchor);
@@ -862,11 +909,13 @@ fn prove_reply(
                 at,
                 rows.clone(),
                 planes,
-                indexed.as_ref(),
+                cached.as_ref(),
+                &product,
                 counts,
             )
         })?;
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -881,20 +930,33 @@ fn stream_offset(slot: usize) -> Result<u64> {
     Ok(offset)
 }
 
-pub(super) fn load_stream(
-    file: &mut File,
-    position: usize,
-    slot: usize,
-) -> Result<(Vec<u16>, Vec<u16>)> {
-    use std::io::{Read, Seek, SeekFrom};
+type StreamRow = (Vec<u16>, Vec<u16>);
+
+/// Resolve the layout once per projection. Each call rereads one complete row.
+fn stream_reader(slot: usize) -> Result<impl FnMut(&mut File, usize) -> Result<StreamRow>> {
     let (rows, k) = projection_shape(projection_role(slot)?)?;
     let stride = stream_offset(PROJECTION_COUNT)?;
-    file.seek(SeekFrom::Start(
-        position as u64 * stride + stream_offset(slot)?,
-    ))?;
+    let offset = stream_offset(slot)?;
     let mut data = vec![0; 2 * (rows + k)];
-    file.read_exact(&mut data)?;
-    Ok((words(&data[..2 * k]), words(&data[2 * k..])))
+    Ok(move |file: &mut File, position: usize| {
+        let start = (position as u64)
+            .checked_mul(stride)
+            .and_then(|v| v.checked_add(offset))
+            .ok_or("capture position overflow")?;
+        #[cfg(unix)]
+        std::os::unix::fs::FileExt::read_exact_at(file, &mut data, start)?;
+        #[cfg(not(unix))]
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            file.seek(SeekFrom::Start(start))?;
+            file.read_exact(&mut data)?;
+        }
+        Ok((words(&data[..2 * k]), words(&data[2 * k..])))
+    })
+}
+
+pub(super) fn load_stream(file: &mut File, position: usize, slot: usize) -> Result<StreamRow> {
+    stream_reader(slot)?(file, position)
 }
 
 pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
@@ -1012,10 +1074,14 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         source_read += t.elapsed();
         let t = Instant::now();
         let mut cohorts = Vec::with_capacity(targets.len());
+        let mut reader = match &mut stream {
+            Some(file) => Some((file, stream_reader(slot)?)),
+            None => None,
+        };
         for ((_, group, first, n), receipts) in targets.iter().zip(&receipt_dirs) {
             let (activations, outputs) = (0..*n)
-                .map(|p| match &mut stream {
-                    Some(file) => load_stream(file, first + p, slot),
+                .map(|p| match &mut reader {
+                    Some((file, read)) => read(file, first + p),
                     None => load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k),
                 })
                 .collect::<Result<Vec<_>>>()?
@@ -1068,6 +1134,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
             Duration::ZERO,
         ],
         [Duration::ZERO; 3],
+        false,
     );
     Ok(())
 }
@@ -1085,9 +1152,10 @@ fn report(
     counts: &IssuanceCounts,
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
     [registry, backend_open, backend_close]: [Duration; 3],
+    retained_backend: bool,
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"registry_us":{},"backend_open_us":{},"backend_close_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"retained_sources":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"indexed_device_frames":{},"indexed_resident_frames":{},"worker_us":{},"registry_us":{},"retained_backend":{retained_backend},"backend_open_us":{},"backend_close_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -1165,6 +1233,7 @@ pub(super) fn run_session(
     args: &[String],
     stage: &str,
     held: Option<&RegisteredRange>,
+    saved: Option<Backend>,
 ) -> Result<()> {
     let entered = Instant::now();
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
@@ -1210,8 +1279,10 @@ pub(super) fn run_session(
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // Whole-session reductions hold a tile's products until every request is bound.
-    let (workers, early) = if !matches!(format, SessionFormat::Complete) {
+    // Retained workers own activation groups. Each group overlaps two tiles.
+    let (workers, early) = if matches!(format, SessionFormat::Indexed(_, Some(_))) {
+        (env("OBORO_TILE_WORKERS", 1)?, 0)
+    } else if !matches!(format, SessionFormat::Complete) {
         (1, 0)
     } else {
         (env("OBORO_TILE_WORKERS", 1)?, env("OBORO_EARLY_GROUPS", 0)?)
@@ -1220,7 +1291,11 @@ pub(super) fn run_session(
     let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
     let opening = Instant::now();
-    let gpu = open_backend()?;
+    let retained_backend = saved.is_some();
+    let gpu = match saved {
+        Some(gpu) => gpu,
+        None => open_backend()?,
+    };
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;
@@ -1309,10 +1384,11 @@ pub(super) fn run_session(
         let mut pass = Vec::with_capacity(slots.len());
         for slot in slots.clone() {
             let mut rows = Vec::with_capacity(index.len());
+            let mut read = stream_reader(slot)?;
             for &(b, g) in &index {
                 let first = g * REPLY_GROUP_POSITIONS;
                 let (activations, outputs) = (first..first + REPLY_GROUP_POSITIONS)
-                    .map(|p| load_stream(&mut streams[b], p, slot))
+                    .map(|p| read(&mut streams[b], p))
                     .collect::<Result<Vec<_>>>()?
                     .into_iter()
                     .unzip();
@@ -1416,6 +1492,7 @@ pub(super) fn run_session(
     let mut session_cohorts = Vec::with_capacity(slots.len());
     for (slot, early_cohorts) in slots.clone().zip(&mut cohorts) {
         let mut all = Vec::with_capacity(targets.len());
+        let mut read = stream_reader(slot)?;
         for &(b, g, first, n) in &targets {
             let context = Some(registry.reply_group_context(&requests[b], g, slot as u32, 0)?);
             if g < early {
@@ -1426,7 +1503,7 @@ pub(super) fn run_session(
                 continue;
             }
             let (activations, outputs) = (0..n)
-                .map(|p| load_stream(&mut streams[b], first + p, slot))
+                .map(|p| read(&mut streams[b], first + p))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .unzip();
@@ -1473,6 +1550,7 @@ pub(super) fn run_session(
     }
     result?;
     let closing = Instant::now();
+    #[cfg(feature = "cuda")]
     drop(gpu);
     let closed = closing.elapsed();
     report(
@@ -1492,6 +1570,7 @@ pub(super) fn run_session(
             started.duration_since(opening),
             closed,
         ],
+        retained_backend,
     );
     Ok(())
 }
@@ -1503,6 +1582,14 @@ mod tests {
     use oboro::ir::native_fp::Bf16ProjectionContractions;
     use oboro::pcs::LigeritoLevelSpec;
     use oboro::public_bf16_projection::{Bf16ProjectionAnchor, ReplyClaims};
+
+    #[test]
+    fn retained_backend_must_have_reclaimed_all_buffers() {
+        ready_to_wait(0, 0, 0).unwrap();
+        assert!(ready_to_wait(1, 0, 0).is_err());
+        assert!(ready_to_wait(0, 1, 0).is_err());
+        assert!(ready_to_wait(0, 0, 1).is_err());
+    }
 
     #[test]
     fn stream_capture_layout_matches_the_numerical_generator() {
@@ -1522,6 +1609,38 @@ mod tests {
         let (x, y) = load_stream(&mut File::open(&path).unwrap(), 1, 2).unwrap();
         assert_eq!((x.len(), y.len(), x[0], y[0]), (4096, 1024, 7, 9));
         assert!(load_stream(&mut File::open(&path).unwrap(), 2, 0).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn stream_reader_rereads_and_rejects_short_or_wrapped_positions() {
+        let path = std::env::temp_dir().join(format!("oboro-stream-short-{}", std::process::id()));
+        let mut bytes = vec![0u8; 2 * (4096 + 4096)];
+        bytes[..2].copy_from_slice(&0x45abu16.to_le_bytes());
+        bytes[2 * (4096 + 4096) - 2..].copy_from_slice(&0x8000u16.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let mut read = stream_reader(0).unwrap();
+        let (x, y) = read(&mut file, 0).unwrap();
+        assert_eq!((x[0], y[4095]), (0x45ab, 0x8000));
+        assert!(read(&mut file, usize::MAX).is_err());
+        #[cfg(target_pointer_width = "64")]
+        {
+            let position = 1usize << 55;
+            assert_eq!(
+                stream_offset(PROJECTION_COUNT)
+                    .unwrap()
+                    .wrapping_mul(position as u64),
+                0
+            );
+            assert!(read(&mut file, position).is_err());
+        }
+        assert!(stream_reader(PROJECTION_COUNT).is_err());
+        fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(read(&mut file, 0).is_err());
+        fs::write(&path, vec![0; bytes.len()]).unwrap();
+        let (x, y) = read(&mut File::open(&path).unwrap(), 0).unwrap();
+        assert!(x.into_iter().chain(y).all(|v| v == 0));
         fs::remove_file(path).unwrap();
     }
 
@@ -1876,7 +1995,13 @@ mod tests {
                 assert!(prove_reply(&lane, &[], &[], &gpu, &retained(bad), 1, &mut used).is_err());
                 assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
             }
-            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 1, &mut used).unwrap();
+            for n in [0, 3] {
+                assert!(
+                    prove_reply(&lane, &[], &[], &gpu, &retained(&saved), n, &mut used).is_err()
+                );
+                assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
+            }
+            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 2, &mut used).unwrap();
             assert_eq!((used.base_source_builds, used.retained_sources), (0, 1));
             assert_eq!(["r0.tar", "r1.tar", "r2.tar"].map(members), frames);
             let held_proof = members("retained.tar");

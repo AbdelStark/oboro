@@ -26,7 +26,7 @@ mod opening;
 pub(crate) use opening::IndexedReader;
 pub use opening::{Cohort, TileOutputs};
 #[cfg(feature = "proving")]
-pub use opening::{RetainedDiagonals, RetainedIndexed, TileSource};
+pub use opening::{IndexedActivationCache, RetainedDiagonals, RetainedIndexed, TileSource};
 
 const VERSION: u8 = 1;
 const CATALOG: [u8; 4] = *b"OBNX";

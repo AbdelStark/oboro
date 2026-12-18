@@ -3097,19 +3097,65 @@ fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_20_indexed_final_digest_substitutions_rejected() {
-    input_slice_opening::indexed::resident_digests(false);
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Fresh);
 }
 
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_23_indexed_frame_rejects_stale_header_mask_and_tail() {
-    input_slice_opening::indexed::resident_digests(true);
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Stale);
 }
 
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_24_unused_ninth_rank_cannot_hide_a_fold_or_offset() {
     input_slice_opening::indexed::unused_ninth_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_25_interleaved_openings_reject_both_context_swaps() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Interleaved);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
+    input_slice_opening::indexed::hidden_product();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
+    input_slice_opening::indexed::cross_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
+    input_slice_opening::indexed::cross_member();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Cached);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block() {
+    input_slice_opening::indexed::noncanonical_binary_ranks();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
+    input_slice_opening::indexed::cached_rank_padding();
 }
 
 #[cfg(feature = "proving")]

@@ -53,12 +53,17 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "cuda")]
-fn open_backend() -> Result<oboro::cuda::CudaKernelBackend> {
+type Backend = oboro::cuda::CudaKernelBackend;
+#[cfg(not(feature = "cuda"))]
+type Backend = oboro::cuda::CpuReferenceGpuBackend;
+
+#[cfg(feature = "cuda")]
+fn open_backend() -> Result<Backend> {
     Ok(oboro::cuda::CudaKernelBackend::open(0)?)
 }
 
 #[cfg(not(feature = "cuda"))]
-fn open_backend() -> Result<impl GpuKernelBackend> {
+fn open_backend() -> Result<Backend> {
     Ok(oboro::cuda::CpuReferenceGpuBackend)
 }
 
@@ -378,7 +383,7 @@ fn main() -> Result<()> {
             return joint::run(rest, stage);
         }
         if matches!(stage.as_str(), "reply" | "reply-windowed" | "reply-indexed") {
-            return joint::run_session(rest, stage, None);
+            return joint::run_session(rest, stage, None, None);
         }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);
@@ -421,15 +426,16 @@ fn main() -> Result<()> {
             weights: Vec::new(),
             sources: joint::Sources::new(),
         };
+        let gpu = open_backend()?;
         register(
             dir,
             token,
             slots,
             &mut Llama31Bf16Checkpoint::open(shards, 64 << 20)?,
-            &open_backend()?,
+            &gpu,
             Some(&mut held),
         )?;
-        return held.serve();
+        return held.serve(gpu);
     }
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let gpu = open_backend()?;
