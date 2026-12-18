@@ -1,5 +1,6 @@
 import GridBytes
 import PanelDirectory
+import VisitRange
 
 /-! Connect the executable descriptor check to the authenticated row bits
 and the minimal grid used by the receiver. -/
@@ -79,7 +80,6 @@ the corresponding rank and mask reads. No second list of words is supplied. -/
 inductive Rows (s : Source) : List Row → Cursor → List Record → Cursor → Prop where
   | stop {c} : Rows s [] c [] c
   | more {x xs c u d t r rs} (checked : check s.k x = true)
-      (native : VisitorFolds.Native r)
       (data : unpack s.rows 1 c u r.ranks)
       (bounded : ∀ k ∈ (codes r).toList, k < s.rows)
       (visits : Visits (buckets (codes r)) (s.digits+x.digits.val-1) 0 none [] u r.visits d)
@@ -99,14 +99,15 @@ theorem calls (trace : Rows s xs c rs t) (whereAt : item.context = context d p)
     rw [all,List.append_nil] at count
     rw [← count]
     exact .stop
-  | @more x xs c u j t r rs checked native data bounded visits _ ih =>
+  | @more x xs c u j t r rs checked data bounded visits _ ih =>
     have live : prior.length < req.count := by simp [count,all]
     have atRow : p.rows[prior.length]? = some x := by simp [all]
     have tail := ih (prior ++ [x]) (by simp [all])
     rw [List.length_append,List.length_singleton] at tail
     obtain ⟨encoded,agrees⟩ := aligned checked
     refine .more (xs := words s.k x.input) (addr := key x.input) (f := grid x)
-      live ?_ ?_ (length _ _) encoded agrees native data bounded visits tail
+      live ?_ ?_ (length _ _) encoded agrees (VisitRange.recorded visits)
+      data bounded visits tail
     · simp [whereAt,context,atRow]
     · simp [bytes,atRow]
 
