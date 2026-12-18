@@ -11740,3 +11740,38 @@ already priced three groups on H. Then isolate the
 staging and receiver changes before combining any
 wins. The 16-lane H100 queue has a different startup
 budget and its own paired test.
+### 2026-12-18 · Recover the first rank on the five 2955 tiles
+
+[Two verifier exports](../../../docs/measurements/llama31-8b-indexed-first-rank-2955.json) ·
+`129c5a6` → `6435238`. All 800 frames verified in
+both builds. Every operand and all 25,575 terminal
+factors agreed with each other and the earlier
+export. Of 116,540,160 visits, 96,145,817 hit rank
+zero. Both methods computed every factor in each
+of 12 alternating rounds on each export. Sum the
+five intervals per round. Median times fell from
+425.68 to 169.82 ms and from 423.76 to 167.46 ms.
+Paired savings were **59.65% and 60.33%**. The two
+orders separately returned 59.47–60.33%. All
+120 tile pairs improved. Slot 193 was the least
+responsive at 35.59–35.66%. Fewer limb updates
+more than paid for recovering the missing weight,
+even with a branch on each row. The 15–45% forecast
+underestimated the aggregate saving.
+
+A five-row witness padded to eight gives the same
+product if the extra weights go into rank zero,
+but a different terminal factor. NC32.35 failed on
+a deliberate full-slice mutant and passed on both
+valid implementations. Maximal limbs, cancellation,
+one and 8,192 ranks passed. Release ran 243 controls
+plus the selected host and receiver tests. Local CI
+passed fast in 501 s and full in 991 s. Fresh builds
+reproduced the operands, results and report. The first
+copy of the check script compared a space-padded BSD
+line count as text. The archived script checks the number.
+
+Keep the live-row change for a full session trial.
+The two exports use the same positions and host.
+These CPU times leave both CO-9 and the concrete
+noninteractive gate unverified.

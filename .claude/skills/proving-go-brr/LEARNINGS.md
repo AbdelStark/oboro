@@ -4680,3 +4680,13 @@ opening and publication overlap. A timer sum can
 exceed its parent's wall time. Use the actual
 interval for the total, never the sum of those
 conditional savings.
+### 2026-12-18 · Only the live weights sum to the missing rank
+
+[The first-rank replay](../../../docs/measurements/llama31-8b-indexed-first-rank-2955.json)
+saves 59.65–60.33% of this one host calculation
+over the delayed-limb baseline. Recover the first
+local rank by subtraction from the live sum once
+the remaining ranks have been accumulated. Order
+is local to a position. No global mask ID has this
+role. Padded weights can change the terminal while
+leaving the full product unchanged. Keep NC32.35.

@@ -1,0 +1,835 @@
+{
+  "schema_version": 1,
+  "kind": "isolated terminal recovery of the first local rank",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "source": "docs/measurements/llama31-8b-h100-indexed-2955.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "first-rank-2955.tar.gz",
+  "bundle_sha256": "adce7c53c86a72f11bc8bff985d0cf9e23b0192f3430e4b481423960956c59e3",
+  "commit": "6435238c9a3910cffdc83140753719003a867c1b",
+  "control": "129c5a63f0e9d044280a9cc3d4a8759d3c1605e5",
+  "source_arm": 2,
+  "method": [
+    "Export the padded weights, masks, ranks and terminal factors from both private verifier builds on the same saved five tiles. Require identical operands and answers against the earlier export.",
+    "Run both terminal calculations on each export. Rotate the first tile with the round and switch order every round. Check all 25,575 answers in every sweep. Allocate output ahead of timing and include the live sum once per tile.",
+    "First time each tile pair once outside the sample. Then take the median of 12 paired savings on summed times. Record both orders separately. Repeat the exports and recompute the report on fresh extraction."
+  ],
+  "tests": {
+    "negative": "nc32_35_terminal_first_rank_cannot_include_the_padded_rows",
+    "padded_mutant_detected": true,
+    "release_negative_controls": 243,
+    "host_indexed": 5,
+    "verifier_only": 1,
+    "ci_local_fast": {
+      "passed": 10,
+      "seconds": 501
+    },
+    "ci_local_full": {
+      "passed": 11,
+      "seconds": 991
+    },
+    "changed_reports_rejected": 10,
+    "rows": [
+      1,
+      17,
+      1023,
+      8192
+    ],
+    "ranks": [
+      1,
+      3,
+      9,
+      8192
+    ],
+    "maximal_limbs": true,
+    "cancellation": true
+  },
+  "builds": [
+    "129c5a63f0e9d044280a9cc3d4a8759d3c1605e5",
+    "6435238c9a3910cffdc83140753719003a867c1b"
+  ],
+  "trials": {
+    "candidate_export": {
+      "five_tiles": {
+        "candidate_median_ns": 167459000.5,
+        "control_median_ns": 423755333,
+        "median_fraction_saved": 0.6032729418984355,
+        "median_saved_by_order": [
+          0.6032729418984355,
+          0.6013634858916472
+        ],
+        "pairs_ns": [
+          [
+            414028208,
+            164218208
+          ],
+          [
+            413867750,
+            166456833
+          ],
+          [
+            423210000,
+            167124542
+          ],
+          [
+            424300666,
+            165512332
+          ],
+          [
+            432753499,
+            179679500
+          ],
+          [
+            422441711,
+            165546043
+          ],
+          [
+            427855000,
+            168549833
+          ],
+          [
+            427317333,
+            179038291
+          ],
+          [
+            437638292,
+            173889208
+          ],
+          [
+            417178167,
+            164816624
+          ],
+          [
+            422846543,
+            167793459
+          ],
+          [
+            425705043,
+            175275001
+          ]
+        ],
+        "wins": 12
+      },
+      "observed": {
+        "006-000000": {
+          "candidate_median_ns": 19094729.5,
+          "control_median_ns": 36650499.5,
+          "median_fraction_saved": 0.4853783340312048,
+          "median_saved_by_order": [
+            0.48917778460513817,
+            0.4782525221846288
+          ],
+          "pairs_ns": [
+            [
+              36648416,
+              18861792
+            ],
+            [
+              40470709,
+              21020500
+            ],
+            [
+              35997791,
+              18511542
+            ],
+            [
+              36653541,
+              18774500
+            ],
+            [
+              36606541,
+              18547584
+            ],
+            [
+              36685250,
+              19071917
+            ],
+            [
+              36441667,
+              18751958
+            ],
+            [
+              36652583,
+              19581750
+            ],
+            [
+              42231875,
+              21152958
+            ],
+            [
+              36440833,
+              19193458
+            ],
+            [
+              40150667,
+              20372584
+            ],
+            [
+              36510667,
+              19117542
+            ]
+          ],
+          "wins": 12
+        },
+        "008-000000": {
+          "candidate_median_ns": 9466271,
+          "control_median_ns": 19965729,
+          "median_fraction_saved": 0.5169865041072643,
+          "median_saved_by_order": [
+            0.5124554562222543,
+            0.5298517170220456
+          ],
+          "pairs_ns": [
+            [
+              19473250,
+              9541542
+            ],
+            [
+              19721500,
+              10215375
+            ],
+            [
+              19087833,
+              9383250
+            ],
+            [
+              20017833,
+              9391000
+            ],
+            [
+              19988708,
+              9328209
+            ],
+            [
+              20213959,
+              9318541
+            ],
+            [
+              22686041,
+              11471000
+            ],
+            [
+              19791875,
+              9610209
+            ],
+            [
+              23149125,
+              11132875
+            ],
+            [
+              19942750,
+              9215417
+            ],
+            [
+              22618375,
+              10972334
+            ],
+            [
+              19731416,
+              9296750
+            ]
+          ],
+          "wins": 12
+        },
+        "082-008192": {
+          "candidate_median_ns": 28059916.5,
+          "control_median_ns": 118677000,
+          "median_fraction_saved": 0.7584628114971832,
+          "median_saved_by_order": [
+            0.7587518022118811,
+            0.756730506718725
+          ],
+          "pairs_ns": [
+            [
+              114693125,
+              27670083
+            ],
+            [
+              113534583,
+              27858792
+            ],
+            [
+              127949917,
+              30941000
+            ],
+            [
+              114420750,
+              27735791
+            ],
+            [
+              117881333,
+              32081333
+            ],
+            [
+              114488209,
+              27950834
+            ],
+            [
+              128318125,
+              30955875
+            ],
+            [
+              120269583,
+              27798708
+            ],
+            [
+              131552083,
+              30817125
+            ],
+            [
+              114771042,
+              28083750
+            ],
+            [
+              122384875,
+              28036083
+            ],
+            [
+              119472667,
+              28125833
+            ]
+          ],
+          "wins": 12
+        },
+        "193-000000": {
+          "candidate_median_ns": 88234916.5,
+          "control_median_ns": 138090271,
+          "median_fraction_saved": 0.3558664749657821,
+          "median_saved_by_order": [
+            0.35895404392985486,
+            0.3485314366075231
+          ],
+          "pairs_ns": [
+            [
+              137489417,
+              88218125
+            ],
+            [
+              134628625,
+              87055083
+            ],
+            [
+              138398500,
+              88476042
+            ],
+            [
+              146394792,
+              88081583
+            ],
+            [
+              155779917,
+              99770208
+            ],
+            [
+              135704584,
+              89063709
+            ],
+            [
+              137782042,
+              87483792
+            ],
+            [
+              148707750,
+              101873083
+            ],
+            [
+              135340375,
+              87731458
+            ],
+            [
+              143335458,
+              87960791
+            ],
+            [
+              135512667,
+              88251708
+            ],
+            [
+              147366084,
+              98346667
+            ]
+          ],
+          "wins": 12
+        },
+        "224-122880": {
+          "candidate_median_ns": 20167645.5,
+          "control_median_ns": 102657604.5,
+          "median_fraction_saved": 0.8040119363876778,
+          "median_saved_by_order": [
+            0.8053346004059492,
+            0.801853025722898
+          ],
+          "pairs_ns": [
+            [
+              105724000,
+              19926666
+            ],
+            [
+              105512333,
+              20307083
+            ],
+            [
+              101775959,
+              19812708
+            ],
+            [
+              106813750,
+              21529458
+            ],
+            [
+              102497000,
+              19952166
+            ],
+            [
+              115349709,
+              20141042
+            ],
+            [
+              102627125,
+              19887208
+            ],
+            [
+              101895542,
+              20174541
+            ],
+            [
+              105364834,
+              23054792
+            ],
+            [
+              102688084,
+              20363208
+            ],
+            [
+              102179959,
+              20160750
+            ],
+            [
+              102624209,
+              20388209
+            ]
+          ],
+          "wins": 12
+        }
+      }
+    },
+    "control_export": {
+      "five_tiles": {
+        "candidate_median_ns": 169815041.5,
+        "control_median_ns": 425682312.5,
+        "median_fraction_saved": 0.5965236800566235,
+        "median_saved_by_order": [
+          0.5986025819988097,
+          0.5946663047752063
+        ],
+        "pairs_ns": [
+          [
+            436164417,
+            173347375
+          ],
+          [
+            431083583,
+            168647374
+          ],
+          [
+            412599167,
+            166459376
+          ],
+          [
+            422576833,
+            172054542
+          ],
+          [
+            428148292,
+            170982709
+          ],
+          [
+            423216333,
+            167726999
+          ],
+          [
+            410034958,
+            167456210
+          ],
+          [
+            417719459,
+            168554709
+          ],
+          [
+            433324874,
+            179494584
+          ],
+          [
+            433890581,
+            176940249
+          ],
+          [
+            419555333,
+            166857376
+          ],
+          [
+            430591209,
+            181435918
+          ]
+        ],
+        "wins": 12
+      },
+      "observed": {
+        "006-000000": {
+          "candidate_median_ns": 18960833.5,
+          "control_median_ns": 37141375,
+          "median_fraction_saved": 0.49146529267334155,
+          "median_saved_by_order": [
+            0.4819983267414144,
+            0.4972611412697526
+          ],
+          "pairs_ns": [
+            [
+              36455125,
+              18375042
+            ],
+            [
+              42990583,
+              21017291
+            ],
+            [
+              36522375,
+              19013959
+            ],
+            [
+              36694083,
+              18508041
+            ],
+            [
+              37443167,
+              20419959
+            ],
+            [
+              36619167,
+              18907708
+            ],
+            [
+              36991750,
+              21163834
+            ],
+            [
+              37291000,
+              19118417
+            ],
+            [
+              42069750,
+              21682417
+            ],
+            [
+              37328917,
+              18679833
+            ],
+            [
+              43552209,
+              18590834
+            ],
+            [
+              36808917,
+              18444584
+            ]
+          ],
+          "wins": 12
+        },
+        "008-000000": {
+          "candidate_median_ns": 9638021,
+          "control_median_ns": 20055854,
+          "median_fraction_saved": 0.5256845018589479,
+          "median_saved_by_order": [
+            0.5234875313552513,
+            0.5282389581871417
+          ],
+          "pairs_ns": [
+            [
+              19501917,
+              9267416
+            ],
+            [
+              19950958,
+              9378875
+            ],
+            [
+              20693750,
+              10898750
+            ],
+            [
+              19875000,
+              9409334
+            ],
+            [
+              22882042,
+              9955542
+            ],
+            [
+              20018666,
+              9353417
+            ],
+            [
+              20740291,
+              9449000
+            ],
+            [
+              20093042,
+              9436792
+            ],
+            [
+              21378625,
+              10215125
+            ],
+            [
+              19508041,
+              9910167
+            ],
+            [
+              19796625,
+              9827042
+            ],
+            [
+              21940042,
+              10963625
+            ]
+          ],
+          "wins": 12
+        },
+        "082-008192": {
+          "candidate_median_ns": 28132166.5,
+          "control_median_ns": 116095541,
+          "median_fraction_saved": 0.7558062839700299,
+          "median_saved_by_order": [
+            0.7542822105738458,
+            0.7559402408811547
+          ],
+          "pairs_ns": [
+            [
+              124348709,
+              33032125
+            ],
+            [
+              113915042,
+              27741000
+            ],
+            [
+              117596875,
+              27847125
+            ],
+            [
+              114433208,
+              27937417
+            ],
+            [
+              124915416,
+              31755500
+            ],
+            [
+              114680833,
+              28123833
+            ],
+            [
+              114891625,
+              28062292
+            ],
+            [
+              120197250,
+              30026500
+            ],
+            [
+              113843666,
+              28140500
+            ],
+            [
+              115984041,
+              28298041
+            ],
+            [
+              116207041,
+              27732417
+            ],
+            [
+              134044208,
+              32292167
+            ]
+          ],
+          "wins": 12
+        },
+        "193-000000": {
+          "candidate_median_ns": 89238854,
+          "control_median_ns": 138332167,
+          "median_fraction_saved": 0.35663478829022094,
+          "median_saved_by_order": [
+            0.3532177877219368,
+            0.3637699623103723
+          ],
+          "pairs_ns": [
+            [
+              153595166,
+              92150834
+            ],
+            [
+              141221875,
+              88132375
+            ],
+            [
+              135515208,
+              88234625
+            ],
+            [
+              149059500,
+              96034708
+            ],
+            [
+              140391209,
+              88409208
+            ],
+            [
+              142592292,
+              88655583
+            ],
+            [
+              134765292,
+              88464167
+            ],
+            [
+              135934042,
+              89822125
+            ],
+            [
+              135774417,
+              95766083
+            ],
+            [
+              158419916,
+              99517666
+            ],
+            [
+              136273125,
+              87549958
+            ],
+            [
+              135771292,
+              97409583
+            ]
+          ],
+          "wins": 12
+        },
+        "224-122880": {
+          "candidate_median_ns": 20528250,
+          "control_median_ns": 102647833,
+          "median_fraction_saved": 0.8002740476110606,
+          "median_saved_by_order": [
+            0.8002440615652805,
+            0.8009650812608768
+          ],
+          "pairs_ns": [
+            [
+              102263500,
+              20521958
+            ],
+            [
+              113005125,
+              22377833
+            ],
+            [
+              102270959,
+              20464917
+            ],
+            [
+              102515042,
+              20165042
+            ],
+            [
+              102516458,
+              20442500
+            ],
+            [
+              109305375,
+              22686458
+            ],
+            [
+              102646000,
+              20316917
+            ],
+            [
+              104204125,
+              20150875
+            ],
+            [
+              120258416,
+              23690459
+            ],
+            [
+              102649666,
+              20534542
+            ],
+            [
+              103726333,
+              23157125
+            ],
+            [
+              102026750,
+              22325959
+            ]
+          ],
+          "wins": 12
+        }
+      }
+    }
+  },
+  "limitations": [
+    "This is a local CPU measurement of a single calculation on five selected public tiles. The two exports have identical data and share the same host.",
+    "No new whole verifier, GPU or session timing. No wire or security claim."
+  ],
+  "fresh_extraction_checked": true,
+  "tiles": {
+    "006-000000": {
+      "local_ranks": 15577,
+      "rank_zero": 8138439,
+      "record_sha512": "6ba7b4c717ba379ddad89a2f53910a35636443fcb17425535fd9731d45bfee3bd5f0f0015d3a4b3f9e7dd9a21080357f2971395f9fa07eb500ddcc42e7946715",
+      "rows": 2048,
+      "words": 10475520
+    },
+    "008-000000": {
+      "local_ranks": 17148,
+      "rank_zero": 4214544,
+      "record_sha512": "1e48f5703d9545a87ac78602284d08ef9eb4d74549107891419620b5c155d9562cfb01b9ed69b25557bc6426e05d0476a428263112f1aa6eee7bbcebe8519650",
+      "rows": 1024,
+      "words": 5237760
+    },
+    "082-008192": {
+      "local_ranks": 17151,
+      "rank_zero": 28676574,
+      "record_sha512": "2f0848ae966cbdcd928f8103eef7885a81ad634cfdb8a7c0577eb188ebedb5a14f11f55db6b5fb6e13b11fc10cf00f715c7a51b79b5740a5208e9d351636dec7",
+      "rows": 6144,
+      "words": 31426560
+    },
+    "193-000000": {
+      "local_ranks": 15933,
+      "rank_zero": 29323028,
+      "record_sha512": "b7f85a47546dd509748d9937c4d251b406bad2f2784831c8a38a38c10cf9b3c23b51a46e697cc764f07cb6cfb12d673b51ca573fb938fce6904ed937b262bbb9",
+      "rows": 8192,
+      "words": 41902080
+    },
+    "224-122880": {
+      "local_ranks": 14296,
+      "rank_zero": 25793232,
+      "record_sha512": "98f9a380bc995a0668912833145eabcbc80e0ad858cd5f25815c8d85c3ea6d30c8f753bb622042ef8a23fbc2a7f7d8976f1d237b7f820d9263e1a88af101ceff",
+      "rows": 5376,
+      "words": 27498240
+    }
+  },
+  "values_sha512": "bf813f2945b5b3e67d04571664da84b9f0d8fa7ce0ef07bedfd578f882914c06897c7241b19c2a800f0e5e8dd04ae38d41759db125829ba651eddea66fdcdbdd"
+}
