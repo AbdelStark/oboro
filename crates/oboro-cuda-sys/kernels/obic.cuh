@@ -159,7 +159,13 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
 
 // Header per position: first cell, digit count, grid exponent and 15 bounds.
 // A zero length requests the exact CPU retry. INVALID is a fatal error.
-extern "C" __global__ __launch_bounds__(256)
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1030
+// The 64-register schedule spills on SM 10.3 with CUDA 12.9.
+#define OBORO_OBIC_BOUNDS 256, 3
+#else
+#define OBORO_OBIC_BOUNDS 256
+#endif
+extern "C" __global__ __launch_bounds__(OBORO_OBIC_BOUNDS)
 void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
                          unsigned rows, unsigned pitch, int32_t *grouped) {
     using namespace obic;
@@ -231,6 +237,8 @@ void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
     }
     if (!t) *length = at;
 }
+
+#undef OBORO_OBIC_BOUNDS
 
 // Gather in position order. Only the nonresident path recycles the raw products.
 extern "C" __global__ __launch_bounds__(256)
