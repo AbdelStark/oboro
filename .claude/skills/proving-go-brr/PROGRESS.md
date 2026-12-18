@@ -9495,3 +9495,21 @@ proof bytes or the measured critical path. The arithmetic
 argument still needs the session trace, ordered subdivision
 and challenges to agree with the executable receiver. The
 concrete PQ gate stays open.
+
+### 2026-12-18 · Cross-check the two full replays
+
+When both independent replays finish, compare the authenticated
+inputs and outputs in the NVL receiver replay against the
+teacher-forced CPU reconstruction directly from the raw
+checkpoint. Check all 160 ordered frame digests for every tile
+as well. Both sources already have independent pins. This adds
+a finer test of which input or output a particular position
+actually used.
+
+**Prediction.** Expect 225 distinct slot locations, 336 tile
+input streams including shared inputs, 336 outputs and 53,760
+matching frame digests. Require all five whole-capture hashes
+before using the split stream pins. Change a single input,
+output and frame digest separately and reject each comparison.
+This runs after the two measured paths, with no possible CO-9
+gain. No new proof or PQ claim.
