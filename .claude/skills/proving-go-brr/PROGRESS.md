@@ -12129,3 +12129,29 @@ Check both scatter boundaries and paired SiLU. Check
 SM 9.0 separately with its existing path. Reject
 spills. Retain the stock path on a loss. A generator
 trial gives no CO-9 or verification credit.
+### 2026-12-18 · Reconstruct every query path from the opening
+
+The next receiver step costs zero predicted GPU seconds.
+The time opportunity in the H100 trace remains in
+issuance. This step targets a separate requirement for
+counting any win. The receiver currently accepts four
+pairs of leaf and parent logs as arguments. The real
+verifier computes those calls while reading the opening.
+
+**Prediction before building.** Remove all eight supplied
+hash logs from the receipt derivation. Starting with the
+actual ordered draws, raw opening, enrolled geometry and
+a SHA-512 callback, compute the salted column inputs and
+the level-order parent calls. Use one combined record of
+calls for membership in the verifier history. Check the
+size of every preimage before hashing. Expect all
+1,219,069 leaf calls and all 7,267,086 parents on 336
+openings to agree byte for byte with the independent
+reconstruction. Require the previous body controls and a
+changed hash answer at every level to fail when it reaches
+a checked root. No wire or production code change.
+
+The callback models an oracle on the observed inputs.
+Keep binding, field arithmetic, input enrollment,
+implementation correspondence and the concrete
+noninteractive gate separate. No milestone credit.
