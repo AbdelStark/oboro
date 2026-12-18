@@ -9532,3 +9532,31 @@ or decoded tile hypothesis. Keep the remaining oracle log,
 ordering and suffix assumptions visible. This does not
 change any operation on the measured queue. A conditional
 receiver theorem cannot award a hardware milestone.
+
+### 2026-12-18 · Full digit inventory result
+
+[Two local replays](../../../docs/measurements/llama31-8b-indexed-inventory-4135.json)
+of the fixed histories recovered all 5,115 full-vocabulary
+digests, all 2,560 feedback choices, all 163,680 block states
+and traces and the five original capture and width pins. They
+reproduced the exact SHA-512 pin of the 53,760 original frames.
+The second pass checked every one of the 7,695,578,880 unrounded
+dots against a separate raw integer calculation, covering
+38,386,327,879,680 BF16 products. Both price files matched.
+All 63 negative replay cases rejected.
+
+| Proposed split | Claim bytes | Savings | Smaller tiles | Max masks |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 51,139,964,587 | 0 | 0 | 9 |
+| Activation only | 47,817,207,469 | 6.50% | 318 | 9 |
+| Both | 43,803,247,160 | 14.35% | 336 | 7 |
+
+Both predictions held. Gate and up projections account for
+4,275,068,424 of the 7,336,717,427 bytes saved. The down
+projection saves bytes despite encoding more sums. Charging
+the measured 4135 encoding ceiling in proportion to bytes
+suggests only 0.27 GPU-s/reply for the two-sided choice.
+Prioritize shared-device scheduling over a format change.
+The timing estimate is a derived roofline only. No production
+change, GPU timing or milestone. A new interpretation would
+need a separate format, RFC and security review.

@@ -4222,3 +4222,16 @@ can renumber its IDs without moving the local accumulator.
 Match the multiplier only through the rewritten table entry.
 A global sum cannot check the assignment to a rank.
 [Replay evidence](../../../docs/measurements/llama31-8b-indexed-rank-words-2955.json).
+
+### 2026-12-18 · Claim bytes and grouped arithmetic can move in opposite directions
+
+The full 4135 CPU reconstruction confirms the small 2955
+sample estimate within 0.12 percentage points for the
+two-sided centered and lowered digit split. Rank bytes grew
+from 711,139,691 to 1,023,740,934 even as claim bytes fell
+14.35%. Down projections grew from 1,992,596,905 grouped
+sums to 2,056,532,336 while shrinking 372,680,620 bytes.
+Track the three counters separately. The observed seven-mask
+maximum is a property of these inputs. It cannot replace
+a general bound or a checked fallback. The original signed
+magnitude split stays on the wire.
