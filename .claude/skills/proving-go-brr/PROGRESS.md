@@ -10881,3 +10881,25 @@ digest or counter at this join must fail, as must a
 truncated suffix or a leftover event. Expect a clean
 Lean rebuild and both independent export checks. This
 is a proof and replay diagnostic, zero CO-9 effect.
+
+### 2026-12-18 · Reconstruct the public product from the archived streams
+
+The joined reader agrees on 336 byte strings and 3,199,630
+events. The recursive arithmetic starts from the terminal
+value and activation fold. The disconnected check is the
+middle coefficient, the product rounds and the first
+recursive state on the whole archive. The independent
+checker already handles this on the small sample.
+
+**Prediction before building.** Regenerate the 53,760
+original OBIC frames a tile at a time from the model and
+checked inputs. Use only frames whose SHA-512 digests
+match the archive. Rebuild the 5,115 row outputs per tile
+from the actual rank and grouped sum payloads. Expect
+all 336 output pins, middle coefficients, product
+identities and initial recursive preimages to match.
+On a real tile change a canonical middle coefficient,
+round, terminal and first state word in turn. Each must
+fail at its corresponding check. This is a CPU replay
+on pinned public material, with no CO-9 effect. Retain
+only reports and replay tools.
