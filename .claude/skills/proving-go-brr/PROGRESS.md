@@ -11219,3 +11219,27 @@ measure stream intervals including possible idle time.
 No sum of overlapping intervals, no per-kernel claim,
 no change to the issuer or receipt, no CO-9 credit.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the visit trace from the frame
+
+The receipt theorem takes a structural record of each
+rank, mask, membership list and signed column. Close
+that gap with an executable pass over the already
+hashed OBIC bytes. Use the existing column decoder
+and strided stores, a bounded rank scan and masks
+checked against the actual row digit count. Check
+the declared bytes, short groups, exact final cursor
+and order of every frame. The production reader still
+has separate canonical mode and arithmetic checks.
+
+**Prediction before building.** On successful reads
+derive the whole structural trace rather than require
+it from the caller. Compare the compiled output to
+independent Rust visitor records on the five 2955 tiles.
+Expect the same 800 frames, 116,540,160 signed-output
+positions and the same ordered member and sum bytes.
+Run mutated envelopes, over-wide masks, malformed
+ranks, reordered rows and truncated or extended inputs.
+If the sample agrees, repeat on the full regenerated
+session using the archived 4349 pins. No change to proof
+bytes, verifier policy, soundness status or CO-9 time.
