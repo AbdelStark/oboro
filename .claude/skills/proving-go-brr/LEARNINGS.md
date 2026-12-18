@@ -4943,3 +4943,14 @@ A replay put the spread in backend costs between those
 two arms at 1.398 s per reply. Use identical long-lived
 owners and time driver service before attributing the
 change to a particular copy.
+
+- The last index block of the terminal fold consumes
+  eight low bytes of eight little-endian 64-bit words.
+  Changing another byte can preserve the entire plan
+  and has no subsequent state link. Check the last
+  answer itself against SHA-512. Similarly, a barrier
+  requires both replay and independent reconstruction.
+- The 4349 fold scan uses 1,138,798 field blocks,
+  189,168 index blocks, 1,344 roots, 1,344 index seeds,
+  1,008 symbol digests and 4,032 round triples. This
+  is 1,335,694 records with zero field retries.

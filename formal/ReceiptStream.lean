@@ -7,11 +7,13 @@ import RootReplay
 import ReceiptCount
 import ProductLoop
 import ProductTable
+import FoldInputs
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
 field samples supply the assignment, point and round coordinates.
-The product check runs from the decoded coefficients. The hash callback builds the complete
+The product check runs from the decoded coefficients. The remaining records
+supply the three fold steps and final root. The hash callback builds the complete
 registration tree and the query paths, and checks panel and transcript
 records. Each accepted transcript accounts for every field retry and the
 initial record independently of functional or collision hypotheses.
@@ -67,9 +69,9 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
       body pre calls = some (vs,c,s,rest,b,last,m,remaining) →
     let x : Assignment (geometry b.lo b.hi b.pos) 5114 :=
       MixInputs.assignment (b.lo++b.hi).length 5114 vs
-    QueryStream.check hash sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
+    FoldInputs.check hash last m remaining ((src tile).low+(src tile).high+13)
       (CellReplay.layout columns) (anchors image tile).src d.root body =
-      some (ds,stop,endSeq,p) →
+      some (sa,sb,sc,root,ds,stop,endSeq,p) →
     let used := QueryStream.history (PanelStream.inputs d ps) all p
     ChallengeReplay.log used ⊆ tape →
     let a := trace ds.a p.a.path
@@ -112,7 +114,7 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro image src placed d parsed start replay b vs columns loaded x ok used mem a j e f prior
+  intro image src placed d parsed start replay b vs columns loaded x later used mem a j e f prior
   obtain ⟨scan,coordinates⟩ := ProductTable.received loaded
   have mixed := MixInputs.assigned scan
   obtain ⟨registered,place,offset,replies⟩ :=
@@ -122,6 +124,7 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
   have limit := RegistryReplay.upper placed
   have source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8 := ⟨le_trans (by decide : 1 ≤ 5) lower,cap⟩
   have room := RegistryReplay.room placed b
+  have ok := FoldInputs.checked later
   obtain ⟨_,draw⟩ := QueryStream.joined ok
   obtain ⟨draws,fold,read⟩ := DrawStream.joined draw
   obtain ⟨sizes,valid,seen,within,hp,hq,hr,hs⟩ := QueryReplay.recorded ds replay mem

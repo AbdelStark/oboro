@@ -1733,6 +1733,20 @@ check. Each call carries its input size bound and the equality
 of its answer to the callback. The callback also validates
 the supplied panel and transcript records.
 
+[FoldInputs.lean](FoldInputs.lean) reads all four barriers
+from the tape left by the product check. Each read validates
+the whole framed message including the previous answer and
+sequence number. The ordered draws determine the number of
+weights through the sorted distinct indices. The reader
+also takes the symbol digest, the weights, and four
+three-value rows and challenges at each nonterminal level.
+It requires the tape to end after the last block of indices.
+`FoldInputs.checked` gives the original query check for
+those reconstructed values and the same paths. Hash replay
+is a separate requirement, including for the final answer.
+Agreement of the barrier values with the computed commitments
+and symbols still comes from the barrier checks below.
+
 [RootStream.lean](RootStream.lean) constructs the initial tree
 from those full columns and the registrar's salts. The complete
 level pairs adjacent children in order and has no sibling input.
@@ -3519,6 +3533,7 @@ cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ProductLoop.lean "$d/proof/"
 cp formal/MixInputs.lean "$d/proof/"
 cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
+cp formal/FoldInputs.lean "$d/proof/"
 cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -3764,6 +3779,7 @@ lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
 lean -DwarningAsError=true -o MixInputs.olean MixInputs.lean
 lean -DwarningAsError=true -o ProductInputs.olean ProductInputs.lean
 lean -DwarningAsError=true -o ProductTable.olean ProductTable.lean
+lean -DwarningAsError=true -o FoldInputs.olean FoldInputs.lean
 lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
 lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
@@ -4784,6 +4800,10 @@ leanchecker-paranoid --from-export product-inputs.ndjson
 leanexport ProductTable -- \
   ProductTable.received >product-table.ndjson
 leanchecker-paranoid --from-export product-table.ndjson
+leanexport FoldInputs -- \
+  FoldInputs.weighted FoldInputs.rounded FoldInputs.linked FoldInputs.scanned \
+  FoldInputs.checked >fold-inputs.ndjson
+leanchecker-paranoid --from-export fold-inputs.ndjson
 leanexport SuffixGuard -- \
   SuffixGuard.combined SuffixGuard.scanned SuffixGuard.checked SuffixGuard.omitted >suffix-guard.ndjson
 leanchecker-paranoid --from-export suffix-guard.ndjson

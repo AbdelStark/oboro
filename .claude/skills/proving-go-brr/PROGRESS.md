@@ -13232,3 +13232,25 @@ original chain even with matching position counts. Test
 the short tail, reordering and omitted rows independently.
 This is a receiver correspondence test. No timing or
 concrete PQ credit.
+
+### 2026-12-18 · Fold records recovered from the remaining tape
+
+| Source | Fold events | Raw indices | Distinct | Weights | Triples | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| 4349 | 1,335,694 | 1,512,000 | 1,219,069 | 1,134,766 | 4,032 | unverified |
+
+All four predictions held. `FoldInputs.scan` now derives
+the three steps and final root. Its output and the prior
+product handoff matched for every tile, including the
+first barrier and the final answer and counter. The
+clean extraction reproduced every byte. Seventy changed
+real cases and three missing synthetic retries failed.
+Two well-framed changes passed the grammar and failed
+independent SHA-512 equality.
+
+All 233 modules compiled with warnings fatal. Fresh Lean,
+leanchecker-paranoid and nanoda passed on both changed
+modules. Finite checks passed too. The next step removes
+supplied panel hashes and prefix records. This leaves
+the native acceptance and PQ gate open.
+See `docs/measurements/llama31-8b-indexed-fold-inputs-4349.json`.
