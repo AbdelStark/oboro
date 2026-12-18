@@ -1899,6 +1899,21 @@ and the supplied activation words. Trusted placement,
 a full recorded receipt and successful row checks
 remain premises.
 
+[PanelArchive.lean](PanelArchive.lean) connects these receipts
+to one archive. Each of five external request pins must
+decode once. For panel `32*b + g`, the quotient selects
+caller `b` and the remainder selects group `g`. The
+record at that index and the reconstructed panel use the
+same context bytes. Parsing those bytes fixes the context
+even without a hash injectivity premise. The proof covers
+every valid position, including the 31-row final group.
+It also exhibits the root and norm events at positions
+3 and 4 in the very prefix used by the receipt.
+`assemble` derives the recorded panels and group links
+for `ArchiveTape.Session`. It takes the enrolled descriptor,
+slot, offset, registry and catalog digests, the ordered
+caller list, successful reads and log membership as inputs.
+
 [ArchiveReplay.lean](ArchiveReplay.lean) builds the
 graph for a group from the ordered stripes. It passes
 the output state of each stripe to the next group.
@@ -3091,6 +3106,7 @@ cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/Fo
 cp formal/PrefixStream.lean formal/PrefixEvents.lean formal/PrefixReplay.lean "$d/proof/"
 cp formal/PanelStream.lean formal/PanelMessages.lean formal/PanelBindings.lean formal/PanelDirectory.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
+cp formal/PanelArchive.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3290,6 +3306,7 @@ lean -DwarningAsError=true -o PanelMessages.olean PanelMessages.lean
 lean -DwarningAsError=true -o PanelBindings.olean PanelBindings.lean
 lean -DwarningAsError=true -o PanelDirectory.olean PanelDirectory.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
+lean -DwarningAsError=true -o PanelArchive.olean PanelArchive.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4139,6 +4156,10 @@ leanchecker-paranoid --from-export panel-directory.ndjson
 leanexport ReceiverProduct -- \
   ReceiverProduct.compact ReceiverProduct.consumed ReceiverProduct.receive >receiver-product.ndjson
 leanchecker-paranoid --from-export receiver-product.ndjson
+leanexport PanelArchive -- \
+  PanelArchive.packets PanelArchive.seen PanelArchive.address PanelArchive.binding \
+  PanelArchive.enrollment PanelArchive.linked PanelArchive.assemble >panel-archive.ndjson
+leanchecker-paranoid --from-export panel-archive.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

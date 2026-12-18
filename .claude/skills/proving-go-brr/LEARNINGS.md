@@ -4328,3 +4328,12 @@ summing their timers double counts overlap. A 91 s mean
 sum of append clocks on C coexisted with just 5.33 s
 of summed publication waits. Measure work hidden by
 opening before designing a faster sink.
+
+### 2026-12-18 · Equality of one panel and equality across archives
+
+One successfully read packet suffices to identify its
+context by the fixed-width parse and 32-row limit. This
+uses no hash injectivity premise. Comparing a different
+packet from the same history still needs the no-alias
+condition. Keep the five external caller pins and the
+registration and catalog pins explicit.

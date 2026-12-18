@@ -10006,3 +10006,28 @@ a 1.4725 target. Reaching it requires changing generation
 as well as the volume and schedule of proof creation.
 All queue scenarios are
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Archive construction from the checked panel index
+
+[PanelArchive](../../../formal/PanelArchive.lean)
+constructs a full `ArchiveTape.Session` from the receipt
+field equalities returned by the opening reader, the
+successful panel checks and logged inputs, enrolled
+metadata, independently pinned catalog and five decoded
+requests. The location is checked against the registered
+tile. A request at quotient `j/32` applies to the group
+at `j%32`. The current packet alone fixes its context.
+The proof also exposes the enrolled root and norm pin
+in positions 3 and 4 of the receipt prefix.
+
+Clean build of 186 modules, fresh kernel replay, finite
+checks and both export checkers passed. The second checker
+replayed 19,888 declarations. SHA-256 of the seven-entry
+export is
+`8a3877de417af188f0a31386129ea1bf6aff9529561467e950e44620ec5985e7`.
+
+**Reflection.** This derives the repeated group links.
+It still needs the actual registered metadata and hash
+records. It says nothing about whether the implementation
+produced such a history. The 336-tile test remains a
+separate empirical question. No security or time credit.
