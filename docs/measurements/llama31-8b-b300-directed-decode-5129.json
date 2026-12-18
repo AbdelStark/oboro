@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "slot_one_generator_only",
+  "co9_gpu_s_per_reply": null,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "commits": {
+    "D": "b2a6116093b1fa33197d56f5aef44211ffdbdfeb",
+    "Y": "6310f6b6f0af7e8c0fed429333242c7300084cf0"
+  },
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5129,
+  "launch_manifest_sha256": "47ae21a53f23eab62b5de8f807477cb7d5ff3a995ab432764c2c1eae73474ca8",
+  "log_sha256": "0042fc6a3ac17d3aec9fc45da9a6d15c59ed299afbe4ff0f6645bf1325ee4ec1",
+  "observations": [
+    {
+      "batch_s": 111.01668629096821,
+      "commit": "b2a6116093b1fa33197d56f5aef44211ffdbdfeb",
+      "decode_s": 94.35393868200481,
+      "index": 0,
+      "mode": "D",
+      "model_load_s": 19.707572301,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 15.968893622979522,
+      "report_sha256": "7cd03e018c4db0909a919cce6af661e00d3a550463b7033888ac29f2750807df",
+      "wall_s": 114.119226623
+    },
+    {
+      "batch_s": 44.038091190042906,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.08514857699629,
+      "index": 1,
+      "mode": "Y",
+      "model_load_s": 17.109206186,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.33882527903188,
+      "report_sha256": "f99f5d7070cf0e7ed82fca98e96074f40b81b189c41be847aac8071bf6e24ebc",
+      "wall_s": 45.469773548
+    },
+    {
+      "batch_s": 44.07634922605939,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.047701620031148,
+      "index": 2,
+      "mode": "Y",
+      "model_load_s": 16.534463803,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.394841909990646,
+      "report_sha256": "a2b35a510f1b386b0ec3a4b0f1a96a2c48604f5dc06d091d5243ee08b53cbd11",
+      "wall_s": 45.499392675
+    },
+    {
+      "batch_s": 110.64924797799904,
+      "commit": "b2a6116093b1fa33197d56f5aef44211ffdbdfeb",
+      "decode_s": 93.9147034699563,
+      "index": 3,
+      "mode": "D",
+      "model_load_s": 18.942290709,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 16.010336400941014,
+      "report_sha256": "1e9731ef1074d03d5c5d1b156404a7e4a1fee4a791ff127c93a0bb250953fc4b",
+      "wall_s": 114.353968315
+    }
+  ],
+  "resources": {
+    "D": {
+      "90": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "1f67648e8dbf28479bb39a7520d47c5ee2494c56df82a5314451064144d2160d",
+        "ptxas_sha256": "d6ce7b98d5d0f44e2a8700f7c2b81ca54f8cf8d1da6d38cf9bc1338a44bca4e4"
+      },
+      "103": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "fb7ae4167aa637816777c24ac27b66934330e1f208e64e62b20b6985dbced297",
+        "ptxas_sha256": "9b779139d06d4716152c5ae7742624643d52459bcde1461d59f70a419dce9f35"
+      }
+    },
+    "Y": {
+      "90": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "8fd234c218b821a1e2b6d036487615da69751870f06b3ff2bda1dd433a9ed381",
+        "ptxas_sha256": "8107fdf4de731e38030fca4ddf97679003c1bbda7947fe63564ca1be396d6a71"
+      },
+      "103": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "877a3159d88556860d42a591a6736ec814e8d5133c793c100393d615594b2f7d",
+        "ptxas_sha256": "20f15774db3f7c907acd9effc0567db56e3af8f7e89d3ec193ae0e1746076654"
+      }
+    }
+  },
+  "sacct": [
+    "5129",
+    "COMPLETED",
+    "0:0",
+    "702",
+    "00:45:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "candidate_s": 44.05722020805115,
+      "control_s": 110.83296713448362,
+      "pair_percent_saved": [
+        60.33200714114124,
+        60.16570376074917
+      ],
+      "percent_saved": 60.24899328501009
+    },
+    "decode_s": {
+      "candidate_s": 31.06642509851372,
+      "control_s": 94.13432107598055,
+      "pair_percent_saved": [
+        67.05474195225636,
+        66.94053170283028
+      ],
+      "percent_saved": 66.99777005515509
+    },
+    "model_load_s": {
+      "candidate_s": 16.8218349945,
+      "control_s": 19.324931505000002,
+      "pair_percent_saved": [
+        13.184607801074266,
+        12.711381865003135
+      ],
+      "percent_saved": 12.952679857376815
+    },
+    "prefill_s": {
+      "candidate_s": 12.366833594511263,
+      "control_s": 15.989615011960268,
+      "pair_percent_saved": [
+        22.732121771566614,
+        22.582251867848736
+      ],
+      "percent_saved": 22.657089709409238
+    },
+    "wall_s": {
+      "candidate_s": 45.4845831115,
+      "control_s": 114.236597469,
+      "pair_percent_saved": [
+        60.15590458020519,
+        60.21179383152917
+      ],
+      "percent_saved": 60.183877917194614
+    }
+  },
+  "local_bundle": "directed-projection.tar.gz",
+  "bundle_sha256": "36da91bcabbd046c26794fa93c5c45d34ee29bd7afe4d545a905ced2ef8c70ac",
+  "method": "D Y Y D fresh uninstrumented full generation with the production loader. Decode includes finalization. The other phases vary independently. Model setup is outside the wall measurement.",
+  "checks": {
+    "checked_generations": 4,
+    "requests_per_generation": 5,
+    "fresh_positions_per_generation": 5115,
+    "vocabulary_per_position": 128256,
+    "decisions_per_generation": 2560,
+    "empty_kv_start": true,
+    "host_attention_fallbacks": 0,
+    "per_request_capture_bytes": 5634258432,
+    "per_request_kv_bytes": 134086656,
+    "device_forward_tests_per_library": 30,
+    "issuer_negative_controls": 245,
+    "issuer_carry": 7,
+    "resident": 10,
+    "parity": 1,
+    "successor": 1,
+    "prover": 5,
+    "changed_pin_reports_rejected": 5,
+    "compiler_report_controls": {
+      "valid": 4,
+      "rejected": 26
+    },
+    "wide_attention_fixture_fallbacks_per_library": 1,
+    "sm90_compiled": true,
+    "sm90_executed": false,
+    "all_tokens_logits_kv_and_capture_pins_match": true
+  },
+  "prediction_percent_saved_decode": [
+    10,
+    35
+  ],
+  "disposition": "Advance Y to a paired end-to-end B300 comparison. H100 uses the original instruction path. No receipts were issued in this trial."
+}

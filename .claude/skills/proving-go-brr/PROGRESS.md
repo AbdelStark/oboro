@@ -12508,3 +12508,33 @@ terminal call as supplied preimages. It keeps field
 equations and honest enrollment explicit. Test the
 registration input next. No measured time credit or
 new security claim.
+
+### 2026-12-18 · Job 5129 advances directed decode to the B300 session test
+
+[Four fresh generations](../../../docs/measurements/llama31-8b-b300-directed-decode-5129.json) ·
+The stock control `b2a6116` and trial `6310f6b`
+ran D Y Y D on b300-cc-1 in 702 s. Full generation
+averaged 114.237 versus 45.485 s per set of five.
+Decode and finalization saved 66.998% against a
+10–35% prediction. The pairwise savings were 67.055%
+and 66.941%. Prefill also took 3.623 s less with the
+same prefill code. Use only the 63.068 s decode delta
+when forecasting proof sessions.
+
+Both libraries passed 30 device tests, including the
+sticky midpoint, underflow, overflow and the
+known wide-attention retry. Neither timed path needed
+that retry. All four matched each of 5,115 positions,
+2,560 decisions, five captures, activation grids and
+final KV hashes. Both SM 10.3 epilogues used 78 registers
+on Y, with 130 instructions per rounding direction in
+the generated PTX, a 160-byte stack and zero spills.
+SM 9.0 compiled with six matrix instructions per
+epilogue and ran on neither side of this comparison.
+
+Y also passed 245 negative controls, seven carry
+tests, ten resident tests, parity, successor and five
+prover tests. Local fast and full CI passed. Fresh
+archive replay reproduced all records and compiler
+checks. There was no issuance or verification.
+No CO-9 score or milestone.

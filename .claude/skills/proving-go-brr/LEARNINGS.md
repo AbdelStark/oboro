@@ -4837,3 +4837,17 @@ Private replay `barrier-calls-4349.tar.gz` has SHA-256
 `e6b0a1deb54258ee06bf4c21140708d027424d4259ee8b87b99651c092a4e600`.
 The full extraction also needs the preserved raw input
 directory of the earlier terminal audit.
+
+### 2026-12-18 · Time the rounding bound on its target architecture
+
+[Job 5129](../../../docs/measurements/llama31-8b-b300-directed-decode-5129.json) took
+94.134 → 31.066 s for five B300 decodes with
+finalization. Outward binary32 FMA plus the exact
+integer retry handles both scatter and the paired
+activation epilogue. A rounded endpoint alone is
+unsafe. A signed tail past a tie can change the
+BF16 result even when a nearest binary32 chain
+drops it. Reject zero and range ambiguities too.
+Keep the SM 9.0 matrix path until measured there.
+The 12.614 s per-reply decode saving is a prediction
+input. Issuance and receiver time remain separate.
