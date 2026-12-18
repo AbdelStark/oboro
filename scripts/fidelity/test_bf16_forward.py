@@ -958,7 +958,7 @@ class DeviceTests(unittest.TestCase):
         p, torch = self.gen.ptr, self.torch
         table = self.dev(ops._unaries()[1])
         for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7),
-                           (5, 264, 16), (5, 14336, 16)):
+                           (5, 264, 16), (5, 4096, 16), (5, 14336, 16)):
             with self.subTest(t=t, k=k, rows=rows):
                 # Exercise full MMA tiles, K tails and partial CTAs whose
                 # inactive warps still supply x. Poison every row-stride gap.

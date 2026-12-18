@@ -1814,7 +1814,7 @@ struct DecodeSwiglu {
     }
 };
 
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ == 900 || __CUDA_ARCH__ == 1030)
 // The launchers validate 16-byte alignment. Load packed BF16 directly
 // without aliasing a uint16_t array as uint4. Reserve L1 for reused X.
 template <bool CacheAll>
@@ -1888,7 +1888,7 @@ void dot_pairs_5_l2(const uint16_t *lo, const uint16_t *hi, const uint16_t *inpu
     int first = blockIdx.x * Capture::rows, r = first + (threadIdx.x >> 5);
     const uint16_t *w[] = {lo + size_t(r) * k, hi + size_t(r) * k};
     double est[2];
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ == 900 || __CUDA_ARCH__ == 1030)
     decode_mma_tile(lo + size_t(first) * k, hi + size_t(first) * k, input, ldx, k, est);
     // PTX mma.f64.rn specifies FP64 FMA precision. Finite BF16 products
     // are exact, and all nonzero partials lie in [2^-266, 2^270) in magnitude.
