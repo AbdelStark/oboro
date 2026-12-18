@@ -9719,3 +9719,27 @@ against 7841e7d on NVL. Reject a wall-clock win that shifts
 the workload into the receiver. Test with alternating pairs.
 These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 The 4656 timings must be evaluated before scheduling that test.
+
+### 2026-12-18 · Tie both ends of each product round to one byte tape
+
+While 4656 runs, take the proof past the mixing assignment.
+The receiver theorem still assumes the polynomial and
+terminal preimages and the typed product history. Plan to
+derive these from a single byte scan of the opening prefix.
+Check all 29 polynomial words, then the point, both data
+absorptions before each coordinate, and the final data
+absorption. Include the previous hash, framing, incremented
+counter, rejected words and untouched suffix. Test the
+compiled reader against an independent reconstruction from
+the five 2955 tiles. Recheck all 336 when the archive retry
+finishes.
+
+**Prediction before building.** One point and 23–26
+coordinate draws per tile, with at least three records
+per coordinate and three more records per tile before
+the folding suffix. Expect identical final hashes and
+counters, including injected retry blocks. A changed
+coefficient, coordinate, tag, digest link or counter
+must fail. This removes proof premises only. The upper
+bound on a timed saving is zero. Keep issuance overlap
+first in the device queue.
