@@ -13471,3 +13471,18 @@ all four affected exports passed fresh replay and both
 kernel checks. Repeat the CPU comparison from a clean
 archive. Keep the final hash and path checks independent.
 The conditional bound and all speed gates are unchanged.
+
+### 2026-12-18 · Product input comparison complete
+
+| Source | Full matches | Ordered pair positions | Prefix bytes | Rejected cases | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 336 | 8,352 | 1,714,176 | 37 | unverified |
+
+The prediction held. All coefficients, points, ordered
+pairs, coordinates and terminal words matched the separate
+arithmetic reader. The clean extraction reproduced the
+output. The first handoff is after 1,863,936 events
+summed over the tiles, including 336 terminal absorbs.
+A suffix change passed this prefix test as intended.
+Hash and commitment replay must check the rest.
+See `docs/measurements/llama31-8b-indexed-product-inputs-4349.json`.

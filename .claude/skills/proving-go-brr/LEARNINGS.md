@@ -4965,3 +4965,10 @@ full grids still have 66,571,993,088 padded weight
 cells. The eight-bit grid with two guard bits passes
 the single-diagonal span check at K = 14,336 and fails
 it at 16,384. Keep that contraction cap explicit.
+
+- The 4349 tape through the last product coordinate has
+  1,863,600 events including 330 initial events per tile.
+  Add one terminal absorb per tile to reach the fold
+  handoff. Its first barrier is still unread. Carry the
+  previous digest, counter and entire next frame and answer
+  across that boundary.
