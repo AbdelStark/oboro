@@ -14017,3 +14017,75 @@ a fresh table cannot establish which sibling bytes
 the timed receiver parsed. Check the original public
 members independently. No performance or concrete
 PQ credit.
+
+### 2026-12-18 · Separate driver work and lock waits on B300
+
+[5176](../../../docs/measurements/llama31-8b-b300-indexed-5176.json) and
+[call replay](../../../docs/measurements/llama31-8b-b300-service-5176.json). Plans `0867f49`
+and `4d7429d`. One B300 on b300-cc-1, 16 allocated
+CPUs, 15 for generation and proving. One job, 5,272 s.
+Four persistent processes with two groups each. Arm
+order Y P P Y. P adds tile and driver timers to Y.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 6310f6b | 247.77 | 48.38 | 160.15 | 32.030 | 235.02 | 138.92 | 48,496 |
+| 1 | f9d94aa | 249.95 | 47.80 | 158.54 | 31.708 | 235.99 | 139.58 | 48,616 |
+| 2 | f9d94aa | 248.27 | 49.83 | 160.30 | 32.060 | 235.98 | 138.32 | 48,608 |
+| 3 | 6310f6b | 271.68 | 48.93 | 167.77 | 33.554 | 238.29 | 136.80 | 48,600 |
+
+| Arm | Generate | Issue | Durability | Other | GPU-s per reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Y | 9.676 | 22.300 | 0.012 | 0.042 | 32.030 |
+| P | 9.560 | 22.090 | 0.012 | 0.046 | 31.708 |
+| P | 9.966 | 22.032 | 0.012 | 0.050 | 32.060 |
+| Y | 9.786 | 22.654 | 0.012 | 1.102 | 33.554 |
+
+**Unverified.** Gate checks agreed on the public data
+in all four sessions, including every token, vocabulary
+digest and 53,760-frame claim digest. The receiver
+accepted 1,344 fresh openings. All 56 changes were
+rejected and all 980 negative tests passed. Concrete
+post-quantum security remains open. No rung.
+
+The last Y exceeded both setup timing checks. Native
+registration took 271.527184317 s. The driver also
+reads the setup files and reported 271.68 s, a 0.153 s
+gap against a 0.015 s tolerance. A separate 0.18 s
+elapsed between that clock and prompt start against
+a 0.10 s limit. The enrollment pin read lies there.
+The cause is unknown. All clocks stay as recorded.
+The large residual *inside* the last prove clock also
+stays charged. Do not treat the 32.792 to 31.884 mean
+difference as a speedup from profiling.
+
+Mean issue time changed by −1.85%, within 5% in both
+orders. Mean verification took 236.655 and 235.985 s.
+Each profile had 336 tiles and 21,120 driver calls.
+The two independent replays matched the observed
+finish times. A fresh extraction repeated them and
+rejected 79 malformed phase cases and 82 driver
+cases. The supplement `overlap-spans.tar.gz` has
+SHA-256 `20b55e8d09a1802e54d38a7c6bbb77e2b2b42c00f0cd5a174eba78212c3f1536`.
+
+| Share of summed time | Predicted | First | Second |
+| --- | ---: | ---: | ---: |
+| Pack call within claims encoding | ≥50% | 91.49% | 91.45% |
+| Base fetch within Ligerito | 20–40% | 35.48% | 33.78% |
+| Lock wait within driver calls | 20–50% | 58.39% | 58.78% |
+| Lock wait within pack driver calls | | 87.84% | 88.32% |
+
+**Reflection and rerank.** Queueing exceeded the upper
+estimate. Four callers in each process often want the same
+driver. At fixed acquisition order, deleting pack service
+alone projects 0.696 GPU-s per reply saved. Deleting
+base fetch projects 4.213 and deleting weight GEMV 1.934.
+The two shorter public reads together project 1.796 if
+service scales with planes and the guard is free. Try
+those first, then split transfer and transform costs.
+Removing every serialized dependency projects 8.501
+only if contention is unchanged. An architecture with
+independent in-flight work needs a resource budget and
+measured overlap. These are separate derived estimates,
+not device speedups. Keep the 16-lane H100 experiment
+separate.

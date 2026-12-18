@@ -5072,3 +5072,23 @@ embedding paths with 1,352 distinct tokens and 30,690
 rejected changes. Retain the original release bytes
 to check the original pin. Fresh enrollment can only
 check a newly pinned table. [Details](../../../docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json).
+
+### Four-owner serialization on B300 (5176)
+
+Across two exact traces, each process held its driver
+lock for 91.27–92.62% of its active span. The 6,720
+pack operations per session spent 87.84% and 88.32%
+of summed driver wall time waiting. Optimizing the
+entire elapsed pack interval would count work on
+other callers' behalf. Replay requests, acquisitions
+and releases in order and change only time after
+acquisition. On these traces, a 25% cut to base fetch
+or weight GEMV projects 1.145 or 0.540 GPU-s per reply,
+versus 0.246 for pack. [Trace and assumptions](../../../docs/measurements/llama31-8b-b300-service-5176.json).
+
+The outer setup clock includes metadata reads and
+a separate enrollment pin read precedes prompt start.
+Both setup checks failed on the last control. Preserve
+the native, outer, through-release and prove clocks
+separately. Do not delete the arm or subtract the
+residual in the timed window.
