@@ -1612,6 +1612,19 @@ little-endian encoding for every list and every prefix.
 The checker accepts a list only when the hash callback
 reproduces every response within the input size limit.
 
+[FoldSums.lean](FoldSums.lean) reads the batch weights in
+order and the four row challenges as canonical Ext16 values.
+Each of the four absorbed triples must match the corresponding
+three opened values. The code adds symbol products to the
+incoming value from left to right. The sum equals both
+`PcsLevel.running` and the 16-pair dot with its scalar tail.
+The first two ordinates must add to that running value.
+The receiver uses first and second differences, with
+componentwise halving and two field multiplications.
+`FoldSums.evaluated` proves agreement with polynomial evaluation.
+`FoldSums.checked` gives the two original encodings and row
+equation from a single successful execution.
+
 [BarrierLevel.lean](BarrierLevel.lean) fixes the vector in
 each state message to the weights of that same recursive
 state. It starts with the high output equality weights
@@ -3543,6 +3556,7 @@ cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/
 cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ProductLoop.lean "$d/proof/"
+cp formal/FoldSums.lean "$d/proof/"
 cp formal/MixInputs.lean "$d/proof/"
 cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
 cp formal/FoldInputs.lean "$d/proof/"
@@ -3768,6 +3782,8 @@ lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
 lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
 lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
 lean -DwarningAsError=true -o BarrierBuffer.olean BarrierBuffer.lean
+lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
+lean -DwarningAsError=true -o FoldSums.olean FoldSums.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
@@ -3788,7 +3804,6 @@ lean -DwarningAsError=true -o RootReplay.olean RootReplay.lean
 lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
 lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
-lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
 lean -DwarningAsError=true -o MixInputs.olean MixInputs.lean
 lean -DwarningAsError=true -o ProductInputs.olean ProductInputs.lean
 lean -DwarningAsError=true -o ProductTable.olean ProductTable.lean
@@ -4803,6 +4818,11 @@ leanexport ProductLoop -- \
   ProductLoop.product ProductLoop.halve ProductLoop.powers ProductLoop.start \
   ProductLoop.update ProductLoop.steps ProductLoop.checked >product-loop.ndjson
 leanchecker-paranoid --from-export product-loop.ndjson
+leanexport FoldSums -- \
+  FoldSums.words FoldSums.read FoldSums.ordered FoldSums.accumulated \
+  FoldSums.start FoldSums.blocked FoldSums.evaluated FoldSums.steps \
+  FoldSums.checked >fold-native-sums.ndjson
+leanchecker-paranoid --from-export fold-native-sums.ndjson
 leanexport MixInputs -- \
   MixInputs.step MixInputs.checked MixInputs.atIndex MixInputs.ordered \
   MixInputs.assigned MixInputs.unique >mix-inputs.ndjson

@@ -13400,3 +13400,27 @@ existing seven checks on those blocks. The dependent proof
 uses the existing mathematical row update. Keep its
 implementation correspondence, the full experiment and
 the concrete post-quantum gate open. No timing credit.
+
+### 2026-12-18 · Fold execution and the recorded arithmetic
+
+| 4349 | Batches | Updated values | Total checkpoints | Mutations rejected | Gate |
+|---|---:|---:|---:|---:|---|
+| Lean and C++ | 1,008 | 4,032 | 5,040 | 48 | unverified |
+
+All 336 tiles agree with the forecast. `FoldSums` reads
+the exact 1,134,766 recorded weights in order, requires
+the four triples in each opening to match the four
+messages, then checks the incoming value and four
+updates. It uses the receiver's left-to-right accumulation
+and first and second differences. The proof connects
+that execution to the field sum, 16-product blocks and
+polynomial evaluation. A zero symbol also shows why the
+arithmetic alone cannot bind its associated weight.
+
+All 235 Lean modules and the finite checks passed.
+The four affected exports passed both independent
+checks and fresh replay. Tile 008-000000 also matched
+the production sampler up to the last digest. Finish the
+full Rust comparison and a clean extraction before
+reporting the combined result. The terminal checks and
+the concrete post-quantum gate remain separate.

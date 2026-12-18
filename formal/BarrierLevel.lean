@@ -1,5 +1,6 @@
 import BarrierMessages
 import BarrierBuffer
+import FoldSums
 
 /-! The running sum and the two oracle calls use a single checked input
 parcel. The typed weight vector is the one carried by the recursive state. -/
@@ -63,10 +64,7 @@ structure Evaluation (hash : QueryStream.Hash) (start : ℕ) (j : Fin 3) (a : St
     (state rows (List.ofFn a.weights) a.value) x.1.length (data (List.ofFn x.2.val))
     msg.root msg.symbols) = some tape
   sub : log tape ⊆ db
-  mix : FoldEvents.weights β (List.finRange _) = msg.weights
-  rounds : FoldEvents.rows (List.ofFn (triples parcel.2.2)) (points zs) = msg.rows
-  check : SuffixWire.run (PcsLevel.running a.value x.2.val β)
-    (List.ofFn (triples parcel.2.2)) (points zs) = some value
+  computed : FoldSums.check a.value x.2.val parcel.2.2 msg = some (β,zs,value)
 
 variable {x : Inputs db src (j := j.castSucc) r st.src (p := p) v.2.1}
 
@@ -90,14 +88,15 @@ def level (u : Evaluation hash start j st v x rows s) : Level start j st v x :=
     bound := verified.2.1
     cells := verified.2.2.1
     hashed := verified.2.2.2
-    check := u.check
+    check := (FoldSums.checked u.computed).2.2
   }
 
 theorem sent (u : Evaluation hash start j st v x rows s) :
     FoldLevel.data (work (level u)) = s := by
   change FoldStream.Step.mk s.root s.symbols (FoldEvents.weights u.β (List.finRange _))
     (FoldEvents.rows (List.ofFn (triples v.2.2)) (points u.zs)) = s
-  rw [u.mix,u.rounds]
+  obtain ⟨mix,rounds,_⟩ := FoldSums.checked u.computed
+  rw [mix,rounds]
 
 def high {d : DecodedProjection.Tile} (b : CausalEvaluation.Coordinates d)
     (shape : BaseColumns.Shape b.hi.length) : List E16 :=
