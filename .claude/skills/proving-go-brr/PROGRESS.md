@@ -12337,3 +12337,28 @@ in turn. Require rejection and independent kernel replay.
 The expected time improvement is zero. This addresses an
 implementation correspondence obligation. The concrete
 noninteractive security gate stays open.
+
+### 2026-12-18 · Extend only the six-bit storage candidate
+
+The arithmetic screen over all 584,617,820,160 products
+in the five reference shapes matched every signed integer
+and original output. The 800 centered frames would take
+651,752,649 bytes. Six, seven and eight bits price at
+617,676,040, 676,845,788 and 749,816,409 respectively.
+The eight-bit storage prediction failed. Its dense pair
+count falls 19.35% but the claim estimate grows 15.05%.
+Six bits saved 5.23% and increased dense pairs by 36.10%.
+Both measures matter. The measured append timer overlaps
+openings. In 4135, publication exposed beyond that overlap
+was only 6.661 median summed worker seconds. Do not treat
+eliminating appends as a 131 worker-second direct saving.
+
+**Prediction for the full check.** Reuse the same executable
+on all 336 tiles with the registered control, centered
+control and six-bit alternative. Predict 2–8% fewer claim
+bytes than centered across the inventory at a 25–45%
+increase in dense digit pairs. Invalidate the whole-model
+estimate if any position needs more than eight planes.
+Compare every frame of both controls, every unrounded
+integer and all original outputs. Even a match gives no
+end-to-end time credit.
