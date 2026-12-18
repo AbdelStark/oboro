@@ -4708,3 +4708,12 @@ establish overlap. All 1,016 measured copy-to-next-
 replay gaps were positive. Measure each gap on the
 same clock and keep host waits out of GPU totals.
 The result is specific to this workload and device.
+### 2026-12-18 · Keep the staged OBIC transfer on B300
+
+[5067](../../../docs/measurements/llama31-8b-b300-panel-trial-5067.json) removes one transfer call
+per pack without reducing bytes. It regressed all five
+median pack times. The final vocabulary tile lost more
+than 10% through the terminal in both orders. Earlier
+[4851](../../../docs/measurements/llama31-8b-b300-panel-trial-4851.json) also missed with direct
+host delivery. Reconsider transfers when the candidate
+reduces traffic or demonstrates actual overlap.

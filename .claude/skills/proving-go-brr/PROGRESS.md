@@ -11903,3 +11903,42 @@ the full authentication premise. No statement about
 full codeword generation time or a completed PQ
 argument. The wire and serving implementation stay
 unchanged.
+### 2026-12-18 · Job 5067 rejects joining the two panel transfers
+
+[Paired B300 probe](../../../docs/measurements/llama31-8b-b300-panel-trial-5067.json) ·
+`530948f` → `3a44ffe` (portable change `c04d2b2`).
+The four arms used staged, joined, joined, staged in
+fresh processes. Medians use six runs after one warmup
+for each shape. Percentages below are extra time.
+
+| Tile | Staged pack ms | Joined pack ms | Pack increase | Through terminal |
+| --- | ---: | ---: | ---: | ---: |
+| 006 | 170.175 | 173.405 | 1.90% | 4.17% |
+| 008 | 37.783 | 40.114 | 6.17% | 4.32% |
+| 082 | 226.882 | 252.037 | 11.09% | 8.11% |
+| 193 | 327.313 | 339.380 | 3.69% | 3.57% |
+| 224 | 187.485 | 238.559 | 27.24% | 11.32% |
+
+The forecast missed on every shape. Three pack
+comparisons changed sign with order. Slot 224
+lost 23.84% and 30.78% on packing and more than
+10% through the terminal in both orders. Saving one
+call does not reduce bytes. The data do not isolate
+the cause of the slowdown. Keep staging on this board.
+
+All 140 executions matched the original frames
+(22,400 checks) and the pinned 4851 layout, fold,
+sumcheck and terminal. Both builds passed the CUDA
+checks and 239 or 240 controls. The 59 entries had
+no spills. NC32.36 rejects a shifted directory.
+Both candidate trees passed fast and full local CI.
+The replay rejected 45 label changes. Sanitized host
+tests covered 512 panels, 4,096 failed reads, 512 bad
+directories and four one-shot checks. Use Apple Clang
+on macOS. Lean's bundled compiler lacks the system
+headers in this setup.
+
+Allocations 5064 and 5066 failed at scratch creation.
+The identical launch passed on 5067. A fresh archive
+reproduced the comparison. No generation, full issuance
+or verification here. CO-9 remains unverified.
