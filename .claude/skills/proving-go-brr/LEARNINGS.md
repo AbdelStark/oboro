@@ -4887,3 +4887,12 @@ The public receiver calculation reserves
 $2^{79} - 377387808$ more calls per session. This
 remainder is a condition on calls outside the accepted
 records, including extra native passes and aborts.
+
+### 2026-12-18 · Preserve empty starts and small leading ranks
+
+Across [all 4349 tiles](../../../docs/measurements/llama31-8b-indexed-visit-panels-4349.json),
+each live output has 15 possible starts. The 19.83 billion
+transmitted sums cover only those selected. Every other
+start must contribute zero. A swap control must select
+a cohort that actually has two distinct members and at
+least one start. The first cohort need not qualify.

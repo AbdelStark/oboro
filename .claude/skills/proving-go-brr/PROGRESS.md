@@ -12776,3 +12776,29 @@ This is receiver correspondence work. It changes no
 production arithmetic, clocks, proof or gate. In parallel
 the 5131 comparison is measuring the 33-owner schedules.
 The four-owner nested profile is still unmeasured.
+
+### 2026-12-18 · Compare all signed visits and panel inputs
+
+[4349 visit and panel replay](../../../docs/measurements/llama31-8b-indexed-visit-panels-4349.json)
+uses verifier-only Rust from `129c5a6` and compiled Lean.
+All 336 tiles reproduced their original 53,760 frame pins
+and 7,695,578,880 live BF16 outputs.
+
+| Present starts | Absent starts | Panel input records | Gate |
+|---:|---:|---:|---|
+| 19,831,674,307 | 95,602,008,893 | 1,880,256 | unverified |
+
+The first run compared every rank, member, offset and
+signed sum with PackingWire. All 21,168 altered frames
+or visits failed, as did 7,728 panel input changes and
+2,352 fresh prefix substitutions. The 1,718,640 row uses
+contributed 20,783,431,680 input bytes. A clean repeat
+matched all reports and also ran the signed VisitStream
+decoder against every Rust visit. Its 22,848 changes
+failed and all five common digests matched job 2955.
+
+**Reflection.** The 115,433,683,200-start prediction
+held. The positions that are absent matter to the
+arithmetic too. The full product walk can now use a
+separate factor computed from the checked visits.
+This replay changes neither timings nor the security gate.
