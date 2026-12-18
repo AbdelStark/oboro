@@ -10313,3 +10313,22 @@ root, invalid padding and noncanonical cells. No need to
 export a model or the original per-token activations.
 This work addresses verifier correspondence. Cost on
 the timed proving path is zero. No rung or QROM promotion.
+
+### 2026-12-18 · Three-group host checks
+
+| Run | Candidate | Evidence | CO-9 | Status |
+| --- | --- | --- | --- | --- |
+| [Local](../../../docs/measurements/llama31-8b-indexed-three-groups-host.json) | `c059e7f` from `7421ec4` | 240 release controls. Fast 10/10 and full 11/11 | — | unverified |
+| 4789 | two groups with direct panel transfer | cancelled while pending on NVL | — | no allocation |
+
+The two-group limit failed the three-group retry test.
+The new guard permits three and refuses four. Distinct
+inputs with equal products and frames passed all three
+honest pairings and failed all six crossed openings.
+The four-process timing prediction remains untested.
+
+NVL lost the available interval to other scheduled work.
+The last estimated start left 37 seconds before the
+reservation. A replacement board needs qualification and
+a fresh control. Keep the two-group transfer test separate
+from the three-group scheduler so the effects can be distinguished.

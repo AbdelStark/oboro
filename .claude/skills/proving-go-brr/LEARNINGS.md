@@ -4385,3 +4385,11 @@ two live groups saved about 63% of the projected
 issuance improvement. Fit further overlap to measured
 D timings. Do not subtract savings from two different
 baselines.
+
+- Three-group host check (`c059e7f`). Equal rounded
+  outputs and equal claim frames can coexist with three
+  different input columns. Keep the six ordered cross-pair
+  rejections alongside the three honest paths. The original
+  guard rejected the third worker. The new bound rejects
+  the fourth before publication. Job 4789 was cancelled
+  pending, without a transfer sample.

@@ -1,0 +1,59 @@
+{
+  "date_utc": "2026-12-18",
+  "commit": "c059e7f94167973a3445a21368335d56cd5c82db",
+  "control": "7421ec4ad8dd7d23fbd7d7541af771df394fb7e1",
+  "job_id": null,
+  "node": "local Apple M4 Max",
+  "gpu": null,
+  "cpus": 16,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "co9_gpu_seconds_per_reply": null,
+  "milestone": null,
+  "retained_layer": {
+    "device_processes": 4,
+    "activation_groups_per_process": 3,
+    "tile_workers_per_group": 2,
+    "head_groups": 1,
+    "layout_changed": false
+  },
+  "host_tests": {
+    "reproduction": "The prior one-to-two guard refused three workers in published_joint_frame_replays_on_retry_before_any_reconstruction. It now accepts three and refuses four.",
+    "issuer_examples_release": 11,
+    "verifier_only_lib_release": 93,
+    "session_python": 14,
+    "negative_controls_release": 240,
+    "added": "nc32_31_three_groups_reject_all_six_crossed_openings",
+    "wrong_group_pairs_rejected": 6,
+    "right_group_pairs_verified": 3,
+    "ci_fast": {
+      "passed": 10,
+      "seconds": 476,
+      "log_sha256": "7a266d0ea3c4e90dd8a45e9b84528cdf5336e00892be9d62d3291cd0a383e210"
+    },
+    "ci_full": {
+      "passed": 11,
+      "seconds": 823,
+      "log_sha256": "7fc45bfeffdb302f521aa695ffd6c212005ba43b7da7f4a00838e169c656a178"
+    }
+  },
+  "separate_panel_trial": {
+    "job_id": 4789,
+    "requested_gpu": "H100 NVL",
+    "requested_cpus": 16,
+    "control": "7421ec4ad8dd7d23fbd7d7541af771df394fb7e1",
+    "candidate": "a084f4021c607ac3b06460ddc84cb758aef1f5e2",
+    "state": "CANCELLED",
+    "elapsed_seconds": 0,
+    "node": null,
+    "bound_gpu_count": 0,
+    "measurements": [],
+    "reason": "The next estimated start was 37 seconds before the reservation. Cancelled while pending."
+  },
+  "open": [
+    "Three-group device timing and independent full-session checks on a fresh board control",
+    "Direct panel transfer comparison",
+    "Concrete public BF16 post-quantum gate"
+  ]
+}
