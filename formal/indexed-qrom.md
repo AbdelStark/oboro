@@ -1154,6 +1154,46 @@ rank conversion, masks and visits. They do not prove
 that all successful native runs produce such traces,
 or that the visitor performs the right arithmetic.
 
+[VisitorFolds.lean](VisitorFolds.lean) reads the signed
+row-major entries in the order of the stored members.
+For each mask compute one maximum absolute value over its
+entire matrix, including all columns. It is at most
+$2^{31}$ even if a word is the least signed 32-bit integer.
+A zero maximum gives zero for every column. Otherwise
+take the smaller of the rank height and
+$\lfloor (2^{63}-1) / ((p-1)\cdot\mathrm{max}) \rfloor$
+rows at a time. This stride is positive. Repeated take
+and drop, including the last partial chunk, gives
+the partition and all bounds required by
+[SignedRows.lean](SignedRows.lean). The ordered folds give
+`RankedRows.Supplied` including zero at unused starts.
+
+[ReceiverPanel.lean](ReceiverPanel.lean) combines the
+wire trace with the actual input row, recorded descriptor
+and successful BF16 grid scan. It derives
+`FrozenDecoder.cohort` with agreement at each position,
+including the mask bound for its own grid. The input
+hypotheses include the checked width and exponent.
+[ReceiverDirectory.lean](ReceiverDirectory.lean) then
+uses the prefix to identify all 160 panels and 5,115
+positions. It gives the middle coefficient and the
+linked schedule for any subdivision into workers
+that preserves the flattened order.
+
+[VisitorMiddle.lean](VisitorMiddle.lean) derives the
+per-position field value in this calculation. Traverse
+the starts in order, updating each listed entry once.
+Sum across ranks and dot the 15 entries with the mixing
+coefficients. The leading 1 and subsequent 14 draws
+match the optional first index. The resulting ordered
+worker totals, checked against word 14, give
+`ReceiptLog.ProductBytes.middle` and the relation
+required for its `directory` on the constructed ids and
+values. These are mathematical implications for the
+specified calls. Establishing implementation correspondence
+still requires the actual arithmetic, transcript calls,
+worker order and interning to meet these hypotheses.
+
 [FrozenDecoder.lean](FrozenDecoder.lean) supplies a particular
 `DecodeTile` to `CausalEvaluation.bound`. Its only parameter
 is the array of fixed registered sources. Every other input to
@@ -2816,6 +2856,7 @@ cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
 cp formal/BitWindow.lean formal/FixedPacking.lean formal/UnpackTrace.lean "$d/proof/"
 cp formal/RiceWindow.lean formal/PatchWords.lean formal/RiceColumn.lean formal/PatchIndex.lean formal/PatchBitmap.lean formal/BitmapBytes.lean formal/BlockMatrix.lean "$d/proof/"
 cp formal/MemberScan.lean formal/GroupVisits.lean formal/ReceiverPosition.lean formal/ReceiverFrame.lean "$d/proof/"
+cp formal/VisitorFolds.lean formal/ReceiverPanel.lean formal/ReceiverDirectory.lean formal/VisitorMiddle.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2980,6 +3021,10 @@ lean -DwarningAsError=true -o MemberScan.olean MemberScan.lean
 lean -DwarningAsError=true -o GroupVisits.olean GroupVisits.lean
 lean -DwarningAsError=true -o ReceiverPosition.olean ReceiverPosition.lean
 lean -DwarningAsError=true -o ReceiverFrame.olean ReceiverFrame.lean
+lean -DwarningAsError=true -o VisitorFolds.olean VisitorFolds.lean
+lean -DwarningAsError=true -o ReceiverPanel.olean ReceiverPanel.lean
+lean -DwarningAsError=true -o ReceiverDirectory.olean ReceiverDirectory.lean
+lean -DwarningAsError=true -o VisitorMiddle.olean VisitorMiddle.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3696,6 +3741,24 @@ leanexport ReceiverFrame -- \
   ReceiverFrame.header ReceiverFrame.body ReceiverFrame.accepted ReceiverFrame.signed_injective \
   ReceiverFrame.same_position ReceiverFrame.same_records ReceiverFrame.replay >receiver-frame.ndjson
 leanchecker-paranoid --from-export receiver-frame.ndjson
+leanexport VisitorFolds -- \
+  VisitorFolds.active VisitorFolds.gathered VisitorFolds.partition VisitorFolds.limit \
+  VisitorFolds.largest_bound VisitorFolds.folded VisitorFolds.output VisitorFolds.unused \
+  VisitorFolds.machine VisitorFolds.computed VisitorFolds.supplied >visitor-folds.ndjson
+leanchecker-paranoid --from-export visitor-folds.ndjson
+leanexport ReceiverPanel -- \
+  ReceiverPanel.extent ReceiverPanel.structural ReceiverPanel.single ReceiverPanel.sequence \
+  ReceiverPanel.ready ReceiverPanel.accepted >receiver-panel.ndjson
+leanchecker-paranoid --from-export receiver-panel.ndjson
+leanexport ReceiverDirectory -- \
+  ReceiverDirectory.append ReceiverDirectory.decoded ReceiverDirectory.session ReceiverDirectory.indexed \
+  ReceiverDirectory.extent ReceiverDirectory.supplied ReceiverDirectory.products >receiver-directory.ndjson
+leanchecker-paranoid --from-export receiver-directory.ndjson
+leanexport VisitorMiddle -- \
+  VisitorMiddle.update VisitorMiddle.iterator VisitorMiddle.combined VisitorMiddle.atRank \
+  VisitorMiddle.padded VisitorMiddle.sum VisitorMiddle.heights VisitorMiddle.all_starts \
+  VisitorMiddle.inner VisitorMiddle.size VisitorMiddle.position VisitorMiddle.products >visitor-middle.ndjson
+leanchecker-paranoid --from-export visitor-middle.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

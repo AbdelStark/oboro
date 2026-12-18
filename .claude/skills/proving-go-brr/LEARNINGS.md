@@ -4139,3 +4139,14 @@ obligations open.
   traces. The allowed grid widths on the two reads can differ.
   Raw digest binding and the executing visitor still need their
   own argument. [Measurement](../../../docs/measurements/llama31-8b-indexed-visit-replay-2955.json).
+
+- The indexed visitor uses the largest unsigned magnitude of
+  **all** signed entries in a rank to choose a common chunk
+  size. In five 2955 tiles the maximum was 219,638,628.
+  38,327 of 80,105 visits required multiple chunks under
+  that rule. A separate direct i128 sum checked each folded
+  value, including all limbs before mixing. See the
+  [visitor replay](../../../docs/measurements/llama31-8b-indexed-visitor-folds-2955.json).
+  The signed i32 bound must also cover the minimum value.
+  The replay shares the row weights and cannot check their
+  derivation independently.

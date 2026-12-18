@@ -9163,3 +9163,23 @@ the accepted-trace premises. The structural reader need not
 know the budget used for the second pass. Next connect the
 records to the weighted row folds. Sample agreement does
 not establish executable correspondence, or a new score.
+
+### 2026-12-18 · Compare the weighted rows, rank by rank
+
+[Local verifier-only replay](../../../docs/measurements/llama31-8b-indexed-visitor-folds-2955.json)
+on the five archived tiles. With the row weights from the
+independently replayed public transcript, an i128 direct
+sum gave the same 80,105 maxima and 237,561 folded values
+as Rust. All 3,800,976 field limbs matched. The test read
+all 293,258,012 signed entries. The counts give 849,521
+blocks in the signed i64 loop, including 38,327 ranks that
+needed more than one. The largest needed 283. No timing
+claim. `evidence_class: "cpu_host_surrogate"`.
+
+**Reflection.** One accumulator per rank without the chunk
+limit would discard a required bound. The checked trace
+now gives the receiver's middle coefficient and the
+constructed schedule relation using the prefix, grid
+scans, masks and ordered worker partitions. The relation
+to all compiled calls, including schedule interning and
+challenge extraction, remains open. No security promotion.

@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_rank_fold_comparison",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 3,
+  "parallelism": "Up to three Clang C++20 scalar processes. Cargo, compilers and separate formal checks excluded.",
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "e622304ca87f8bc153d9a055c03dd45a7ab10ef5",
+  "implementation": "Rust 1.95.0 verifier-only export at the visit callback of codec::read_position. Recompute the rank max and all weighted rows using fold_rows_with_max. Compare to an independent C++20 decoder summing the products directly in signed 128-bit accumulators, reducing once per limb. Both use the same weights derived by the separate public tile replay. No production changes.",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "frames": 800,
+    "frame_bytes": 759915347,
+    "positions": 25575,
+    "mode_counts_source": "llama31-8b-indexed-claim-widths-2955.json",
+    "sum_column_blocks": {
+      "zero": 4068,
+      "raw": 104642,
+      "pfor_index": 43456,
+      "pfor_bitmap": 25533,
+      "rice": 1129544
+    }
+  },
+  "checks": {
+    "blocks": 849521,
+    "bytes": 15524324,
+    "changed_words_rejected": 25,
+    "frames": 800,
+    "maximum": 219638628,
+    "outputs": 237561,
+    "ranks": 80105,
+    "records_sha512": "9f4dbab913bd80d253a4f11f84343e1a236f376d645f4558ba83f2b48805b6f4b8ec74f60d7ef90c3dbd505cbaeb1efded4bfe34c69c0f34df37df5da9b92e13",
+    "rows": 116540160,
+    "sums": 293258012,
+    "widths": {
+      "1": 977,
+      "2": 22912,
+      "3": 36436,
+      "4": 17450,
+      "5": 2328,
+      "6": 2
+    },
+    "ranks_requiring_multiple_chunks": 38327,
+    "zero_ranks": 0,
+    "largest_chunk_count": 283,
+    "dot_product_limb_terms": 4692128192,
+    "weighted_limbs": 3800976,
+    "encoding": "Ascending tile and visit order. One u64 length per tile, followed by records with u32 maximum and 16 u32 limbs per active start. All little endian. Bytes exclude length prefixes.",
+    "scope": "Blocks are reconstructed counts from maxima and lengths. Values and maxima were compared in full. Changed words are modifications of the comparison data, separate from protocol controls.",
+    "local_bundle": "visitor-folds-2955.tar.gz",
+    "bundle_sha256": "dec0987a23f83c72965df241a15363f2b35b6899ebfda3bc77bd86c84193bc9e",
+    "fresh_archive_replay_passed": true
+  },
+  "proofs": {
+    "scope": "From accepted frame operations, signed i32 visitor data, recorded contexts and BF16 grid scans, derive bounded signed folds, ordered weighted accumulation, the model middle equality after the check and the linked constructed directory. Executable correspondence remains open.",
+    "fresh_replay": true,
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "VisitorFolds": {
+        "declarations_checked": 17715,
+        "events_sha256": "08b8ad08686bfd094a47728a6343f29b5180a3588f09365c831904585e47bc2e",
+        "source_sha256": "784dbe7da93fb92328ee69e99f6347fcac0207659eb360d31d02c0fa389075b2"
+      },
+      "ReceiverPanel": {
+        "declarations_checked": 17693,
+        "events_sha256": "ff05b20355b51287da0e35bf688e4ca1897ef471b975bf3de3bbf3024b460496",
+        "source_sha256": "573ecc8b53a65bd8f3fe450d630f9272ed83d88a5f7c1b8b3569d2564abe3586"
+      },
+      "ReceiverDirectory": {
+        "declarations_checked": 25142,
+        "events_sha256": "9581066d6416433999aaf9a6ea6a68d55011ac42b19f3d2030dcce65dce4bcdd",
+        "source_sha256": "d496182e41b523bb082b2b2500babcbcdcf56d82429e9d1365dbec86c56e24a7"
+      },
+      "VisitorMiddle": {
+        "declarations_checked": 19363,
+        "events_sha256": "873841395f7047cfb938fdb58f11c19a5ef694b00b377c79c20cde63d415366e",
+        "source_sha256": "bf54d878d72d27b194ec13752064d38454524ac8e16fec9638a0684f40ccddc0"
+      }
+    }
+  },
+  "milestone_counted": false,
+  "gate_status": "unverified"
+}
