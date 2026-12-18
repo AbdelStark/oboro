@@ -954,6 +954,38 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_decode_scatter_extreme_products(self):
+        p, torch = self.gen.ptr, self.torch
+        k = 256
+        x = np.zeros((5, k + 8), dtype=np.uint16)
+        x[:, k:] = 0x7FC0
+        x[:, :7] = 0x3F80, 0x3F80, 0x2980, 1, 0x7F7F, 0x7F7F, 0x4000
+        w = np.zeros((16, k), dtype=np.uint16)
+        w[:4, :3] = [(0x3F80, 0x3B80, 0x2980), (0xBF80, 0xBB80, 0xA980),
+                     (0x3F81, 0x3B80, 0xA980), (0x3F80, 0x3B80, 0)]
+        w[4, :2] = 0x3F80, 0xBF80
+        w[5:8, 3] = 0x8001, 1, 0x3F80
+        # The two overflowing products cancel exactly. A later row exceeds BF16.
+        w[8, [0, 4, 5]] = 0x3F80, 0x7F7F, 0xFF7F
+        w[9, 0] = w[10, 6] = 0x7F7F
+        w[11:13, 7] = 0x7F80, 0x7FC0
+        w[13:, 3] = 0x3F00, 0xBF00, 0xBF01
+        expected = [0x3F81, 0xBF81, 0x3F81, 0x3F80, 0, 0x8000, 0, 1,
+                    0x3F80, 0x7F7F, 0, 0, 0, 0, 0x8000, 0x8001]
+        dx, dw = self.dev(x), self.dev(w)
+        nx, nw = [torch.empty(len(a), dtype=torch.float64, device="cuda") for a in (x, w)]
+        for a, norm in ((dx, nx), (dw, nw)):
+            self.k.row_l2(p(a), a.stride(0), k, len(a), 1.0, p(norm), self.stream)
+        q, key, v = [self.dev(np.full((5, 9), 0x7FC0, dtype=np.uint16)) for _ in range(3)]
+        errors = torch.zeros_like(self.errors)
+        self.k.gemv_scatter_l2(
+            p(dw), p(dx), k + 8, p(nw), p(nx), p(q), 9, 3, p(key), 9, 7, p(v), 9, 6,
+            k, 5, p(errors), self.stream,
+        )
+        for buf, words in ((q, expected[:3]), (key, expected[3:10]), (v, expected[10:])):
+            np.testing.assert_array_equal(self.host(buf), [words + [0x7FC0] * (9 - len(words))] * 5)
+        self.assertEqual(int(errors.item()), 15)
+
     def test_decode_full_tiles_and_inactive_warps(self):
         p, torch = self.gen.ptr, self.torch
         table = self.dev(ops._unaries()[1])
