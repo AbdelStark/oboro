@@ -14089,3 +14089,28 @@ independent in-flight work needs a resource budget and
 measured overlap. These are separate derived estimates,
 not device speedups. Keep the 16-lane H100 experiment
 separate.
+
+### 2026-12-18 · Derive the first decoder input from the public paths
+
+The public receipt theorem still accepts a list of words,
+a grouping, a prompt split and feedback witnesses. Derive
+these from the ordered payloads and pinned token histories.
+Construct the groups taken by the served receiver. Check
+the graph output size and winners before deriving the
+existing trace. Count the five path tapes together with
+registration and the 336 tile ledgers. Keep the condition
+that each observed graph answer comes from the archive.
+
+**Prediction before coding.** For job 5176 arm 3 expect
+160 groups of 32 except five tails of 31. Compare the
+resulting 5,115 input rows with Rust and replay the
+native first normalization up to its first query projection.
+Its 41,902,080 bytes should agree with the independently
+retained projection inputs for 4349, which used the same
+weights and tokens with other salts. Check all 2,560
+feedback decisions against the pinned histories. Exercise
+changed ordering, omitted or extra rows, feedback changes
+and the prompt boundary. A change to a predictor before
+position 511 should have no feedback effect. This is a
+CPU correctness check. It cannot confer a rung or settle
+the remaining graph and concrete security obligations.
