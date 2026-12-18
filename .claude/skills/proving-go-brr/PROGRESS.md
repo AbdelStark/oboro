@@ -10812,3 +10812,29 @@ writer to match each of the 35 small preimages and all
 old or new root, states and coefficients must disagree.
 Recheck all Lean modules and fresh exports. Local proof
 and byte checks only, zero expected CO-9 effect.
+
+### 2026-12-18 · Combine activation reuse and binary ranks on staged panels
+
+The first two-group arm of 4858 used 22.138 seconds per
+reply to generate and 32.692 to issue, plus 0.012
+for durability. Under fixed service, making
+the entire claims timer free saves at most 16.853 per
+reply. In the corresponding 4774 NVL arm, the estimated
+unpack timer alone priced at 3.203 of 17.840 per reply.
+Binary ranks saved 61.5–62.4% on the scalar rank loop,
+only a fraction of unpacking. The paired CPU receiver test
+saved 1.96% wall with shared inputs. Reuse those two changes
+and the immutable issuer cache. Keep the staged download
+after the loss in 4851.
+
+**Prediction before building.** On D with two groups,
+expect 1–5% off issuance, with 0–3% off receiver time,
+using the same output format and no changed ordering. Use
+opposite orders and record every backend interval. Add a
+negative test that presents a valid frame, then a binary
+rank block with nonzero unused bits under the very same
+cached activation. It must fail before a fold can consume
+it. Also require independent verifier rejection. Combine
+with a faster range schedule only after measuring it.
+No cross-device credit or security change.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
