@@ -423,7 +423,7 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
-            // A second tile may start only after its predecessor drops the product tables.
+            // Within one activation group only one tile may hold product tables.
             let mut permit = Some(product.lock().map_err(|_| "product worker panicked")?);
             let (_, plan) = prepare(counts)?;
             let products =
@@ -872,8 +872,17 @@ fn prove_reply(
             ));
         }
     }
-    // Keep only one activation member live, even for a lane covering the entire model.
-    for group in tiles.chunk_by(|a, b| a.0 == b.0) {
+    let (group_workers, tile_workers) =
+        if matches!(session.format, SessionFormat::Indexed(_, Some(_))) {
+            if !(1..=2).contains(&workers) {
+                return Err("expected one or two retained activation groups".into());
+            }
+            (workers, 2)
+        } else {
+            (1, workers)
+        };
+    let groups: Vec<_> = tiles.chunk_by(|a, b| a.0 == b.0).collect();
+    each_item(&groups, group_workers, counts, |group, counts| {
         let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
         let indexed = if member.is_some() {
             let start = Instant::now();
@@ -888,7 +897,7 @@ fn prove_reply(
         };
         let cached = indexed.as_ref().map(IndexedActivationCache::new);
         let product = Mutex::new(());
-        each_item(group, workers, counts, |tile, counts| {
+        each_item(group, tile_workers, counts, |tile, counts| {
             let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
             let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
             let at = (*slot, *anchor);
@@ -905,7 +914,8 @@ fn prove_reply(
                 counts,
             )
         })?;
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1269,9 +1279,9 @@ pub(super) fn run_session(
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // Only the retained issuer overlaps the previous opening with the next product.
+    // Retained workers own activation groups. Each group overlaps two tiles.
     let (workers, early) = if matches!(format, SessionFormat::Indexed(_, Some(_))) {
-        (2, 0)
+        (env("OBORO_TILE_WORKERS", 1)?, 0)
     } else if !matches!(format, SessionFormat::Complete) {
         (1, 0)
     } else {
@@ -1985,7 +1995,13 @@ mod tests {
                 assert!(prove_reply(&lane, &[], &[], &gpu, &retained(bad), 1, &mut used).is_err());
                 assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
             }
-            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 1, &mut used).unwrap();
+            for n in [0, 3] {
+                assert!(
+                    prove_reply(&lane, &[], &[], &gpu, &retained(&saved), n, &mut used).is_err()
+                );
+                assert!(members("r0.tar").is_empty() && members("retained.tar").is_empty());
+            }
+            prove_reply(&lane, &[], &[], &gpu, &retained(&saved), 2, &mut used).unwrap();
             assert_eq!((used.base_source_builds, used.retained_sources), (0, 1));
             assert_eq!(["r0.tar", "r1.tar", "r2.tar"].map(members), frames);
             let held_proof = members("retained.tar");

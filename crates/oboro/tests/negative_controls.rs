@@ -3135,6 +3135,12 @@ fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
+    input_slice_opening::indexed::cross_member();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
     use input_slice_opening::indexed::{resident_digests, FrameUse};
     resident_digests(FrameUse::Cached);
