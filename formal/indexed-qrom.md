@@ -1675,6 +1675,18 @@ five to eight digits, so their padded digit height is eight. The
 calculation for later levels is unchanged. The raw image still has
 to meet the enrollment checks and agree with the installed sources.
 
+[WeightBasis.lean](WeightBasis.lean) fixes the matrix before any
+opening. It selects live rows by the registered tile ordinal,
+uses the whole tensor grid and fills missing rows and K coordinates
+with zero. The resulting source satisfies the registration used by
+the archive. Its signed digits embed into the weight table at any
+receiver coordinates. All unused digit planes and high rows vanish
+even after Circle encoding, so removing those cells and restoring
+them with the compact reader is an identity. Full authentication
+of these computed columns against the enrolled root remains a
+premise. The construction uses the ordinary digest layout for
+column binding. It leaves the challenge layout unchanged.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1689,7 +1701,8 @@ database. The receiver constructs its own descriptor,
 compact layout, worker chunks, products, schedule table
 and remapped IDs. No external query plan or separate
 decoded suffix is supplied. The product and barrier tests,
-the model and logged addresses still have to be established.
+the pinned files, authenticated columns and logged addresses
+still have to be established.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3361,6 +3374,7 @@ cp formal/GridReplay.lean "$d/proof/"
 cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/proof/"
 cp formal/OrderedCohorts.lean "$d/proof/"
 cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
+cp formal/WeightBasis.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3592,6 +3606,7 @@ lean -DwarningAsError=true -o VisitReplay.olean VisitReplay.lean
 lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
 lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
 lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
+lean -DwarningAsError=true -o WeightBasis.olean WeightBasis.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4560,6 +4575,10 @@ leanexport RegistryReplay -- \
   RegistryReplay.same RegistryReplay.lengths RegistryReplay.room RegistryReplay.upper \
   RegistryReplay.restored RegistryReplay.physical >registry-replay.ndjson
 leanchecker-paranoid --from-export registry-replay.ndjson
+leanexport WeightBasis -- \
+  WeightBasis.placed WeightBasis.unused WeightBasis.lifted WeightBasis.embedded \
+  WeightBasis.outside WeightBasis.unique WeightBasis.registered WeightBasis.restored >weight-basis.ndjson
+leanchecker-paranoid --from-export weight-basis.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

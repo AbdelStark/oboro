@@ -3,13 +3,14 @@ import ReceiverProduct
 import PanelArchive
 import VisitReplay
 import OrderedCohorts
-import RegistryReplay
+import WeightBasis
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
 field tests, committed contents and actual hash answers are
 hypotheses. The receiver takes the enrolled registry bytes and constructs
-the tile descriptor, compact column layout, ordered worker chunks,
+the padded model from the registered files, the tile descriptor,
+compact column layout, ordered worker chunks,
 global position products, remapped IDs and query schedule. -/
 namespace ReceiptStream
 open OracleAddress HashDependencies
@@ -33,7 +34,7 @@ set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 512
 
-theorem receive {src : Fin 336 → Source} {inv : Digest}
+theorem receive {files : WeightRows.Files} {inv : Digest}
     {raw : ByteArray} (size : raw.size = 569653)
     {registry pin answer : Block} {req : Fin 5 → Block}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
@@ -43,12 +44,14 @@ theorem receive {src : Fin 336 → Source} {inv : Digest}
     {sa sb sc : FoldStream.Step} {root : Block}
     (valid : ChallengeReplay.fits all)
     (enrolled : ModelImage.Enrolled tape inv (digest registry) (RegistryReplay.image raw size))
-    (placed : ModelImage.Shape (RegistryReplay.image raw size) (locate tile) (src tile))
-    (parsed : VisitReplay.run (src tile) ps = some frames)
+    (file : WeightRows.Manifest tape (RegistryReplay.image raw size) files)
     (hp : Logged tape (trace ds.a pa)) (hq : Logged tape (trace ds.b pb))
     (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd)) :
     let image := RegistryReplay.image raw size
+    let src := WeightBasis.sources image files
+    let placed := (WeightBasis.placed image files).shape tile
     let d := RegistryStream.tile raw size tile registry pin req answer
+    VisitReplay.run (src tile) ps = some frames →
     PanelStream.check d ps all = some (entries,pre,calls) →
     ChallengeReplay.fits (PanelStream.inputs d ps) →
     ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape →
@@ -81,10 +84,11 @@ theorem receive {src : Fin 336 → Source} {inv : Digest}
           (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
           (ReceiverTerminal.factor b x t out frames.flatten) payload.endValue →
         ChallengeReplay.log all ⊆ tape →
-        (Functional tape → ¬ AuthenticatedGraph.Alias tape →
-          ∃ reg : ParcelInputs.Registered tape (anchors image tile).src b columns (digest d.root),
-            BarrierReplay.Recorded (anchors image tile).first reg prior payload.endValue (digest last)
-              m link sa sb sc root) →
+        ∀ full : WeightBasis.Complete tape (anchors image tile).src (digest d.root) b columns,
+        (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
+          BarrierReplay.Recorded (anchors image tile).first
+            (WeightBasis.registered enrolled file b full fn clean)
+            prior payload.endValue (digest last) m link sa sb sc root) →
         ∃ receipt : Received src route tape tile (batches worker (src tile) d ps).flatten (view body),
           Nonempty (PanelArchive.Read image (digest registry) (digest pin) (digest ∘ req) receipt) ∧
           receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
@@ -95,13 +99,13 @@ theorem receive {src : Fin 336 → Source} {inv : Digest}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro image d start sizes seen b x columns mixed ok a j e f prior
+  intro image src placed d parsed start sizes seen b x columns mixed ok a j e f prior
   obtain ⟨registered,place,offset,replies⟩ :=
     RegistryReplay.matched size tile registry pin req answer
   have shape := RegistryReplay.same size placed registry pin req answer
   obtain ⟨height,width,lower,cap,_⟩ := ModelImage.dimensions enrolled placed
   have limit := RegistryReplay.upper placed
-  have source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8 := ⟨by omega,cap⟩
+  have source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8 := ⟨le_trans (by decide : 1 ≤ 5) lower,cap⟩
   have room := RegistryReplay.room placed b
   obtain ⟨_,fold,read⟩ := DrawStream.joined ok
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
@@ -113,7 +117,7 @@ theorem receive {src : Fin 336 → Source} {inv : Digest}
     (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
-  intro middle product equal within states
+  intro middle product equal within full states
   have ordered := OrderedCohorts.ordered b x worker frames count
   rw [OrderedCohorts.partials] at middle
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
@@ -122,7 +126,7 @@ theorem receive {src : Fin 336 → Source} {inv : Digest}
   obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,len,verified⟩ :=
     scan (by
       intro fn clean
-      obtain ⟨reg,recorded⟩ := states fn clean
+      have recorded := states fn clean
       have rootEq : digest d.root = (anchors image tile).root :=
         congrArg CanonicalPanels.Anchor.root registered
       rw [← rootEq]

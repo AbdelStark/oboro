@@ -12021,3 +12021,44 @@ full exact fallback. At higher rates re-price an
 additional certification stage before any GPU trial.
 This is a numerical screen. It gives no timing, proof
 or hardware credit.
+### 2026-12-18 · Build the entire padded weight basis from BF16
+
+[Full host replay](../../../docs/measurements/llama31-8b-indexed-weight-basis-4349.json) ·
+The prediction held. `WeightBasis` constructs the
+source by tile ordinal and proves live registration,
+zero extension, the terminal embedding and equality
+after compact column restoration. ReceiptStream now
+uses the computed matrix. Full column authentication
+against the enrolled root is still required.
+
+All 225 tensor hashes and complete grids matched.
+Across 18 grids Lean, Rust and independent integer
+division agreed on all 1,179,648 pattern tests,
+including 158,720 accepted pairs. The layout reader
+emitted 1,638,400 physical row starts for the 336
+tiles. Every one of **66,571,993,088** signed bytes
+packed by the Rust production routine matched.
+This includes 44,612,714,496 active digit coordinates,
+1,619,001,344 K padding bytes, 3,307,208,704 row
+padding bytes and 17,033,068,544 digit padding bytes.
+Sixty-five tiles have short row ranges and 64 have
+a padded K. All 3,696 layout, 336 grid and 465
+single-byte padding changes were detected locally.
+
+The first total assertion used the 7,695,578,880
+output words. That is 1,504,512 rows times 5,115
+positions. The input to packing has 7,504,658,432
+live weights. Adding the 525,336,576 embedding words
+outside this proof gives 8,029,995,008 matrix words.
+Including embedding padding gives 8,858,370,048
+padded cells before the eight digits. The separate
+dyadic alternative is 8,053,063,680. The corrected
+run matched all 336 initial plane digests and a fresh
+archive reproduced every result.
+
+All 218 Lean modules built with warnings fatal.
+Both changed modules passed fresh replay and both
+independent export checkers. Finite checks passed.
+This tests host coefficients before encoding and
+leaves the concrete noninteractive gate open. No
+hardware or CO-9 credit.

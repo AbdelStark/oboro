@@ -4727,3 +4727,15 @@ The head alone took 8.817 ms per step. Use both short
 and long contexts since attention time changes. Read
 external events after status completion before their
 graph is reused and compare with uninstrumented pairs.
+### 2026-12-18 · Count the projection basis on its own axes
+
+The [registered weight replay](../../../docs/measurements/llama31-8b-indexed-weight-basis-4349.json)
+uses 7,504,658,432 weights, 8,321,499,136 physical
+positions and eight plane slots. The embedding uses
+a different proof. Multiplying the output width by
+the number of evaluation positions counts response
+words. To reconstruct the matrix, multiply each
+tile's live row count by its own K. Live placement
+alone cannot fix missing rows. Choose the zero
+extension before encoding and prove the omitted
+symbols vanish.
