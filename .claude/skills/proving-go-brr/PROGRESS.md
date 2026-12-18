@@ -9620,3 +9620,21 @@ CPU receiver clock separate and check both orders. The
 grouped comparison cannot assign causality to one change.
 The 16-lane prewarm stays off. All projected timing gains
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Received opening from the two comparisons
+
+[ReceiverProduct](../../../formal/ReceiverProduct.lean)
+constructs the log input from the middle and terminal
+comparisons over one checked session. It uses the decoded
+opening prefix, the point reader on the byte tape and the
+collected schedule, and returns the exact combined bytes,
+the checked anchor and a verified tile under the existing
+log hypotheses. The predicted independent rank, factor
+and middle premises are gone.
+
+All 169 modules rebuilt with warnings as errors. Fresh kernel
+replay, the paranoid checker, Nanoda on the export of 21,366
+declarations and the finite checks passed. The log still
+takes an ordered assignment of the mixing rounds, polynomial
+event records and suffix checks. No change to native code
+or measurement. The concrete PQ obligations remain open.

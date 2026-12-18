@@ -4246,3 +4246,12 @@ sorting longest first. New work on NVL should test overlap
 inside existing owners. Preserve both the four-process
 limit and the cap on simultaneous allocations. This
 hardware does not extend the SXM series.
+
+### 2026-12-18 · Use the same session for both product comparisons
+
+The final factor obtained from the resident rank maps and
+the middle sum from ordered visits need not use the same
+integer ID numbering. Both reduce to the same padded row
+assignment on the checked panels. This lets the abstract
+directory used in the log keep its IDs without assuming
+that native workers preserve them across a merge.

@@ -687,6 +687,19 @@ a finite sample of the arithmetic against the candidate
 receiver at `7841e7d`. Challenges and weights are supplied.
 Machine execution and compiler correspondence remain open.
 
+[ReceiverProduct.lean](ReceiverProduct.lean) builds the
+`ReceiptLog.Received` used by the archive argument. Its
+two product comparisons read the same session and opening.
+The middle uses the ordered partial sums. The last factor
+uses the actual collected worker ID maps. A successful
+`FieldStream` draw with the indexed point label supplies
+the intermediate challenge. The result gives the original
+panels, exact prefix plus suffix encoding, the actual anchor
+and the verified tile under the stated log conditions.
+The theorem still takes the session, schedule order,
+mix events, product rounds and suffix checks as inputs.
+It does not prove that native execution supplies them.
+
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
 earlier equal ranks gives the append index for the
@@ -2978,6 +2991,7 @@ cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean fo
 cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
 cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
 cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
+cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3160,6 +3174,7 @@ lean -DwarningAsError=true -o IndexReplay.olean IndexReplay.lean
 lean -DwarningAsError=true -o RankWords.olean RankWords.lean
 lean -DwarningAsError=true -o RankLimbs.olean RankLimbs.lean
 lean -DwarningAsError=true -o ReceiverTerminal.olean ReceiverTerminal.lean
+lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3951,6 +3966,9 @@ leanexport ReceiverTerminal -- \
   ReceiverTerminal.aligned ReceiverTerminal.length ReceiverTerminal.read ReceiverTerminal.assemble \
   ReceiverTerminal.resolve ReceiverTerminal.position_sum ReceiverTerminal.final_factor ReceiverTerminal.checked >receiver-terminal.ndjson
 leanchecker-paranoid --from-export receiver-terminal.ndjson
+leanexport ReceiverProduct -- \
+  ReceiverProduct.point ReceiverProduct.compact ReceiverProduct.receive >receiver-product.ndjson
+leanchecker-paranoid --from-export receiver-product.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
