@@ -13753,3 +13753,41 @@ unchanged by a root mutation. Require the registered
 pin to reject that mutation. Detect changes to scanned
 data, file digests and dimensions independently. Keep
 the native execution and concrete PQ obligations open.
+
+### 2026-12-18 · Isolate the two public weight reads and their scratch space
+
+The Y arms in 5167 averaged 10.035 s/reply on generation
+and 22.083 on issuance.
+Fixed-service estimates on those two arms price a quarter
+of the weight GEMV at 0.874–0.934 GPU-s/reply and a quarter
+of *all* recursive work at 3.791–4.209. The second estimate
+includes many other calls and both include blocking. The
+instrumented four-owner run is measuring the actual lock
+holders. Use a separate device test to measure just the calls
+that read the 66,571,993,088 weight bytes twice. No time
+prediction here can be credited to a full session.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before building.** In a single B300 process,
+price the full and checked prefix through the same existing
+Ext16 GEMV and Circle column backends. Restore the entire
+zero suffix before comparing. Hold the full active row
+count and the missing rows inside each plane fixed. Use
+one real matrix per (live rows, K, digit count, padded
+rows) shape, synthetic nonzero row weights and duplicate
+boundary queries. Include tail validation and restoration
+in the shortened route. Rotate orders. The shorter path
+eliminates 25.59% of weight bytes, though small K tiles
+retain the same last partial warp. Expect 10–30% lower
+combined device-call wall time weighted by tile counts at
+the existing 32 MiB scratch cap in both orders.
+
+Independently change only the persistent scratch capacity
+to 3 GiB in this isolated process, holding zeroization
+fixed. Expect 0–10% lower combined time at full length.
+Charge startup and release separately. Cross both choices,
+check every output, compare selected coordinates with CPU
+arithmetic and reject malformed nonzero tails. Check the
+H100 multi-owner memory constraint separately before
+proposing any change to the allocation. This is diagnostic
+work with no protocol, format, receiver or milestone change.
