@@ -1397,21 +1397,17 @@ fn reject_resident(fault: Fault, why: &str) {
     }
     let prepared = oboro::ir::native_fp::input_slices::IndexedInputs::pack(&[&previous]).unwrap();
     let limits = WireLimits::default();
+    let forged = |f| Box::new(Forged(f, mixed(1)));
     let result = if matches!(fault, Fault::Padding) {
         let cache = oboro::public_bf16_projection::slices::IndexedActivationCache::new(&prepared);
-        let issue = |f| {
-            tile.try_shared_indexed_claims(Box::new(Forged(f, mixed(1))), &parts, &cache, &limits)
-        };
         // First retain the canonical frame, seeding the row hashes.
-        let _first = issue(Fault::Rank(1)).unwrap().unwrap();
-        issue(fault)
+        let _first = tile
+            .try_shared_indexed_claims(forged(Fault::Rank(1)), &parts, &cache, &limits)
+            .unwrap()
+            .unwrap();
+        tile.try_shared_indexed_claims(forged(fault), &parts, &cache, &limits)
     } else {
-        tile.try_resident_indexed_claims(
-            Box::new(Forged(fault, mixed(1))),
-            &parts,
-            &prepared,
-            &limits,
-        )
+        tile.try_resident_indexed_claims(forged(fault), &parts, &prepared, &limits)
     };
     let err = match result {
         Err(err) => err,
