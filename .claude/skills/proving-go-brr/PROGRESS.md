@@ -12062,3 +12062,35 @@ independent export checkers. Finite checks passed.
 This tests host coefficients before encoding and
 leaves the concrete noninteractive gate open. No
 hardware or CO-9 credit.
+### 2026-12-18 · Directed FMA on the 4349 decode inputs
+
+[Full position screen](../../../docs/measurements/llama31-8b-indexed-directed-decode-4349.json) ·
+The 336 tiles and 511 decode positions give 171,696
+five-request groups. Sample one live row of each
+tile at each step. The 858,480 dots used 5,190,778,880
+pairs. For each of three addition trees every directed
+interval contained the independent signed i128 sum.
+Every accepted nearest-even BF16 answer was exact.
+
+| Chains per endpoint | Retries | K 4096 | K 14336 | Groups retrying |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3,959 | 0.249% | 1.364% | 2.265% |
+| 2 | 2,807 | 0.195% | 0.889% | 1.617% |
+| 4 | 2,228 | 0.171% | 0.635% | 1.289% |
+
+One chain beat both retry ceilings. At K = 14336,
+6.64% of five-request groups still have a retry.
+Start with one chain on each side so the pair of
+binary32 sums occupies the same storage as one
+binary64 sum. Keep the integer fallback. Compare
+the shorter trees if the longer rows dominate.
+
+Both neighbors of every finite BF16 midpoint, an
+explicit sticky bit beyond a tie, signed subnormal
+inputs, cancellation, overflow and nonfinite cases
+passed. Replacing both directions with nearest
+rounded the sticky case incorrectly. A fresh archive
+reproduced every endpoint digest and decision and
+rejected all 13 record changes. The sample gives equal
+weight to tiles of different heights. This is a CPU
+numerical check, with no speed or ladder credit.

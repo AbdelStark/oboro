@@ -4739,3 +4739,13 @@ tile's live row count by its own K. Live placement
 alone cannot fix missing rows. Choose the zero
 extension before encoding and prove the omitted
 symbols vanish.
+### 2026-12-18 · Count retries both per dot and per warp
+
+On [the 4349 decode screen](../../../docs/measurements/llama31-8b-indexed-directed-decode-4349.json),
+one directed chain per endpoint retried 0.46% of
+dots overall. In the 14,336-column group alone,
+1.36% of dots translated to 6.64% of five-request
+groups. Keep subnormals, round outward at every
+addition and send any possible zero or saturation
+to exact arithmetic. A sticky product can be lost
+when both endpoint operations use nearest rounding.
