@@ -10496,3 +10496,39 @@ passed. Local fast CI took 440 s, full CI 1,036 s.
 No GPU trial, whole-issuer estimate from these timings,
 or milestone. The proposed end-to-end benefit is still
 untested.
+
+### 2026-12-18 · Job 4816 and the next five-reply control
+
+Job 4816 on b300-cc-1 passed the 59-entry gate, native
+device parity, ten resident tests, seven carry tests,
+235 controls, one streamed successor, five prover tests
+and all 24 forward tests. The SM 10.3 schedule now uses
+80 registers with no stack or spill. The original launch
+bounds still apply elsewhere. CUDA 12.9.1 and the isolated
+cu129 runtime both ran on the allocated device.
+
+**Before building.** Admit exactly one additional generator
+tuple with Torch 2.8.0+cu129, NumPy 2.1.3, one visible
+device and capability (10, 3). Keep the existing Hopper
+tuple and reject swapped versions. Leave all standalone
+oracles alone. Expect zero change on Hopper, and exact
+agreement on all 5,115 captured positions, 2,560 greedy
+outputs and 53,760 claim hashes here. Stop on any mismatch.
+Check every fresh opening, the changed model and all
+other receipt mutations. No additional inference tolerance.
+
+**Rerank.** The 4774 measurement puts 15.23 of 17.84
+seconds in issuance. Its two-group saving of 5.02 seconds
+there outweighs the entire 2.536-second generation stage.
+Even free issuance misses 1.4725. First measure a fresh
+B300 control based on `bf76a12`, then compare the group
+schedule with that control on the same board. Expect
+15–40% lower total for two groups plus the retained
+overlap and mask changes. Price transfers separately on
+five shapes before testing the combined path. Check three
+groups independently. Require paired runs, a new local
+baseline per device and the same exact verifier checks.
+Do not compare this board's speed with the H100 target.
+The host rank and receiver results earn no proving time.
+All forecasts are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
