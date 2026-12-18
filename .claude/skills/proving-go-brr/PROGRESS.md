@@ -13562,3 +13562,37 @@ registration to assemble the per-tile results. The seven
 checks count once in this model. See
 `docs/measurements/llama31-8b-indexed-session-inputs-4349.json`.
 No change to the speed or concrete security gates.
+
+### 2026-12-18 · Can indexed claims keep the prompt products until the last token?
+
+Job 4135 on H100 SXM averaged 3.134 GPU-s generating,
+8.583 issuing, 1.707 publishing the tail and 0.028 other
+per reply on bf76a12. Even hiding all generation would
+leave 10.318 s. Waiting for the first 128-position chunk
+leaves at most 12.39 s of measured generator work across
+five replies. Waiting for the whole prompt leaves 7.03 s,
+or about 1.41 s per reply. Publication could overlap only
+if the earlier records are provable after all caller pins
+exist. No challenge or authenticated release can move
+ahead of its required inputs.
+
+Before rewriting the issuer, price just the idea of keeping
+all early indexed products on device until the last caller
+word. Check the actual resident layout and upload conditions
+with the 336 registered shapes and all 5 × 1,023 activation
+widths. Measure the device storage the planners request
+for cuts after 32, 128, 256 and 512 positions per request
+against a single all-position call per tile. Check a full
+unmodified layout for every tile before using any estimate.
+
+Predict that keeping even a 128-position cut for every tile
+would require over 140 GB on device, and a 512-position cut
+would require over 580 GB. Some short panels may be rejected
+by the staging checks before allocation. Compare storing
+the actual i32 diagonals alone, and quote that separately
+from the resident allocation. Count the extra weight traffic
+of a second independent contraction. A rejected plan has no
+allocation. Keep geometric bounds separate in that case.
+No device measurements or protocol change.
+
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
