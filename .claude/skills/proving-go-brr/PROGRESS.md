@@ -13957,3 +13957,25 @@ No attempt to replay old receipts with new randomness.
 This checks registration separately from query parsing
 and leaves the complete implementation gate open.
 No change to the timed code or milestone.
+### 2026-12-18 · Read the real public embedding paths separately
+
+After the timed proof and honest verification of arm 3
+in job 5176, copy the public embedding members while the
+remaining controls are running. Read only the leading
+members of each of the 160 published groups. Use no
+private index or unpublished salts. The registrar and
+receiver continue through their existing scripts.
+
+**Prediction before coding.** Expect 5,115 members of
+9,348 bytes each, with 4,096 little-endian words, a
+64-byte salt and 17 ordered siblings. The last group
+of each reply contains 31. Match every selected word
+to the pinned raw tensor, require all index and path
+checks, and replay the exact bytes with the native
+receiver and Lean. Count 92,070 logical queries over
+95,676,075 preimage bytes, including repeated tokens.
+Reject changes to the word, index, sibling, salt, root,
+extent and order. Keep framing failure separate from
+root mismatch. Test the registration link on the same
+raw table under fresh test salts separately. No new
+timing or soundness credit.
