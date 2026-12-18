@@ -29,6 +29,7 @@
 | Indexed, larger GEMV arena | **14.260 diagnostic**, 53.44 GB for five replies | 10.33× time, PQ unverified | [3882, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json) |
 | Indexed, early CUDA startup | **13.815 median**, 53.44 GB for five replies | 10.66× time, PQ unverified | [3960, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3960.json) |
 | Indexed, parallel final sync | **13.452 median**, 53.44 GB for five replies | 10.95× time, PQ unverified | [4135, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-4135.json) |
+| Indexed NVL, four workers | **28.050**, 53.44 GB for five replies | Official arm passed, post-audit failed, PQ unverified | [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -9560,3 +9561,62 @@ Prioritize shared-device scheduling over a format change.
 The timing estimate is a derived roofline only. No production
 change, GPU timing or milestone. A new interpretation would
 need a separate format, RFC and security review.
+
+### 2026-12-18 · H100 NVL four-worker control and next comparison
+
+[4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json)
+ran the unmodified bf76a12 on h100-nvl-vm-2 with 16 CPUs,
+15 in the measured task set. This is the fresh reference
+for that board. Model registration took 195.98 s and was
+excluded. CO-9 was 28.050 GPU-s/reply, including 3.414
+generation, 24.560 issuance, 0.020 durability and 0.056
+other. The independent receiver accepted in 230.60 s and
+all 14 controls rejected. All 235 negative and 24 forward
+tests passed. The original 53,760-frame pin and all 336
+fresh salted openings checked. Concrete PQ remains open.
+
+Slurm recorded FAILED after the official result. The
+additional CPU replay produced identical receiver output
+and evaluated all 336 tiles before a leaf-count assertion
+in its summary failed. Preserve the release and reconcile
+the independent post-processing separately. Use the two
+additional A runs as the timing controls for the comparison.
+
+This baseline tested whether the four-worker schedule fit.
+All 41 issuance samples were below 40 GiB. Three-second
+samples miss peaks. Average GPU utilization was 46.5%
+and mean CPU demand was 5.51 cores there. Replaying all 33
+range durations gives 122.731 s versus 122.785 observed
+from first dispatch to last exit. Reordering longest first
+alone gives 123.127 s. Deleting all backend startup gives
+only 0.456 GPU-s/reply. Keep the existing order.
+
+| Phase removed from the replay | Worker s | Ceiling in GPU-s/reply |
+| --- | ---: | ---: |
+| Claim encoding | 105.45 | 5.523 |
+| Ligerito | 102.50 | 5.451 |
+| Contractions | 49.32 | 2.771 |
+| Row folding | 39.07 | 2.130 |
+| Capture reads | 23.66 | 1.270 |
+| All work after the product release | overlaps | 8.978 |
+
+**Prediction for this node.** Compare A bf76a12, B e622304
+and C 7841e7d in A B C C B A order. Each revision has two
+complete sessions. Use the same board, storage, four active
+device processes, frozen corpus and checks. The price model
+holds range costs fixed, scales the tile split to each
+measured range and replays the dispatch queue. B admits two
+workers per shared-input group while retaining a single live
+product per owner. The model saves 5.189 GPU-s/reply or 2.990
+with a 50% penalty on the tail and 20 ms more per tile.
+Allowing for shared CPU, GPU and IO contention, expect B to
+save 1.5–4.2 GPU-s/reply against A.
+
+C keeps that limit and tests the combined generator, capture
+reader, terminal and rank changes. Expect 2–5 seconds saved
+in generation across five replies and 0.4–1.5 GPU-s/reply
+overall against B, including any loss of overlap. Keep the
+CPU receiver clock separate and check both orders. The
+grouped comparison cannot assign causality to one change.
+The 16-lane prewarm stays off. All projected timing gains
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.

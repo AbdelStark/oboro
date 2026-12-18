@@ -4235,3 +4235,14 @@ Track the three counters separately. The observed seven-mask
 maximum is a property of these inputs. It cannot replace
 a general bound or a checked fallback. The original signed
 magnitude split stays on the wire.
+
+### 2026-12-18 · NVL spends most of its time issuing with four workers
+
+4349 has an independent baseline of 28.050 GPU-s/reply.
+About 87.6% came from issuance. The original ordering put
+the wide vocabulary first. Even a perfect forecast of
+observed worker duration did not improve this queue by
+sorting longest first. New work on NVL should test overlap
+inside existing owners. Preserve both the four-process
+limit and the cap on simultaneous allocations. This
+hardware does not extend the SXM series.

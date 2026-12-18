@@ -1001,3 +1001,32 @@ Use the [two-checkout instructions](#repeat-job-2492) with
 `rev1=bf76a12f4fd7150efd0233b15c97e730e044c4c0` and
 `rev2=1275b8417ee0001fdd7045061cc274e467985803`. Reserve 380 GiB,
 use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## H100 NVL reference, job 4349
+
+[Measurement](llama31-8b-h100-nvl-indexed-4349.json).
+Use the same frozen requests on h100-nvl-vm-2 with one
+H100 NVL, 300 GiB requested memory and 16 CPUs. Bind 15
+to the job script. The other CPU records telemetry. Set
+`OBORO_DISABLE_MPS=1`, use the pinned CUDA 12.8 toolchain
+and the four-lane arguments in the measurement. Check
+the SHA-512 claims pin during issuance. All 33 owners
+drop the registration device before waiting and the
+generator exits before issuance. At most four device
+processes run together.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 195.98 | 17.07 | 140.25 | 28.050 | 230.60 | 150.88 | 48,282 |
+
+The 140.25 seconds include fresh generation, issuance
+and durable release for five requests. One-time model
+registration and the independent receiver are separate.
+All public checks passed. The additional CPU replay
+started after the timed arm and its controls. Slurm
+reported FAILED with exit 1 during that extra audit.
+The audit matched the original verifier output byte
+for byte and reached all 336 tiles before failing an
+aggregate leaf count. See the separate audit report. This is a
+new baseline with no cross-device speed ratio. The
+concrete PQ gate remains unverified.
