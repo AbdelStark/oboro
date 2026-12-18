@@ -10680,3 +10680,26 @@ claim frames, independent CPU wall and every rejection.
 The longer ranges keep more captures alive together,
 so validate the memory cost before extrapolating.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Join ordered draws to the opening reader
+
+The geometry pass accepts any reordering with the same
+distinct addresses. The fold reader retains only the
+sorted plan. Connect the two readers at the exact
+ordered draws obtained from the logged barriers and
+index expansions. Keep the existing mix, product, fold
+and byte decoders. Use the bound base and successor
+parcels to derive the column inputs expected by each
+level. The typed arithmetic and log membership remain
+explicit premises.
+
+**Prediction before building.** On the 336 complete
+openings expect 1,512,000 ordered draws, 1,219,069
+distinct leaf reads and all four plans per tile to
+match. A permuted list with the same sorted plan must
+disagree with its exact ordered record. Changes to
+the barrier, counter, raw expansion or opening path
+must fail. Rebuild from the 4349 checkpoint and the
+five-tile sample. This is a local public replay, with
+zero predicted CO-9 effect. It cannot certify the
+implementation or the concrete post-quantum gate.
