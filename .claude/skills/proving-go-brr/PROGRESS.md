@@ -11419,3 +11419,50 @@ live weights cancel. The 82.50% frequency in the sample
 only affects the performance bet. This check puts no
 bound on wall time. Compiled correspondence and the
 concrete PQ gate remain open. No ladder credit.
+### 2026-12-18 · Three groups in each of four retained processes
+
+The first half of job 4902 on B300 is a planning input.
+The reverse order is still running. All three public
+checks passed including the 14 changes in each arm.
+
+| Arm | Generate | Issue | Durability | Other | Total per reply | Verify five |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 33 owners, 3 groups | 21.844 | 31.386 | 0.012 | 0.046 | 53.288 | 239.55 |
+| 33 owners, 2 groups | 22.050 | 36.348 | 0.012 | 0.046 | 58.456 | 238.13 |
+| 4 owners, 2 groups | 22.534 | 22.838 | 0.012 | 0.048 | 45.432 | 238.27 |
+
+In the last arm, eliminating all backend starts and
+stops would save 0.824 s per reply. Perfect balance at
+fixed service would save 0.211. Deleting all issuance
+would save 22.838, leaving 22.594 on this device. The
+next two bets are the decode stream measurement and
+overlapping a third group without extra GPU processes.
+On 4135 the end-to-end ceiling from free issuance alone
+would still miss 1.4725 s. Keep the 16-lane H100 test
+separate. One new cluster run at a time.
+
+**Prediction before building.** Replay all 129 group
+lengths from 3363 with one product permit and two tile
+threads each. Hold the four measured non-worker, read,
+registry and publication intervals fixed and scale only
+the residual by the ratio of greedy three-way to two-way
+spans. Split contractions equally or by K. Either keep
+the within-range fractions or rescale the seven main
+parts to match that owner's timers. All four estimates
+save 5.124–5.383 s per reply at fixed service. Sorting
+two-way work saves at most 0.178. Allow for contention
+and predict 1–3 s per reply less issuance than the same
+two-group owner path on the integrated b2a6116 code.
+This is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Use an explicit fourth benchmark schedule, with the
+original default untouched. At most twelve groups own
+product tables. Even if every group is wide that is 24
+stride units, or 69,053 MiB rounded up for the ordinary
+slabs and 72,889 MiB with both observed wide retries.
+These are slab estimates, excluding contexts and other
+allocations. Retain every allocation guard. Check each
+of three distinct sources held together against every
+other proof with the same input and output frame.
+Use paired full sessions and report receiver cost,
+sampling limits and every gate. No ladder credit.
