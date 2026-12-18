@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_fold_sums",
+  "prediction_commit": "f2a3c99f593899b942d79c7256ce85d3212069ed",
+  "receiver_proof_commit": "784709aae6218a3f62096a285db0706c910dc630",
+  "host_test": "Lean, C++, Rust verifier-only tests and Python over the archived public openings and inputs",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 235,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FoldSums",
+        "declarations": 17765,
+        "exported": [
+          "FoldSums.words",
+          "FoldSums.read",
+          "FoldSums.ordered",
+          "FoldSums.accumulated",
+          "FoldSums.start",
+          "FoldSums.blocked",
+          "FoldSums.evaluated",
+          "FoldSums.steps",
+          "FoldSums.checked"
+        ],
+        "export_sha256": "2cd7fe28e1c5bc16eb53babe0b09fc228a1d811812ed29bd54cd59068910c24f",
+        "leanchecker_fresh_s": 574.56
+      },
+      {
+        "module": "BarrierLevel",
+        "declarations": 18265,
+        "exported": [
+          "BarrierLevel.encoded",
+          "BarrierLevel.stored",
+          "BarrierLevel.room",
+          "BarrierLevel.sent",
+          "BarrierLevel.lengths",
+          "BarrierLevel.authenticated"
+        ],
+        "export_sha256": "e2d7ab100b75e7702f3ee97be09c4b31bf5de055d4d01db9d151cafd3dc019e5",
+        "leanchecker_fresh_s": 757.51
+      },
+      {
+        "module": "BarrierReplay",
+        "declarations": 20426,
+        "exported": [
+          "BarrierReplay.calls",
+          "BarrierReplay.equations",
+          "BarrierReplay.checked"
+        ],
+        "export_sha256": "6189d943a9f374d6d06a015e5339a0de58393a7a9680c9f04e5f84058d50ee3a",
+        "leanchecker_fresh_s": 756.36
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29304,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "ada47a194f87005b627e1a9d76337bef8d3f398033dece6dfa9a2ab4f3742ae0",
+        "leanchecker_fresh_s": 795.59
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "fold-sums-4349.tar.gz",
+  "bundle_sha256": "938e670dec94c7bbc8a30e583103faa283c97f4199fdd893295372d650525857",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Rebuild state and symbol vectors from the committed inputs, including the opened ordinates. Check the SHA-512 transcript answers, all seven barrier and symbol preimages per tile and the independent field reader.",
+    "Check all starts and updates with the straight-line dot and the native first- and second-difference formulas. Check both encodings and the first-two-sum identity. A control with all-zero symbols leaves the sum unchanged when the weight changes.",
+    "Rebuild the production sampler and product receiver in a clean source archive. Require all sampled words, indices, values, messages and the final transcript digest. Only one consuming digest equality and a wrapper around eval_round are added to the dependencies."
+  ],
+  "examples": {
+    "lean": {
+      "counts": {
+        "batches": 1008,
+        "bytes": 147447488,
+        "draws": 1512000,
+        "events": 3199630,
+        "rejections": 48,
+        "sums": 5040,
+        "tiles": 336,
+        "updates": 4032,
+        "weights": 1134766
+      },
+      "records_sha512": "61f2038945e357059e1f974067dfa3505422f0a08db97d857463c97ebb3159c581c2c29d6e7523aaa46ad0d25b3e622884a14ec581960ef430c867618c2b0eb0",
+      "sha512": "d78e576ff5a7e74970c7b291bbc1f7290d6c1497b56764a1d416cb05a36cef7496ef9302bb26490ee4740a1eea5d444c011f8e5b913e34d8155930d06eed5e64"
+    },
+    "native": {
+      "draws": 1512000,
+      "endpoints": 336,
+      "events": 3199630,
+      "prefixes_sha512": "cdfdff0ac236d54050dc318f5139134f299b27ca7d317d9b9be783eb726d80f62821cbeabc1c08ccdf351397c0b24b846d835e7887563001c01d87950df3d7a1",
+      "product_rejections": 672,
+      "rounds": 4032,
+      "sums": 5040,
+      "tiles": 336,
+      "weights": 1134766
+    },
+    "zero_symbol_cases": 2
+  },
+  "operation_order_commit": "6f65d663e92c752e329d7fcf90babdb7ce7c3b08",
+  "fold_inputs_report": "docs/measurements/llama31-8b-indexed-fold-inputs-4349.json",
+  "product_loop_archive_sha256": "d0d3a2fd01bf0d3a1e4d1aaf5c7550636112b46c80340236289141e2f6e94594",
+  "status": "The replay checks one frozen stream of public openings. It does not cover the terminal polynomial constraints or the full security experiment."
+}

@@ -5008,3 +5008,14 @@ it at 16,384. Keep that contraction cap explicit.
   in this tree model. With those terms charged at their caps,
   the budget for other work is 2^79 − 377,387,808 − 7 across
   one session. This is an upper allowance, not a measured cost.
+
+### Check the sampler against the entire chain
+
+On 4349, verifying the sequence and consuming the final
+Rust transcript in one digest comparison matched all 336
+endpoints, including the 1,512,000 ordered draws. Use the
+unmodified left-to-right accumulation and first and second
+differences as the receiver reference. The independent
+blocked dot and interpolation give the same 5,040 sums.
+A zero symbol makes its sampled weight invisible to the
+arithmetic. Keep the separate transcript check.

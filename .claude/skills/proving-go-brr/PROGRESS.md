@@ -13650,3 +13650,20 @@ a mathematical receiver on a recorded history with explicit
 enrollment and alias conditions. The recorded CPU comparison
 does not run the entire dependent definition, establish
 rejected-input costs or discharge native correspondence.
+
+### 2026-12-18 · Complete the fold arithmetic check
+
+[Full replay](../../../docs/measurements/llama31-8b-indexed-fold-sums-4349.json)
+from a clean extraction of the 4349 inputs.
+
+| Reader | Terminal digests | Draws | Batch weights | Sums | Gate |
+|---|---:|---:|---:|---:|---|
+| Rust sampler and field operations | 336 | 1,512,000 | 1,134,766 | 5,040 | unverified |
+
+All 3,199,630 events reached the expected final sequence
+and chain digest for their tile. The production samples
+and independent arithmetic agreed throughout. All 672
+altered product starts failed and all 48 Lean mutation
+checks held. This confirms the order change on the full
+corpus. The arithmetic comparison does not pay for any
+issuance work or close a security gate.
