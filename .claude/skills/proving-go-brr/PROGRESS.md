@@ -9431,3 +9431,29 @@ to an unused final word kept all choices while changing the
 next link. Keep that whole digest bound. The prior chain,
 table agreement and compiled correspondence remain premises.
 No change to the GPU queue or PQ status.
+
+### 2026-12-18 · Qualify a second device for the reservation window
+
+Job 4349 is pending. The scheduler still reserves SXM through
+December 19. NVL has a reservation starting at 08:00 UTC.
+If neither H100 is available after completing the pending
+work, try a single B300 with 16 CPUs and at most four GPU
+processes. Run only one allocation at a time. This is a
+separate engineering control. Preserve the H100 scoreboard.
+
+**Prediction.** Changing only the compilation target saves
+zero on the H100 queue. The portability check should admit
+`sm_103a` with major 10, minor 3, exercise the existing warp
+MMA path and pass all 59 entry checks for stack, local
+storage and spills. Require the exact architecture on every
+entry and the existing device/host equality checks. Stop
+before generation on any mismatch. The current toolchain
+does not emit the target. Isolate the
+[12.9 toolchain](https://docs.nvidia.com/cuda/archive/12.9.2/cuda-features-archive/index.html)
+and the [cu129 runtime](https://pytorch.org/get-started/previous-versions/)
+from the Hopper environment.
+
+Only after device qualification test an explicit generator
+runtime tuple. Retain all original logit digests, captures,
+receipts and controls. A different board needs its own
+measured control before performance comparisons.
