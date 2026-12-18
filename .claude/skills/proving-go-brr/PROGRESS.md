@@ -11074,3 +11074,18 @@ cases. Expect 5,115 descriptors per original slot, with
 identical digests where the same projection input is
 shared. This checks the existing decoder and does not
 change any proof bytes, counted timings or security claim.
+
+#### Row scan engineering check
+
+In the compiled reader, the two-byte call to
+`BitWindow.little` goes through `ByteArray.data`. The C
+output materializes the byte array in the middle of
+every word load. Scanning 81,920 words in shorter rows
+took far fewer CPU cycles in a busy-host diagnostic.
+Use two checked byte accesses directly. Require a Lean
+proof of identical loads including the incomplete final
+word and identical scan results for every input length.
+Expect linear work in row width. Check the original and
+revised readers against each other on all 65,536
+singletons, mixed boundary cases and a 5,115-row stream.
+No performance score from the diagnostic.
