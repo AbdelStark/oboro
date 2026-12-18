@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_fixed_model",
+  "prediction_commit": "fe6ea7dfa0206145b4c93cf6d7202673596b05c5",
+  "host_test": "Lean source identity and adaptive probability transfer, C++20 BF16 expansion and Python public registry replay",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 241,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FixedModel",
+        "declarations": 38157,
+        "exported": [
+          "FixedModel.source",
+          "FixedModel.faithful",
+          "FixedModel.lift",
+          "FixedModel.included",
+          "FixedModel.bound"
+        ],
+        "export_sha256": "f52affac3e56263fa0759d5eab5ecea7553b6b1aa4e7468d06995402cd32c81d",
+        "leanchecker_fresh_s": 881.5
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "fixed-model-4349.tar.gz",
+  "bundle_sha256": "4c91af2a239a147bcd2465d2f9d0a21f719134fad86d1b762e077e0351ed2c0e",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Independently scan the four pinned raw shards by projection file, offset and dimensions. Compute the minimum and maximum set bits of every nonzero finite BF16 magnitude. Encode signed base-128 coefficients with separate padding for rows, K and digits before looking at any salted root.",
+    "Compare SHA-512 of the eight ordered plane digests for every tile with the earlier Rust encoder pass. Recompute the public inventory with the original embedding raw hash, the 65 norm row hashes and the 225 raw projection hashes.",
+    "Combine that source with the 337 public roots retained for each enrollment. Require exact agreement with every earlier published registry pin. Rebind the common 1,947 catalog triples and compare to the retained catalog pin. Check malformed source records separately from root-only mutations.",
+    "Prove the identity of the registered and scanned source under a file manifest, exact file recovery under authenticated history, and containment of the failure event in the adaptive verification theorem for a fixed source. The raw files are quantified outside the oracle expectation."
+  ],
+  "examples": {
+    "all_pins_sha512": "630f0ff92a170156e1420e410b167a60ae44aa57767df157151b56792a60dd78278f3c1f1cf936609ba6610bdea50a99c600ebb01e9bb0e6f155578b130e2886",
+    "catalog_tail_sha512": "9747e760e7d6e10771834eb7781a4838e4c3932020ab6bf47876f0af3c6ddffd59a32ac7ea626243025aea0f8c8adbfbe8502c2ccae5a79966f9ac59f47b7d9f",
+    "computed_sha512": "e61c7d46af119f96f92fd5fe4517e95f60b60ae6a9a1048de17503a0262c265948e943935e98f46388f57bdb131ffa535cbd5b8f4786155de13c469c273342a1",
+    "distinct_roots": 9099,
+    "inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+    "jobs": {
+      "4135": 4,
+      "4349": 1,
+      "4902": 6,
+      "5077": 4,
+      "5131": 6,
+      "5167": 6
+    },
+    "layout_comparisons": 9072,
+    "normalization_rows": 65,
+    "padded_bytes": 66571993088,
+    "planes_sha512": "4fa08ed996d00afb904590c6d478a1ea1886fc298313aac0257b97291dd9e2d830dcee3fc8062b46e9d5a879bcff9476112990ab39b7862716a2a4343ed47510",
+    "projections": 225,
+    "raw_words": 7504658432,
+    "registries": 27,
+    "rejections": {
+      "digit_count": 225,
+      "dimensions": 1344,
+      "embedding_or_norm": 2,
+      "exponent": 225,
+      "raw": 225,
+      "root_only": 108
+    },
+    "role_comparisons": 6075,
+    "root_slots_cleared_sha512": "24c949a228858c089146d9b13daef9cfb763d36377141ac51d1a7552698c8aa69cdf934d05181a6ec623b4a7929f1d2279c970f31fffc795472d150f300501b1",
+    "tiles": 336
+  },
+  "additional_source_jobs": [
+    {
+      "report": "docs/measurements/llama31-8b-h100-indexed-4135.json",
+      "sha256": "5f457596ac52c466cbb7ffff48ba9adabbe89ca8a305bf59a46296a4c9f1674c"
+    },
+    {
+      "report": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+      "sha256": "500ccc05412025e6a06ae161110048fcce037d763481ebdec126d277a46c6dcd"
+    },
+    {
+      "report": "docs/measurements/llama31-8b-b300-indexed-4902.json",
+      "sha256": "aed148540cc645b5cd4c89a3b12e99795124e44bebb7bea24731cd072b0b5803"
+    },
+    {
+      "report": "docs/measurements/llama31-8b-b300-indexed-5077.json",
+      "sha256": "ff73ffa30877bba73a83c2b752f75aa38ed2be0d9ee2be57556bbd46e25206ac"
+    },
+    {
+      "report": "docs/measurements/llama31-8b-b300-indexed-5131.json",
+      "sha256": "483ef81ffd741b2d572e88ad1b17535042540aca4f105d3cd9a5e2a1bf0e74b0"
+    },
+    {
+      "report": "docs/measurements/llama31-8b-b300-indexed-5167.json",
+      "sha256": "92ec90661e6f61baae308b84b94c7c1bfeba68b49fe4e82a50b8f58f4709f965"
+    }
+  ],
+  "weight_report": "docs/measurements/llama31-8b-indexed-weight-basis-4349.json",
+  "session_report": "docs/measurements/llama31-8b-indexed-tile-inputs-4349.json",
+  "inventory_source": "crates/oboro/src/public_bf16_model/registry.rs",
+  "theorem": "FixedModel.bound",
+  "status": "The strict 2^-179 result is for the defined interleaved model under the existing hypotheses. The test reuses prior public roots and catalog records. It does not reconstruct the trees or prove compiled-code equivalence. General concrete PQ obligations remain open. No proving time or milestone credit."
+}

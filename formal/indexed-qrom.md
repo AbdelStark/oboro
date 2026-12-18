@@ -1949,6 +1949,33 @@ pin are explicit. This step does not bound work on rejected
 inputs, prove equivalence of the native code, or discharge the
 remaining experiment obligations.
 
+[FixedModel.lean](FixedModel.lean) fixes the raw projection
+files outside the random-oracle expectation. The scanned
+grids and padded sources depend only on those files.
+`FixedModel.source` proves equality with the source assembled
+from any image that satisfies the manifest. This equality is
+pointwise in the history. It allows registry roots, pins,
+requests and openings to depend on earlier oracle answers.
+
+`FixedModel.lift` obtains functionality and absence of an
+authentication alias from the public correctness event.
+For a successful session scan under the enrollment,
+manifest and recomputed catalog pin, the assembled session
+has the very same files, pins, tokens, panels and opening
+bytes. It satisfies both the integer and enclosed-edge
+conclusions for every receipt and the joint layer result
+for every supplied embedding registration and trace.
+`FixedModel.included` embeds failure on any supported
+subhistory in the previous adaptive error for that one
+fixed source. `FixedModel.bound` therefore preserves the
+strict $2^{-179}$ bound in the interleaved experiment.
+There is no enumeration or independence assumption on salts.
+
+This statement requires the fixed files. It does not choose
+them after seeing the oracle, charge unrecorded work, equate
+native code to this experiment or establish concrete PQ
+security for an implementation.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3635,6 +3662,7 @@ cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/SessionInputs.lean "$d/proof/"
 cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
+cp formal/FixedModel.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3889,6 +3917,7 @@ lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 lean -DwarningAsError=true -o SessionInputs.olean SessionInputs.lean
 lean -DwarningAsError=true -o TileInputs.olean TileInputs.lean
 lean -DwarningAsError=true -o SessionScan.olean SessionScan.lean
+lean -DwarningAsError=true -o FixedModel.olean FixedModel.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4949,6 +4978,10 @@ leanexport SessionScan -- \
   SessionScan.collected SessionScan.counted SessionScan.allowance SessionScan.history \
   SessionScan.received SessionScan.many >session-scan.ndjson
 leanchecker-paranoid --from-export session-scan.ndjson
+leanexport FixedModel -- \
+  FixedModel.source FixedModel.faithful FixedModel.lift FixedModel.included \
+  FixedModel.bound >fixed-model.ndjson
+leanchecker-paranoid --from-export fixed-model.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

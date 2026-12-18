@@ -13791,3 +13791,39 @@ arithmetic and reject malformed nonzero tails. Check the
 H100 multi-owner memory constraint separately before
 proposing any change to the allocation. This is diagnostic
 work with no protocol, format, receiver or milestone change.
+
+### 2026-12-18 · Fixed raw files across 27 public enrollments
+
+[Source and registry replay](../../../docs/measurements/llama31-8b-indexed-fixed-model-4349.json)
+· [FixedModel.lean](../../../formal/FixedModel.lean).
+Plan `fe6ea7d`. The independent C++ reader scanned
+7,504,658,432 raw BF16 projection words and reconstructed
+all 66,571,993,088 padded signed bytes. Each of the 336
+ordered plane digests matched the Rust expansion. The
+291-entry inventory matched the production pin.
+
+That one source, with the original roots for each run,
+reconstructed all 27 distinct registry digests from
+jobs 4135, 4349, 4902, 5077, 5131 and 5167. The
+9,099 roots were distinct. The same 1,947 catalog
+triples bound to each registry reproduced every
+catalog pin. All 2,129 changes to the records were
+detected. In 108 root-only cases the source stayed
+identical while both original pins rejected the change.
+
+`FixedModel.source` proves that every accepted
+manifest of those files gives the fixed source.
+`FixedModel.lift` recovers the exact files and
+checked session on a supported history. The adaptive
+bound transfers with the files fixed outside the
+expectation and the enrollment inside. The strict
+2⁻¹⁷⁹ bound remains conditional on that experiment.
+The fresh kernel replay, both independent export
+checks, all 241 Lean modules, finite checks and
+the clean archive rerun passed.
+
+**Reflection.** This met the prediction without a
+union bound on salts. Native code equivalence, the
+concrete random-oracle experiment and accounting for
+every rejected execution remain separate work.
+No change to issuance, gate status or milestones.

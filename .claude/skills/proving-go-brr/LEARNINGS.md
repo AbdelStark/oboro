@@ -5035,3 +5035,15 @@ in reverse. Require both orders before counting a gain.
 [Timing replay](../../../docs/measurements/llama31-8b-b300-lane-price-5167.json)
 rejected 102 changes. Supplement `lane-price-5167.tar.gz`
 has SHA-256 `e817feb54490d233b4009d0995a31262150c875f30a61b68126e9700bc71940c`.
+
+### A fresh enrollment does not select new projection data
+
+The fixed-model check in [the public experiment](../../../formal/FixedModel.lean)
+starts from raw files and computes grids before choosing
+the oracle. The source equality follows from the file scan.
+Recovering the actual files of a received session additionally
+uses the manifest pins and absence of an authentication alias.
+The [27 registries](../../../docs/measurements/llama31-8b-indexed-fixed-model-4349.json)
+agree on all bytes outside the 337 root slots and the
+catalog triples agree after removing the registry digest.
+Keep the registry and catalog pins specific to each enrollment.
