@@ -4444,3 +4444,16 @@ tails. Check zero, padding, strictly increasing sparse
 positions and bounds. Fall back to the canonical reader
 on other tags. The isolated 61–62% saving covers only
 rank decoding and does not price the rest of the session.
+
+### 2026-12-18 · Check the assembled target on SM 10.3
+
+In [4813 and 4816](../../../docs/measurements/llama31-8b-b300-qualification-4816.json),
+CUDA 12.9.86 listed `sm_103` and assembled both
+`sm_103` and `sm_103a`. Check the attributed target
+in the real assembler report. With the original
+256-thread packer the compiler spilled at 64 registers.
+The minimum of three blocks on SM 10.3 used 80 registers
+and cleared every zero-stack and zero-spill check.
+Shared memory stayed at 42,468 bytes. This choice is
+specific to that target. The preflight used the existing
+warp MMA path, with Hopper WGMMA unchanged.

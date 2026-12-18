@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_b300_device_qualification",
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "job_id": 4816,
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "cpu_note": "Guest model string from lscpu",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "affinity": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "torch": "2.8.0+cu129",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "cuda_manifest_url": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.9.1.json",
+  "cuda_manifest_sha256": "8335301010b0023ee1ff61eb11e2600ca62002d76780de4089011ad77e0c7630",
+  "installed_files_manifest_sha256": "9e838624c3e2e004c3240b04feae83a5e41c4b931b9ce36f11b23fe8f9da178b",
+  "commit": "2e8ec943c78e03152f9caa9f32089a0865a1090e",
+  "control": "63fa6ca648c735d37f1aa1b3ce4f4b444bb0ab17",
+  "attempts": [
+    {
+      "affinity": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+      "commit": "63fa6ca648c735d37f1aa1b3ce4f4b444bb0ab17",
+      "elapsed_s": 12,
+      "exit_code": "1:0",
+      "job_id": 4812,
+      "log_sha512": "7eba3ee1c26e44788aa3bd0e53048bfd4c1f6782c9869056c7832b9398d1d222db6266b6f7a9fb64bf9e3e492bea1a9916f5d899755946d9e2a67560b176084f",
+      "manifest_sha256": "b55afe4bf27d7a8329eb2d048013829409524515efb22b1a8466c834a8d9c651",
+      "stage": "base target list did not include suffix",
+      "status": "FAILED"
+    },
+    {
+      "affinity": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+      "commit": "63fa6ca648c735d37f1aa1b3ce4f4b444bb0ab17",
+      "elapsed_s": 54,
+      "entries": 59,
+      "exit_code": "101:0",
+      "job_id": 4813,
+      "local_or_spill_warnings": 2,
+      "log_sha512": "82c70e1ee3bcab478587cc1db5b5cd8be674975134351e08a6ce65699eaf7ecb57d8ca379abf02bc04207eeb66acf3631f21a4c946f04c1c4ac0545790b1dae6",
+      "manifest_sha256": "3e50cda390fe4b6d65880073745f36e166aa8db3aae60a6f406607bb7d4e0d0c",
+      "pack_registers": 64,
+      "pack_spill_loads": 16,
+      "pack_spill_stores": 16,
+      "pack_stack_bytes": 16,
+      "ptxas_sha512": "e238738d22f533ff45de38c680a1b0f92edadda7ceed4232a2ec122274184747bfc1a72d96f806b588a46722c809a5872a501afb87538d8a455cc9bbc5531fd7",
+      "stage": "rejected at image compilation",
+      "status": "FAILED"
+    },
+    {
+      "affinity": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+      "commit": "2e8ec943c78e03152f9caa9f32089a0865a1090e",
+      "controls": [
+        7,
+        235
+      ],
+      "elapsed_s": 284,
+      "entries": 59,
+      "exit_code": "0:0",
+      "fatbin_sha512": "d309e0c6f63d9aa78301192a09e675c9e2c5057862d3c641e8deab7077341d854a693b51e4750246c23b986e99d3b8944c2610cc9891ac2fb0f782ad9477c88f",
+      "forward": 24,
+      "forward_so_sha512": "f9beaf24e20e43ccb6409be9aed068f8002b22e3da974177240311baefc0d72085431d310005a38dca61007ea4b36be0325edc1bccae9fc5cf84a47a96c29b68",
+      "job_id": 4816,
+      "local_or_spill_warnings": 0,
+      "log_sha512": "1dc6ae372d77a2848a7622456a307985268a6d07004c1dfa91efaa1732f0d24da70bda8b6fb4fbd162014f0cef26345df34be28fc42036902bed42290215be4f",
+      "manifest_sha256": "3e50cda390fe4b6d65880073745f36e166aa8db3aae60a6f406607bb7d4e0d0c",
+      "pack_registers": 80,
+      "pack_spill_loads": 0,
+      "pack_spill_stores": 0,
+      "pack_stack_bytes": 0,
+      "parity-test": [
+        1
+      ],
+      "prover": [
+        5
+      ],
+      "ptxas_sha512": "4588f8e5cf1ae5303b3318ba90d7c34535e5b9c27d0ab1df73849263e73000c6f2c1b2a4060df92d1b845de79c4ddd46b11e93e6968d7070765a86ccfd7b051d",
+      "resident": [
+        1,
+        2,
+        5,
+        2
+      ],
+      "stage": "qualified",
+      "status": "COMPLETED",
+      "successor": [
+        1
+      ]
+    }
+  ],
+  "stage": "Forward oracle and CUDA parity before generation. The first job stopped at target enumeration. The second stopped at the spill gate. Job 4816 assembled both targets, retained every compiler check and ran the device and host tests.",
+  "host_checks": {
+    "subsequent_generator_pin": "3195eb6bb3104f391bc67aa90249e7fbf6b3f4a3",
+    "cuda_sys_tests": 33,
+    "cuda_tests": 22,
+    "portability_tests": 6,
+    "runtime_tuple_controls": 10,
+    "paired_patch_id": "477222116ada94af9538bb22c497d0139c8d2919",
+    "fast_steps": 10,
+    "fast_s": 496,
+    "full_steps": 11,
+    "full_s": 901,
+    "rejected_image_report_edits": 5
+  },
+  "local_bundle": "blackwell.tar.gz",
+  "bundle_sha256": "547b72659b17fdb5b73c8922bab333de19a301494e79173db97906b45f823556",
+  "fresh_extraction_checked": true,
+  "gate_status": "unverified",
+  "co9_gpu_s_per_reply": null,
+  "milestone_counted": false,
+  "limits": [
+    "The GPU qualification included no model session or full receipt.",
+    "The platform uses an isolated compiler and runtime. The H100 branch, metric and policy did not change.",
+    "Post-quantum protocol and implementation correspondence obligations remain open."
+  ]
+}

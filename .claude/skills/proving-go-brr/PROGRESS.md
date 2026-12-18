@@ -10559,3 +10559,25 @@ the opening inputs, oracle membership and compiled
 implementation correspondence explicit. Predicted
 CO-9 saving is zero. This addresses a proof obligation
 without changing the protocol.
+
+### 2026-12-18 · B300 compiler and device qualification
+
+[Measurements and rejection logs](../../../docs/measurements/llama31-8b-b300-qualification-4816.json)
+on b300-cc-1 using one GPU and a 15-CPU task set.
+
+| Job | Revision | Result | Register count | Stack / store / load B |
+|---:|:---|:---|---:|---:|
+| 4812 | `63fa6ca` | target-list check stopped | — | — |
+| 4813 | `63fa6ca` | compiler rejected packer | 64 | 16 / 16 / 16 |
+| 4816 | `2e8ec94` | 59 entries passed | 80 | 0 / 0 / 0 |
+
+All 24 numerical forward tests, 235 controls, seven
+carry cases, ten resident tests, five prover tests and
+both device parity and streamed successor passed.
+The subsequent generator guard in `3195eb6` passed two
+matched tuples and rejected all ten mismatched inputs.
+Fast CI took 496 s and full CI 901 s. All steps passed.
+A clean recheck reproduced the outcomes of all three
+jobs and rejected each of five altered image reports.
+The register prediction held. This qualification
+supplies no session time and no security milestone.
