@@ -10650,3 +10650,33 @@ a host copy did not cover the extra transfer on this
 board. Keep staging, finish D against A and compare
 three groups with D. Price rank decoding independently
 of this transport before combining changes.
+
+### 2026-12-18 · Four contiguous owners on four lanes
+
+In 4822 the 33 backend opens and closes account for
+170.253 summed seconds. The 4774 D arm has the same
+33 handoffs, including a separate 16-tile head. Use one
+retained owner per lane on the four-lane indexed path.
+Cut before slots 60, 119 and 179, keeping Query/Key/Value
+and Gate/Up together. Assign the last owner the head too.
+Keep request barriers, two groups per range and one
+permit per group. No retained live device at generation,
+no extra context during proving and no change to any
+larger lane count. Require exact range coverage and
+rejection of sources or answers crossed between layers.
+
+**Prediction before building.** Remove each old backend
+interval from its handoff less pin wait. Split a layer's
+remainder between the four attention and three MLP slots
+using fractions 0.25, 0.40 and 0.55 for attention. Add
+one mean open and close per owner. The new maximum
+implies 7.824–8.334 seconds saved per reply on 4822 A
+and 1.216–1.538 on 4774 D. This includes changes in
+balance. All other costs stay fixed in this model.
+Expect a 5–15% reduction in total CO-9 against D on the
+B300. Collect RSS and registration, capture, backend
+and durability times. Recheck all positions, ordered
+claim frames, independent CPU wall and every rejection.
+The longer ranges keep more captures alive together,
+so validate the memory cost before extrapolating.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
