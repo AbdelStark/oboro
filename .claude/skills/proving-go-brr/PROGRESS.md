@@ -12664,3 +12664,49 @@ It makes no claim about the native workload, rejected
 attempts or the remaining allowance. Genuine aborts,
 extra hashing and any trusted setup still count. No
 timing, wire, prover or security target changes.
+
+### 2026-12-18 · Reprofile the overlapping issuer on four B300 workers
+
+Use Y from the directed generation comparison as
+the uninstrumented control. The closest completed
+schedule match is the second arm of 5077 on the
+old generator. Its 44.028 GPU-s/reply split into
+21.884 generation, 22.088 issuance and 0.056 other
+and durability. The 5129 generator alone averaged
+9.097. Neither observation includes both changes.
+
+**Rank the remaining work.** In that 5077 replay,
+making all frame encoding free projects a saving of
+15.813 GPU-s/reply. All recursive opening accounts
+for 15.569, weight GEMV 3.595 and activation folding
+3.103. These are separate fixed-worker ceilings.
+The workers overlap and share a device. In particular
+the ceilings cannot be summed. Querying the public
+source a second time and folding it for the first time
+both read 66.57 GB, including 17.03 GB of digit padding.
+A layout that omits whole zero planes from these reads
+could preserve the binding and the existing registered
+shape. The 4774 model gives an optimistic 0.87 s/reply
+on NVL if those calls shrink in proportion to bytes.
+The older SXM costs in 3363 predate the product handoff.
+A different format could reduce both encoding and the
+release volume. The 5130 volume trial puts a floor
+near its 40 s pacing interval and the exact six-bit
+screen is still running. Neither route removes generation.
+
+**Prediction before instrumentation.** Compare Y P P Y
+on one B300 with four owners and two groups per worker.
+Reuse the recursive and indexed counters from 3363.
+The concurrent version needs its own per-tile clocks.
+Subtracting global snapshots across a tile now charges
+other tiles. Time the product wait, ownership and tail,
+record the nested phases, and check them against the
+coarse worker totals. Expect less than 5% change in
+mean issuance, at least 50% of encoding in the device
+pack call and 20–40% of recursive opening in the base
+source fetch. Measure all the gates, with no speed
+credit for instrumentation. Reprice the alternatives
+using the observed overlap before picking a kernel.
+
+The estimates above use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
