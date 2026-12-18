@@ -9638,3 +9638,30 @@ declarations and the finite checks passed. The log still
 takes an ordered assignment of the mixing rounds, polynomial
 event records and suffix checks. No change to native code
 or measurement. The concrete PQ obligations remain open.
+
+### 2026-12-18 · Repeat the auxiliary ledger and read the complete challenge prefix
+
+Reprocessing the records of 4349 reproduced the original
+final assertion. There are exactly 5,115 additional leaves
+and 86,955 internal nodes on the independent embedding
+paths. Recomputing each of the 5,115 paths from its USTAR
+record reached the registered root. The full four-way hash
+count and payload size also matched when including graph
+traces and both rounds of row hashing. Keep the failed job
+status. Repeat on the same release with a new verifier
+process and match the corrected report against every
+original per-tile record. No use of the timed queue.
+
+**Prediction.** Recording only the public tag, label and
+data of each transcript event should suffice to recover
+all 3,199,630 ordered SHA-512 events and query draws.
+Recreate addresses with their exact predecessor digest
+and counter. Verify each chain against the old tile pins.
+Use the same data in Lean to check the whole ordered
+assignment from the first row coordinate through the last
+group draw, with the original suffix left available.
+Expect 336 successes, rejection of changed tags, order,
+counter, values and geometry, and agreement under high
+bits and retry blocks. Replace the supplied mixing record
+in the conditional receiver argument. No hardware gain,
+change to a receipt or claim of unconditional soundness.
