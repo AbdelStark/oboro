@@ -4699,3 +4699,12 @@ fold. The enrolled five to eight digits occupy a padded
 height of eight. Passing an independent physical height
 is redundant. [All 336 original layouts](../../../docs/measurements/llama31-8b-indexed-registry-layout-4349.json)
 met the derived boundaries, including 65 compact tiles.
+### 2026-12-18 · Count observed dependencies on the B300
+
+[Stock and timed decode](../../../docs/measurements/llama31-8b-b300-decode-streams-5060.json)
+on b300-cc-1 put about 92% of the steady loop in
+the replay interval. The two streams alone do not
+establish overlap. All 1,016 measured copy-to-next-
+replay gaps were positive. Measure each gap on the
+same clock and keep host waits out of GPU totals.
+The result is specific to this workload and device.

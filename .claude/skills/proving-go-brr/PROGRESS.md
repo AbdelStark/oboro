@@ -11804,3 +11804,42 @@ test the layout reader and its comparison. Remaining
 premises include logged addresses, receiver arithmetic
 and execution correspondence. Neither the concrete
 noninteractive gate nor CO-9 changes.
+### 2026-12-18 · Job 5060 locates the B300 decode cost
+
+[Four fresh generations](../../../docs/measurements/llama31-8b-b300-decode-streams-5060.json) ·
+`530948f` only. D T T D alternates the order of
+stock and timed runs. Each matched every token,
+the full 128,256-logit digest at every one of
+5,115 positions, all 2,560 decisions, the captures
+and final KV. No retry or host attention fallback.
+The 29 device tests and 239 negative controls passed.
+The 59 issuer entries were spill-free. A fresh archive
+reproduced the report and rejected the changed records.
+
+Stock generation averaged 113.403 s against 111.458
+with timers. The 1.72% difference was inside the 5%
+budget. Timed decode and finalization were 0.49%
+slower overall and slower in both orders. The difference
+in prefill changed sign with order.
+
+The 509 steady steps per trace gave graph medians of
+**168.594 and 168.608 ms** against host steps of
+182.225 and 182.880 ms. Ratios of means were 92.43%
+and 92.16%. Copy stream medians were 10.825 and
+11.480 ms. The two predictions held. In neither trace
+did any of 508 successive steady pairs overlap the copy
+with the next graph. The smallest measured gap was
+1.48 ms. The host interval around the status enqueue
+took about 169.4 ms, including waiting for existing
+work. Counting it again would nearly double the cost.
+
+Re-rank work inside the graph first. Split it at
+existing dependencies before attempting another
+kernel change. A perfect removal of the measured
+steady copy intervals alone is worth at most about
+1.15 s per reply on this run. This last number is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Events cover stream time, including possible gaps.
+They cannot identify a slow kernel. This B300
+diagnostic ran no issuance or verification and
+earns no H100 or CO-9 credit.
