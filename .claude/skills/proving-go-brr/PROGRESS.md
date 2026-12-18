@@ -11357,3 +11357,21 @@ terminal equality against D. Test reused scratch with
 a smaller final panel, every invalid length behind a
 retry, shifted mask data, short capacity and failed
 reads. No session credit for this isolated trial.
+### 2026-12-18 · Check the live-row terminal identity
+
+In two verifier-only builds, 129c5a6 and 6435238,
+all five original openings passed and the terminal
+operand and answer files matched byte for byte. The
+padded selector control failed on a deliberately
+unsliced sum. The sliced branch rejected it. Verify
+the optimization independently of this finite replay.
+
+**Prediction before formalizing.** Filtering out rank
+zero preserves the other 64-bit limb totals and the
+existing bound below 2^44. At the end, subtracting
+the other ranks in order from the live sum gives
+exactly rank zero, even with cancellation and padded
+nonzero weights. Derive equality to the existing
+terminal factor for every parsed nonempty tile without
+a distribution or sparsity premise. This step carries
+no CO-9 credit and does not change the PQ gate.
