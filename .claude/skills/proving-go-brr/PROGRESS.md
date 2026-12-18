@@ -13827,3 +13827,29 @@ union bound on salts. Native code equivalence, the
 concrete random-oracle experiment and accounting for
 every rejected execution remain separate work.
 No change to issuance, gate status or milestones.
+
+### 2026-12-18 · Derive the enrollment premises from recorded inputs
+
+`FixedModel` separates fixed files from adaptive roots.
+It still consumes a manifest and an enrollment as premises.
+Derive those two records and the catalog pin from one
+bounded list of hash calls. Check the registry fields,
+grid scans, raw word order, normalization rows, catalog
+bytes and the independent inventory pin. This is separate
+from authenticating any commitment tree or its row openings.
+It has zero direct CO-9 upside.
+
+**Prediction before building.** On the 4349 registered
+model the 291 tensor hashes, the ordered inventory hash,
+the registry hash and the catalog hash should add exactly
+294 calls over 16,061,128,421 input bytes when performed
+once. Rebuild all 65 norm and 225 projection records from
+the frozen raw shards. Check the embedding separately.
+Require exact agreement with the public catalog entries
+and digests, including 1,947 plane norms. Distinguish stale
+pins from a rehashed but incorrect catalog or grid.
+Exercise a changed tensor in each class and wrong role
+order. Prove what the successful checks imply and charge
+this ledger in addition to the session reads. Keep tree
+construction, rejected paths and the concrete experiment
+separate. No transfer or performance credit.
