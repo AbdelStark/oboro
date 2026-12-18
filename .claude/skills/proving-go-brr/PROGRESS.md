@@ -13355,3 +13355,26 @@ Keep the centered grid ahead of six bits if revisiting
 the format. Look for a reduction that deletes reported
 sums without adding products. These estimates use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Execute both terminal tests on the final 64 coefficients
+
+The receiver currently has two terminal equations as
+premises. Rust sums coefficient times weight from left
+to right. At each authenticated column it evaluates the
+coefficient vector by recursively separating the low
+bit and scaling the odd half by a base-field twiddle.
+The recorded CPU oracle in 4349 instead forms all 64
+basis values and computes the resulting dot. Prove the
+two agree over E16, including the odd-coset point and
+the successive twiddles, and replace the premises by
+the executable tests.
+
+Expect 336 running products and all 84,303 distinct
+terminal evaluations to agree. Check all 256 positions
+on sparse vectors as well as the actual claims. Alter
+the first coefficient, the second coefficient, an index,
+the claimed total and a symbol. Include a cancellation
+that preserves the dot alone and show why the column
+test is still needed. Keep the final hash and the path
+checks. CPU correspondence only. No timing credit or
+new assumption on security.
