@@ -11089,3 +11089,32 @@ Expect linear work in row width. Check the original and
 revised readers against each other on all 65,536
 singletons, mixed boundary cases and a 5,115-row stream.
 No performance score from the diagnostic.
+
+### 2026-12-18 · Five-row decoding on B300, job 4891
+
+[Generation only](../../../docs/measurements/llama31-8b-b300-generator-trial-4891.json) on
+one B300 with 15 of 16 CPUs. Both libraries passed the same
+29 device tests. Issuer checks passed with 239 negatives.
+Another directory setup failed in 4890 before launch.
+The archive recheck covers that job and the three previous
+setup failures.
+
+| Build | Generation s per five | Decode and finish s | Prefill s |
+| --- | ---: | ---: | ---: |
+| D · 530948f | 111.924 | 94.517 | 13.881 |
+| X · b65a7cd | 117.954 | 103.688 | 12.137 |
+
+The uninstrumented D X X D pairs lost 4.12% and 6.70%.
+Both additional instrumented generations and all four
+timed runs matched all 5,115 positions, 2,560 decisions,
+KV and capture pins per run. CUPTI failed to initialize
+on both builds. There are no device kernel times. No
+receipt or verifier timing here. Unverified, no CO-9.
+
+The forecast of 10–40% lower generation time failed.
+Six FP64 MMA instructions appeared in each target and
+neither spilled, but decode grew 9.70%. The unchanged
+prefill varied enough to hide part of that loss. Keep D.
+Next use full sessions to price the worker lifetime and
+concurrency separately from decode on this node. Keep
+the Hopper implementation for the H100 comparison.

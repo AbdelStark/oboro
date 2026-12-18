@@ -4554,3 +4554,15 @@ can remove repeated setup. Balancing the same short-lived
 owners has little room. The two-group result isolates the
 combined revision only. Keep the receiver's 2.58 s/session
 increase visible.
+
+### 2026-12-18 · Read the fallback flag before comparing wide results
+
+[4891](../../../docs/measurements/llama31-8b-b300-generator-trial-4891.json). At 1,024 keys the legacy
+wide path requested a retry on one word. Use the independent
+host result for all outputs and compare every certified wide
+word too. The retry flag must match the unresolved set.
+Both SM 10.3 five-row builds had 160 bytes of stack per
+thread and zero spill loads and stores. The MMA build lost
+both orders even with 78 registers against 80. Do not rank
+these builds by register count or infer a kernel share
+from a profiler that failed to initialize.
