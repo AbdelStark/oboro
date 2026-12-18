@@ -21,8 +21,7 @@ pub(crate) struct IndexedShape {
 #[cfg_attr(not(oboro_hopper_image), allow(dead_code))]
 pub(crate) enum IndexedStep<'a> {
     Contract(&'a [u8], &'a [i8], &'a [u64]),
-    Pack(&'a [[i32; 18]], u32, &'a mut [u32]),
-    Download(usize, &'a mut [u8]),
+    Pack(&'a [[i32; 18]], &'a mut [u8]),
     Fold(&'a [F], &'a [[u32; 3]], u32),
     Expand(&'a [F], &'a [[F; MASKS]]),
 }
@@ -35,39 +34,6 @@ pub struct ResidentIndexed<'a> {
     scratch: Vec<u8>,
     packed: usize,
     folded: bool,
-}
-
-/// The compact payload stays in this quad's scratch space until the next step.
-pub struct IndexedDownload<'s, 'd> {
-    quad: &'s mut ResidentQuad<'d>,
-    layout: &'s IndexedShape,
-    packed: &'s mut usize,
-    count: usize,
-    offset: usize,
-    remaining: usize,
-}
-
-impl IndexedDownload<'_, '_> {
-    pub fn remaining(&self) -> usize {
-        self.remaining
-    }
-
-    pub fn read_exact(&mut self, dst: &mut [u8]) -> Result<(), DeviceError> {
-        let left = self
-            .remaining
-            .checked_sub(dst.len())
-            .ok_or(DeviceError::Shape)?;
-        if !dst.is_empty() {
-            let op = IndexedStep::Download(self.offset, dst);
-            self.quad.index_step(self.layout, op, &mut [])?;
-            self.offset += dst.len();
-            self.remaining = left;
-            if left == 0 {
-                *self.packed += self.count;
-            }
-        }
-        Ok(())
-    }
 }
 
 impl IndexedShape {
@@ -242,27 +208,6 @@ impl<'a> ResidentIndexed<'a> {
         positions: &[(&[i32], i32)],
         layout: &mut [[u32; MASKS + 1]],
     ) -> Result<Option<&[u8]>, DeviceError> {
-        // Keep the contiguous host API for callers that require one slice.
-        let mut buf = std::mem::take(&mut self.scratch);
-        let Some(mut panel) = self.pack_panel(rows, positions, layout)? else {
-            return Ok(None);
-        };
-        let len = panel.remaining();
-        buf.try_reserve_exact(len.saturating_sub(buf.len()))
-            .map_err(|_| DeviceError::Allocation)?;
-        buf.resize(len, 0);
-        panel.read_exact(&mut buf)?;
-        self.scratch = buf;
-        Ok(Some(&self.scratch))
-    }
-
-    /// Check all lengths before exposing the next contiguous panel.
-    pub fn pack_panel(
-        &mut self,
-        rows: usize,
-        positions: &[(&[i32], i32)],
-        layout: &mut [[u32; MASKS + 1]],
-    ) -> Result<Option<IndexedDownload<'_, 'a>>, DeviceError> {
         if self.folded
             || rows != self.layout.header[1] as usize
             || positions.len() != layout.len()
@@ -286,32 +231,24 @@ impl<'a> ResidentIndexed<'a> {
         if slots + bytes + 72 * panel.count > self.scratch_bytes() {
             return Ok(None);
         }
-        let mut directory = [0u32; PANEL_POSITIONS * (MASKS + 1)];
-        let directory = &mut directory[..panel.count * (MASKS + 1)];
-        let op = IndexedStep::Pack(&panel.fields[..panel.count], panel.pitch as u32, directory);
+        let buf = &mut self.scratch;
+        buf.try_reserve_exact(bytes.saturating_sub(buf.len()))
+            .map_err(|_| DeviceError::Allocation)?;
+        buf.resize(bytes, 0);
+        let op = IndexedStep::Pack(&panel.fields[..panel.count], buf);
         self.quad.index_step(&self.layout, op, &mut [])?;
-        let (lengths, offsets) = directory.split_at(panel.count);
-        let Some(len) = payload_len(lengths.iter().copied().map(u32::from_le), panel.pitch)? else {
+        let Some(len) = payload_len(&buf[..slots], panel.pitch)? else {
             return Ok(None);
         };
-        for ((dst, &size), block) in layout
-            .iter_mut()
-            .zip(lengths)
-            .zip(offsets.chunks_exact(MASKS))
-        {
-            dst[0] = u32::from_le(size);
-            for (slot, &offset) in dst[1..].iter_mut().zip(block) {
-                *slot = u32::from_le(offset);
+        let word = |at| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
+        for (i, dst) in layout.iter_mut().enumerate() {
+            dst[0] = word(slots - 4 * (panel.count - i));
+            for (r, offset) in dst[1..].iter_mut().enumerate() {
+                *offset = word(slots + 4 * (i * MASKS + r));
             }
         }
-        Ok(Some(IndexedDownload {
-            quad: &mut self.quad,
-            layout: &self.layout,
-            packed: &mut self.packed,
-            count: panel.count,
-            offset: 72 * panel.count + bytes,
-            remaining: len,
-        }))
+        self.packed += panel.count;
+        Ok(Some(&buf[..len]))
     }
 
     /// Per position return nine raw rank folds, then the grouped

@@ -9,55 +9,6 @@ pub const INDEXED_RANKS: usize = 9;
 /// Frames are packed in position order before the first row challenge.
 pub type IndexedSession<'a> = Box<dyn IndexedProducts<'a> + 'a>;
 
-type Transfer<'s> = dyn FnMut(&mut [u8]) -> Result<(), CudaError> + 's;
-
-/// A single compact panel. The producer stays borrowed until its last read.
-pub struct IndexedPanel<'s> {
-    remaining: usize,
-    transfer: Box<Transfer<'s>>,
-}
-
-impl<'s> IndexedPanel<'s> {
-    /// Use a contiguous host panel with the same bounded reads as a device panel.
-    pub fn from_bytes(mut bytes: &'s [u8]) -> Self {
-        Self::new(bytes.len(), move |dst| {
-            let (src, rest) = bytes.split_at(dst.len());
-            dst.copy_from_slice(src);
-            bytes = rest;
-            Ok(())
-        })
-    }
-
-    pub(crate) fn new(
-        remaining: usize,
-        transfer: impl FnMut(&mut [u8]) -> Result<(), CudaError> + 's,
-    ) -> Self {
-        Self {
-            remaining,
-            transfer: Box::new(transfer),
-        }
-    }
-
-    pub fn remaining(&self) -> usize {
-        self.remaining
-    }
-
-    /// Reject an overrun before transferring any part of the destination.
-    pub fn read_exact(&mut self, dst: &mut [u8]) -> Result<(), CudaError> {
-        let left = self
-            .remaining
-            .checked_sub(dst.len())
-            .ok_or(CudaError::InvalidKernelShape {
-                reason: "indexed read exceeds the compact panel",
-            })?;
-        if !dst.is_empty() {
-            (self.transfer)(dst)?;
-            self.remaining = left;
-        }
-        Ok(())
-    }
-}
-
 pub trait IndexedProducts<'a> {
     /// Number of contiguous positions that fit the current pack buffer.
     fn pack_limit(&self) -> usize {
@@ -72,17 +23,6 @@ pub trait IndexedProducts<'a> {
         positions: &[(&[i32], i32)],
         layout: &mut [[u32; INDEXED_RANKS + 1]],
     ) -> Result<Option<&[u8]>, CudaError>;
-    /// Stage one contiguous panel for direct reads into the final frames.
-    fn pack_panel(
-        &mut self,
-        rows: usize,
-        positions: &[(&[i32], i32)],
-        layout: &mut [[u32; INDEXED_RANKS + 1]],
-    ) -> Result<Option<IndexedPanel<'_>>, CudaError> {
-        Ok(self
-            .pack(rows, positions, layout)?
-            .map(IndexedPanel::from_bytes))
-    }
     /// Per position, nine raw rank folds followed by the grouped claims
     /// fold by start column. Each vector is padded to the largest width.
     fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, CudaError>;

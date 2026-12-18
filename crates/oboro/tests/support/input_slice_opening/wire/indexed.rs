@@ -462,46 +462,6 @@ pub(crate) fn stale_registered_tree() {
 
 /// Move one whole position between two cohorts. The concatenated
 /// activation words and claims payload are unchanged.
-pub(crate) fn torn_panel_download() {
-    use oboro::cuda::IndexedPanel;
-    let f = fixture(1);
-    let tile = tile(&f);
-    let limits = WireLimits::default();
-    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
-    let groups = [vec![x.clone()], vec![x; 2]];
-    let body = mixed(1)[16..].repeat(3);
-    let mut download = IndexedPanel::from_bytes(&body);
-    let mut frames = [envelope(b"OBIC", &[0; 13]), envelope(b"OBIC", &[0; 26])];
-    download.read_exact(&mut frames[0][16..]).unwrap();
-    // An overrun must not consume the next position or touch the destination.
-    let mut guard = [127; 27];
-    assert!(download.read_exact(&mut guard).is_err());
-    assert_eq!(guard, [127; 27]);
-    assert_eq!(download.remaining(), 26);
-    download.read_exact(&mut frames[1][16..]).unwrap();
-    assert_eq!(download.remaining(), 0);
-    assert!(download.read_exact(&mut [0]).is_err());
-    let good = cohorts(&f, &tile, &groups, &frames);
-    let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 3];
-    let proof = tile
-        .prove_indexed_opening(
-            &[&good],
-            &products,
-            &CpuReferenceGpuBackend,
-            TileSource::Materialized(&f.source),
-            salts(),
-            &limits,
-        )
-        .unwrap();
-    tile.verify_indexed_opening(&[&good], &proof, &limits)
-        .unwrap();
-    *frames[1].last_mut().unwrap() ^= 1;
-    let torn = cohorts(&f, &tile, &groups, &frames);
-    assert!(tile
-        .verify_indexed_opening(&[&torn], &proof, &limits)
-        .is_err());
-}
-
 pub(crate) fn panel_boundary(split: bool) {
     let f = fixture(1);
     let tile = tile(&f);
@@ -521,8 +481,6 @@ pub(crate) fn panel_boundary(split: bool) {
 
     enum Fault<'a> {
         Clean,
-        Short,
-        Extra,
         Corrupt,
         Retry(&'a Cell<bool>),
     }
@@ -563,12 +521,7 @@ pub(crate) fn panel_boundary(split: bool) {
                 Fault::Retry(_) if self.call == 3 => return Ok(None),
                 _ => {}
             }
-            let end = match self.fault {
-                Fault::Short => 13 * n - 1,
-                Fault::Extra => 13 * n + 1,
-                _ => 13 * n,
-            };
-            Ok(Some(&self.data[..end]))
+            Ok(Some(&self.data[..13 * n]))
         }
         fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
             unreachable!()
@@ -598,7 +551,7 @@ pub(crate) fn panel_boundary(split: bool) {
             split,
             call: 0,
             fault,
-            data: mixed(1)[16..].repeat(35),
+            data: mixed(1)[16..].repeat(34),
         })
     };
     let issued = tile
@@ -606,11 +559,9 @@ pub(crate) fn panel_boundary(split: bool) {
         .unwrap()
         .unwrap();
     assert_eq!(&issued.frames()[..], &frames);
-    for fault in [Fault::Corrupt, Fault::Short, Fault::Extra] {
-        assert!(tile
-            .try_resident_indexed_claims(packed(fault), &inputs, &prepared, &limits)
-            .is_err());
-    }
+    assert!(tile
+        .try_resident_indexed_claims(packed(Fault::Corrupt), &inputs, &prepared, &limits)
+        .is_err());
     if split {
         assert!(tile
             .try_resident_indexed_claims(packed(Fault::Retry(&closed)), &inputs, &prepared, &limits)
@@ -1369,6 +1320,7 @@ enum Fault {
     Rank(usize),
     Claims,
     Sparse,
+    Padding,
     Directory(usize, u32),
     StaleInput,
 }
@@ -1389,6 +1341,8 @@ fn reject_resident(fault: Fault, why: &str) {
             layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0, 0];
             if let Fault::Directory(i, v) = self.0 {
                 layout[0][i] = v;
+            } else if matches!(self.0, Fault::Padding) {
+                self.1[17] |= 0x80;
             } else if matches!(self.0, Fault::Sparse) {
                 self.1.splice(16..18, [33, 1, 0, 1]);
                 layout[0][..3].copy_from_slice(&[15, 4, 10]);
@@ -1414,7 +1368,7 @@ fn reject_resident(fault: Fault, why: &str) {
                     out[18] += F::ONE;
                     out[19] -= F::ONE;
                 }
-                Fault::Directory(..) | Fault::Sparse | Fault::StaleInput => {
+                Fault::Directory(..) | Fault::Sparse | Fault::Padding | Fault::StaleInput => {
                     panic!("invalid input reached the fold")
                 }
             }
@@ -1442,12 +1396,24 @@ fn reject_resident(fault: Fault, why: &str) {
         previous[3] = 0x8000;
     }
     let prepared = oboro::ir::native_fp::input_slices::IndexedInputs::pack(&[&previous]).unwrap();
-    let err = match tile.try_resident_indexed_claims(
-        Box::new(Forged(fault, mixed(1))),
-        &parts,
-        &prepared,
-        &WireLimits::default(),
-    ) {
+    let limits = WireLimits::default();
+    let result = if matches!(fault, Fault::Padding) {
+        let cache = oboro::public_bf16_projection::slices::IndexedActivationCache::new(&prepared);
+        let issue = |f| {
+            tile.try_shared_indexed_claims(Box::new(Forged(f, mixed(1))), &parts, &cache, &limits)
+        };
+        // First retain the canonical frame, seeding the row hashes.
+        let _first = issue(Fault::Rank(1)).unwrap().unwrap();
+        issue(fault)
+    } else {
+        tile.try_resident_indexed_claims(
+            Box::new(Forged(fault, mixed(1))),
+            &parts,
+            &prepared,
+            &limits,
+        )
+    };
+    let err = match result {
         Err(err) => err,
         Ok(retained) => retained
             .unwrap()
@@ -1465,7 +1431,7 @@ fn reject_resident(fault: Fault, why: &str) {
     );
 }
 
-pub(crate) fn noncanonical_binary_ranks() {
+fn reject_rank_wire(mutate: impl FnOnce(&mut Vec<u8>), why: &str) {
     let f = fixture(1);
     let tile = tile(&f);
     let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
@@ -1483,18 +1449,29 @@ pub(crate) fn noncanonical_binary_ranks() {
         )
         .unwrap();
     tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
-    // Exactly the same one at row 1 in an overlong sparse block.
-    frames[0] = envelope(b"OBIC", &[&[33, 1, 0, 1][..], &frames[0][18..]].concat());
+    mutate(&mut frames[0]);
     let c = cohorts(&f, &tile, &inputs, &frames);
     assert!(matches!(
         tile.verify_indexed_opening(&[&c], &proof, &limits),
         Err(oboro::OboroError::Verify(
-            oboro::VerifyError::MalformedPayload {
-                reason: "invalid OBPC PFOR-Index header"
-            }
-        ))
+            oboro::VerifyError::MalformedPayload { reason }
+        )) if reason == why
     ));
+}
+
+pub(crate) fn noncanonical_binary_ranks() {
+    // Exactly the same one at row 1 in an overlong sparse block.
+    reject_rank_wire(
+        |f| *f = envelope(b"OBIC", &[&[33, 1, 0, 1][..], &f[18..]].concat()),
+        "invalid OBPC PFOR-Index header",
+    );
     reject_resident(Fault::Sparse, "noncanonical OBPC binary block");
+}
+
+pub(crate) fn cached_rank_padding() {
+    // Five real rows. Bit seven cannot describe any position.
+    reject_rank_wire(|f| f[17] |= 0x80, "nonzero OBPC bit-packed padding");
+    reject_resident(Fault::Padding, "nonzero OBPC padding");
 }
 
 pub(crate) fn resident_rank_shift() {

@@ -3148,14 +3148,14 @@ fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
 
 #[cfg(feature = "proving")]
 #[test]
-fn nc32_30_torn_download_rejects_a_changed_final_byte_after_an_unequal_split() {
-    input_slice_opening::indexed::torn_panel_download();
+fn nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block() {
+    input_slice_opening::indexed::noncanonical_binary_ranks();
 }
 
 #[cfg(feature = "proving")]
 #[test]
-fn nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block() {
-    input_slice_opening::indexed::noncanonical_binary_ranks();
+fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
+    input_slice_opening::indexed::cached_rank_padding();
 }
 
 #[cfg(feature = "proving")]

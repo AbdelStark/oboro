@@ -1674,24 +1674,6 @@ impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
         self.pack(rows, positions, layout).map_err(quad_error)
     }
 
-    fn pack_panel(
-        &mut self,
-        rows: usize,
-        positions: &[(&[i32], i32)],
-        layout: &mut [[u32; crate::INDEXED_RANKS + 1]],
-    ) -> Result<Option<crate::IndexedPanel<'_>>, CudaError> {
-        let Some(mut panel) = self
-            .pack_panel(rows, positions, layout)
-            .map_err(quad_error)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(crate::IndexedPanel::new(
-            panel.remaining(),
-            move |dst| panel.read_exact(dst).map_err(quad_error),
-        )))
-    }
-
     fn fold(&mut self, alpha: &[Ext16M31], k: usize) -> Result<Vec<Ext16M31>, CudaError> {
         self.fold(alpha, k).map_err(quad_error)
     }

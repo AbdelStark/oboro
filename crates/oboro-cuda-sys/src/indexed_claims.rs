@@ -73,24 +73,18 @@ impl<const LIMIT: usize> Panel<LIMIT> {
 
 #[cfg(any(oboro_hopper_image, test))]
 fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
-    let directory = out.len() - 4 * (out.len() / pitch);
-    let lengths = out[directory..]
-        .chunks_exact(4)
-        .map(|p| u32::from_le_bytes(p.try_into().unwrap()));
-    Ok(payload_len(lengths, pitch)?.map(|len| {
+    Ok(payload_len(&out, pitch)?.map(|len| {
         out.truncate(len);
         out
     }))
 }
 
-pub(crate) fn payload_len(
-    lengths: impl Iterator<Item = u32>,
-    pitch: usize,
-) -> Result<Option<usize>, DeviceError> {
+pub(crate) fn payload_len(out: &[u8], pitch: usize) -> Result<Option<usize>, DeviceError> {
     let mut at = 0;
     let mut retry = false;
-    for size in lengths {
-        let size = size as usize;
+    let directory = out.len() - 4 * (out.len() / pitch);
+    for bytes in out[directory..].chunks_exact(4) {
+        let size = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
         // Never let one unsupported dictionary hide a different invalid row.
         if size == 0 {
             retry = true;

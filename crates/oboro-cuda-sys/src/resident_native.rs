@@ -387,13 +387,9 @@ impl Driver {
                 reserve = Some(bytes as u64);
                 (0, buffer(lanes), buffer(planes), buffer(offsets))
             }
-            IndexedStep::Pack(panel, ref pitch, dst) => {
-                payload = Some((dst.as_mut_ptr().cast(), std::mem::size_of_val(dst)));
-                (1, buffer(panel), buffer(std::slice::from_ref(pitch)), empty)
-            }
-            IndexedStep::Download(ref offset, dst) => {
+            IndexedStep::Pack(panel, dst) => {
                 payload = Some((dst.as_mut_ptr().cast(), dst.len()));
-                (4, buffer(std::slice::from_ref(offset)), empty, empty)
+                (1, buffer(panel), empty, empty)
             }
             IndexedStep::Fold(alpha, directory, ref bound) => (
                 2,
