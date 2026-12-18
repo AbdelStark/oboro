@@ -12916,3 +12916,32 @@ check at the actual suffix lengths, at empty length
 and under single-byte changes. This does not select
 an issuer change before the overlap profile or change
 the wire, binding assumption or security budget.
+
+### 2026-12-18 · Replay the same archived openings through the complete receiver
+
+The product arithmetic check reconstructs the middle
+and terminal factor independently. Its Rust comparison
+stops at the product updates. The previous rank trial
+used 800 frames. The B300 session comparison will have
+fresh salts and challenges. Fix the archived inputs here
+to remove that difference.
+
+**Prediction before coding.** Regenerate the 53,760
+original claims using the verified 4349 inputs and match
+every SHA-512 digest. Use the actual 336 archived OBIO
+files and the original registry, norms and request words.
+Run the verifier-only receiver at `9647646` via both
+the public opening API and the replay path with shared
+activation hashes. Require exact agreement on all
+7,695,578,880 output words against independently rounded
+results. These routes must run the full product finish
+and recursive verifier. No supplied terminal factor,
+challenge or expected output enters either verification.
+
+On the five representative shapes, reject changed
+contexts, frame and opening data and a replay cache
+built from the wrong activation owner. Include a late
+failure after the terminal check. The CPU replay is
+a correspondence test only. It earns neither CO-9 time
+nor security credit. Public statement, trust, bounds,
+generation and stored proof bytes stay fixed.
