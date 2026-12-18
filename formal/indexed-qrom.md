@@ -2557,6 +2557,37 @@ regardless of the later retry count. Identifying that checkpoint
 in every verifier execution and authenticating the bytes of
 each event are separate obligations.
 
+[FieldStream.lean](FieldStream.lean) processes the public Ext16
+draw on byte arrays. A tape entry gives the actual preimage and a
+64-byte answer. The routine checks the event address and counter
+before using the answer, reads four bytes at a time, masks bit 31
+and skips the all-ones 31-bit value. It returns immediately on the
+sixteenth accepted word. An exhausted tape or counter fails.
+
+[WireOctets.lean](WireOctets.lean) proves both directions between
+byte arrays and byte-aligned addresses of less than $2^{64}$ bytes.
+Appending preserves bit order. Its little-endian reads agree with
+`FrozenDecoder.le` on any in-bounds byte range.
+[ChallengeFrames.lean](ChallengeFrames.lean) specializes this to
+each field event. It derives equality of the actual tag, length
+prefixes, phase bytes, degree, attempt, checked counter and previous
+answer with the modeled address. It links the sixteen four-byte
+reads per block and canonical Ext16 output bytes to the field
+reader, including the coefficient order.
+
+[ChallengeReplay.lean](ChallengeReplay.lean) proves parser agreement
+for any such finite tape, also when a retry rejects every word.
+`round_iff` equates the byte draw consuming a specified prefix with
+the `ProductGrammar.Round` used for the indexed challenges. It
+preserves the output bytes, chain, counter and exact unused suffix
+even with another draw at the same label. `consumed` supplies the
+nonempty prefix on success. Given the first recorded checkpoint,
+`draw` supplies the challenge premise for replay. The model takes
+the answers as inputs. Establishing them in every accepted run,
+proving the compiled Rust implements this model and locating that
+checkpoint across the native verifier remain separate obligations.
+The scope here excludes nonzero draws and proof of work.
+
 ## Bounding one insertion
 
 [`HashDependencies.lean`](HashDependencies.lean) checks the
@@ -2765,6 +2796,16 @@ records, counted separately per tile, were reachable. The
 largest required raw pointer offset was again 2,503. These
 are empirical checks on honest traces only.
 
+The [byte sampler replay](../docs/measurements/llama31-8b-indexed-field-sampler-2955.json)
+on these five tiles checked 25,830 sumcheck draws, 16,894
+interlevel multipliers and 60 interlevel sumcheck draws. All
+used one answer. A separate fixed oracle exercised rejection
+and stopping, including zero and the counter boundary. The
+test also checked the actual Rust event on counter overflow.
+The checks used Rust, native code compiled from the Lean
+reader and a Python reference. They do not prove equivalence
+of the native programs.
+
 ## Review and reproduction
 
 Run `python3 -B formal/finite_checks/indexed_qrom.py` and the
@@ -2881,6 +2922,7 @@ cp formal/RiceWindow.lean formal/PatchWords.lean formal/RiceColumn.lean formal/P
 cp formal/MemberScan.lean formal/GroupVisits.lean formal/ReceiverPosition.lean formal/ReceiverFrame.lean "$d/proof/"
 cp formal/VisitorFolds.lean formal/ReceiverPanel.lean formal/ReceiverDirectory.lean formal/VisitorMiddle.lean "$d/proof/"
 cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean formal/ReceiverSchedules.lean "$d/proof/"
+cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3053,6 +3095,10 @@ lean -DwarningAsError=true -o ScheduleTable.olean ScheduleTable.lean
 lean -DwarningAsError=true -o ScheduleRemap.olean ScheduleRemap.lean
 lean -DwarningAsError=true -o RankStores.olean RankStores.lean
 lean -DwarningAsError=true -o ReceiverSchedules.olean ReceiverSchedules.lean
+lean -DwarningAsError=true -o FieldStream.olean FieldStream.lean
+lean -DwarningAsError=true -o WireOctets.olean WireOctets.lean
+lean -DwarningAsError=true -o ChallengeFrames.olean ChallengeFrames.lean
+lean -DwarningAsError=true -o ChallengeReplay.olean ChallengeReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3801,6 +3847,27 @@ leanchecker-paranoid --from-export rank-stores.ndjson
 leanexport ReceiverSchedules -- \
   ReceiverSchedules.callbacks ReceiverSchedules.keys ReceiverSchedules.batches ReceiverSchedules.loadAll >receiver-schedules.ndjson
 leanchecker-paranoid --from-export receiver-schedules.ndjson
+leanexport FieldStream -- \
+  FieldStream.put_size FieldStream.store_size FieldStream.extend FieldStream.one \
+  FieldStream.stop FieldStream.fill_eq FieldStream.counter >field-stream.ndjson
+leanchecker-paranoid --from-export field-stream.ndjson
+leanexport WireOctets -- \
+  WireOctets.size WireOctets.valid WireOctets.get WireOctets.append \
+  WireOctets.faithful WireOctets.stored WireOctets.sliceBits WireOctets.read_after \
+  WireOctets.little_le WireOctets.decode WireOctets.recover WireOctets.word >oracle-octets.ndjson
+leanchecker-paranoid --from-export oracle-octets.ndjson
+leanexport ChallengeFrames -- \
+  ChallengeFrames.block ChallengeFrames.distinct ChallengeFrames.domain ChallengeFrames.tag \
+  ChallengeFrames.uint ChallengeFrames.sized_part ChallengeFrames.exact_frame ChallengeFrames.match_frame \
+  ChallengeFrames.chunk ChallengeFrames.words ChallengeFrames.keep ChallengeFrames.filtered \
+  ChallengeFrames.wordAt ChallengeFrames.stored ChallengeFrames.encoded ChallengeFrames.wire \
+  ChallengeFrames.canonical >challenge-frames.ndjson
+leanchecker-paranoid --from-export challenge-frames.ndjson
+leanexport ChallengeReplay -- \
+  ChallengeReplay.at_key ChallengeReplay.kept ChallengeReplay.next_words ChallengeReplay.parser \
+  ChallengeReplay.emitted ChallengeReplay.exact_result ChallengeReplay.suffix ChallengeReplay.round_iff \
+  ChallengeReplay.consumed ChallengeReplay.draw >challenge-replay.ndjson
+leanchecker-paranoid --from-export challenge-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

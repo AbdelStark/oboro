@@ -4178,3 +4178,14 @@ raw word pairs matched every unrounded dot. The selected sample
 includes a rare ninth rank. Check the complete workload before
 choosing a basis or announcing a wire saving. No production
 routine changed.
+
+### 2026-12-18 · Count accepted limbs before advancing to the next draw
+
+One 64-byte answer supplied every field in the five recorded
+tiles. Real records alone would never test the retry branch.
+A fully rejected block still advances the digest and counter.
+The last block's unused words disappear, including when the
+next draw repeats the label. Compare both chain and tail as
+well as the Ext16 bytes. A legitimate all-zero field is valid
+in these ordinary draws. These tests exclude nonzero draws
+and grinding. See the [sampler replay](../../../docs/measurements/llama31-8b-indexed-field-sampler-2955.json).

@@ -9320,3 +9320,22 @@ challenge, chain and counter in both models. No throughput change.
 This can remove a correspondence assumption in the model. It
 cannot certify that every execution enters it. Keep FO-QROM-1
 and FO-PCS-3 open.
+
+### 2026-12-18 · Replay the byte sampler for field challenges
+
+[Public CPU checkpoints](../../../docs/measurements/llama31-8b-indexed-field-sampler-2955.json),
+`evidence_class: "cpu_host_surrogate"`. The two independent
+observer exports of the five 2955 tiles gave identical chains.
+Rust, compiled Lean and Python agreed on all 42,784 actual
+draws. Every one used one block. The 57 synthetic successes
+and 2,211 rejections used a separate fixed oracle to test
+retries, event identity, unused tails and the last counter.
+The actual Rust event also rejected overflow without a state
+change. The local archive replayed from a clean export.
+
+**Reflection.** The byte loop consumed exactly the predicted
+prefix. Four Lean modules connect byte answers to the existing
+`ProductGrammar.Round` and recorded first-block argument. The
+test supplies the tape. Connecting every accepted release to
+the oracle experiment remains open. No change to inference,
+security status or measured time.
