@@ -13301,3 +13301,25 @@ copy of the verifier expose only a consuming final
 comparison and the existing interpolation routine. The
 first Rust trial matched all 9,515 events by digest and
 all 4,500 indices on the same tile.
+
+### 2026-12-18 · Panel and header construction proof
+
+`PanelInputs.generated` proves that replay of the header
+and panel log follows from their construction and the size
+guard. The receiver takes frames, raw rows, exponents
+and widths and a post-prefix tape. It supplies its own
+anchor, row, group, context and claim digests and each of
+the first 331 addresses and answers. It still checks
+framing, widths, enrollment and the entire remaining tape.
+
+| 4349 tile | Panel calls | Transcript prefix | Changed handoffs | Width or count rejections | Gate |
+|---|---:|---:|---:|---:|---|
+| 008-000000 | 5,596 | 331 | 3 | 4 | unverified |
+
+All 234 modules compiled with warnings fatal. Both
+changed modules passed fresh Lean replay, nanoda and
+leanchecker-paranoid. Finite checks passed too. The
+first complete tile matched byte for byte with the
+independent SHA-512 computation, including the state
+at which mixing starts. Inventory and archive replay
+remain in progress. This changes no production code.

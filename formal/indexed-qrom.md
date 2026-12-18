@@ -812,6 +812,18 @@ grammar event, including its whole preimage.
 counter. The digest of the final claims event starts
 the mixing reader.
 
+[PanelInputs.lean](PanelInputs.lean) starts with the raw
+position inputs and their exponent and digit count, the frame
+bytes, enrolled descriptor fields and caller pins. It computes
+the descriptor hash, each reply group, each row digest, each
+context and each claim digest. Starting with the domain string
+it builds the 330 message frames and their answers up to the
+first field draw. `PanelInputs.generated` gives replay for
+the resulting log from the message size guard and replay of
+only the suffix. This avoids a second hash of the rows and
+frames. The original parser still checks the complete prefix,
+including the 31-position tail of each reply.
+
 [PanelStream.lean](PanelStream.lean) checks the two enrollment
 addresses against the tile root and norm pin. It rebuilds
 the anchor payload and the group, context, frame and input
@@ -3534,6 +3546,7 @@ cp formal/ProductLoop.lean "$d/proof/"
 cp formal/MixInputs.lean "$d/proof/"
 cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
 cp formal/FoldInputs.lean "$d/proof/"
+cp formal/PanelInputs.lean "$d/proof/"
 cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
@@ -3780,6 +3793,7 @@ lean -DwarningAsError=true -o MixInputs.olean MixInputs.lean
 lean -DwarningAsError=true -o ProductInputs.olean ProductInputs.lean
 lean -DwarningAsError=true -o ProductTable.olean ProductTable.lean
 lean -DwarningAsError=true -o FoldInputs.olean FoldInputs.lean
+lean -DwarningAsError=true -o PanelInputs.olean PanelInputs.lean
 lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
 lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
@@ -4804,6 +4818,9 @@ leanexport FoldInputs -- \
   FoldInputs.weighted FoldInputs.rounded FoldInputs.linked FoldInputs.scanned \
   FoldInputs.checked >fold-inputs.ndjson
 leanchecker-paranoid --from-export fold-inputs.ndjson
+leanexport PanelInputs -- \
+  PanelInputs.chained PanelInputs.messages PanelInputs.calls PanelInputs.generated >panel-hashes.ndjson
+leanchecker-paranoid --from-export panel-hashes.ndjson
 leanexport SuffixGuard -- \
   SuffixGuard.combined SuffixGuard.scanned SuffixGuard.checked SuffixGuard.omitted >suffix-guard.ndjson
 leanchecker-paranoid --from-export suffix-guard.ndjson

@@ -8,9 +8,11 @@ import ReceiptCount
 import ProductLoop
 import ProductTable
 import FoldInputs
+import PanelInputs
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
-tile and one opening. Every row is rescanned from the hashed bytes. The
+tile and one opening. The panel digests and 330 framed messages are built from
+the registered descriptor, caller pins, row data and claim bytes. The
 field samples supply the assignment, point and round coordinates.
 The product check runs from the decoded coefficients. The remaining records
 supply the three fold steps and final root. The hash callback builds the complete
@@ -47,21 +49,26 @@ abbrev transcriptLimit : ℕ := 2^64
 
 theorem receive {files : WeightRows.Files} {inv : Digest}
     {raw : ByteArray} (size : raw.size = 569653)
-    {registry pin answer : Block} {req : Fin 5 → Block}
+    {registry pin : Block} {req : Fin 5 → Block}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
-    {ps : List PanelStream.Panel} {frames : List (List Record)} (worker : Fin 4)
+    {parts : List PanelInputs.Packet} {frames : List (List Record)} (worker : Fin 4)
     {body : ByteArray} {ds : Draws} {hash : QueryStream.Hash} {p : QueryStream.Paths hash}
-    {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ}
+    {calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ}
     {sa sb sc : FoldStream.Step} {root : Block}
     (enrolled : ModelImage.Enrolled tape inv (digest registry) (RegistryReplay.image raw size))
     (file : WeightRows.Manifest tape (RegistryReplay.image raw size) files) :
     let image := RegistryReplay.image raw size
     let src := WeightBasis.sources image files
     let placed := (WeightBasis.placed image files).shape tile
+    let answer := hash (PanelStream.descriptor (RegistryStream.tile raw size tile registry pin req registry))
     let d := RegistryStream.tile raw size tile registry pin req answer
+    let ps := PanelInputs.panels hash d 0 parts
+    let first := PanelInputs.header hash d ps
+    let all := first ++ calls
     VisitReplay.run (src tile) ps = some frames →
     PanelStream.check d ps all = some (entries,pre,calls) →
-    QueryStream.replay hash (PanelStream.inputs d ps ++ all) = true →
+    PanelInputs.room (PanelStream.inputs d ps ++ first) = true →
+    QueryStream.replay hash calls = true →
     ∀ (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
       (vs : List E16),
     let columns := RegistryReplay.columns enrolled placed b
@@ -114,7 +121,9 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro image src placed d parsed start replay b vs columns loaded x later used mem a j e f prior
+  intro image src placed answer d ps first all parsed start fits following b vs columns loaded x later
+    used mem a j e f prior
+  have replay := PanelInputs.generated (hash := hash) (d := d) (parts := parts) rfl fits following
   obtain ⟨scan,coordinates⟩ := ProductTable.received loaded
   have mixed := MixInputs.assigned scan
   obtain ⟨registered,place,offset,replies⟩ :=
