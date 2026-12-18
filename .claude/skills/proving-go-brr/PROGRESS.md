@@ -13024,3 +13024,34 @@ truncation, wrong labels, retries, previous-state and counter
 changes. A changed oracle answer can still be a valid challenge
 with a new continuation. Require hash replay separately.
 This is a receiver check only. No timing or milestone credit.
+
+### 2026-12-18 · Reprice prefill chunks after the directed decode
+
+Job 5129 took 12.367 s to prefill the five prompts, 31.066 s
+in decode with finalization and 45.485 s in full generation.
+The five prompt prefixes are distinct even at length one.
+On the four-owner 5077 schedule with 5129 generation,
+the additive forecast is 9.097 s generating and 22.368
+issuing per reply, plus about 0.06 outside. Deleting prefill
+is worth up to 2.473 s there. On SXM the historical 4135
+ceiling was 1.194. The last indexed run has no early
+claim dependency on prompt chunk boundaries.
+
+Keep Y at `6310f6b`. Its existing input schedule permits
+128, 256 and 512 positions per request. With the current
+256 MiB accumulator cap these issue 1,216, 756 and 767
+projection slabs. A 512 chunk removes all cache hits and
+holds 14.1 GB of capture on device at once. Expect 256 to
+save 5–20% on prefill relative to 128 and beat 512 on
+B300. Expect the unchanged decode within 5%. Compare
+128, 256, 512, 512, 256, 128 in one allocation. Require
+the same frozen digests, capture bytes, final KV and
+device preflight throughout. No alternate rounding,
+change to registration, duplicate-prefix reuse, proof
+timing, or credit toward a rung.
+
+The next full runs remain the directed and receiver
+comparison followed by driver attribution. Before a new
+kernel trial, rank the service reductions on that timeline.
+Any projection here uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
