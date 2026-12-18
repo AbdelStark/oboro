@@ -1,0 +1,465 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "job_id": 4774,
+  "node": "h100-nvl-vm-2",
+  "gpu": "NVIDIA H100 NVL",
+  "bound_gpus": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4774.json",
+  "kind": "llama31_8b_public_indexed_group_price",
+  "commits": [
+    "7421ec4ad8dd7d23fbd7d7541af771df394fb7e1",
+    "7841e7d733e897ee19ba23ef68947adfb5f53dba"
+  ],
+  "input_bundle": "lane-price-4774.tar.gz",
+  "input_sha256": "902f5bdfbc1682d7d1a7d2319133e984d6a26060909c1530a721c2af6f590364",
+  "local_bundle": "group-price-4774.tar.gz",
+  "bundle_sha256": "a78468c28a24a001b3717995374924e4eccb111a1c70e4d8f9abdf4220ce6277",
+  "method": [
+    "Q means Query, Key and Value. O is attention output, G contains Gate and Up, and D is Down. Keep the vocabulary head separate. No input, worker or output is dropped.",
+    "Use the 3363 ratios within each layer. component_rescale 1 refits seven clocks to the per-layer sums in 4774. weight_by_k 1 apportions activation setup in proportion to K. Other rows use unscaled relative costs and equal setup cost respectively.",
+    "Within each group take the next tile on the first of two free workers. The product prefix is serialized, then the opening continues independently. Use a first-free queue of 1, 2, 3 or 4 concurrent groups. Check all 24 permutations for the best two-group result. Use fixed order QOGD for the principal comparison.",
+    "Rescale active range time by alternative/current group makespan. Keep outside, registry, context, capture and publication wait fixed. Replay the 33 ranges on four lanes in order. positive gain_seconds_per_reply means modeled savings. extra_penalty_3_or_4 returns half the incremental overlap on three and four group workers respectively.",
+    "baseline_lanes counts groups per process. Two in 7421ec4, one in 7841e7d. Subtracting these projections would double count measured improvements. Estimate C to D first, then D to three groups separately. Do not treat either projection as a hardware result."
+  ],
+  "observations": [
+    {
+      "observed": 76.134944013,
+      "baseline_lanes": 2,
+      "component_rescale": 1,
+      "weight_by_k": 1,
+      "shares": {
+        "Q": 0.2129,
+        "O": 0.11857,
+        "G": 0.40128,
+        "D": 0.26725
+      },
+      "best_2": [
+        "DGQO",
+        0.19125
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": -9.527587,
+          "GQOD": -9.527587,
+          "GDQO": -9.527587,
+          "QGOD": -9.527587,
+          "GOQD": -9.527587,
+          "OGDQ": -9.527587
+        },
+        "2": {
+          "QOGD": 0,
+          "GQOD": -0.794937,
+          "GDQO": 0.19125,
+          "QGOD": -0.794937,
+          "GOQD": -0.794937,
+          "OGDQ": -0.607203
+        },
+        "3": {
+          "QOGD": 2.49651,
+          "GQOD": 2.49651,
+          "GDQO": 2.636399,
+          "QGOD": 2.49651,
+          "GOQD": 2.49651,
+          "OGDQ": 2.619248
+        },
+        "4": {
+          "QOGD": 2.636399,
+          "GQOD": 2.636399,
+          "GDQO": 2.636399,
+          "QGOD": 2.636399,
+          "GOQD": 2.636399,
+          "OGDQ": 2.636399
+        }
+      },
+      "extra_penalty_3_or_4": [
+        1.230253,
+        1.307995
+      ]
+    },
+    {
+      "observed": 76.134944013,
+      "baseline_lanes": 2,
+      "component_rescale": 1,
+      "weight_by_k": 0,
+      "shares": {
+        "Q": 0.22452,
+        "O": 0.13019,
+        "G": 0.41289,
+        "D": 0.23241
+      },
+      "best_2": [
+        "DGQO",
+        0.346428
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": -8.943006,
+          "GQOD": -8.943006,
+          "GDQO": -8.943006,
+          "QGOD": -8.943006,
+          "GOQD": -8.943006,
+          "OGDQ": -8.943006
+        },
+        "2": {
+          "QOGD": 0,
+          "GQOD": -0.428178,
+          "GDQO": 0.346428,
+          "QGOD": -0.428178,
+          "GOQD": -0.428178,
+          "OGDQ": -0.243541
+        },
+        "3": {
+          "QOGD": 2.61215,
+          "GQOD": 2.61215,
+          "GDQO": 2.617754,
+          "QGOD": 2.61215,
+          "GOQD": 2.61215,
+          "OGDQ": 2.567425
+        },
+        "4": {
+          "QOGD": 2.617754,
+          "GQOD": 2.617754,
+          "GDQO": 2.617754,
+          "QGOD": 2.617754,
+          "GOQD": 2.617754,
+          "OGDQ": 2.617754
+        }
+      },
+      "extra_penalty_3_or_4": [
+        1.288567,
+        1.303737
+      ]
+    },
+    {
+      "observed": 76.134944013,
+      "baseline_lanes": 2,
+      "component_rescale": 0,
+      "weight_by_k": 1,
+      "shares": {
+        "Q": 0.21314,
+        "O": 0.11795,
+        "G": 0.3965,
+        "D": 0.27242
+      },
+      "best_2": [
+        "DGQO",
+        0.356935
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": -9.504181,
+          "GQOD": -9.504181,
+          "GDQO": -9.504181,
+          "QGOD": -9.504181,
+          "GOQD": -9.504181,
+          "OGDQ": -9.504181
+        },
+        "2": {
+          "QOGD": 0,
+          "GQOD": -0.884653,
+          "GDQO": 0.356935,
+          "QGOD": -0.884653,
+          "GOQD": -0.884653,
+          "OGDQ": -0.625418
+        },
+        "3": {
+          "QOGD": 2.458915,
+          "GQOD": 2.458915,
+          "GDQO": 2.661768,
+          "QGOD": 2.458915,
+          "GOQD": 2.458915,
+          "OGDQ": 2.661768
+        },
+        "4": {
+          "QOGD": 2.665628,
+          "GQOD": 2.665628,
+          "GDQO": 2.665628,
+          "QGOD": 2.665628,
+          "GOQD": 2.665628,
+          "OGDQ": 2.665628
+        }
+      },
+      "extra_penalty_3_or_4": [
+        1.211455,
+        1.327674
+      ]
+    },
+    {
+      "observed": 76.134944013,
+      "baseline_lanes": 2,
+      "component_rescale": 0,
+      "weight_by_k": 0,
+      "shares": {
+        "Q": 0.22506,
+        "O": 0.12987,
+        "G": 0.40842,
+        "D": 0.23666
+      },
+      "best_2": [
+        "DGQO",
+        0.41428
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": -8.916009,
+          "GQOD": -8.916009,
+          "GDQO": -8.916009,
+          "QGOD": -8.916009,
+          "GOQD": -8.916009,
+          "OGDQ": -8.916009
+        },
+        "2": {
+          "QOGD": 0,
+          "GQOD": -0.598734,
+          "GDQO": 0.41428,
+          "QGOD": -0.598734,
+          "GOQD": -0.598734,
+          "OGDQ": -0.304223
+        },
+        "3": {
+          "QOGD": 2.609347,
+          "GQOD": 2.609347,
+          "GDQO": 2.642969,
+          "QGOD": 2.609347,
+          "GOQD": 2.609347,
+          "OGDQ": 2.606137
+        },
+        "4": {
+          "QOGD": 2.678036,
+          "GQOD": 2.678036,
+          "GDQO": 2.678036,
+          "QGOD": 2.678036,
+          "GOQD": 2.678036,
+          "OGDQ": 2.678036
+        }
+      },
+      "extra_penalty_3_or_4": [
+        1.299533,
+        1.333878
+      ]
+    },
+    {
+      "observed": 100.98927059,
+      "baseline_lanes": 1,
+      "component_rescale": 1,
+      "weight_by_k": 1,
+      "shares": {
+        "Q": 0.21656,
+        "O": 0.12011,
+        "G": 0.38828,
+        "D": 0.27505
+      },
+      "best_2": [
+        "DGQO",
+        8.074491
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": 0,
+          "GQOD": 0,
+          "GDQO": 0,
+          "QGOD": 0,
+          "GOQD": 0,
+          "OGDQ": 0
+        },
+        "2": {
+          "QOGD": 7.996594,
+          "GQOD": 6.609599,
+          "GDQO": 8.074491,
+          "QGOD": 6.609599,
+          "GOQD": 6.609599,
+          "OGDQ": 7.101992
+        },
+        "3": {
+          "QOGD": 9.883555,
+          "GQOD": 9.883555,
+          "GDQO": 10.334805,
+          "QGOD": 9.883555,
+          "GOQD": 9.883555,
+          "OGDQ": 10.284136
+        },
+        "4": {
+          "QOGD": 10.348038,
+          "GQOD": 10.348038,
+          "GDQO": 10.348038,
+          "QGOD": 10.348038,
+          "GOQD": 10.348038,
+          "OGDQ": 10.348038
+        }
+      },
+      "extra_penalty_3_or_4": [
+        5.01012,
+        5.327572
+      ]
+    },
+    {
+      "observed": 100.98927059,
+      "baseline_lanes": 1,
+      "component_rescale": 1,
+      "weight_by_k": 0,
+      "shares": {
+        "Q": 0.23029,
+        "O": 0.13384,
+        "G": 0.40201,
+        "D": 0.23386
+      },
+      "best_2": [
+        "DGQO",
+        7.919373
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": 0,
+          "GQOD": 0,
+          "GDQO": 0,
+          "QGOD": 0,
+          "GOQD": 0,
+          "OGDQ": 0
+        },
+        "2": {
+          "QOGD": 7.803409,
+          "GQOD": 6.859688,
+          "GDQO": 7.919373,
+          "QGOD": 6.859688,
+          "GOQD": 6.859688,
+          "OGDQ": 7.108845
+        },
+        "3": {
+          "QOGD": 10.037209,
+          "GQOD": 10.037209,
+          "GDQO": 10.08795,
+          "QGOD": 10.037209,
+          "GOQD": 10.037209,
+          "OGDQ": 10.016085
+        },
+        "4": {
+          "QOGD": 10.111974,
+          "GQOD": 10.111974,
+          "GDQO": 10.111974,
+          "QGOD": 10.111974,
+          "GOQD": 10.111974,
+          "OGDQ": 10.111974
+        }
+      },
+      "extra_penalty_3_or_4": [
+        5.128155,
+        5.205775
+      ]
+    },
+    {
+      "observed": 100.98927059,
+      "baseline_lanes": 1,
+      "component_rescale": 0,
+      "weight_by_k": 1,
+      "shares": {
+        "Q": 0.21392,
+        "O": 0.11743,
+        "G": 0.40033,
+        "D": 0.26832
+      },
+      "best_2": [
+        "DGQO",
+        8.068207
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": 0,
+          "GQOD": 0,
+          "GDQO": 0,
+          "QGOD": 0,
+          "GOQD": 0,
+          "OGDQ": 0
+        },
+        "2": {
+          "QOGD": 7.994706,
+          "GQOD": 6.722497,
+          "GDQO": 8.068207,
+          "QGOD": 6.722497,
+          "GOQD": 6.722497,
+          "OGDQ": 7.140308
+        },
+        "3": {
+          "QOGD": 9.839065,
+          "GQOD": 9.839065,
+          "GDQO": 10.179002,
+          "QGOD": 9.839065,
+          "GOQD": 9.839065,
+          "OGDQ": 10.177936
+        },
+        "4": {
+          "QOGD": 10.180143,
+          "GQOD": 10.180143,
+          "GDQO": 10.180143,
+          "QGOD": 10.180143,
+          "GOQD": 10.180143,
+          "OGDQ": 10.180143
+        }
+      },
+      "extra_penalty_3_or_4": [
+        4.998834,
+        5.252954
+      ]
+    },
+    {
+      "observed": 100.98927059,
+      "baseline_lanes": 1,
+      "component_rescale": 0,
+      "weight_by_k": 0,
+      "shares": {
+        "Q": 0.22453,
+        "O": 0.12804,
+        "G": 0.41094,
+        "D": 0.23648
+      },
+      "best_2": [
+        "DGQO",
+        7.855281
+      ],
+      "gain_seconds_per_reply": {
+        "1": {
+          "QOGD": 0,
+          "GQOD": 0,
+          "GDQO": 0,
+          "QGOD": 0,
+          "GOQD": 0,
+          "OGDQ": 0
+        },
+        "2": {
+          "QOGD": 7.740092,
+          "GQOD": 6.891917,
+          "GDQO": 7.855281,
+          "QGOD": 6.891917,
+          "GOQD": 6.891917,
+          "OGDQ": 7.06786
+        },
+        "3": {
+          "QOGD": 9.91851,
+          "GQOD": 9.91851,
+          "GDQO": 9.974363,
+          "QGOD": 9.91851,
+          "GOQD": 9.91851,
+          "OGDQ": 9.943776
+        },
+        "4": {
+          "QOGD": 9.999445,
+          "GQOD": 9.999445,
+          "GDQO": 9.999445,
+          "QGOD": 9.999445,
+          "GOQD": 9.999445,
+          "OGDQ": 9.999445
+        }
+      },
+      "extra_penalty_3_or_4": [
+        5.066919,
+        5.160536
+      ]
+    }
+  ]
+}

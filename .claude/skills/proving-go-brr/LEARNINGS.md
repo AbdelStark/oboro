@@ -4373,3 +4373,15 @@ misleading. The sum for claims encoding alone reached
 the 76.135 s interval between first dispatch and last
 report. Only removing the publication wait gives an
 estimated 0.354 GPU-s/reply at this schedule.
+
+### 2026-12-18 · Price concurrency inside one layer
+
+Layer ranges have groups of three QKV tiles, one output
+tile, four Gate and Up tiles, and two Down tiles. From
+the four fixed-service splits fitted to 4774 D, Gate
+with Up represents 39.65–41.29% of the sum of group
+spans after within-group overlap. Moving from one to
+two live groups saved about 63% of the projected
+issuance improvement. Fit further overlap to measured
+D timings. Do not subtract savings from two different
+baselines.

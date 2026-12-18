@@ -10257,3 +10257,36 @@ work on the critical path. Never add these estimates.
 
 All scenarios use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Price the third activation group
+
+[Eight dispatch models](../../../docs/measurements/llama31-8b-indexed-group-price-4774.json)
+use 3363 for within-layer proportions and 4774 for
+range times. Keeping the original Q, O, Gate, Down
+order and increasing one concurrent group to two
+would save 7.740–7.997 GPU-s/reply without contention.
+The matched comparison saved 4.970 in issuance. About
+63% of the projected saving survived.
+
+On the faster arm, the best change to two-group order
+among all 24 permutations saves only 0.191–0.414.
+Three groups in original order save up to 2.459–2.612.
+A fourth adds at most 0.207. Try three. At 4 processes,
+3 groups and 2 workers per group there are at most 12
+live product tables. Query, attention output and Down
+each fit one stride unit and Gate with Up needs two.
+Any three groups fit four units per process. The head
+keeps one group. No changes to the registration queue,
+product permits, scratch limits, budget checks, wiping,
+absorptions or receipts.
+
+**Prediction before building.** On the four-process
+schedule, expect 0.6–1.5 GPU-s/reply below the two-group
+control on NVL. For the next board use a fresh paired
+control and predict a 3–9% reduction in issuance. Count
+any receiver regression separately. Require all three
+simultaneously issued openings to verify only against
+their own inputs even when the frame and the rounded
+values are identical. Check the exact upper worker limit
+before any publication. Timings remain unverified.
+This is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
