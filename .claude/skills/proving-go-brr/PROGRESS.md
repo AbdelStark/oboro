@@ -10746,3 +10746,26 @@ including a same-plan swap at each depth. One canonical
 terminal change still passes this layer. Derive and check
 the terminal preimage next. The log, equations, product
 handoff and concrete post-quantum gate remain open.
+
+### 2026-12-18 · Rebuild recursive state from raw inputs
+
+The last compact replay intentionally accepted a changed
+canonical terminal coefficient. Close that test on the
+arithmetic path. Start with the same 5,115 positions,
+the pinned grid for each slot, the original OBIO, the
+registry and the chronological events. Preserve the 129
+distinct activation inputs during one more inventory
+replay. Rebuild the first coordinates from the product
+point and those inputs. Derive all later states from the
+checked columns, ordered challenges and fold messages.
+Compare the three transition and symbol preimages and the
+terminal to their recorded SHA-512 digests. Check the
+terminal dot and every requested code symbol separately.
+
+**Prediction before building.** On five small tiles expect
+20 barriers and 15 symbol digests to match. Reject the
+canonical changed coefficient even with a recomputed final
+digest by testing the dot and the requested code symbols.
+On all 336 tiles expect 1,344 barriers, 1,008 symbol digests
+and 4,032 interlevel rounds. Independent local CPU work,
+no change to protocol, CO-9 time or milestone status.
