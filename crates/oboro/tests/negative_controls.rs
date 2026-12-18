@@ -3160,6 +3160,12 @@ fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_35_terminal_first_rank_cannot_include_the_padded_rows() {
+    input_slice_opening::indexed::padded_first_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
