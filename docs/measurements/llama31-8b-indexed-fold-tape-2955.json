@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_fold_tape",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "implementation": "Public receiver with test-only observers in a clean export. Independent Python 3.12 and compiled Lean 4.37.0-rc2 byte readers.",
+  "source": {
+    "reference_job": 2955,
+    "arm": 2,
+    "tiles": 5,
+    "sample": "public-tile-audit-2955.tar.gz",
+    "sample_sha256": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+    "local_bundle": "fold-scan-2955.tar.gz",
+    "bundle_sha256": "6f27a712aa530008f3f4fc847895fdec3c8d193fc55085d2bcf7b69c069cbb55"
+  },
+  "method": [
+    "Recompute complete SHA-512 chains from the tag, label and payload stream. Require equality of every per-tile pin and the ordered aggregate with the observer. Check the transmitted words against prefixes of the separately archived OBIO openings.",
+    "Compile the byte readers into one program. Start at counter 330, carry the remainder of the tape through mixing and product, then consume all four recursive levels. Require no leftovers, the two predicted counters and digests, and every sorted, distinct column plan from the full raw draw sequence.",
+    "The suffix synthetic suite uses the first sample. Reframe the byte addresses for changed answers, partial field blocks, retries and final counter wrap. Separately change individual preimages, plans, roots, row triples, weights, event count and order. The unmodified SHA-512 traces are checked separately.",
+    "Repeat with a fresh build from the archive and compare the entire binary output."
+  ],
+  "checks": {
+    "batch": 16894,
+    "distinct": 18148,
+    "draw_blocks": 16954,
+    "events": 47624,
+    "index_blocks": 2815,
+    "levels": 20,
+    "mixing": 25700,
+    "prefix_bytes": 25680,
+    "product_coordinates": 125,
+    "raw": 22500,
+    "recorded": 5,
+    "rejected": 352,
+    "retries": 0,
+    "rounds": 60,
+    "suffix": 19884,
+    "symbols": 15,
+    "synthetic": 26
+  },
+  "transcripts_sha512": "79f1386abd3169a1e0f2f79d80c1fdc84dd94c5cecf2f984e80c230a2e243b8b2a4585b5817eb8b7390edbbb163a36e7ecfbaad434bace27bad2f9afad0eb203",
+  "reader_output_sha512": "413a386f39ea8c25fbd6b1a084f20a9aa563955f06e91bcc4af7bfb5489eab8975b34460d5c947fca79ec1900011684323fff4626411953a862be87f5b360ce5",
+  "compiled_runs": 383,
+  "repeat_matched": true,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "The conditional receiver consumes a single tape from counter 330 through the last index draw. It still needs successful byte reads, registered state, raw hash records, authenticated column reads and arithmetic checks. No native equivalence, GPU timing or implementation-level security claim.",
+  "formal_checks": {
+    "modules": [
+      "ProductStream",
+      "ProductEvents",
+      "ProductRounds",
+      "FoldStream",
+      "FoldReads",
+      "FoldEvents",
+      "FoldLevel",
+      "ReceiverProduct"
+    ],
+    "exported_declarations": [
+      910,
+      8938,
+      8974,
+      1992,
+      6463,
+      8921,
+      18916,
+      21727
+    ],
+    "total_modules": 178
+  },
+  "prior_product_vectors": {
+    "runs": 1407,
+    "sha512": "1620685627d24e52472f263543f8c8bdebbd299473a3176046828a5bb3531c416038f900af9e4755bd211087c61c2d29f56fb0aeabdac44f8caecccef96facdf",
+    "unchanged_after_refactor": true
+  }
+}

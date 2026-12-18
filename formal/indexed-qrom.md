@@ -718,20 +718,44 @@ $n$ pairs consumes at least $3n+3$ events. It identifies
 the precise product history, digest and counter before the
 suffix, including the terminal absorption.
 
+[FoldStream.lean](FoldStream.lean) checks a continuous
+four-level byte tape from the first barrier through the
+last expansion. It computes the distinct sorted plan from
+each raw draw and checks the number of batching weights.
+The last level must consume the remainder.
+
+[FoldReads.lean](FoldReads.lean) proves that deduplication
+and sorting give the exact query plan used by the typed
+argument. The root and symbol preimages include the
+previous digest and the next counter. Their payload
+digests must be recorded against the supplied raw inputs.
+
+[FoldEvents.lean](FoldEvents.lean) connects the ordered
+batch draws and row rounds to the scalar and triple
+histories. It accounts for every field retry. The column
+index uses eight little-endian bytes. The local row index
+uses four. The tags and sampling domains are distinct.
+
+[FoldLevel.lean](FoldLevel.lean) builds
+`LinkedSuffix.Checked` from a successful scan of the same
+body, authenticated column reads, raw hash records and
+the local arithmetic checks. The final counter advances
+by the full suffix length. The terminal level uses its
+own barrier, coefficient and coded-column comparisons.
+
 [ReceiverProduct.lean](ReceiverProduct.lean) builds the
 `ReceiptLog.Received` used by the archive argument. The
-mixing and product readers share one tape from counter
-330. The product reader starts at the exact remainder
-of the mixing reader. The opening must account for the
-entire tape up to the compact suffix. Both product
-comparisons use the same session and opening. The middle
-uses the ordered partial sums. The last factor uses the
-actual collected worker ID maps. The result gives the
-original panels, exact prefix plus suffix encoding, the
-actual anchor and the verified tile under the stated log
-conditions. The statement assumes successful byte reads,
-the session, worker ordering, arithmetic comparisons and
-suffix checks. Correspondence with native execution
+mixing, product and recursive readers share one tape
+from counter 330 to the last expansion. The product
+history is the exact prefix up to terminal absorption.
+Both comparisons use the same session and opening.
+The middle uses the ordered partial sums. The last factor
+uses the actual collected worker ID maps. The result gives
+the original panels, exact encoding, final counter, actual
+anchor and verified tile under the stated log conditions.
+The statement assumes successful byte reads, the session,
+worker ordering, arithmetic comparisons and the recorded
+inputs to each level. Correspondence with native execution
 remains open.
 
 [RankedRows.lean](RankedRows.lean) treats the other
@@ -3027,6 +3051,7 @@ cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/p
 cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
 cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
 cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
+cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/FoldLevel.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3215,6 +3240,10 @@ lean -DwarningAsError=true -o MixReplay.olean MixReplay.lean
 lean -DwarningAsError=true -o ProductStream.olean ProductStream.lean
 lean -DwarningAsError=true -o ProductEvents.olean ProductEvents.lean
 lean -DwarningAsError=true -o ProductRounds.olean ProductRounds.lean
+lean -DwarningAsError=true -o FoldStream.olean FoldStream.lean
+lean -DwarningAsError=true -o FoldReads.olean FoldReads.lean
+lean -DwarningAsError=true -o FoldEvents.olean FoldEvents.lean
+lean -DwarningAsError=true -o FoldLevel.olean FoldLevel.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4023,8 +4052,21 @@ leanchecker-paranoid --from-export product-events.ndjson
 leanexport ProductRounds -- \
   ProductRounds.events ProductRounds.checked >product-rounds.ndjson
 leanchecker-paranoid --from-export product-rounds.ndjson
+leanexport FoldStream -- \
+  FoldStream.connected FoldStream.consumed >fold-stream.ndjson
+leanchecker-paranoid --from-export fold-stream.ndjson
+leanexport FoldReads -- \
+  FoldReads.ordered FoldReads.left FoldReads.queried FoldReads.symbols >fold-reads.ndjson
+leanchecker-paranoid --from-export fold-reads.ndjson
+leanexport FoldEvents -- \
+  FoldEvents.ordered FoldEvents.scalars FoldEvents.label FoldEvents.triple \
+  FoldEvents.events >fold-events.ndjson
+leanchecker-paranoid --from-export fold-events.ndjson
+leanexport FoldLevel -- \
+  FoldLevel.level FoldLevel.finish FoldLevel.complete >fold-level.ndjson
+leanchecker-paranoid --from-export fold-level.ndjson
 leanexport ReceiverProduct -- \
-  ReceiverProduct.compact ReceiverProduct.receive >receiver-product.ndjson
+  ReceiverProduct.compact ReceiverProduct.consumed ReceiverProduct.receive >receiver-product.ndjson
 leanchecker-paranoid --from-export receiver-product.ndjson
 ```
 

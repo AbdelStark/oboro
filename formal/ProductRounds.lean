@@ -42,7 +42,7 @@ theorem events (ps : List (E16 × E16)) (zs : List E16) (room : fits l)
       obtain ⟨⟨h,i,r⟩,a,⟨w,j,s⟩,b,⟨y,k,t'⟩,d,step⟩ := ok
       obtain ⟨_,rfl,rr,_,u,first,px⟩ := ProductEvents.absorbed room a
       obtain ⟨bound,rfl,rs,_,v,second,qx⟩ := ProductEvents.absorbed rr b
-      obtain ⟨rt,front,e,ne,ctr,draw⟩ := ProductEvents.drawn rs d
+      obtain ⟨rt,front,e,ne,ctr,draw⟩ := ProductEvents.drawn .sumcheck rs d
       have nz := List.length_pos_of_ne_nil ne
       obtain ⟨done,later,logs,nxt,low,ev⟩ := ih zs rt step
       rw [ProductEvents.pair] at px qx
@@ -71,7 +71,7 @@ theorem checked (p : OpeningWire.Payload) (z : E16) (zs : List E16) (room : fits
   simp only [ProductStream.check,bind,Option.bind_eq_some_iff] at ok
   obtain ⟨⟨h,i,r⟩,a,⟨w,j,s⟩,b,⟨y,k,t'⟩,c,step⟩ := ok
   obtain ⟨start,rfl,rr,n₁,u,first,px⟩ := ProductEvents.absorbed room a
-  obtain ⟨rs,front,e,ne,ctr,draw⟩ := ProductEvents.drawn rr b
+  obtain ⟨rs,front,e,ne,ctr,draw⟩ := ProductEvents.drawn .sumcheck rr b
   obtain ⟨rt,trace,run,nxt,low,ev⟩ := events p.pairs zs rs c
   obtain ⟨bound,rfl,rest,n₂,v,finish,vx⟩ := ProductEvents.absorbed rt step
   rw [ProductEvents.point] at px

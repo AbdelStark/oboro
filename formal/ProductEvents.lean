@@ -53,27 +53,27 @@ theorem coefficients (q : Words) :
     omega
 
 theorem frame (label value : ByteArray) (h : Block) (n : ℕ) :
-    view (data label value h n) = (TranscriptHistory.Event.mk (digest h) (n+1)
+    view (data "data".toUTF8 label value h n) = (TranscriptHistory.Event.mk (digest h) (n+1)
       (octets ("data".toList.map Char.toNat)) (view label) (view value)).wire := by
   rw [data,IndexEvents.frame]
   rw [show view "data".toUTF8 = octets ("data".toList.map Char.toNat) by decide +kernel]
 
 theorem point (h : Block) (n : ℕ) (q : Words) :
-    view (data "indexed-polynomial".toUTF8 (polynomial q) h n) =
+    view (data "data".toUTF8 "indexed-polynomial".toUTF8 (polynomial q) h n) =
       (PointGrammar.message (digest h) n q).wire := by
   rw [frame,coefficients,show view "indexed-polynomial".toUTF8 =
     octets ("indexed-polynomial".toList.map Char.toNat) by decide +kernel]
   rfl
 
 theorem pair (h : Block) (n : ℕ) (z : E16) :
-    view (data "indexed-round".toUTF8 (word z) h n) =
+    view (data "data".toUTF8 "indexed-round".toUTF8 (word z) h n) =
       (ProductGrammar.message (digest h) n z).wire := by
   rw [frame,word,ChallengeFrames.wire (ChallengeFrames.encoded z),
     show view "indexed-round".toUTF8 = octets ("indexed-round".toList.map Char.toNat) by decide +kernel]
   rfl
 
 theorem terminal (h : Block) (n : ℕ) (z : E16) :
-    view (data "indexed-terminal".toUTF8 (word z) h n) =
+    view (data "data".toUTF8 "indexed-terminal".toUTF8 (word z) h n) =
       (TerminalGrammar.message (digest h) n z).wire := by
   rw [frame,word,ChallengeFrames.wire (ChallengeFrames.encoded z),
     show view "indexed-terminal".toUTF8 = octets ("indexed-terminal".toList.map Char.toNat) by decide +kernel]
@@ -81,23 +81,23 @@ theorem terminal (h : Block) (n : ℕ) (z : E16) :
 
 variable {label value : ByteArray} {prev h : Block} {n i : ℕ} {l t : Tape}
 
-theorem absorbed (room : fits l) (ok : absorb label value prev n l = some (h,i,t)) :
+theorem absorbed {tag : ByteArray} (room : fits l) (ok : absorb tag label value prev n l = some (h,i,t)) :
     n+1 < 2^64 ∧ i = n+1 ∧ fits t ∧ l.length = 1+t.length ∧
-    ∃ a : OracleAddress.Address, log l = (a,digest h)::log t ∧ a.val = view (data label value prev n) := by
+    ∃ a : OracleAddress.Address, log l = (a,digest h)::log t ∧ a.val = view (data tag label value prev n) := by
   obtain ⟨step,rfl,rfl⟩ := ProductStream.absorbed.mp ok
   exact ⟨step,rfl,fun x hx => room x (List.mem_cons_of_mem _ hx),
     by rw [List.length_cons,Nat.add_comm],_,rfl,ChallengeReplay.at_key (room _ List.mem_cons_self)⟩
 
-theorem drawn {z : E16} (room : fits l)
-    (ok : draw label (word z) prev n l = some (h,i,t)) :
+theorem drawn (phase : FieldDraw.Phase) {z : E16} (room : fits l)
+    (ok : draw (ChallengeFrames.name phase) label (word z) prev n l = some (h,i,t)) :
     fits t ∧ ∃ used : Tape, l = used ++ t ∧ used ≠ [] ∧ i = n + used.length ∧
-      FieldDraw.consume OracleAddress.wire .sumcheck (view label) (digest prev) n [] (log used) =
+      FieldDraw.consume OracleAddress.wire phase (view label) (digest prev) n [] (log used) =
         some (z,digest h,i,[]) := by
   have sample := ProductStream.drawn.mp ok
   obtain ⟨used,e⟩ := ChallengeReplay.suffix sample
   change used ++ t = l at e
   subst l
-  have r := (ChallengeReplay.round_iff (phase := .sumcheck) (label := label)
+  have r := (ChallengeReplay.round_iff (phase := phase) (label := label)
     (prev := prev) (seq := n) (taken := used) (rest := t) (answer := h) (z := z) (j := i)
     room).mp sample
   refine ⟨fun x hx => room x (List.mem_append_right _ hx),used,rfl,?_,?_,?_⟩

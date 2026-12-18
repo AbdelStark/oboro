@@ -4282,3 +4282,11 @@ could violate the intended memory budget. In the equal
 product control, changing the activation rekeys the early
 transcript. Both crossed openings already fail the middle
 coefficient comparison before the terminal check.
+
+For the four indexed levels, count the batch challenges
+over the distinct plans of the first three levels only.
+For the five 2955 samples, 18,148 total selections minus
+1,254 terminal selections gives 16,894 weights. The final
+level has no symbol or row challenge. A length comparison
+alone misses duplicate or reordered plans. Check the
+sorted indices, terminal digest and unused tape together.

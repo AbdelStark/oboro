@@ -2,6 +2,7 @@ import ReceiverTerminal
 import VisitorMiddle
 import MixReplay
 import ProductRounds
+import FoldLevel
 
 /-! The product checks and the complete ordered byte tape of a public opening. -/
 namespace ReceiverProduct
@@ -36,14 +37,22 @@ theorem compact {d : DecodedProjection.Tile} (b : Coordinates d)
   rw [eq]
   exact check
 
-/-- From counter 330 to the start of the compact suffix, both readers
-share a single tape. The second reader starts where the first stops. -/
+theorem consumed {calls rest : Tape} {used : History} {m : ℕ}
+    (cut : ChallengeReplay.log calls = used ++ ChallengeReplay.log rest)
+    (len : calls.length+330 = m + rest.length) :
+    (ChallengeReplay.log calls).take (m-330) = used := by
+  have e := congrArg List.length cut
+  simp only [ChallengeReplay.log,List.length_map,List.length_append] at e
+  rw [cut,show m-330=used.length by omega,List.take_left]
+
+/-- From counter 330 to the last column expansion, each reader starts
+at the exact remainder and counter returned by its predecessor. -/
 theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     {tile : Fin 336} {tape past : History} {reqs : List Request} {pre : Block}
     {bs : List Bytes} {rs : List Record} {cs chunks : List (List Reading)}
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {raw tail : List Bool} {payload : OpeningWire.Payload}
-    {calls rest : Tape} {c last : Block} {s m : ℕ} {parts : List (List E16)}
+    {calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ} {parts : List (List E16)}
     {p q r f : SuffixWire.Plan}
     (proof : ReceiverDirectory.Session (src tile) (anchors tile) tape reqs bs rs cs)
     (start : past ⊆ tape) (head : JointPrefix.check past = some (reqs,digest pre))
@@ -63,33 +72,37 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     (middle : payload.q 14 = (parts.map List.sum).sum)
     (product : ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
       (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
-      (ProductEvents.word payload.endValue) c s rest = some (last,m,[]))
+      (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining))
     (equal : OpeningReplay.Accepted
       (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
       (ReceiverTerminal.factor b x t out rs) payload.endValue)
     (suffix : SuffixWire.Body p q r f)
     (read : (SuffixWire.body p q r f).read tail = some suffix) :
-    let claim := b.report (ChallengeReplay.log calls) payload.endValue (digest last) m
-    claim.log ⊆ tape →
+    let claim := b.report ((ChallengeReplay.log calls).take (m-330)) payload.endValue (digest last) m
+    ChallengeReplay.log calls ⊆ tape →
     (Functional tape → ¬ AuthenticatedGraph.Alias tape →
-      LinkedSuffix.Checked tape tape (anchors tile).src (anchors tile).first (anchors tile).root
-        claim.initial claim.digest claim.seq suffix) →
+      FoldLevel.scanned tape (anchors tile).src (anchors tile).first (anchors tile).root
+        claim.initial suffix last m remaining stop endSeq) →
     ∃ receipt : Received src (sourceIds anchors) tape tile chunks.flatten raw,
       receipt.bs = bs ∧ receipt.rs = reqs ∧ receipt.panels = cs ∧
       receipt.firstRow = (anchors tile).first ∧ receipt.root = (anchors tile).root ∧
       report receipt.prefixBytes = claim ∧
       raw = OpeningWire.encode payload ((SuffixWire.body p q r f).encode suffix) ∧
+      (Functional tape → ¬ AuthenticatedGraph.Alias tape → calls.length + 330 = endSeq) ∧
       ∀ db : History, Functional tape → ¬ AuthenticatedGraph.Alias tape →
         OrdinaryCalls.Keeps tape db → db ⊆ tape →
           CausalEvaluation.VerifiedTile (sourceIds anchors) (FrozenDecoder.fromBytes src)
             tape db (table (src tile) chunks.flatten) := by
   intro claim members ok
-  obtain ⟨mix,split,_,_,streams⟩ := MixReplay.scan b.lo.length
+  obtain ⟨mix,split,ms,_,streams⟩ := MixReplay.scan b.lo.length
     (PointGrammar.errors (b.array 0)) x (MixGrammar.order (b.lo++b.hi).length 5114) full mixed
   have roomRest : ChallengeReplay.fits rest :=
     fun t ht => full t (split.symm ▸ List.mem_append_right mix ht)
-  obtain ⟨_,_,_,u,h,point,answer,j,trace,final,k,a,logs,space,absorbed,draw,events,limit,rfl,endMsg⟩ :=
+  obtain ⟨roomLeft,ps,_,u,h,point,answer,j,trace,final,k,a,logs,space,absorbed,draw,events,limit,rfl,endMsg⟩ :=
     ProductRounds.checked payload b.z ((b.lo++b.hi)++b.pos) roomRest product
+  have duration : calls.length + 330 = k+1 + remaining.length := by
+    rw [split,List.length_append]
+    omega
   have count := proof.count
   rw [jobs] at count
   obtain ⟨mid,link⟩ := VisitorMiddle.products proof source jobs b x room ordered (q := payload.q) middle
@@ -100,18 +113,28 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     ⟨b,x,payload,tail,readout,ChallengeReplay.log mix,digest c,s,streams,u,digest h,space,absorbed,mid,
       ChallengeReplay.log point,digest answer,j,draw,trace,digest final,k,events,limit,a,digest last,endMsg,
       ids d,values (b.lo++b.hi) x b.z d.chunks,link,back⟩
+  have cut : ChallengeReplay.log calls = (report prod).log ++ ChallengeReplay.log remaining := by
+    rw [split,ChallengeReplay.log,List.map_append]
+    change ChallengeReplay.log mix ++ ChallengeReplay.log rest = _
+    rw [logs]
+    dsimp only [report,prod,CausalEvaluation.Coordinates.report]
+    simp only [List.append_assoc,List.cons_append,List.nil_append]
   have same : report prod = claim := by
-    have e : ChallengeReplay.log calls = ChallengeReplay.log mix ++ ChallengeReplay.log rest := by
-      rw [split,ChallengeReplay.log,List.map_append];rfl
-    dsimp only [report,prod,claim]
-    rw [e,logs]
-    simp only [List.append_assoc,List.cons_append]
+    have e := consumed cut duration
+    dsimp only [claim]
+    rw [e]
     rfl
+  rw [cut] at members
+  obtain ⟨before,after⟩ := List.append_subset.mp members
+  have scan := fun fn safe => FoldLevel.complete roomLeft after (ok fn safe)
   let receipt : Received src (sourceIds anchors) tape tile chunks.flatten raw :=
     ⟨past,start,reqs,digest pre,head,bs,proof.seen,cs,proof.read,jobs,count,prod,
-      by rw [same]; exact members,p,q,r,f,suffix,read,(anchors tile).first,(anchors tile).root,ok⟩
-  exact ⟨receipt,rfl,rfl,rfl,rfl,rfl,same,ReceiptLog.exactBytes receipt,
+      before,p,q,r,f,suffix,read,(anchors tile).first,(anchors tile).root,fun fn safe => (scan fn safe).2⟩
+  refine ⟨receipt,rfl,rfl,rfl,rfl,rfl,same,ReceiptLog.exactBytes receipt,?_,
     fun _ => ReceiptLog.verified receipt⟩
+  intro fn safe
+  have := (scan fn safe).1
+  omega
 
 end
 end ReceiverProduct

@@ -9796,10 +9796,12 @@ whole-layer owner at four lanes. The head keeps one.
 A group has its own product lock. Other schedules
 keep one group, including the 16-lane SXM configuration.
 
-The driver tests first failed on the missing second
-group and a release after a changed lane count. The
-Rust retry test also accepted invalid worker counts.
-All three cases now fail before a worker can publish.
+The driver first failed to request the second group
+and released work after a changed lane count. The Rust
+retry test also accepted invalid worker counts. The
+driver now requests both groups and rejects a lane
+change before release. Invalid counts fail before any
+tile publication.
 The two concurrent openings in `nc32_28` give identical
 raw products, outputs and frame bytes on distinct
 activation words. Both cross-checks fail at the middle
@@ -9810,3 +9812,26 @@ The final candidate passed all 14 driver tests, the
 negative controls. Local fast CI took 383 s and full
 CI 666 s. Checked 1,187 files in the staged source
 archive. No hardware observation yet.
+
+### 2026-12-18 · One tape through all four recursive levels
+
+[Public replay on five original tiles](../../../docs/measurements/llama31-8b-indexed-fold-tape-2955.json)
+under `cpu_host_surrogate`. The connected scan from
+counter 330 reproduced all 19,884 predicted suffix events,
+20 sorted plans from 22,500 raw queries, 16,894 batching
+weights and 60 row challenges. The 18,148 distinct
+selections count a column once per level and tile. All
+26 additional accepted cases and 352 rejections passed
+twice. The refactored product reader also
+matched the prior 1,407 results byte for byte. No real field draw retried. The altered traces
+include matching preimages up to and past counter wrap.
+
+The receiver no longer takes the recursive event history
+or `LinkedSuffix.Checked` as a premise. It builds the
+latter from the remaining byte tape, the same decoded
+parcel, original hash records, opened-column reads and
+arithmetic checks. The final counter counts every hash
+from 330 to the last expansion. The finite checks, all
+178 modules, fresh kernel replays, paranoid checker and
+Nanoda passed. Native execution and the construction of
+the recorded inputs remain open. No timing change.
