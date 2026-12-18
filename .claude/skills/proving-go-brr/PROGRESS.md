@@ -13278,3 +13278,26 @@ a weight change is arithmetically invisible and must
 be handled by the transcript. Score CPU checks only.
 The terminal dot and coded symbols remain separate
 obligations. No timing or milestone credit.
+
+### 2026-12-18 · Match the operation order of the native fold
+
+The first tile agreed on all 15 sums. The two forms
+differ in operation order. The public receiver in
+`interlevel.rs` adds symbol products left to right and
+`algebra::eval_round` uses first and second differences.
+Use that order directly in Lean. Prove agreement with
+the same field sum and interpolation, and retain the
+16-word dot identity for comparison. Expect identical
+outputs and a faster CPU experiment. On tile 008-000000
+a field sum proved equal to the blocked dot already
+reduced the interpreter's 37.37 user seconds to 4.06.
+No part of that number is an issuer measurement.
+
+Extend the replay through the actual Rust sampler. From
+the registered public pins, require all coordinates,
+1,134,766 weights, 1,512,000 ordered draws, 4,032 round
+samples and the last SHA-512 answer of every tile. On a
+copy of the verifier expose only a consuming final
+comparison and the existing interpolation routine. The
+first Rust trial matched all 9,515 events by digest and
+all 4,500 indices on the same tile.
