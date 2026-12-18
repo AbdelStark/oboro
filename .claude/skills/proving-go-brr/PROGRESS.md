@@ -13006,3 +13006,21 @@ the earlier timing comparison as the control and label
 the probe separately. No speed or security credit.
 All savings projections use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+### 2026-12-18 · Derive the entire mix assignment from the tape
+
+The receiver currently compares every sampled word to a provided
+assignment. Derive the assignment from the contiguous sample runs,
+including any retries. Use the existing byte parser and put rows,
+positions 1 through 5,114 and the 14 noninitial group starts into
+separate index ranges of the same flat vector. Prove that every
+returned assignment passes the prior checker, the converse for
+each ordered vector, and that lookup recovers the ordered draws.
+Use that result for both the middle and the terminal factor.
+
+Expect 1,726,992 draws on all 336 tapes of job 4349, including
+3,984 row coordinates. Compare every coordinate to an independent
+read and every endpoint to the next product message. Test
+truncation, wrong labels, retries, previous-state and counter
+changes. A changed oracle answer can still be a valid challenge
+with a new continuation. Require hash replay separately.
+This is a receiver check only. No timing or milestone credit.
