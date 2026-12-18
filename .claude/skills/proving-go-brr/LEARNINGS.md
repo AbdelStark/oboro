@@ -5001,3 +5001,10 @@ it at 16,384. Keep that contraction cap explicit.
   can also exclude a shape from the fast path because the
   weight upload still has to fit. Streaming one tile at a
   time does not imply these simultaneous storage costs.
+
+- Count the seven shared SHA-512 calls once. Each of the 336
+  recorded public receipts includes its own initial transcript
+  call. Full model enrollment adds 336 times 1,048,575 calls
+  in this tree model. With those terms charged at their caps,
+  the budget for other work is 2^79 − 377,387,808 − 7 across
+  one session. This is an upper allowance, not a measured cost.

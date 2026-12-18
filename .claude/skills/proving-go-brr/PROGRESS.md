@@ -13627,3 +13627,26 @@ accounting. The fresh extraction repeated 1,008 shape, 8,064
 report and four C prefix or dimension controls. See
 `docs/measurements/llama31-8b-indexed-prompt-storage-4135.json`.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Join all tiles under the common history
+
+| Corpus | Observed receipt calls | Shared calls | Derived full registration | Modeled sum | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 13,568,729 | 7 | 352,321,200 | 365,889,936 | unverified |
+
+The prediction in 2d9a4d5 held. The first auxiliary reader
+rejected a legal empty transcript label. Requiring a complete
+length word and allowing the encoded zero fixed that check.
+The combined replay rejected 1,681 changes including a budget
+overrun. The Lean collector rejected all 336 single omissions.
+A clean extraction reproduced the counts. See
+`docs/measurements/llama31-8b-indexed-tile-inputs-4349.json`.
+
+`SessionScan.run` now consumes the original per-tile inputs
+without a caller supplying intermediate schedules or paths.
+All 240 modules compiled with warnings as errors. Both new
+modules passed fresh replay and both kernel checks. This is
+a mathematical receiver on a recorded history with explicit
+enrollment and alias conditions. The recorded CPU comparison
+does not run the entire dependent definition, establish
+rejected-input costs or discharge native correspondence.

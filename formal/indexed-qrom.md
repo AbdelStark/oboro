@@ -1919,6 +1919,36 @@ constructs an `ArchiveTape.Session` with these exact bytes,
 decoded words and panels. The seven calls here are one shared
 pass. Repeated reads in an implementation still count.
 
+[TileInputs.lean](TileInputs.lean) checks a single recorded
+tile against the common history. Its external tile data are
+the worker split, raw frame and row packets, opening bytes,
+ordered transcript tail and enrollment salts. The receiver
+runs the parsers, remaps the schedules, recovers the complete
+base tree and checks the product, barrier and terminal
+equations. It uses the success equations of deterministic
+option reads, including the two typed suffix reads. No
+intermediate assignments or schedules are inputs. A failure
+returns no record. `TileInputs.accepted` gives the read,
+history inclusion, hash replay and per-tile bound on success.
+
+[SessionScan.lean](SessionScan.lean) collects the 336
+records against the same seven strings and callback.
+`SessionScan.received` at the registered norm pin gives the
+session with its actual input words, panel readings and
+opening bytes. The ledger groups the calls by tile for
+counting. It preserves multiplicity, including the first
+transcript call, and does not specify the runtime order
+between tiles. `SessionScan.many` includes the seven shared
+calls once per session and requires an explicit budget for
+every other call.
+
+These are mathematical checks on a recorded history with
+functional answers and no authentication alias. The history
+conditions, file manifest, enrollment, and recomputed catalog
+pin are explicit. This step does not bound work on rejected
+inputs, prove equivalence of the native code, or discharge the
+remaining experiment obligations.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3604,6 +3634,7 @@ cp formal/PanelInputs.lean "$d/proof/"
 cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/SessionInputs.lean "$d/proof/"
+cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3856,6 +3887,8 @@ lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
 lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 lean -DwarningAsError=true -o SessionInputs.olean SessionInputs.lean
+lean -DwarningAsError=true -o TileInputs.olean TileInputs.lean
+lean -DwarningAsError=true -o SessionScan.olean SessionScan.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4908,6 +4941,14 @@ leanexport SessionInputs -- \
   SessionInputs.each SessionInputs.decoded SessionInputs.pinned SessionInputs.checked \
   SessionInputs.session >session-inputs.ndjson
 leanchecker-paranoid --from-export session-inputs.ndjson
+leanexport TileInputs -- \
+  TileInputs.bounded TileInputs.parents TileInputs.upper TileInputs.baseCalls \
+  TileInputs.matched TileInputs.accepted >tile-inputs.ndjson
+leanchecker-paranoid --from-export tile-inputs.ndjson
+leanexport SessionScan -- \
+  SessionScan.collected SessionScan.counted SessionScan.allowance SessionScan.history \
+  SessionScan.received SessionScan.many >session-scan.ndjson
+leanchecker-paranoid --from-export session-scan.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
