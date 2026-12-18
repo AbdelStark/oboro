@@ -11027,3 +11027,30 @@ both, and reject each changed value before measuring.
 Predict 80 registers on D and 78 on X. Retain the same
 source, schedule, performance forecast and arithmetic
 checks. There are no timings from 4887 or 4888.
+
+### 2026-12-18 · Borrow the streamed successor coefficients
+
+In [4774 D](../../../docs/measurements/llama31-8b-indexed-lane-price-4774.json),
+the Ligerito timer contributes 149.31 overlapping worker
+seconds. Removing it in isolation is worth at most 7.872
+GPU-s/reply in the lane replay. Transferring the fine
+split from 3363 puts 2.035 on successor commitment and
+1.170 on non-base reads. Those estimates include encoding,
+hashing and transfers. They are ceilings for the whole
+timers. The issuer already has canonical M31 coefficients.
+It makes and wipes an extra u32 copy on each of commitment
+and selection. For 336 tiles with two streamed successors
+of 16 rows by 16 limbs at widths 16,384 and 1,024 that is
+11,978,932,224 host bytes copied and wiped per five replies.
+
+**Prediction before building.** Remove exactly those
+staging allocations using a read-only borrow at the CUDA
+support boundary. Keep the existing raw-word API, range
+checks, transfer shapes, synchronous copy, scratch limits,
+salts and all causal checks. Expect zero host copies at
+these two sites and 0–2% less issuance on B300. There is
+no reduction in host-to-device bytes. Test aliasing,
+offset slices, canonical boundaries, sparse queries and
+tampered selected columns. Check real full proofs on a
+device. Do not retain the evaluated codewords.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
