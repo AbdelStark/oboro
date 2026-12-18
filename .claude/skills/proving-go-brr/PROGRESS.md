@@ -30,6 +30,8 @@
 | Indexed, early CUDA startup | **13.815 median**, 53.44 GB for five replies | 10.66× time, PQ unverified | [3960, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3960.json) |
 | Indexed, parallel final sync | **13.452 median**, 53.44 GB for five replies | 10.95× time, PQ unverified | [4135, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-4135.json) |
 | Indexed NVL, four workers | **28.050**, 53.44 GB for five replies | Official arm passed, post-audit failed, PQ unverified | [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) |
+| Indexed NVL, two tile workers | **23.853** | −15.53% against A, unverified | [4656 B](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
+| Indexed NVL, generation and issuer bundle | **23.178** | −2.83% against B, unverified | [4656 C](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -9934,3 +9936,73 @@ Keep the original failed post-processing log and require
 a clean repeated observer before claiming agreement across
 the entire archive. This is outside the CO-9 clock. Zero
 timing credit or security promotion.
+
+### 2026-12-18 · Four NVL lanes in both orders, job 4656
+
+[Six sessions](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) ran
+A B C C B A on h100-nvl-vm-2. The means of each pair
+are also their medians. Setup and CPU verify are seconds
+per session. The other columns are GPU-s/reply.
+
+| Arm | Setup | Generation | Issue | Durability | Other | CO-9 | CPU verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A bf76a12 | 192.820 | 3.407 | 24.760 | 0.016 | 0.056 | 28.239 | 230.235 |
+| B e622304 | 190.025 | 3.283 | 20.489 | 0.026 | 0.055 | 23.853 | 231.285 |
+| C 7841e7d | 193.665 | 2.523 | 20.582 | 0.017 | 0.056 | 23.178 | 233.670 |
+
+B saved 4.386 over A, 0.186 more than the upper forecast.
+Issuance alone saved 4.271. The contingency for shared
+resources was conservative. C saved 0.675 over B, within
+the forecast. Its 3.80 seconds of generation savings per
+batch carried the gain. Issuance rose by 0.465 seconds.
+The independent verifier rose by 2.385 seconds in the same
+comparison, with an increase in both orders. Adding its
+time to proof creation leaves 0.990 seconds saved per
+batch. Keep the receiver increase open. No individual
+speed credit within C.
+
+All six sessions matched the reference and ordered claims
+pin. All 2,016 openings were fresh. The receiver accepted
+each original and rejected all 84 changes. The six full
+negative suites passed 1,418 checks. The public checks
+leave the concrete noninteractive PQ requirement open.
+No milestone.
+
+#### New profile and decision
+
+[Replay of all 198 worker ranges](../../../docs/measurements/llama31-8b-indexed-lane-price-4656.json).
+The largest dispatch-interval miss was 87 ms across six
+sessions. A queue replay shortens each range by one
+timer at a time and schedules the next range on the first
+free lane. These are overlapping upper estimates, in
+GPU-s/reply, at C's measured costs. They cannot be added.
+
+| Timer | Free | 25% less |
+| --- | ---: | ---: |
+| Claims encoding | 7.075 | 1.775 |
+| Ligerito opening | 5.813 | 1.461 |
+| Appending frames | 4.723 | 1.134 |
+| Contractions | 2.970 | 0.736 |
+| Rounding | 2.326 | 0.573 |
+| Row fold | 2.123 | 0.533 |
+| Exposed publication wait | 0.243 | 0.035 |
+
+1. Test the planned two independent groups per process in
+   D C C D order. Four device processes remain active at
+   most. C averaged only 6.05 CPU cores during issuance.
+   Perfectly balancing the same total work saves at most
+   1.235. The bet is on overlapping waits inside a range.
+2. Price the path from packed device output to frame
+   ownership. The old tile split fitted to C puts 4.217
+   on the pack call and 2.309 on unpacking. The 51.14 GB
+   of claim bytes also feed hashing and durable writes.
+   A new representation needs a separate RFC and receiver
+   comparison before changing any bytes.
+3. Defer retaining successor columns. Deleting all
+   non-base opening reads together models only 0.840.
+
+Even deleting issuance leaves generation at 2.523 versus
+a 1.4725 target. Reaching it requires changing generation
+as well as the volume and schedule of proof creation.
+All queue scenarios are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.

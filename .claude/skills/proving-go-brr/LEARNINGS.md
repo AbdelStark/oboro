@@ -4308,3 +4308,23 @@ sorted indices, terminal digest and unused tape together.
   every reconstructed address. Checking a replacement
   digest against the raw hash record is essential even
   after replaying every subsequent transcript address.
+
+### 2026-12-18 · H100 NVL worker overlap
+
+On h100-nvl-vm-2, job 4656, two tile workers behind
+one product permit cut issuance from 24.760 to 20.489
+GPU-s/reply in a four-process schedule. A 15.53% CO-9
+reduction persisted in both orders. The next bundle
+saved 3.80 s of generation per session and increased
+the receiver by 2.385 s. Keep both timings. Faster
+generation alone can conceal a slower issuer.
+
+For the four-lane retained schedule, subtract the
+request-pin wait from the worker handoff interval.
+Scheduling all 33 resulting ranges on the first free
+lane followed the observed 100–124 s dispatch interval
+to within 0.087 s in six sessions. After adding workers,
+summing their timers double counts overlap. A 91 s mean
+sum of append clocks on C coexisted with just 5.33 s
+of summed publication waits. Measure work hidden by
+opening before designing a faster sink.

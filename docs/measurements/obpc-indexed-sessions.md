@@ -1030,3 +1030,39 @@ for byte and reached all 336 tiles before failing an
 aggregate leaf count. See the separate audit report. This is a
 new baseline with no cross-device speed ratio. The
 concrete PQ gate remains unverified.
+
+## Four device processes on H100 NVL, job 4656
+
+[Measurement](llama31-8b-h100-nvl-indexed-4656.json) and
+[queue model](llama31-8b-indexed-lane-price-4656.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 194.96 | 17.01 | 141.71 | 28.342 | 229.53 | 150.60 | 48,284 |
+| 1 | e622304 | 186.94 | 15.87 | 118.32 | 23.664 | 231.89 | 145.86 | 48,284 |
+| 2 | 7841e7d | 195.32 | 12.67 | 113.62 | 22.724 | 234.23 | 140.12 | 48,282 |
+| 3 | 7841e7d | 192.01 | 12.56 | 118.16 | 23.632 | 233.11 | 139.00 | 25,306 |
+| 4 | e622304 | 193.11 | 16.96 | 120.21 | 24.042 | 230.68 | 146.78 | 48,284 |
+| 5 | bf76a12 | 190.68 | 17.06 | 140.68 | 28.136 | 230.94 | 150.50 | 48,284 |
+
+Each row uses one H100 NVL on h100-nvl-vm-2, 15 CPUs
+for the measured task and one for sampling. Each row
+includes five fresh replies. The data cover two orders
+for each transition. Setup includes the one-time model
+registration. The prove clock includes generation,
+issuance, packing and durability. Samples can miss peaks.
+
+The second tile worker reduced CO-9 from 28.239 to 23.853
+GPU-s/reply. The combined generation, reader and issuer
+changes reduced it further to 23.178. Verification took
+230.235, 231.285 and 233.670 seconds per five replies
+respectively. The last change reduced combined prove and
+verify time by 0.990 seconds per batch. These timings do
+not isolate any one component of the bundle.
+
+All six sessions reproduced every full-vocabulary digest,
+capture and ordered claims hash. Each received a fresh
+registration and 336 fresh salted openings. All 84
+mutations were rejected. The public interactive ledger
+is conditional. The concrete post-quantum gate remains
+unverified.
