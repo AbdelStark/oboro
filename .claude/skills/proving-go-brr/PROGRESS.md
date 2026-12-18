@@ -14349,3 +14349,36 @@ the allocator and wipes unchanged. Check every token,
 position digest, original claims, all negative controls
 and changed sections. Do not combine with the prefix
 without separate evidence. No protocol change.
+
+### 2026-12-18 · Repeat the B300 prefill comparison
+
+[5223](../../../docs/measurements/llama31-8b-b300-prefill-5223.json) repeated the plan
+in `90d972d` with the comparison fix from `cd75ec3`.
+One B300, 16 allocated cores, 15 for generation, 694 s.
+The launcher again used `6310f6b`. Both orders matched
+all five frozen files in every arm. The final KV,
+RoPE, input and reply, 5,115 positions, captures and
+grid pins agreed across all six runs and with 5129.
+The peak reproduced exactly for each shape.
+
+| Chunk | First chunk s | Prefill s | Decode and finish s | Generation s | Torch peak MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 3.756 | 14.336 | 31.864 | 49.854 | 41,273 |
+| 256 | 5.735 | 11.826 | 31.648 | 47.756 | 44,728 |
+| 512 | 12.442 | 12.801 | 31.254 | 47.359 | 29,897 |
+
+First chunk is inside prefill. The 256 schedule saved
+27.83% and 4.25% on prefill. Its generation savings
+were 2.64% and 5.81%. The 512 schedule won on mean
+generation in 5223 but regressed in the earlier job.
+The fresh extraction repeated all six analyses and
+rejected nine cross-arm mutations and 48 local timing
+and schedule changes. The supplement `prefill-repeated.tar.gz`
+has SHA-256 `acd4000d13d17525d90cb879dab925ee08eeafefab95b7485a9ab51e3aa297fd`.
+
+**Reflection.** Mean 256 prefill savings of 17.51%
+and decode movement of 0.68% met the original
+prediction. The earlier order reversal and variation
+in unchanged decode undermine a schedule change based
+on two repeats. Keep 128 in the isolated issuance tests.
+Generation only. No full-session or security credit.

@@ -5151,3 +5151,13 @@ concurrent process count before changing the cap.
   activation owner. Equal words in a different allocation
   failed on each of the five 4349 shapes. Match the typed
   failure because the public error display redacts details.
+
+### Repeating the B300 prefill comparison
+
+[Job 5223](../../../docs/measurements/llama31-8b-b300-prefill-5223.json) confirmed the
+peak allocation for each schedule in 5201. The 256
+schedule improved generation against its matched 128
+control in both orders of both jobs. Prefill alone
+ranged from 14.51% slower to 27.83% faster. Do not
+generalize the 17.51% second-job mean to a different
+GPU. First-chunk time is already included in prefill.
