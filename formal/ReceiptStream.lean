@@ -85,10 +85,13 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
           (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
           (ReceiverTerminal.factor b x t out frames.flatten) payload.endValue →
         ∀ full : WeightBasis.Complete tape (anchors image tile).src (digest d.root) b columns,
-        (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
-          BarrierReplay.Recorded (anchors image tile).first
+        ∀ extra : Tape, (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
+          BarrierReplay.Recorded hash (anchors image tile).first
             (WeightBasis.registered enrolled file b full fn clean)
-            prior payload.endValue (digest last) m link sa sb sc root) →
+            prior payload.endValue (digest last) m link sa sb sc root extra) →
+        (Functional tape → ¬ AuthenticatedGraph.Alias tape →
+          extra.length = 7 ∧ ChallengeReplay.log (used ++ extra) ⊆ tape ∧
+          QueryStream.replay hash (used ++ extra) = true) ∧
         ∃ receipt : Received src route tape tile (batches worker (src tile) d ps).flatten (view body),
           Nonempty (PanelArchive.Read image (digest registry) (digest pin) (digest ∘ req) receipt) ∧
           receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
@@ -120,7 +123,13 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
-  intro middle product equal full states
+  intro middle product equal full extra states
+  constructor
+  · intro fn clean
+    obtain ⟨len,within,answers⟩ := BarrierReplay.calls (states fn clean)
+    refine ⟨len,(QueryReplay.split used extra).mpr ⟨mem,within⟩,?_⟩
+    rw [QueryStream.appended,QueryStream.generated p replay,answers]
+    rfl
   have ordered := OrderedCohorts.ordered b x worker frames count
   rw [OrderedCohorts.partials] at middle
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape

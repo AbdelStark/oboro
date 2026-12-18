@@ -1567,18 +1567,28 @@ terminal vector length. [BarrierMessages.lean](BarrierMessages.lean)
 identifies the resulting bytes with the typed messages,
 including the old and new roots.
 
+[BarrierBuffer.lean](BarrierBuffer.lean) appends each component
+in forward order. It proves equality with the canonical
+little-endian encoding for every list and every prefix.
+The checker accepts a list only when the hash callback
+reproduces every response within the input size limit.
+
 [BarrierLevel.lean](BarrierLevel.lean) fixes the vector in
 each state message to the weights of that same recursive
 state. It starts with the high output equality weights
 times the powers of the polynomial point, padding the
 unused digit rows with zero. Each later row vector uses
 the four challenges of the preceding reduction.
-[BarrierReplay.lean](BarrierReplay.lean) takes the
-logged answers, typed arithmetic and byte encodings of
-those computed fields to discharge the barrier and
-symbol premises of `DrawReplay`. The two terminal tests
-remain explicit. This does not establish that a native
-implementation computes those fields correctly.
+The state, symbol and coefficient bytes are constructed
+from the field values. [BarrierReplay.lean](BarrierReplay.lean)
+counts the three pairs and one terminal call, checks their
+answers against the same callback as the paths and proves
+membership in the verifier history. The receiver can append
+these seven calls to its checked record. This grouping
+describes coverage. It preserves the order of the draws.
+The arithmetic, including both terminal tests, remains an
+explicit hypothesis. Correspondence with all native
+executions remains open.
 
 [GridBytes.lean](GridBytes.lean) reads exactly two
 little-endian bytes per BF16 word from the row that
@@ -3391,7 +3401,7 @@ cp formal/PanelArchive.lean "$d/proof/"
 cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
-cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierBuffer.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
 cp formal/GridBytes.lean "$d/proof/"
 cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
 cp formal/GridReplay.lean "$d/proof/"
@@ -3618,6 +3628,8 @@ lean -DwarningAsError=true -o ParcelWork.olean ParcelWork.lean
 lean -DwarningAsError=true -o DrawReplay.olean DrawReplay.lean
 lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
 lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
+lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
+lean -DwarningAsError=true -o BarrierBuffer.olean BarrierBuffer.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
@@ -3632,7 +3644,6 @@ lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
 lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
 lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
 lean -DwarningAsError=true -o WeightBasis.olean WeightBasis.lean
-lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
 lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
@@ -4552,11 +4563,15 @@ leanexport BarrierMessages -- \
   BarrierMessages.descriptor BarrierMessages.header BarrierMessages.transition BarrierMessages.symbols \
   BarrierMessages.terminal BarrierMessages.linked BarrierMessages.last >barrier-messages.ndjson
 leanchecker-paranoid --from-export barrier-messages.ndjson
+leanexport BarrierBuffer -- \
+  BarrierBuffer.packed BarrierBuffer.encoded BarrierBuffer.checked >barrier-buffer.ndjson
+leanchecker-paranoid --from-export barrier-buffer.ndjson
 leanexport BarrierLevel -- \
+  BarrierLevel.encoded BarrierLevel.stored BarrierLevel.room \
   BarrierLevel.sent BarrierLevel.lengths BarrierLevel.authenticated >barrier-level.ndjson
 leanchecker-paranoid --from-export barrier-level.ndjson
 leanexport BarrierReplay -- \
-  BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
+  BarrierReplay.calls BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
 leanchecker-paranoid --from-export barrier-replay.ndjson
 leanexport GridBytes -- \
   GridBytes.load GridBytes.window GridBytes.length GridBytes.decoded GridBytes.checked >grid-bytes.ndjson

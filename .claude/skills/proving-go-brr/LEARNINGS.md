@@ -4821,3 +4821,19 @@ reports. Use the schedule with the arm index as the key.
 All four arms ran the same commit. Private supplement
 `lane-price-5077.tar.gz` has SHA-256
 `e8ea5e7cf6d7955022053a2754724bacb99e896abe032bd31d5e21fa9832b8d5`.
+
+### Compute the seven inputs before checking their answers
+
+The [recursive callback replay](../../../docs/measurements/llama31-8b-indexed-barrier-calls-4349.json) shows
+why a returned string comparison and a checked answer are
+different. The earlier reader could return a new string for
+an altered state. The callback rejects it at the same
+boundary. For whole-state inputs, take the four-byte
+window before reading the component. A repeated conversion
+of the full array at every offset makes large column
+vectors impractical.
+
+Private replay `barrier-calls-4349.tar.gz` has SHA-256
+`e6b0a1deb54258ee06bf4c21140708d027424d4259ee8b87b99651c092a4e600`.
+The full extraction also needs the preserved raw input
+directory of the earlier terminal audit.

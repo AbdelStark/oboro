@@ -12475,3 +12475,36 @@ on this board. Test the prepared projection trial next.
 Keep two groups for the receiver and transfer comparison.
 Run the SXM comparison separately when the board is free.
 Do not generalize the 45.31-second arm to Hopper.
+
+### 2026-12-18 · Build all seven recursive calls from the typed state
+
+[Seven calls per tile](../../../docs/measurements/llama31-8b-indexed-barrier-calls-4349.json) ·
+[Receiver](../../../formal/ReceiptStream.lean) ·
+[Canonical encoder](../../../formal/BarrierBuffer.lean).
+The checker now builds each state, symbol vector and
+terminal coefficient array from field values. It checks
+the seven answers with the same callback as the query
+paths and proves that the combined record belongs to
+the verifier history. The supplied byte equalities
+and tape-size assumptions are gone.
+
+The compiled callback reproduced all 2,352 calls over
+6,104,498,304 input bytes. On five complete tiles it
+also checked and re-encoded every field component in
+90,869,712 bytes of inputs.
+The 35 altered answers, 35 altered payloads, five
+altered first coefficients and 20 earlier changes all
+failed. Both extractions matched the earlier aggregate.
+The first diagnostic reader repeatedly converted an
+entire array to read four bytes. The repeat used
+a bounded four-byte window for each load.
+
+All 221 Lean modules compiled with warnings fatal. The
+finite checks, both independent export checks and fresh
+kernel replay of the encoder and receiver passed.
+
+**Reflection.** This removes the three pairs and one
+terminal call as supplied preimages. It keeps field
+equations and honest enrollment explicit. Test the
+registration input next. No measured time credit or
+new security claim.

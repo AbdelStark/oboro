@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "kind": "llama31_8b_public_indexed_barrier_calls",
+  "local_bundle": "barrier-calls-4349.tar.gz",
+  "bundle_sha256": "e6b0a1deb54258ee06bf4c21140708d027424d4259ee8b87b99651c092a4e600",
+  "source_transition_report": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json",
+  "path_report": "docs/measurements/llama31-8b-indexed-query-stream-4349.json",
+  "full_sha512": "03b03515a93cecb962d2a2be4460546ebde64a8819c5a3752f56632b325213dbdb7c1cd25fab87d017046b11705afd7a09e7bcb9d9c78243ac263952f666899f",
+  "all_tile_results_identical": true,
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 221,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "BarrierBuffer",
+        "declarations": 860,
+        "exported": [
+          "BarrierBuffer.packed",
+          "BarrierBuffer.encoded",
+          "BarrierBuffer.checked"
+        ],
+        "export_sha256": "aa09f9d9420cd2cc3dde627a28e91a0d791900a578ee983207b668e2fa683efa",
+        "leanchecker_fresh_s": 129.31
+      },
+      {
+        "module": "BarrierLevel",
+        "declarations": 18084,
+        "exported": [
+          "BarrierLevel.encoded",
+          "BarrierLevel.stored",
+          "BarrierLevel.room",
+          "BarrierLevel.sent",
+          "BarrierLevel.lengths",
+          "BarrierLevel.authenticated"
+        ],
+        "export_sha256": "18f396de526d8a689eae51f171c7a66dd97d8c008172402742d8fdd12faecb5d",
+        "leanchecker_fresh_s": null
+      },
+      {
+        "module": "BarrierReplay",
+        "declarations": 20269,
+        "exported": [
+          "BarrierReplay.calls",
+          "BarrierReplay.equations",
+          "BarrierReplay.checked"
+        ],
+        "export_sha256": "be15021c01ef6b4b59e65d9bb26dc23e3c61f0d855b89172cd144431e89fce40",
+        "leanchecker_fresh_s": null
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 28989,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "44b89c25ee821efc2f3d7455eda354459bdac4b3acd6d1c805ad97a7f20ec57b",
+        "leanchecker_fresh_s": 931.21
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "fresh_extraction_checked": true,
+  "full": {
+    "altered_preimages": 7056,
+    "barriers": 1344,
+    "bytes": 6104498304,
+    "changed_dots": 336,
+    "changed_symbols": 84303,
+    "changed_terminal_digests": 336,
+    "reader_controls": 20,
+    "rounds": 4032,
+    "symbol_pins": 1008,
+    "terminal_dots": 336,
+    "terminal_symbols": 84303,
+    "tiles": 336,
+    "sha512_calls": 2352
+  },
+  "sample": {
+    "tiles": 5,
+    "sha512_calls": 35,
+    "input_bytes": 90869712,
+    "additional_answer_rejections": 35,
+    "additional_payload_rejections": 35,
+    "additional_coefficient_rejections": 5,
+    "shape_and_metadata_and_payload_rejections": 20
+  },
+  "method": [
+    "Build each state from the rows, activation weights and value. Use the same canonical encoder for the answers to the queries and final coefficients. The append operation on four-byte components must agree at any prefix with the typed field wire.",
+    "Take three transition calls and three symbol calls followed by the terminal call. Require every answer to agree with the same hash callback as the path logs and prove history membership. Keep the two terminal equations separate.",
+    "Compile the actual byte checker and link an SHA-512 CommonCrypto callback. Compare each input and response byte with the independent Python reconstruction computed from the C++ field expansion. Compare all 336 result files with the earlier terminal audit.",
+    "Additionally read and encode all components in the five reference shapes. Replay every original payload, then independently change the seven answers, seven payloads and first terminal coefficient. All fifteen must be rejected on each tile. In the 20 earlier compact controls on 008-000000 require rejection for all altered metadata and bytes, including cases previously detected only by a different returned string."
+  ],
+  "status": "The formal inputs include the registrar records, field and terminal equations. The numerical replay used all data from one fixed public archive. The native implementation correspondence and concrete noninteractive gate remain open."
+}
