@@ -9765,3 +9765,25 @@ checker and Nanoda passing. The four exports covered
 910, 8,938, 8,974 and 21,449 declarations. Next, connect
 the row challenges in the compact suffix. There is no timed
 change. The native execution obligation remains open.
+
+### 2026-12-18 · One chronological reader for the compact PCS suffix
+
+The product scan now stops at the first recursive root.
+The standalone query reader checks each expansion. Connect
+them through every intervening event. On each nonterminal
+level check the symbol digest, the ordered weights for
+distinct sorted columns, all four row triples, and one
+field draw per triple. The last level must stop at the
+last expansion, without another symbol or field draw.
+
+**Prediction before building.** From the five prior
+2955 reports, expect exactly 19,884 suffix events after
+the product. The components are 20 root barriers, 20
+seeds, 2,815 index blocks, 15 symbol digests, 16,894
+batch fields and 60 pairs of row events. Expect all
+terminal counters to match the original chain and
+no spare events. Require rejected retry, reorder,
+counter, root and column alterations. Apply the same
+reader to 4349 once its replay logs are available.
+This targets the correspondence obligation only.
+Deleting this test would save zero GPU-s per reply.
