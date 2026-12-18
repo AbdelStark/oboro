@@ -13424,3 +13424,27 @@ the production sampler up to the last digest. Finish the
 full Rust comparison and a clean extraction before
 reporting the combined result. The terminal checks and
 the concrete post-quantum gate remain separate.
+
+### 2026-12-18 · Join the 336 receivers at the external pins
+
+The per-tile receipt theorem leaves a `PanelArchive.Read`
+for each result. The public session consumes five caller
+records and a norm catalog. It needs one authenticated
+registry, one shared norm pin and the same five request
+pins throughout. Check the seven byte strings and decode
+the five 512+512 requests and the norm entries. Require
+the same hash callback as the openings. Connect the
+decoded values to `PanelArchive.assemble` and account
+for the seven calls once in the checker. Keep a separate
+budget for all re-reads in the actual implementation.
+
+Predict 5,120 token words and 1,947 norm triples from
+the archived registry, caller tokens and 17,603-byte
+catalog. Require all 160 group hashes to match all 336
+receipts. Change lengths, each pin, tokens on both sides
+of the split and a norm. Distinguish invalid inputs from
+valid inputs with the wrong external pin and a zero
+effect on prediction. Exercise both vocabulary endpoints.
+Generic request decoding may admit different lengths.
+The frozen statement must check both counts. No GPU or
+security credit.
