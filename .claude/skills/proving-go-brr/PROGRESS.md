@@ -12254,3 +12254,30 @@ recorded recursive tests from executed field operations.
 An idealized callback does not prove equivalence of the
 production verifier to the oracle game. No CO-9 effect,
 security promotion or milestone.
+### 2026-12-18 · Vary the release size at the same offered timing
+
+The [replay](../../../docs/measurements/llama31-8b-indexed-durable-boundary-4135.json) could not
+separate a constant clock from a constant sustained rate.
+Test the storage hypothesis with an independent, CPU-only
+job. Charge every wait through the parent directory sync.
+Use the production stage creator, background writeback,
+final sync and rename. Hold 161 parts, a private directory,
+15 task CPUs, 336 writes per part, eight background workers,
+the completion checks and a 40 s paced release constant.
+Only scale the claim volume. Keep the synthetic opening
+part fixed. The payloads are random, checked after each
+pass and removed. There is no model, proof or GPU.
+Exercise the abort, missing part and altered data cases
+on a compact local run first.
+
+**Prediction before building.** In A B C C B A order,
+compare 53.44 GB, 46.10 GB and 26.72 GB. For a service
+of 1.0 GB/s, A should take about 53 s, B about 46 and C
+about 40. Expect B to save at least four seconds and C
+at least eight in both orders if this traffic reaches
+the same limit. A synthetic pass can measure its own
+filesystem behavior only. On the available CPU node
+and again on SXM if available, keep nodes and timing
+regimes separate. A miss does not justify pricing an
+unimplemented wire change as a throughput win.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
