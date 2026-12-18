@@ -9894,3 +9894,22 @@ and original oracle answers are held fixed. Also check
 mismatched slot, offset, grid and group order. No change
 to the timed work or cost credit. This closes a receiver
 premise only, with no change to the security ledger.
+
+### 2026-12-18 · Bind the prior seven substitutions to the public inputs
+
+The [independent readers](../../../docs/measurements/llama31-8b-indexed-panel-inputs-2955.json)
+matched 27,980 recorded operands and 1,076,372,912 bytes on
+the five 2955 tiles. This includes 800 contexts, 800 whole
+OBIC frames, and all 25,575 BF16 input rows. The compiled
+framing reader accepted all seven correctly sized digest
+substitutions. The enrollment and panel checks rejected all
+seven with the original answers held fixed. They also
+rejected 115 changes to the underlying metadata, answers
+or operands. A clean extraction and rebuild matched.
+
+All 185 modules built from source. Fresh replay and both
+export checkers passed on the five affected modules.
+The receiver now derives its session from the per-panel reads
+and hash records. Enrollment, the actual logged answers and
+native equivalence are still separate obligations. Timing
+impact zero as expected. Keep this diagnostic unverified.

@@ -760,6 +760,25 @@ grammar event, including its whole preimage.
 counter. The digest of the final claims event starts
 the mixing reader.
 
+[PanelStream.lean](PanelStream.lean) checks the two enrollment
+addresses against the tile root and norm pin. It rebuilds
+the anchor payload and the group, context, frame and input
+addresses in order. The expected answers must occur with
+those inputs in the recorded history. Matching a 64-byte
+field in the transcript alone would be insufficient.
+
+[PanelMessages.lean](PanelMessages.lean) identifies the
+descriptor without the outer header, the level query
+counts as 16-bit integers and the group and row encodings.
+[PanelBindings.lean](PanelBindings.lean) derives each
+`CanonicalPanels.Recorded` from the byte reader, the
+corresponding log entries and the enrolled shape.
+[PanelDirectory.lean](PanelDirectory.lean) derives
+`ReceiverDirectory.Session` from those entries and the
+per-panel bit and row reads. Given an externally bound
+request, it also supplies the group pin at index
+`j % 32` of reply `j / 32`.
+
 [ReceiverProduct.lean](ReceiverProduct.lean) constructs
 `ReceiptLog.Received` from a single tape. Initialization,
 the 330 framed inputs, mixing, product and recursive
@@ -770,11 +789,11 @@ sums and the last factor uses the collected worker ID
 maps. The result gives the original panels, exact
 encoding, actual anchor and verified tile under the
 stated log conditions. The total tape length is the
-final counter plus one. The statement assumes successful
-byte reads, the session, worker ordering, arithmetic
-comparisons and recorded inputs to each level.
+final counter plus one. The statement assumes the
+external registration and pins, logged hash inputs,
+successful per-panel and opening reads, worker ordering,
+arithmetic comparisons and recorded inputs to each level.
 Correspondence with native execution remains open.
-
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
 earlier equal ranks gives the append index for the
@@ -3070,6 +3089,7 @@ cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
 cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
 cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/FoldLevel.lean "$d/proof/"
 cp formal/PrefixStream.lean formal/PrefixEvents.lean formal/PrefixReplay.lean "$d/proof/"
+cp formal/PanelStream.lean formal/PanelMessages.lean formal/PanelBindings.lean formal/PanelDirectory.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3265,6 +3285,10 @@ lean -DwarningAsError=true -o FoldLevel.olean FoldLevel.lean
 lean -DwarningAsError=true -o PrefixStream.olean PrefixStream.lean
 lean -DwarningAsError=true -o PrefixEvents.olean PrefixEvents.lean
 lean -DwarningAsError=true -o PrefixReplay.olean PrefixReplay.lean
+lean -DwarningAsError=true -o PanelStream.olean PanelStream.lean
+lean -DwarningAsError=true -o PanelMessages.olean PanelMessages.lean
+lean -DwarningAsError=true -o PanelBindings.olean PanelBindings.lean
+lean -DwarningAsError=true -o PanelDirectory.olean PanelDirectory.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4096,6 +4120,22 @@ leanchecker-paranoid --from-export prefix-events.ndjson
 leanexport PrefixReplay -- \
   PrefixReplay.parsed PrefixReplay.checked >prefix-replay.ndjson
 leanchecker-paranoid --from-export prefix-replay.ndjson
+leanexport PanelStream -- \
+  PanelStream.checked PanelStream.attached >panel-stream.ndjson
+leanchecker-paranoid --from-export panel-stream.ndjson
+leanexport PanelMessages -- \
+  PanelMessages.level PanelMessages.descriptor PanelMessages.group PanelMessages.fields \
+  PanelMessages.header PanelMessages.rows PanelMessages.checked PanelMessages.requests \
+  PanelMessages.bound >panel-messages.ndjson
+leanchecker-paranoid --from-export panel-messages.ndjson
+leanexport PanelBindings -- \
+  PanelBindings.parsed PanelBindings.data PanelBindings.single PanelBindings.panels \
+  PanelBindings.checked >panel-bindings.ndjson
+leanchecker-paranoid --from-export panel-bindings.ndjson
+leanexport PanelDirectory -- \
+  PanelDirectory.panels PanelDirectory.unique PanelDirectory.session PanelDirectory.atPanel \
+  PanelDirectory.bound >panel-directory.ndjson
+leanchecker-paranoid --from-export panel-directory.ndjson
 leanexport ReceiverProduct -- \
   ReceiverProduct.compact ReceiverProduct.consumed ReceiverProduct.receive >receiver-product.ndjson
 leanchecker-paranoid --from-export receiver-product.ndjson

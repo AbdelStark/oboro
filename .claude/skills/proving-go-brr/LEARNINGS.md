@@ -4299,3 +4299,12 @@ sorted indices, terminal digest and unused tape together.
   a replacement 64-byte field to its intended input. On
   five 2955 tiles seven such replacements passed framing.
   Keep the raw preimage and registered-state checks.
+
+- The indexed anchor hashes 198 payload bytes. Its four
+  query counts are 16-bit. The recursive headers use
+  32-bit counts. A group hashes 174 bytes, including the
+  registry, the 1,024-token request's digest and the
+  little-endian group index. On 2955, five tiles matched
+  every reconstructed address. Checking a replacement
+  digest against the raw hash record is essential even
+  after replaying every subsequent transcript address.

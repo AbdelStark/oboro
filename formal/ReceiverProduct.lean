@@ -3,7 +3,7 @@ import VisitorMiddle
 import MixReplay
 import ProductRounds
 import FoldLevel
-import PrefixReplay
+import PanelDirectory
 
 /-! The product checks and the complete ordered byte tape of a public opening. -/
 namespace ReceiverProduct
@@ -50,17 +50,23 @@ theorem consumed {calls rest : Tape} {used : History} {m : ℕ}
 at the exact remainder and counter returned by its predecessor. -/
 theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
-    {bs : List Bytes} {rs : List Record} {cs chunks : List (List Reading)}
+    {d : PanelStream.Tile} {ps : List PanelStream.Panel}
+    {rs : List Record} {chunks : List (List Reading)}
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {raw tail : List Bool} {payload : OpeningWire.Payload}
     {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ} {parts : List (List E16)}
     {p q r f : SuffixWire.Plan}
     (valid : ChallengeReplay.fits all)
-    (init : PrefixStream.read all = some (entries,pre,calls))
-    (proof : ReceiverDirectory.Session (src tile) (anchors tile) tape
-      (entries.map PrefixReplay.request) bs rs cs)
+    (start : PanelStream.check d ps all = some (entries,pre,calls))
+    (shape : PanelMessages.same d (src tile))
+    (registered : PanelMessages.anchor d = anchors tile)
+    (height : 1024 ≤ (src tile).rows) (width : 4096 ≤ (src tile).k)
+    (sizes : ChallengeReplay.fits (PanelStream.inputs d ps))
+    (seen : ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape)
+    (reads : PanelDirectory.Reads d (src tile) tape entries ps rs)
     (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
-    (jobs : cs.flatten = chunks.flatten)
+    (jobs : (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d))).flatten =
+      chunks.flatten)
     (b : Coordinates (table (src tile) chunks.flatten))
     (x : Assignment (geometry b.lo b.hi b.pos) 5114)
     (room : (src tile).rows ≤ 2^(b.lo++b.hi).length)
@@ -80,6 +86,8 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
       (ReceiverTerminal.factor b x t out rs) payload.endValue)
     (suffix : SuffixWire.Body p q r f)
     (read : (SuffixWire.body p q r f).read tail = some suffix) :
+    let bs := ps.map (PanelMessages.bytes d)
+    let cs := PanelDirectory.groups (src tile) bs
     let claim := b.report ((ChallengeReplay.log calls).take (m-330)) payload.endValue (digest last) m
     ChallengeReplay.log all ⊆ tape →
     (Functional tape → ¬ AuthenticatedGraph.Alias tape →
@@ -96,7 +104,10 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
         OrdinaryCalls.Keeps tape db → db ⊆ tape →
           CausalEvaluation.VerifiedTile (sourceIds anchors) (FrozenDecoder.fromBytes src)
             tape db (table (src tile) chunks.flatten) := by
-  intro claim within ok
+  intro bs cs claim within ok
+  have init := (PanelStream.checked start).1
+  have proof := PanelDirectory.session shape height width valid start sizes seen reads
+  rw [registered] at proof
   obtain ⟨front,whole,len,head,_,_⟩ := PrefixReplay.checked valid init
   rw [whole,ChallengeReplay.log,List.map_append] at within
   obtain ⟨start,members⟩ := List.append_subset.mp within
@@ -117,11 +128,11 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
   obtain ⟨mid,link⟩ := VisitorMiddle.products proof source jobs b x room ordered (q := payload.q) middle
   have checked := ReceiverTerminal.checked b x t out proof source jobs built room equal
   have back := compact b x (RankedFactors.frozen (src tile) _ count) link checked
-  let d := addresses (sequence (src tile)) chunks
+  let directory := addresses (sequence (src tile)) chunks
   let prod : ProductBytes (table (src tile) chunks.flatten) (src tile).rows (digest pre) raw :=
     ⟨b,x,payload,tail,readout,ChallengeReplay.log mix,digest c,s,streams,u,digest h,space,absorbed,mid,
       ChallengeReplay.log point,digest answer,j,draw,trace,digest final,k,events,limit,a,digest last,endMsg,
-      ids d,values (b.lo++b.hi) x b.z d.chunks,link,back⟩
+      ids directory,values (b.lo++b.hi) x b.z directory.chunks,link,back⟩
   have cut : ChallengeReplay.log calls = (report prod).log ++ ChallengeReplay.log remaining := by
     rw [split,ChallengeReplay.log,List.map_append]
     change ChallengeReplay.log mix ++ ChallengeReplay.log rest = _
