@@ -11616,3 +11616,31 @@ the cost of five concurrent slots. Keep the 66 ranges
 on SXM and use the smallest two-group change. The
 10% and 25% penalties span a reversal. Hardware
 validation is necessary. No CO-9 credit.
+### 2026-12-18 · Let the next activation group take the released product table
+
+Start from `b2a6116`. A retained
+owner with a single product budget and several
+activation groups currently joins the first group
+before preparing the second. Instead run up to two
+groups with one tile worker each and a shared
+product mutex. Keep both tile workers inside the
+group when only one group exists. Preserve the
+two- and three-budget paths, unretained paths,
+23-unit admission limit, all 66 ranges and 15
+idle device handles. No new schedule flag or wire
+change. The rank, activation and digest caches must
+still belong to the individual groups.
+
+**Prediction before building.** On the two recorded
+SXM traces the two-worker variant projects an
+additional 0.631–0.808 GPU-s/reply versus two tile
+workers per group, or 0.289–0.657 with a 10% charge
+on the affected work. Allow for contention and
+expect 0.15–0.55 less issuance per reply in both
+orders and verifier variation within 5%. Explicitly
+test a stale opening and a stale activation seal
+after the permit changes hands, with unchanged
+frames and request digests. Check the original
+control, integrated baseline and candidate in a
+single H100 job. Timing predictions use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
