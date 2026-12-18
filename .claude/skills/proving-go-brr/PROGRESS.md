@@ -11564,3 +11564,27 @@ the full history are still separate obligations. The
 next useful check joins the original claim bytes and
 recursive states across all tiles. Unverified, no
 change to timed code and no milestone.
+### 2026-12-18 · Price H100 activity between activation groups
+
+On H100 SXM the two candidate arms of 4135 spent
+8.49–8.64 GPU-s/reply in the lane queue. Under the
+earlier fixed-service model the tail after product
+release accounts for up to 3.159–3.371 seconds of
+that time. Two workers within a group model a saving
+of 1.686–1.809. The four-owner trial on Blackwell
+makes context lifetime worth revisiting. Its queue
+has different startup costs and limits.
+
+**Prediction before modeling.** On the H100 trace
+try allowing two different activation groups to
+advance while keeping the same one-product limit
+per owner. Narrow owners have multiple groups. I
+expect 0.15–0.65 further seconds per reply under
+fixed service. Also price eleven longer contiguous
+owners, each with a wide reservation and no more
+than one live product table. Their lower context
+cost may lose to the reduction from sixteen to
+eleven active owners. Check the original measured
+clock first and include contention sensitivity.
+Use these estimates only to choose the next SXM
+trial. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
