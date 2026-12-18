@@ -43,13 +43,17 @@ struct Position<'a> {
 impl Position<'_> {
     // All rows in one rank share a multiplier, even when their weights cancel.
     fn mask_dot(&self, weights: &[F], multipliers: &[F]) -> F {
-        let mut sums = vec![F::ZERO; self.ids.len()];
+        // At most MAX_ROWS canonical limbs per sum, below 2^44.
+        debug_assert!(self.ranks.len() <= MAX_ROWS);
+        let mut sums = vec![[0u64; 16]; self.ids.len()];
         for (&rank, &w) in self.ranks.iter().zip(weights) {
-            sums[rank as usize] += w;
+            for (dst, x) in sums[rank as usize].iter_mut().zip(w.to_m31_limbs()) {
+                *dst += u64::from(x.value());
+            }
         }
         let mut value = F::ZERO;
         for (&id, sum) in self.ids.iter().zip(sums) {
-            value += multipliers[id as usize] * sum;
+            value += multipliers[id as usize] * F::from_m31_limbs(sum.map(M31::from_u64));
         }
         value
     }
@@ -480,7 +484,13 @@ fn ranked_dot_matches_dense_rows_with_padding_and_cancellation() {
         }))
     };
     let masks: Vec<_> = (0..MAX_ROWS).map(element).collect();
-    for (n, k) in [(1usize, 1usize), (17, 3), (255, 16), (MAX_ROWS, MAX_ROWS)] {
+    for (n, k) in [
+        (1usize, 1usize),
+        (17, 3),
+        (255, 16),
+        (MAX_ROWS, 1),
+        (MAX_ROWS, MAX_ROWS),
+    ] {
         let p = Position {
             input: &[0x3f80],
             grid: Bf16DigitGrid::from_words(&[0x3f80]).unwrap(),
@@ -489,7 +499,9 @@ fn ranked_dot_matches_dense_rows_with_padding_and_cancellation() {
             ids: (0..k).map(|i| (MAX_ROWS - 1 - i) as u16).collect(),
         };
         let mut weights: Vec<_> = (0..n.next_power_of_two()).map(|i| element(i + 3)).collect();
-        if n > k {
+        if n == MAX_ROWS && k == 1 {
+            weights.fill(F::from_m31_limbs([M31::from_i64(-1); 16]));
+        } else if n > k {
             weights[k] = F::ZERO - weights[0];
         }
         let dense: Vec<_> = p

@@ -99,6 +99,7 @@ enum Order {
     HiddenProduct,
     NonzeroPadding,
     FirstFoldAlias,
+    CrossRank,
     BiasedInput,
     BiasedPadding,
 }
@@ -133,6 +134,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
             | Order::HiddenProduct
             | Order::NonzeroPadding
             | Order::FirstFoldAlias
+            | Order::CrossRank
             | Order::BiasedInput
             | Order::BiasedPadding
     ));
@@ -179,6 +181,13 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for i in 0..ROWS {
         a[i] = p13 * (low[i] + z * high[i]);
         b[i] = constant[i] + z * eight;
+    }
+    if order == Order::CrossRank {
+        // Offset the two ranks by opposite cross products. The sum and B stay honest.
+        assert_ne!(b[0], b[1]);
+        a[0] += b[1];
+        a[1] -= b[0];
+        assert_eq!(F::dot(&a, &b), sum);
     }
     if order == Order::NonzeroPadding {
         // The extra selector contributes zero to Q but changes the first
@@ -611,6 +620,10 @@ pub(crate) fn nonzero_padding() {
 
 pub(crate) fn first_fold_alias() {
     reject_selector(Order::FirstFoldAlias);
+}
+
+pub(crate) fn cross_rank() {
+    reject_selector(Order::CrossRank);
 }
 
 fn reject_selector(fault: Order) {

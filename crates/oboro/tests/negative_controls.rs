@@ -3129,6 +3129,12 @@ fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
+    input_slice_opening::indexed::cross_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
