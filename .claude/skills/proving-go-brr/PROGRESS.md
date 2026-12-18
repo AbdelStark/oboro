@@ -14465,3 +14465,26 @@ This CPU test has zero direct CO-9 upside. It checks the graph
 assumption before changing generation or proof scheduling.
 It cannot establish the remaining implementation-level PQ
 bound or earn a milestone.
+
+### 2026-12-18 · Derive graph replies from the indexed row checks
+
+The decoder theorem still asks for an `ArchiveTape.Answer` at
+every query. Replace this assumption with position lookup in
+the authenticated panel array, a check of the actual input row
+and an ordered evaluation of the grouped integer constraints
+and both rounding endpoints. Use typed indices for the tile,
+position and live row. Derive agreement with the exact edge
+asked by the graph. Retain the graph, model, prior history,
+recorded hash and clean-event hypotheses. No extra hash calls.
+
+**Prediction before coding.** An accepted output will be
+unique at that address and input. For one real source per
+shape in the 14-shape inventory, sample the first active row
+of every mask on both end positions of each of the 160 panels.
+Expect all endpoints and words to agree with the historical
+4349 outputs and all frame pins to match. Exercise altered
+bounds, signed sums, ties, omitted terms, a floor outside the
+integer span and divergent endpoints. This is a CPU audit of
+a receiver premise. Its direct CO-9 ceiling is zero. It does
+not change any proof bytes, establish a new security parameter
+or count toward the performance target.
