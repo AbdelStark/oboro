@@ -32,6 +32,7 @@
 | Indexed NVL, four workers | **28.050**, 53.44 GB for five replies | Official arm passed, post-audit failed, PQ unverified | [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) |
 | Indexed NVL, two tile workers | **23.853** | −15.53% against A, unverified | [4656 B](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
 | Indexed NVL, generation and issuer bundle | **23.178** | −2.83% against B, unverified | [4656 C](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
+| Indexed NVL, two activation groups | **17.840** | −21.97% against C, unverified | [4774 D](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -10193,3 +10194,66 @@ transfer test passed 512 panels and 5,632 expected errors
 under ASan and UBSan. Both group layouts included every
 batch length from 1 to 256. The device-only tests still
 need CUDA. The timing predictions remain open.
+
+### 2026-12-18 · Two independent groups on each of four NVL processes
+
+[Job 4774](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) ran D then C
+on h100-nvl-vm-2. The reservation left room for one pair
+after the four-arm request was cancelled while pending.
+Setup and receiver are seconds per five replies. Remaining
+columns are charged GPU-s/reply.
+
+| Arm | Setup | Generation | Issue | Durability | Other | CO-9 | CPU verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| D 7421ec4 | 190.64 | 2.536 | 15.230 | 0.020 | 0.054 | 17.840 | 233.37 |
+| C 7841e7d | 189.02 | 2.586 | 20.200 | 0.022 | 0.054 | 22.862 | 233.92 |
+
+D saved 5.022 GPU-s/reply (21.97%), including 4.970 in
+issuance. The forecast of 1–3 allowed too much for driver
+serialization. Average CPU use in issuance rose from 6.23
+to 7.45 cores while total CPU time per reply fell from
+141.32 to 129.28 seconds. The 0.55 s verifier difference
+has a single observation per arm. No verifier speed claim.
+
+All five requests in each arm matched every output, capture
+and claims pin. Each receipt passed independent verification
+with 336 fresh salted openings. The two arms rejected all
+28 external mutations and passed all 477 negative controls.
+The concrete noninteractive PQ gate remains unverified.
+No milestone.
+
+#### New profile and decision
+
+[Replaying 66 worker reports](../../../docs/measurements/llama31-8b-indexed-lane-price-4774.json)
+reproduced both dispatch intervals within 92 ms. At D the
+following savings in GPU-s/reply are overlapping estimates,
+holding all other costs fixed. A timer includes waits in
+that phase. Sharing a device changes both the waits and the
+work on the critical path. Never add these estimates.
+
+| Timer | Free | 25% less |
+| --- | ---: | ---: |
+| Claims encoding | 9.525 | 2.380 |
+| Ligerito opening | 7.872 | 1.970 |
+| Appending frames | 6.239 | 1.549 |
+| Rounding | 4.375 | 1.088 |
+| Contractions | 3.419 | 0.858 |
+| Row fold | 2.397 | 0.606 |
+| Exposed publication wait | 0.354 | 0.086 |
+
+1. Time final-frame transfers directly. A split inferred
+   from job 3363 puts a 5.728 ceiling on the pack call
+   and 3.203 on unpacking. Generation and receiver do
+   not enter that diagnostic.
+2. Price transfers into the opening path and its
+   successor commits, with ceilings of 7.872 for the
+   entire opening and 2.035 for successor commits.
+3. Reconsider the 51.14 GB claim stream itself. Every
+   saved byte affects more than one overlapping timer.
+   A new encoding needs its own statement, RFC, proof
+   and negative controls. Pure load balancing would
+   save at most 0.852. Even free issuance would leave
+   generation alone at 2.536 against 1.4725.
+
+All scenarios use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.

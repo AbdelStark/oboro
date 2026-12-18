@@ -4354,3 +4354,22 @@ cut needs fresh digests. With direct transfer the packed
 state may advance only after every promised body byte
 has reached the caller. A directory can be valid while
 the final panel is still incomplete.
+
+### 2026-12-18 · Four NVL workers with two activation groups each
+
+Job 4774 cut issue time from 101.00 to 76.15 seconds
+per five replies. The gain exceeded the prediction even
+with serialized backend calls. The four GPU workers
+averaged 7.45 CPU cores across issuance. Cgroup CPU time
+per reply including generation fell by 12.04 s. Keep the
+two groups on the four-lane path for further experiments.
+No inference about a 15-lane SXM configuration follows
+from this pair.
+
+Group overlap makes adding thread timers especially
+misleading. The sum for claims encoding alone reached
+178.74 s during 76.15 s of issuance. Replaying all
+33 worker ranges on four lanes gave 76.043 s against
+the 76.135 s interval between first dispatch and last
+report. Only removing the publication wait gives an
+estimated 0.354 GPU-s/reply at this schedule.

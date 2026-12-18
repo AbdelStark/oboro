@@ -1066,3 +1066,29 @@ registration and 336 fresh salted openings. All 84
 mutations were rejected. The public interactive ledger
 is conditional. The concrete post-quantum gate remains
 unverified.
+
+## Concurrent groups on H100 NVL, job 4774
+
+[Measured sessions](llama31-8b-h100-nvl-indexed-4774.json) and
+[queue model](llama31-8b-indexed-lane-price-4774.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 7421ec4 | 190.64 | 12.68 | 89.20 | 17.840 | 233.37 | 129.28 | 32,182 |
+| 1 | 7841e7d | 189.02 | 12.93 | 114.31 | 22.862 | 233.92 | 141.32 | 48,282 |
+
+Each arm used four device processes. Within a retained
+layer the first arm ran two independent groups, each
+with a separate permit for its two tile workers. The
+second ran one group at a time. The head ran separately
+in both arms. Issuance fell by 24.85 s and total proof
+creation fell by 25.11 s over five replies. The independent
+receiver took 0.55 s less for the first arm. The pair ran
+once, in this order.
+
+Every generation and capture matched the frozen corpus
+and both ordered claims pins matched. Each registration
+produced fresh openings. Both receivers accepted the
+honest session and rejected each of 14 changes. The two
+negative suites passed 239 and 238 cases respectively.
+Concrete post-quantum soundness remains unverified.
