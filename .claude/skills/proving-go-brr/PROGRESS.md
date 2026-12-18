@@ -14236,3 +14236,29 @@ missed by a wide margin. Inspect which full call sizes
 cross the threshold and how many allocations overlap
 before an independent scratch test. Keep early setup
 and final release inside the session boundary.
+
+### 2026-12-18 · Account for scratch before the four-owner experiment
+
+The 5214 device test showed a 56.51% weighted saving
+from 3 GiB on two full-length calls. In 5176 the fixed
+acquisition-order projections price free base service
+at 4.213 and free weight GEMV at 1.934 GPU-s/reply,
+separately. Do not treat either projection as paid.
+The 272.125 MiB experiment in 3882 had little effect on
+cumulative bytes. Check why before changing capacity.
+
+**Prediction before coding.** At 262,144 coefficients,
+524,288 columns and 1,500 requested indices, expect all
+336 weight GEMVs but zero full base fetches to fit
+272.125 MiB. Expect every base fetch and weight GEMV
+to fit 2,320 MiB, slightly over 2,304 MiB plus twiddles,
+indices and outputs. Price 32, 272.125, 2,304, 2,320 and
+3,072 MiB for both full and checked prefix shapes. Test
+the exact 256-byte alignment boundary against the
+native predicate. Compare capacities with existing
+per-process admission, measured device samples and
+the number of simultaneous issuers in 4135, 4774 and
+5176. High concurrency on SXM may prevent a change
+that fits four B300 processes. No change to the allocator,
+wire, unconfirmed-wipe accounting or receiver.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
