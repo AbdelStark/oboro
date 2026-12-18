@@ -1430,6 +1430,64 @@ pub(crate) fn resident_claim_shift() {
     reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
 }
 
+/// Independent activation groups can have identical products and frames.
+pub(crate) fn cross_member() {
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let mut x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let other = x.clone();
+    // Columns 1 and 3 have equal weights in every row.
+    x[0][0].swap(1, 3);
+    assert_ne!(x, other);
+    let products = |a: &[u16]| {
+        Bf16ProjectionContractions::from_operands(&fixture_weights(1, 1), a)
+            .unwrap()
+            .diagonals()
+            .unwrap()
+    };
+    let sums = [products(&x[0][0])];
+    assert_eq!(sums[0], products(&other[0][0]));
+    let frames = [tile.indexed_claims(&x[0], &sums, &limits).unwrap()];
+    assert_eq!(
+        frames[0],
+        tile.indexed_claims(&other[0], &sums, &limits).unwrap()
+    );
+    let a = cohorts(&f, &tile, &x, &frames);
+    let b = cohorts(&f, &tile, &other, &frames);
+    let open = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[c],
+            &sums,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let (left, right) = std::thread::scope(|s| {
+        let first = s.spawn(|| open(&a));
+        let second = open(&b);
+        (first.join().unwrap(), second)
+    });
+    assert_eq!(
+        tile.verify_indexed_opening(&[&a], &left, &limits).unwrap(),
+        tile.verify_indexed_opening(&[&b], &right, &limits).unwrap()
+    );
+    for (input, swapped) in [(&a, &right), (&b, &left)] {
+        let error = tile
+            .verify_indexed_opening(&[input], swapped, &limits)
+            .unwrap_err();
+        let OboroError::Verify(VerifyError::MalformedPayload { reason }) = error else {
+            panic!("unexpected error {error:?}");
+        };
+        assert_eq!(reason, "indexed middle coefficient mismatch");
+    }
+}
+
 pub(crate) fn changed_activation() {
     // The biased lanes and all the norms coincide. The original words do not.
     use oboro::ir::native_fp::input_slices::IndexedInputs;
