@@ -5146,3 +5146,8 @@ weight GEMV and no full source fetches for this shape
 mix. Reprice both the individual reservation and the
 concurrent process count before changing the cap.
 [Model and controls](../../../docs/measurements/llama31-8b-indexed-scratch-fit-5214.json).
+
+- The shared indexed receiver checks the identity of the
+  activation owner. Equal words in a different allocation
+  failed on each of the five 4349 shapes. Match the typed
+  failure because the public error display redacts details.

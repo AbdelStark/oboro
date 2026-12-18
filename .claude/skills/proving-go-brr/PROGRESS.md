@@ -14305,3 +14305,19 @@ at four owners to reproduce the device experiment.
 Keep the same process budget and remeasure setup,
 teardown, source checks and verification. Derived
 allocation estimates only.
+
+### 2026-12-18 · Join both native receiver routes to the archived openings
+
+| Corpus | Frames | Openings | Output words per route | Changed inputs rejected | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 53,760 | 336 | 7,695,578,880 | 40 | unverified |
+
+The prediction in 8862bcc held. Both routes completed the
+product and recursive checks on the original authenticated
+openings. Both returned the independently rounded outputs.
+The first diagnostic inspected redacted text. Checking the
+typed rejection fixed that diagnostic. All 14 changes to
+the output record also failed. The clean extraction repeated
+the comparison. See
+`docs/measurements/llama31-8b-indexed-receiver-join-4349.json`.
+No change to the security or timing gates.
