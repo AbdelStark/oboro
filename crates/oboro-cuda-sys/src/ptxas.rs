@@ -14,8 +14,8 @@ impl TargetArch {
 }
 
 /// Architectures supported by `oboro-cuda-sys` (`sm_90a` Hopper WGMMA,
-/// `sm_100a` / `sm_120` / `sm_120a` Blackwell warp-level `mma.sync.aligned.m16n8k32`).
-pub const SUPPORTED_ARCHES: [TargetArch; 4] = [
+/// Blackwell warp-level `mma.sync.aligned.m16n8k32`).
+pub const SUPPORTED_ARCHES: [TargetArch; 5] = [
     TargetArch {
         code: "sm_90a",
         compute: "compute_90a",
@@ -27,6 +27,12 @@ pub const SUPPORTED_ARCHES: [TargetArch; 4] = [
         compute: "compute_100a",
         major: 10,
         minor: 0,
+    },
+    TargetArch {
+        code: "sm_103a",
+        compute: "compute_103a",
+        major: 10,
+        minor: 3,
     },
     TargetArch {
         code: "sm_120",
@@ -175,7 +181,14 @@ mod tests {
 
     #[test]
     fn all_entries_need_complete_zero_spill_evidence_per_arch() {
-        assert_eq!(SUPPORTED_ARCHES.map(TargetArch::sm), [90, 100, 120, 120]);
+        assert_eq!(
+            parse_arch("sm_103a").map(|t| (t.compute, t.major, t.minor)),
+            Some(("compute_103a", 10, 3))
+        );
+        assert_eq!(
+            SUPPORTED_ARCHES.map(TargetArch::sm),
+            [90, 100, 103, 120, 120]
+        );
         for target in SUPPORTED_ARCHES {
             assert_eq!(parse_arch(target.code), Some(target));
             let one = |symbol| {
@@ -210,7 +223,16 @@ mod tests {
                 assert!(check_report_for_arch(&bad, target.code).is_err());
             }
         }
-        for rejected in ["", "sm_80", "sm_89", "sm_90", "sm_100", "compute_90a"] {
+        for rejected in [
+            "",
+            "sm_80",
+            "sm_89",
+            "sm_90",
+            "sm_100",
+            "sm_103",
+            "sm_103f",
+            "compute_90a",
+        ] {
             assert_eq!(parse_arch(rejected), None);
             assert!(check_report_for_arch("", rejected).is_err());
         }
