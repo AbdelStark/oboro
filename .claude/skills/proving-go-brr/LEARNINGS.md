@@ -4717,3 +4717,13 @@ than 10% through the terminal in both orders. Earlier
 [4851](../../../docs/measurements/llama31-8b-b300-panel-trial-4851.json) also missed with direct
 host delivery. Reconsider transfers when the candidate
 reduces traffic or demonstrates actual overlap.
+### 2026-12-18 · Time the captured layer, including its epilogue
+
+[5072](../../../docs/measurements/llama31-8b-b300-decode-layers-5072.json) sampled eight B300 decoder
+layers on both graph parities. The shared five-row
+projection path accounted for 80.35% of the sampled
+layer time. Gate/up and down were 63.77% together.
+The head alone took 8.817 ms per step. Use both short
+and long contexts since attention time changes. Read
+external events after status completion before their
+graph is reused and compare with uninstrumented pairs.

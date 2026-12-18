@@ -11942,3 +11942,46 @@ Allocations 5064 and 5066 failed at scratch creation.
 The identical launch passed on 5067. A fresh archive
 reproduced the comparison. No generation, full issuance
 or verification here. CO-9 remains unverified.
+### 2026-12-18 · Job 5072 measures the captured layer boundaries
+
+[Four fresh B300 generations](../../../docs/measurements/llama31-8b-b300-decode-layers-5072.json) ·
+The stock runs averaged 112.079 s in generation and
+94.769 in decode with finalization. With the timers,
+110.314 and 94.841 s respectively. Both comparisons
+change sign with order. Both aggregate differences
+were inside the 5% tolerance. All four matched the
+frozen 5,115 positions, 2,560 decisions, captures
+and final KV. No host fallback or retry. The 29
+device tests and 239 controls passed. All 59 issuer
+entries were spill-free. A fresh archive reproduced
+the results, including the 15 rejected timing
+changes and nine compiler-report controls.
+
+[External event records](https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html)
+in the captured graph gave 18 samples per layer
+on each of eight layers, 144 per trace. Within a
+sampled layer, projection intervals took **80.35%**
+and **80.35%**. The two feed-forward intervals
+alone took 63.77% in each trace. Both predictions
+held. The measured layer means in milliseconds
+were nearly identical in the two orders.
+
+| Interval | First timed arm | Second timed arm |
+| --- | ---: | ---: |
+| QKV | 0.494 | 0.494 |
+| Attention and cache | 0.884 | 0.884 |
+| O | 0.340 | 0.341 |
+| Post-attention norm | 0.052 | 0.052 |
+| Gate, up and SiLU | 2.098 | 2.098 |
+| Down | 1.112 | 1.112 |
+| Next norm | 0.053 | 0.053 |
+
+The head averaged 8.817 ms per step, selection
+0.248, widths 0.046–0.047 and status 0.011–0.012.
+Early attention averaged 0.739 ms and late attention
+1.030. The projection share fell from 82.74% to
+78.09%. Prioritize the common projection loop
+before further transfer or launch changes. These
+intervals include dependencies and possible idle
+time. This is a sample from the B300 generator,
+with no verifier, full session or CO-9 claim.
