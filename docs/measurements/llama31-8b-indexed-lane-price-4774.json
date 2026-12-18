@@ -1,0 +1,455 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_lane_price",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "job_id": 4774,
+  "node": "h100-nvl-vm-2",
+  "gpu": "NVIDIA H100 NVL",
+  "bound_gpus": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4774.json",
+  "local_bundle": "lane-price-4774.tar.gz",
+  "bundle_sha256": "902f5bdfbc1682d7d1a7d2319133e984d6a26060909c1530a721c2af6f590364",
+  "method": [
+    "Replay the head followed by 32 complete layers on four FIFO lanes. Measure from each parent handoff to worker exit less the wait for the request pin. Check the first dispatch to last report interval against filesystem timestamps.",
+    "Hold other service fixed. Delete up to a single timer per owner at a time, clamped to the available time, and reassign each queued owner to the first free lane. Only within a fixed dispatch order and unchanged competing costs is this an optimistic improvement bound. Timers overlap. Never add them.",
+    "Each value summarizes one arm for one revision. service_s is summed seconds across worker instances. free and quarter are modeled seconds saved per reply at zero and 75% of the original cost. cpu. values include only the instrumented thread, excluding helpers. balanced_ceiling assigns the same total work perfectly evenly to four lanes.",
+    "est. entries use only within-owner subphase fractions of job 3363. Sum the archived 336-tile clocks per layer, then scale by the corresponding 4774 parent timer for each arm. Successor and other read includes all non-base predecessor opening work. The rates of those subphases can change with concurrency and platform.",
+    "Thirteen malformed sets of timing reports were rejected. Check monotonicity on all 729 six-task queues with integer durations 0, 1 or 2 and a one-unit reduction to each positive task. Rebuild and compare the entire report from the private archive."
+  ],
+  "check": [
+    {
+      "arm": 0,
+      "observed": 76.134944013,
+      "replayed": 76.043105,
+      "error": -0.091839
+    },
+    {
+      "arm": 1,
+      "observed": 100.98927059,
+      "replayed": 100.926281,
+      "error": -0.0629896
+    }
+  ],
+  "groups": [
+    {
+      "commit": "7421ec4ad8dd7d23fbd7d7541af771df394fb7e1",
+      "arms": [
+        0
+      ],
+      "measured": {
+        "prove_per_reply": 17.84,
+        "gen_per_reply": 2.536,
+        "issue_per_reply": 15.23,
+        "sync_per_reply": 0.02,
+        "other_per_reply": 0.054,
+        "cpu_s_per_reply": 129.28,
+        "verify_s": 233.37,
+        "issue_samples": [
+          25
+        ],
+        "issue_utilization_pct": [
+          62.7
+        ],
+        "issue_cpu_average": 7.45371
+      },
+      "model": {
+        "balanced_ceiling": 0.852111,
+        "timers": {
+          "activation_fold": {
+            "service_s": 26.745988,
+            "free": 1.578968,
+            "quarter": 0.388874
+          },
+          "append": {
+            "service_s": 120.183587,
+            "free": 6.238518,
+            "quarter": 1.549205
+          },
+          "backend": {
+            "service_s": 19.550816,
+            "free": 1.106628,
+            "quarter": 0.275903
+          },
+          "backend_close": {
+            "service_s": 7.773472,
+            "free": 0.473856,
+            "quarter": 0.112674
+          },
+          "backend_open": {
+            "service_s": 11.777344,
+            "free": 0.652828,
+            "quarter": 0.15826
+          },
+          "capture_read": {
+            "service_s": 17.631249,
+            "free": 0.963791,
+            "quarter": 0.237921
+          },
+          "claims_encode": {
+            "service_s": 178.744958,
+            "free": 9.525297,
+            "quarter": 2.380425
+          },
+          "contractions": {
+            "service_s": 60.965717,
+            "free": 3.419481,
+            "quarter": 0.85755
+          },
+          "cpu.activation_fold": {
+            "service_s": 8.920331,
+            "free": 0.493422,
+            "quarter": 0.122014
+          },
+          "cpu.append": {
+            "service_s": 31.44517,
+            "free": 1.691224,
+            "quarter": 0.42443
+          },
+          "cpu.claims_encode": {
+            "service_s": 37.430049,
+            "free": 2.011907,
+            "quarter": 0.500164
+          },
+          "cpu.device_sums": {
+            "service_s": 13.488086,
+            "free": 0.721532,
+            "quarter": 0.17966
+          },
+          "cpu.digit_lanes": {
+            "service_s": 25.804063,
+            "free": 1.422903,
+            "quarter": 0.365009
+          },
+          "cpu.ligerito": {
+            "service_s": 67.294042,
+            "free": 3.570061,
+            "quarter": 0.886265
+          },
+          "cpu.rounding_proof": {
+            "service_s": 5.531908,
+            "free": 0.307281,
+            "quarter": 0.07682
+          },
+          "cpu.row_fold": {
+            "service_s": 26.848267,
+            "free": 1.46897,
+            "quarter": 0.363191
+          },
+          "cpu.weight_gemv": {
+            "service_s": 17.548411,
+            "free": 0.937614,
+            "quarter": 0.231933
+          },
+          "device_sums": {
+            "service_s": 22.371979,
+            "free": 1.277237,
+            "quarter": 0.314757
+          },
+          "digit_lanes": {
+            "service_s": 25.941345,
+            "free": 1.433315,
+            "quarter": 0.367106
+          },
+          "est.bounds": {
+            "service_s": 2.888145,
+            "free": 0.154621,
+            "quarter": 0.039881
+          },
+          "est.commit_successor": {
+            "service_s": 38.36223,
+            "free": 2.03505,
+            "quarter": 0.513379
+          },
+          "est.draw_columns": {
+            "service_s": 14.337828,
+            "free": 0.773348,
+            "quarter": 0.189529
+          },
+          "est.fetch_base": {
+            "service_s": 37.205186,
+            "free": 1.951207,
+            "quarter": 0.491677
+          },
+          "est.pack_call": {
+            "service_s": 110.174566,
+            "free": 5.727596,
+            "quarter": 1.463629
+          },
+          "est.reduce": {
+            "service_s": 33.089907,
+            "free": 1.751124,
+            "quarter": 0.431743
+          },
+          "est.successor_and_other_read": {
+            "service_s": 21.617383,
+            "free": 1.169979,
+            "quarter": 0.290693
+          },
+          "est.unpack": {
+            "service_s": 59.680819,
+            "free": 3.202819,
+            "quarter": 0.80036
+          },
+          "handoff": {
+            "service_s": 287.130198,
+            "free": 15.208621,
+            "quarter": 3.802155
+          },
+          "ligerito": {
+            "service_s": 149.311734,
+            "free": 7.871589,
+            "quarter": 1.970028
+          },
+          "outside": {
+            "service_s": 25.222605,
+            "free": 1.415949,
+            "quarter": 0.35586
+          },
+          "publication": {
+            "service_s": 8.170612,
+            "free": 0.354169,
+            "quarter": 0.085511
+          },
+          "registry": {
+            "service_s": 0.711524,
+            "free": 0.03532,
+            "quarter": 0.008058
+          },
+          "rounding_proof": {
+            "service_s": 79.981953,
+            "free": 4.374936,
+            "quarter": 1.08778
+          },
+          "row_fold": {
+            "service_s": 43.550523,
+            "free": 2.39719,
+            "quarter": 0.60573
+          },
+          "weight_gemv": {
+            "service_s": 27.0767,
+            "free": 1.438645,
+            "quarter": 0.354778
+          },
+          "worker": {
+            "service_s": 261.907593,
+            "free": 13.891993,
+            "quarter": 3.463559
+          }
+        }
+      }
+    },
+    {
+      "commit": "7841e7d733e897ee19ba23ef68947adfb5f53dba",
+      "arms": [
+        1
+      ],
+      "measured": {
+        "prove_per_reply": 22.862,
+        "gen_per_reply": 2.586,
+        "issue_per_reply": 20.2,
+        "sync_per_reply": 0.022,
+        "other_per_reply": 0.054,
+        "cpu_s_per_reply": 141.32,
+        "verify_s": 233.92,
+        "issue_samples": [
+          33
+        ],
+        "issue_utilization_pct": [
+          60.7
+        ],
+        "issue_cpu_average": 6.232673
+      },
+      "model": {
+        "balanced_ceiling": 1.321614,
+        "timers": {
+          "activation_fold": {
+            "service_s": 15.598535,
+            "free": 0.825979,
+            "quarter": 0.206701
+          },
+          "append": {
+            "service_s": 86.403169,
+            "free": 4.485254,
+            "quarter": 1.108325
+          },
+          "backend": {
+            "service_s": 13.297431,
+            "free": 0.708747,
+            "quarter": 0.176952
+          },
+          "backend_close": {
+            "service_s": 4.96568,
+            "free": 0.254686,
+            "quarter": 0.063672
+          },
+          "backend_open": {
+            "service_s": 8.331751,
+            "free": 0.453123,
+            "quarter": 0.113281
+          },
+          "capture_read": {
+            "service_s": 17.185853,
+            "free": 0.938203,
+            "quarter": 0.234551
+          },
+          "claims_encode": {
+            "service_s": 130.460351,
+            "free": 6.955188,
+            "quarter": 1.703381
+          },
+          "contractions": {
+            "service_s": 53.410688,
+            "free": 2.934146,
+            "quarter": 0.733537
+          },
+          "cpu.activation_fold": {
+            "service_s": 9.019752,
+            "free": 0.488814,
+            "quarter": 0.122204
+          },
+          "cpu.append": {
+            "service_s": 33.067611,
+            "free": 1.737411,
+            "quarter": 0.437856
+          },
+          "cpu.claims_encode": {
+            "service_s": 40.91216,
+            "free": 2.271638,
+            "quarter": 0.535937
+          },
+          "cpu.device_sums": {
+            "service_s": 13.707464,
+            "free": 0.717787,
+            "quarter": 0.179447
+          },
+          "cpu.digit_lanes": {
+            "service_s": 25.031595,
+            "free": 1.410301,
+            "quarter": 0.352575
+          },
+          "cpu.ligerito": {
+            "service_s": 71.110376,
+            "free": 3.802768,
+            "quarter": 0.942815
+          },
+          "cpu.rounding_proof": {
+            "service_s": 5.556897,
+            "free": 0.293154,
+            "quarter": 0.073289
+          },
+          "cpu.row_fold": {
+            "service_s": 32.271825,
+            "free": 1.729166,
+            "quarter": 0.424125
+          },
+          "cpu.weight_gemv": {
+            "service_s": 18.435181,
+            "free": 0.962959,
+            "quarter": 0.239158
+          },
+          "device_sums": {
+            "service_s": 15.176095,
+            "free": 0.803826,
+            "quarter": 0.200957
+          },
+          "digit_lanes": {
+            "service_s": 25.019202,
+            "free": 1.409962,
+            "quarter": 0.352491
+          },
+          "est.bounds": {
+            "service_s": 2.093649,
+            "free": 0.114588,
+            "quarter": 0.028647
+          },
+          "est.commit_successor": {
+            "service_s": 27.868198,
+            "free": 1.500091,
+            "quarter": 0.361367
+          },
+          "est.draw_columns": {
+            "service_s": 10.399234,
+            "free": 0.554824,
+            "quarter": 0.138706
+          },
+          "est.fetch_base": {
+            "service_s": 26.999451,
+            "free": 1.44715,
+            "quarter": 0.35584
+          },
+          "est.pack_call": {
+            "service_s": 79.981683,
+            "free": 4.251452,
+            "quarter": 1.044062
+          },
+          "est.reduce": {
+            "service_s": 24.120707,
+            "free": 1.224075,
+            "quarter": 0.306019
+          },
+          "est.successor_and_other_read": {
+            "service_s": 15.65489,
+            "free": 0.841488,
+            "quarter": 0.212311
+          },
+          "est.unpack": {
+            "service_s": 43.900721,
+            "free": 2.350118,
+            "quarter": 0.578855
+          },
+          "handoff": {
+            "service_s": 377.272834,
+            "free": 20.185256,
+            "quarter": 5.046314
+          },
+          "ligerito": {
+            "service_s": 108.451649,
+            "free": 5.724633,
+            "quarter": 1.410283
+          },
+          "outside": {
+            "service_s": 18.306569,
+            "free": 0.991242,
+            "quarter": 0.247811
+          },
+          "publication": {
+            "service_s": 6.422677,
+            "free": 0.357747,
+            "quarter": 0.084253
+          },
+          "registry": {
+            "service_s": 0.722379,
+            "free": 0.044686,
+            "quarter": 0.011171
+          },
+          "rounding_proof": {
+            "service_s": 40.322611,
+            "free": 2.079202,
+            "quarter": 0.514807
+          },
+          "row_fold": {
+            "service_s": 38.652811,
+            "free": 2.037683,
+            "quarter": 0.509819
+          },
+          "weight_gemv": {
+            "service_s": 21.619876,
+            "free": 1.146886,
+            "quarter": 0.280721
+          },
+          "worker": {
+            "service_s": 358.966265,
+            "free": 19.205733,
+            "quarter": 4.798503
+          }
+        }
+      }
+    }
+  ]
+}

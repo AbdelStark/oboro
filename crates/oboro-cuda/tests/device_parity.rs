@@ -47,6 +47,10 @@ fn eager<F: ExtensionField>(x: &[F], w: &[i8], cols: usize) -> Vec<F> {
     y
 }
 
+fn biased(rows: &[i8]) -> Vec<u8> {
+    rows.iter().map(|&w| (i16::from(w) + 128) as u8).collect()
+}
+
 fn check_backend(backend: &impl GpuKernelBackend, rows: usize, cols: usize) {
     let w = weights(rows, cols);
     let x12: Vec<_> = (0..rows)
@@ -64,6 +68,12 @@ fn check_backend(backend: &impl GpuKernelBackend, rows: usize, cols: usize) {
     assert_eq!(
         backend
             .tensor_core_split_gemv_ext16(&x16, &w, cols)
+            .unwrap(),
+        eager(&x16, &w, cols)
+    );
+    assert_eq!(
+        backend
+            .tensor_core_split_gemv_ext16_biased(&x16, &biased(&w), cols)
             .unwrap(),
         eager(&x16, &w, cols)
     );
@@ -199,12 +209,22 @@ fn check_cap(backend: &impl GpuKernelBackend) {
         backend.tensor_core_split_gemv_ext16(&x16, &w, 2).unwrap(),
         eager(&x16, &w, 2)
     );
+    assert_eq!(
+        backend
+            .tensor_core_split_gemv_ext16_biased(&x16, &biased(&w), 2)
+            .unwrap(),
+        eager(&x16, &w, 2)
+    );
     let err = CudaError::Int32AccumulatorOverflow {
         k_len: rows + 1,
         max_safe_k: rows,
     };
     assert_eq!(
         backend.tensor_core_split_gemv_ext12(&vec![Ext12M31::ZERO; rows + 1], &[], 0),
+        Err(err.clone())
+    );
+    assert_eq!(
+        backend.tensor_core_split_gemv_ext16_biased(&vec![Ext16M31::ZERO; rows + 1], &[], 0),
         Err(err.clone())
     );
     assert_eq!(
@@ -238,7 +258,7 @@ fn check_dot(backend: &impl GpuKernelBackend) {
 #[test]
 fn cpu_split_matches_independent_eager_field_operations() {
     let cpu = CpuReferenceGpuBackend;
-    for (rows, cols) in [(0, 2), (1, 1), (31, 3), (33, 65)] {
+    for (rows, cols) in [(0, 2), (1, 1), (31, 3), (33, 65), (17, 256)] {
         check_backend(&cpu, rows, cols);
     }
     check_dot(&cpu);
@@ -321,13 +341,13 @@ fn h200_kernel_parity() {
 
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires a compiled device image (sm_90a/sm_100a/sm_120/sm_120a) and matching GPU at ordinal zero"]
+#[ignore = "requires a compiled device image and its matching GPU at ordinal zero"]
 fn cuda_device_kernel_parity() {
     let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("a supported GPU and matching compiled device image are required");
     assert!(
-        matches!(gpu.sm(), 90 | 100 | 120),
+        matches!(gpu.sm(), 90 | 100 | 103 | 120),
         "unexpected compute capability sm_{} ({})",
         gpu.sm(),
         gpu.name()
@@ -396,6 +416,7 @@ fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
         (32, 64),
         (33, 65),
         (35, 68),
+        (17, 256),
         (7, 4),
     ] {
         check_backend(gpu, rows, cols);

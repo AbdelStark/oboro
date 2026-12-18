@@ -151,6 +151,56 @@ impl Bf16DigitGrid {
         })
     }
 
+    /// One unsigned byte lane per (position, digit) plane, padded to the next
+    /// power of two with signed zeros, then a unit lane. The byte bias is 128.
+    pub fn pack_lanes(
+        activations: &[&[u16]],
+        grids: &[Self],
+        k: usize,
+    ) -> Result<Vec<u8>, NativeFpError> {
+        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k)
+            || activations.len() != grids.len()
+            || activations.iter().any(|x| x.len() != k)
+        {
+            return Err(NativeFpError::Shape);
+        }
+        let stride = k.next_power_of_two();
+        let planes: usize = grids.iter().map(|x| x.len()).sum();
+        // Keep the unit lane valid across the whole padded width. Padding
+        // contributes exactly (128 - 128 * 1) * w = 0 for every weight.
+        let size = (planes + 1)
+            .checked_mul(stride)
+            .ok_or(NativeFpError::Shape)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(size)
+            .map_err(|_| NativeFpError::Bound)?;
+        out.resize(size, 128);
+        let (mut rest, ones) = out.split_at_mut(planes * stride);
+        ones.fill(1);
+        for (x, &grid) in activations.iter().zip(grids) {
+            let (block, tail) = rest.split_at_mut(grid.len() * stride);
+            rest = tail;
+            let offsets = grid.normal_digit_offsets();
+            for (i, &word) in x.iter().enumerate() {
+                let Some((plane, shift)) = offsets[usize::from((word >> 7) & 255)] else {
+                    let (plane, low, high) = grid.digit_pair(word)?;
+                    block[plane * stride + i] = (low as u8).wrapping_add(128);
+                    if high != 0 {
+                        block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
+                    }
+                    continue;
+                };
+                let start = usize::from(plane) * stride;
+                let bits = ((word & 127) | 128) << shift;
+                let sign = if word & 0x8000 == 0 { 1 } else { -1 };
+                let bias = |v: u16| (128 + sign * v as i16) as u8;
+                block[start + i] = bias(bits & 127);
+                block[start + stride + i] = bias(bits >> 7);
+            }
+        }
+        Ok(out)
+    }
+
     /// The plane of an operand's low digit, then its low and high digits. The high
     /// digit belongs to the next plane and is zero when that plane does not exist.
     pub fn digit_pair(self, raw: u16) -> Result<(usize, i8, i8), NativeFpError> {

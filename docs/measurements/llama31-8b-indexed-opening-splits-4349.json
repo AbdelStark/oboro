@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_indexed_opening_splits",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "opening-splits-4349.tar.gz",
+  "bundle_sha256": "1546456689aa652f925e6b7f366f62e5b4c5eb175ab0b8a488bb4e2824e256fb",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "observer_bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "path_report": "docs/measurements/llama31-8b-indexed-path-replay-4349.json",
+  "path_bundle_sha256": "e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556",
+  "openings_archive_sha256": "272469b4741216af1522f6d61ce22322269e5a27a587b9d29255cc61538f2db9",
+  "openings_archive_bytes": 2203084800,
+  "opening_payload_bytes": 2202817473,
+  "opening_directory_sha512": "a2c11967d9b5c4d6a4e6ee86004e3aecdd11222adb447ccc1cafbb908bed77d8abcce9f25468022521f7a88c0cdd0f710478de90801a982f5e520154ed47d5b8",
+  "transcript_sha512": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 195,
+    "finite_checks": "python3 -B formal/check.py",
+    "compiled_reader_workers": 5,
+    "modules": [
+      {
+        "module": "PathCount",
+        "theorems": [
+          "PathCount.shorter",
+          "PathCount.consumed",
+          "PathCount.layer",
+          "PathCount.walk",
+          "PathCount.exact_counts"
+        ],
+        "declarations": 2032,
+        "export_sha256": "c0eb30cd0dd2d1408a518e30dd33d81e60dffcf45d00c2e387396a50b94ab544",
+        "leanchecker_fresh_s": 93.25
+      },
+      {
+        "module": "ParcelStream",
+        "theorems": [
+          "ParcelStream.confirmed"
+        ],
+        "declarations": 2976,
+        "export_sha256": "55f868771c813a0ebee351010658321bda34e255b593f28a20496209c9451622",
+        "leanchecker_fresh_s": 82.17
+      },
+      {
+        "module": "ParcelReplay",
+        "theorems": [
+          "ParcelReplay.rejoin",
+          "ParcelReplay.bytes",
+          "ParcelReplay.size",
+          "ParcelReplay.recovered",
+          "ParcelReplay.accepted",
+          "ParcelReplay.successor"
+        ],
+        "declarations": 9115,
+        "export_sha256": "9ef302b8a889ab73a5966f71f644cbb62fa696d52fd579cba0c741547658ee09",
+        "leanchecker_fresh_s": 559.91
+      },
+      {
+        "module": "SuffixStream",
+        "theorems": [
+          "SuffixStream.split",
+          "SuffixStream.started",
+          "SuffixStream.rooted",
+          "SuffixStream.fields",
+          "SuffixStream.parcel",
+          "SuffixStream.stepped",
+          "SuffixStream.finished",
+          "SuffixStream.checked"
+        ],
+        "declarations": 2546,
+        "export_sha256": "048b33be0c2b8700a4f153ae2ebefb150918096ac3453db0195edb77570574ab",
+        "leanchecker_fresh_s": 65.86
+      },
+      {
+        "module": "SuffixReplay",
+        "theorems": [
+          "SuffixReplay.scalar",
+          "SuffixReplay.vector",
+          "SuffixReplay.rooted",
+          "SuffixReplay.parcel",
+          "SuffixReplay.step",
+          "SuffixReplay.suffix",
+          "SuffixReplay.pairs",
+          "SuffixReplay.fields",
+          "SuffixReplay.header",
+          "SuffixReplay.front",
+          "SuffixReplay.checked"
+        ],
+        "declarations": 9871,
+        "export_sha256": "5722d47de86ed05ffcc8ddc101fa5f336c1922be4a481d35682aff45605efcea",
+        "leanchecker_fresh_s": 540.42
+      }
+    ]
+  },
+  "all_336_tiles": {
+    "controls": null,
+    "counts": {
+      "bytes": 2202817473,
+      "fixed": 2214912,
+      "initial": 1719552,
+      "leaf_bytes": 2410549376,
+      "leaves": 1219069,
+      "openings": 336,
+      "packed_bytes": 1733703489,
+      "parcels": 2198883009,
+      "parent_bytes": 937454094,
+      "parents": 7267086,
+      "queries": 1512000,
+      "restored_zeroes": 116219784,
+      "sent": 447407352,
+      "siblings": 6049361,
+      "walks": 1344
+    },
+    "vectors_sha512": "68fc55e2845fe16af5626e3bff728b2dcdced44bb070af4190d7563eac6ef474aca032647ad74617d124a379fe12b78c4483216366b90f704f1f0fc2c04ad8b1"
+  },
+  "smaller_sample": {
+    "controls": {
+      "records": 44,
+      "rejected": 40,
+      "sha512": "12d28743555db117b461f83df7ec02da73e2a0edc3e52b9aaa502a8379a89fc701869f3877a7b0afb26c6fb3b32106eba2b778fed410af0c71c1259a51b11379",
+      "valid_at_this_layer": [
+        "same plan after reordering",
+        "different canonical prefix",
+        "different canonical interlevel",
+        "different canonical terminal"
+      ]
+    },
+    "counts": {
+      "bytes": 34044172,
+      "fixed": 32960,
+      "initial": 25680,
+      "leaf_bytes": 38556160,
+      "leaves": 18148,
+      "openings": 5,
+      "packed_bytes": 27061884,
+      "parcels": 33985532,
+      "parent_bytes": 13952898,
+      "parents": 108162,
+      "queries": 22500,
+      "restored_zeroes": 2074592,
+      "sent": 6983712,
+      "siblings": 90034,
+      "walks": 20
+    },
+    "vectors_sha512": "1b46086c3a85d499b4862b13ef0dc368f33eb7ac19014039072c0e233ad1143965cb326a81dea26afb188e64112153215f0f79e2c279aa401f00859aef0afa1d"
+  },
+  "method": [
+    "Build the native Lean reader from the 12 supplied source modules and Reader.lean. Give it complete OBIO bytes, shape, product rounds, initial root, raw draws and exact hash records. Derive distinct addresses, path counts and payload sizes in the reader.",
+    "Reconstruct the oracle inputs from the independent observer and a separate set-based path walk in Python. Require exact payload consumption and all 336 directory entries. Compare each input and expected result against the checked bundle after extraction and a second build.",
+    "The separate five-opening test changes tile 008-000000 from job 2955. Forty changes must fail. The other four preserve the checked syntax and geometry. In particular a draw permutation can leave the sorted distinct plan unchanged."
+  ],
+  "status": "All predicted byte, draw, salt, sibling and parent totals matched. A successful read supplies the typed opening and four checked parcels without external segment lengths. Exact challenge derivation, algebraic agreement, oracle membership, implementation correspondence and concrete noninteractive soundness remain separate obligations."
+}

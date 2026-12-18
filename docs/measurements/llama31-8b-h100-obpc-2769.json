@@ -1,0 +1,381 @@
+{
+  "schema_version": 1,
+  "evidence_class": "MeasuredHardware",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "forward_arch": "sm_90",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "workload": {
+    "requests": 5,
+    "prompt_tokens_each": 512,
+    "output_tokens_each": 512,
+    "verified_positions": 5115,
+    "transformer_blocks_replayed": 163680,
+    "tiles": 336,
+    "archives": 161,
+    "groups": 160,
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+    "projection_rows": 7695578880,
+    "tiled_activations": 10391715840
+  },
+  "common_verified_values": {
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "fidelity_all_match": true
+  },
+  "kind": "llama31_8b_h100_obpc_reprofile_session",
+  "date_utc": "2026-12-16",
+  "job_id": 2769,
+  "node": "h100-sxm-1",
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 1698,
+  "slurm_time_limit": "01:15:00",
+  "affinity": "57,58,59,60,61,62,63,64,169,170,171,172,173,174,175",
+  "scope": "Public BF16 slot 1. Registration excluded. The issuer, SHA-512 claims comparison, CPU receiver and mutations run in the same one-GPU allocation. No private, hosted or concrete noninteractive soundness claim.",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "security": "The public interactive bound assumes binding commitments and authenticated registration. It does not discharge the concrete 128-bit PQ noninteractive requirement. See SPEC.md and formal/obligations.json.",
+  "release_storage": "Ceph on /scratch. Per-job /tmp is tmpfs. Release includes packing, part sync and publication.",
+  "captures": "Fresh generation to /dev/shm, checked before removal.",
+  "entry": "scripts/brr/job.sh calling scripts/brr/e2e.sh and scripts/brr/e2e.py from each pinned checkout.",
+  "arm_arguments": [
+    "--expected-claims-sha512 3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9"
+  ],
+  "method": {
+    "metric": "CO-9. prove_s times one bound GPU divided by five. Use the centisecond session time before per-reply rounding. CPU, lane and GPU components overlap.",
+    "controls": "Each control also checked in its own adapter output for exit code 1 and a protocol error. No timeout or process crash counts as rejection.",
+    "reference": "Every replies array compared with job 2042 arm 0, including all 163,680 layer traces and states. Compare the ordered claims pin with the earlier run in the same format. Check individual openings and registry pins for reuse within the experiment.",
+    "replies_json_sorted_compact_sha512": "2ee5278b383942610c9115c16e1ce7be153b4376bfe2d472227d4e13806b67ec633a93e62fb4b50897eb2a4845b967c03841f93d5b21727c77ef99aec14fccf5",
+    "claims_pin_sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+    "hardware": "One H100 SXM, 15 CPUs in the measured task set. The sixteenth CPU samples nvidia-smi and a read-only release directory monitor. GPU samples are approximate 3 s observations, not peak guarantees.",
+    "session_implementation": "scripts/brr/e2e.py checks all 5 captures, generated tokens and every full-vocabulary digest against the frozen corpus, then rechecks the verified positions against those results.",
+    "disk_counters": "The cgroup block-device counters do not observe Ceph writes. The release size is the durable part inventory. Dirty-page samples are node-wide.",
+    "checksums": {
+      "env.sh": "aaab0db4f5294fcabb2b1d85e472fefa05abfc033ce92b749531496636fa43e9",
+      "measure.sh": "64627b4535d243dab98e4e547d71d6adbfa6d16024a62a62dd1e90271517160f",
+      "observe.py": "6b6dad2e0f9f57c4ef99aca16b488b41cfc3f4af68de3c1b7c0a72e6e146a9cc"
+    },
+    "log_sha512": "1b18980263122e2de16c17ed97c3917c24c509e4fe6dee9470a0b15420d28235033dbd55ac3c99c03c502e5c519f078c76380f7fa3bf45c5da55e47b2f0f89ab"
+  },
+  "observations": [
+    {
+      "commit": "6499482eb51ca9b721451a50a67c9dc6716822d3",
+      "prefill_chunk": 128,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "early_group_steps": [
+        4,
+        4
+      ],
+      "issuer": "reply",
+      "lanes": 10,
+      "commit_s": 91.3,
+      "generation_s": 37.41,
+      "generator_s": {
+        "setup": 8.37,
+        "first_prefill_chunk": 1.69,
+        "prefill": 8.04,
+        "decode_and_finalize": 12.32,
+        "total": 32.23
+      },
+      "prove_s": 106.12,
+      "issue_s": 53.51,
+      "durability_s": 14.37,
+      "issue_breakdown_ns": {
+        "lanes": 42679855386,
+        "shutdown": 10826954735,
+        "trailers": 8348180,
+        "files": 14353199835,
+        "directories": 3539995
+      },
+      "proof_bytes": 99633182720,
+      "co9_gpu_s_per_reply": 21.224,
+      "early_claims_done_s": 34.27,
+      "issuer_thread_s_per_reply": {
+        "weight_read": 20.7,
+        "capture_read": 17.1,
+        "base_reconstruction": 71.0,
+        "contractions": 157.6,
+        "openings": 116.8,
+        "encoding": 0.4,
+        "publication": 60.8,
+        "rounding_check": 0.0,
+        "claims_hash": 33.6,
+        "activation_fold": 16.3,
+        "row_fold": 0.0,
+        "weight_gemv": 6.2,
+        "ligerito": 32.6,
+        "claims_encode": 7.0,
+        "digit_lanes": 38.6,
+        "device_sums": 111.3,
+        "sums_copy": 0.0,
+        "planes": 50.6,
+        "source_tree": 19.1,
+        "append": 60.3,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.7,
+        "activation_fold": 13.6,
+        "row_fold": 0.0,
+        "weight_gemv": 3.6,
+        "ligerito": 12.1,
+        "claims_encode": 2.5,
+        "digit_lanes": 10.7,
+        "device_sums": 28.3,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.4,
+        "append": 10.1,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "generation_node": {
+        "cpu_s": 434.7,
+        "busy_cpus": 12.06,
+        "max_dirty_gb": 24.93
+      },
+      "issuance_node": {
+        "cpu_s": 490.3,
+        "busy_cpus": 7.21,
+        "max_dirty_gb": 34.29
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 325.47,
+        "wall_s": 341.13,
+        "last": ""
+      },
+      "claims": {
+        "frames": 53760,
+        "sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+        "status": "match"
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "d06c1a3cb0a96af837e3fa6c3f9e53fe604355b69a4600f087f7aaadac309239580d0b809891ee192a2f5de31afde6b3485835a7fab164c76e2bf6d992fec45b",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "9f611b8cc1746d209e0a31a324a84b2f3cb9fd291976cf664fcb6adfc998eb55c86b532a6b66db200bdbb32e8b00c9b8513b42f85da35a2f569c9c92d0d55f1b"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.2,
+          "wall_s": 12.48,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 222.28,
+          "wall_s": 234.44,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.42,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.38,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 222.5,
+          "wall_s": 234.86,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 222.21,
+          "wall_s": 234.67,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 221.38,
+          "wall_s": 233.82,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "public_session_checks_pass": true,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 222,
+        "resident": 9,
+        "device_parity": 1,
+        "other_device_tests": 17,
+        "offline": true,
+        "locked": true
+      },
+      "aggregate_worker_s_excluding_request_wait": 1436.65,
+      "worker_detail_s": {
+        "worker": 1948.6979,
+        "early_claims_wall": 1065.7384,
+        "request_wait": 512.0477,
+        "weight_read": 103.3124,
+        "capture_read": 85.598,
+        "base_reconstruction": 354.7761,
+        "contractions": 787.7606,
+        "openings": 584.0801,
+        "encoding": 2.1086,
+        "publication": 303.814,
+        "opening_parts": {
+          "claims_hash": 167.7504,
+          "activation_fold": 81.3886,
+          "weight_gemv": 30.7837,
+          "ligerito": 163.2064,
+          "claims_encode": 34.981,
+          "digit_lanes": 192.7752,
+          "device_sums": 556.7068,
+          "planes": 252.7822,
+          "source_tree": 95.4366,
+          "append": 301.4515
+        }
+      },
+      "gpu_samples": {
+        "interval_s": 3,
+        "count": 34,
+        "max_mib": 63895,
+        "mean_util_pct": 38.9
+      },
+      "breakdown_gpu_s_per_reply": {
+        "generation": 7.482,
+        "issuance": 10.702,
+        "durability": 2.874,
+        "other": 0.166,
+        "issuance_detail": {
+          "lanes": 8.536,
+          "shutdown": 2.1654
+        }
+      },
+      "arm": 0,
+      "registry_sha512": "b66be4fe76a779e58006507f2da4f2cade235a5e6b855ff8b3f4a4630eb0dfdf7aa0338b5f3320cb7e67163f5c0ce6c576304eb1248e862b6bd29e4732b5afbe",
+      "identical_replies_to_2042": true,
+      "native_report_sha512": "07b17136b15e3d50aece9f23a357b60e374a7a396e895ae423719a462f749c4ae913f37f237c4ecf364178240c918779857d28da8faddbeb463700bae709738d",
+      "native_report_bytes": 50836503,
+      "opening_directory_sha512": "a6ec72a258f11626d23dc40e0d94e9d2bb96b081fece88014f3c83c3992c371394546ac3a0800a4491fe9ed2e48767ac48cdd3bca08adfe25b96879728839b7c",
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_payload_bytes": 2201344089,
+      "claims_read_bytes": 194673999276,
+      "claims_payload_bytes": 97336999638,
+      "generator_peak_tensor_bytes": 41700063744,
+      "attention_host_fallbacks": 0,
+      "source_manifest_sha256": "6d022420cfcac693aa314e8b386fe5305cd96e3962e5cf1ae5b88bace98b9969",
+      "entry_sha256": {
+        "e2e.py": "795b7ee61693d91ca22b37a38bb77209b4ce2643e368a7eb61761c3f96bb1736",
+        "job.sh": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+        "e2e.sh": "34b7cee2b481de0d703c0fb194db1ed2ffaacb7268c91787d5db12c364e2b3e1"
+      }
+    }
+  ],
+  "interactive_ledger": {
+    "model": "Exact rational evaluation of the implemented conditional interactive ledger on the enrolled OBLR layout. All levels uncertified for costing. No concrete PQ lift.",
+    "extension_degree": 16,
+    "degree_numerators": {
+      "algebraic": 18363,
+      "interlevel": 9072,
+      "proximity": 589432192
+    },
+    "levels": [
+      {
+        "tiles": 64,
+        "log_rows": 9,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 64,
+        "log_rows": 7,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 208,
+        "log_rows": 10,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 14,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 16383
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 10,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 1023
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 6,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 63
+      }
+    ],
+    "integer_interactive_bits_floor": 386
+  },
+  "checks_across_runs": {
+    "distinct_openings": 336,
+    "distinct_registrations": 1
+  },
+  "results": {
+    "baseline_gpu_s_per_reply": 147.25,
+    "target_gpu_s_per_reply": 1.4725,
+    "median_by_revision": {
+      "6499482eb51ca9b721451a50a67c9dc6716822d3": 21.224
+    }
+  }
+}

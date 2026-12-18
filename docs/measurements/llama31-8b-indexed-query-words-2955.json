@@ -1,0 +1,322 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_query_words",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "7117b0b048edad597f5b3d0f32e13b1406605329",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "observer_checkout": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+    "chains": 5,
+    "observer_exports": 2,
+    "events_include_initializers": false
+  },
+  "method": {
+    "source": "Same five public observer chains as llama31-8b-indexed-field-sampler-2955.json, from job 2955 arm 2.",
+    "events_uncompressed_sha512": "73ae5a83668d9de2baeb639c985031aba76254b0c0edcbb184031be2fac6b966062b10796c96f6b26f99c55e95781044cff5a58dc15314570c036c6b7cedb389",
+    "preimages_sha512": "7e92a1c442bc1dcd6668674f2e02749e5d0529c1db6622d5e41c42600eb6ee119236b11a833068a89af2849016c87a25cad139d90840cc9d99eccce9486c5f05",
+    "module_sha512": "e765669da878ceac3b6de357b543ff49bd85a789bb2abaa8a32722a9c91dfe85befb38a7463f7aaa693e89f5952eb4276ab7b369535bce30765ae546a971e4a6",
+    "bundle": "index-sampler-2955.tar.gz",
+    "bundle_sha256": "614cc2397b750610e7be2b84defe20af36405effce37f0ad76d6a52159d7af25",
+    "reader": "Recheck the SHA-512 answer and exact prior link of each complete event. Read from each root through the last expansion event. Include the subsequent event when one exists. Compare the raw indices, complete final link, exact post-counter and sorted distinct plan from Python integers, compiled Lean and the Rust transcript on a private export.",
+    "rust": "Rust 1.95.0 offline. Start with the immediately preceding digest and sequence, stage PcsFolding, level selected and no pending work. Check all event arguments and ordinary SHA-512 results with the observer, then repeat every original run with the hook inactive. Synthetic answers go through the hook only.",
+    "lean": "Compile the checked IndexStream and original FieldStream, BitWindow and PackingWire definitions to native code. Check the original unused suffix separately. Reproduce from a fresh archive.",
+    "equality": "Both builds reproduced the complete comparison stream, including the status byte on invalid tests, in all three implementations.",
+    "sha512": {
+      "expected.bin": "7f26b2f42029eed34a318cf405dc3c762f266bfa69de524031c04489424a79530a38d81775d4c173d3605f443d44b42be7ff9dbc0e3804fc18d55e023716adaf",
+      "vectors.bin": "3ea1d61aefefd2ea7bf538cd5a753f0c36d10a63d57800edf51ca6b34d6202c53e93fc49c5bed4da842784815699463a8fe8e5686f86280976be84502aa7d0bb"
+    }
+  },
+  "results": {
+    "distinct_per_call_sum": 18148,
+    "events": 47624,
+    "indices": 2815,
+    "invalid": 3051,
+    "raw_draws": 22500,
+    "recorded": 20,
+    "synthetic": 21,
+    "repeated_draws": 4352,
+    "level_order": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "widths": [
+      19,
+      16,
+      12,
+      8
+    ],
+    "draws_per_level": [
+      1500,
+      1000,
+      1000,
+      1000
+    ],
+    "block_counts": [
+      188,
+      125,
+      125,
+      125
+    ],
+    "per_call": [
+      {
+        "blocks": 188,
+        "distinct": 1497,
+        "endpoint_sha512": "91877eeb5bd56af6f805b7a1a788867746543fa7832df806153aa753a8d91ddef81f218a5d8f49678ce0e45e0972b67dfd4f64a8430eaab8436093e511a2472c",
+        "level": 0,
+        "plan_sha512": "f9fbe1f212ea4aca70505cf1e2e1daa180eb6fd73da62de565a00b4638c202ea161a337a966f6186b70d035fffb2f8eaac71ec2c2c728ee10e16a234d6146843",
+        "raw": 1500,
+        "request_sha512": "7a18b508c38e37f7a1676b96d6bd603e99c40ead265c3a557af494a0f88f861aa4da4e855a366b561b3687ff8bf030e1dddceac45f121baabc95bd0d13a8109b",
+        "seq": 5544
+      },
+      {
+        "blocks": 125,
+        "distinct": 992,
+        "endpoint_sha512": "578dc370e1d58657dfe63bb78386b28bd2ed592f6b39724d73d90e82ccd4226f24c0bf52e5104e6ce0e080fe0cc7fe72d318141b4b1478ba5207dffb044b4b57",
+        "level": 1,
+        "plan_sha512": "90db9e40ba0addaacb013f4f6e277fdb77808ca88a0615b547fb2d7dd7618500b0fd51c7cbd7f1e34634c6c548fffeee2d3ce102a2e5b76e9ec6a7869e378789",
+        "raw": 1000,
+        "request_sha512": "19a9e3b1e22d83b6f3981244f68b67cead81b43119b9213908701f56a6d5ab529a896bf77b7a97eb128f9a2f024605daab4fe5117bcadc187348a89ed9923b50",
+        "seq": 7240
+      },
+      {
+        "blocks": 125,
+        "distinct": 886,
+        "endpoint_sha512": "a199915c8ff91fd29a50f2ef6323b6cb5565de2b2bc044d48b5cd231f564d4cdd99d1269ccf35b6863f22ca89d873c1f3ecc3fc8443928fb7804c689103de190",
+        "level": 2,
+        "plan_sha512": "d84d9e66d413f7ef50d443a1eb0300ddbb5f4ca230c0d94940481fd1c5581a780c7487c46d25595ed28c82594ed232d4304f8ca66432631239ee97c46cc0c2c5",
+        "raw": 1000,
+        "request_sha512": "f77df52786b5fc46850df68fa852d2bf9bbb43622ba06ab2ea242e5e6020572db2b72bb2a477d0859a3fbd136b7a6a62f673ed88fd9a1c88cc55a8640cb230ed",
+        "seq": 8368
+      },
+      {
+        "blocks": 125,
+        "distinct": 249,
+        "endpoint_sha512": "7288f0b5c9063782b28fc424b5ffb7be1259635000407d75258e8097690f160d88f83ac83069736f712fcce1ffb83aa105b52b1b05e9e251a3722216d5bb1317",
+        "level": 3,
+        "plan_sha512": "24512b8b9b98817956a95bf2725f2400bf9fdf751926b8763e42fe9224e536dc8a0070543de8aac6b71731dfc853ca8a9a663d5620d78ce39ff664c9b75d807e",
+        "raw": 1000,
+        "request_sha512": "739d5dcbe3d5efdca6f05c96f75d82e0c1c9cc6bf03bfb718aeff01105abfadb937b0ef0cfc2fac47c2604d67742e60a15c7f41c46d5a9acecc47696460d78ec",
+        "seq": 9390
+      },
+      {
+        "blocks": 188,
+        "distinct": 1500,
+        "endpoint_sha512": "8475e0b945a41392ce000df97bdd73d292a6d048d0b1f51bd9257875c3f6b4f812bad14d1f3837bf70065c936670754dcb16d060e99ad486cbfacebed81661d2",
+        "level": 0,
+        "plan_sha512": "cb0ddf24d576631a83a604f6337ca4e76d730c2f9973a2bc48c64b818f3b3c5cc1777602e35f86eb7cd50ba771272d55ae4930dc6bd0669877d14fe06362e0b6",
+        "raw": 1500,
+        "request_sha512": "6462a26da59a34c25829b59686cf30ae11d0f9b88c78bea7c811a20c9e2e79c3c916e6c0877b264ba6881e7dcc99bab56fa26f810a65cd06ca5d1204ea816a20",
+        "seq": 5552
+      },
+      {
+        "blocks": 125,
+        "distinct": 998,
+        "endpoint_sha512": "8ea006735df86c80c23ee1bcb33ad0fcd2c4d83337780fb0df1c8babfb9d583580262a54f7219812c88eeba092e955dd8f5ba41a7530bb8484a9082a7d88d095",
+        "level": 1,
+        "plan_sha512": "d842145cc18ceae06664fe242585f5f263cf98adb2e19e05f20bc36dd82e432eff5dc2721d7acefa0b4d89d5eb4c1648013998195d1f9c674b851f13b1e68b80",
+        "raw": 1000,
+        "request_sha512": "fa767bcf31ee4fa4b0c94c973012628b5bdcd3354f6c5b4366857d0d92aa21c4e7832b2db4f147295e14b033a8cd74d1c9a1a6686cd5ece3d1d73ddcf12265b2",
+        "seq": 7251
+      },
+      {
+        "blocks": 125,
+        "distinct": 883,
+        "endpoint_sha512": "1a7c8967f4250e54fed1022430aa5fa31a769d8bacae0510b1ad3908dc53c4620659eaa2baa0652c6add51c7e75447dd05bc9f0313c74d963281439725980f9d",
+        "level": 2,
+        "plan_sha512": "3fd7e88f84945f698b39a0e7f096c701d8483e23bfc6fdcf3c9360769301debd7715f49ad816e2ccecb9b2fb2d10baa20f6f418c49d785393765a585a6687b1c",
+        "raw": 1000,
+        "request_sha512": "646dd6752e1761ea9a157531cf5c692f6f1dce28a2fb8fd85d8c9a99a76b5ec93db2a5c04ede9f16d43ce4fc75c5fd9cadeb8f7313781ccf8765583cf2131d61",
+        "seq": 8385
+      },
+      {
+        "blocks": 125,
+        "distinct": 251,
+        "endpoint_sha512": "175611973f7a3acb8deb49cbcdb0db053bc6459a6cd123a08b91c3610199353a789fe11a5e490bd18d67e57ae63d21e489b1f693fbe5f858bca16054b42a5731",
+        "level": 3,
+        "plan_sha512": "e98212fd0f5aa5ef24ffc178617364e4cdbadd5f01f219f46a8a7492ef4f7ed4a1af848f521adac540b2f38a9cea4d986a9fdcc2bdba81b16ff03508dc86fce0",
+        "raw": 1000,
+        "request_sha512": "8fefb8f6121f68b40c5f6d79f4443392c00bf72cd79b61697346e07b58d5eae499262f65582df61856b29e658c445356f025de685a2ebfd8a3aed3f043d5e602",
+        "seq": 9404
+      },
+      {
+        "blocks": 188,
+        "distinct": 1499,
+        "endpoint_sha512": "24a5656b5d88faba2906bab28a63ce67350d27c37f8ce66ed16852d2620903543ea58e6d295c50366c426cb374cd98d602b56a8677a05922267b2923a08c0644",
+        "level": 0,
+        "plan_sha512": "270efb4e808b25d982c93f5cc285ac7b87021b9fc6d06057fd5481dd7be6d03dc564c535e85512614358e670e8f212cd6b31d8e5dd6027a6175eb2d52a375ca0",
+        "raw": 1500,
+        "request_sha512": "60d476b7ab4e2426fafecf77d9a24f2b2c45529fd810045edbf87f22d1ec9b8c9a6f3a2e773cbb41c1b2def88edefc5ce2428bf023f7bc987b4489c830b835dd",
+        "seq": 5552
+      },
+      {
+        "blocks": 125,
+        "distinct": 994,
+        "endpoint_sha512": "e5280d76247d4c53e0c1c33c339d6e84a7dff3ccfc544f63195912027220801583ab573d1acff7adc939a47039186d154ea87b1c078296f01f3c37a48d784f41",
+        "level": 1,
+        "plan_sha512": "dc104694a8729e5295b22dc5590b02ae858007824b4e485c8cb9fbed0961eda7910feb0ca1c2571b90a6613eb375a75e6c615ac8798f317d3c37a2dd5db23937",
+        "raw": 1000,
+        "request_sha512": "4623ba028839c730900bfebcb5783e0c6dcfbfa826bdcb5eec27ec202b6b00c1004aa4d1794bb1b8d6e79e8916cb7fdc3eb74f3755cb9c9dafcdf3e4651ecfcc",
+        "seq": 7250
+      },
+      {
+        "blocks": 125,
+        "distinct": 885,
+        "endpoint_sha512": "740b5eb9c2e0ed19a44e825ae8ce26bde7fb263f70534189b7456a30d5a63e0aadd18bb22226c14063d59f9c5c836191e31f1916739747d732c0d1f2774e14ab",
+        "level": 2,
+        "plan_sha512": "88fd59d3d116ffe39ee617180b8881a494c90952fa47c85f09e6cff79d505e5f533b25667edabeeb8543e5bc7cbb9e0a54af6a0a52857e7b50b8ac646be6afa2",
+        "raw": 1000,
+        "request_sha512": "8c78062966bd8286837276ff747badbc0790aff6937804181c2c7f5e0b8dbf3ebdd468a85ae798ff562a1166fe612c11a3f41e3be2b12dd84adc815d9de57e9c",
+        "seq": 8380
+      },
+      {
+        "blocks": 125,
+        "distinct": 252,
+        "endpoint_sha512": "62cd716b144b0e07efa3b2b285723cf5c9977380b72e111c9cdce22d247df1b430903acc1cf9462c9adcada53460905110b97ea0ce56fdd1eb7f741223b5b67e",
+        "level": 3,
+        "plan_sha512": "ea6141929eea13819e87b1a40600b400d07a642acd0cca09b6446d098ecf36e7896d37643e6d759e9e90d3f5cc57b31a572424df9dbf9da7f502af23fb0cdea1",
+        "raw": 1000,
+        "request_sha512": "0afeeefe5e495e9e5f24c6824544721483d919b8932415ccb8af5455a74bdc4c279359e7ed93ea410da8a108d70d14293380d35981effbf9eb4e7bee31df83fc",
+        "seq": 9401
+      },
+      {
+        "blocks": 188,
+        "distinct": 1498,
+        "endpoint_sha512": "4df56900e2b007de367ab41946373b0f0cfa59977c0ce2d9ad718bf8fd637e37d5f5cd4b27be34a0b2256f21272058f7024a9bf095e7baa982fd36d356f522c8",
+        "level": 0,
+        "plan_sha512": "effeee635e3f62c5e1a2f61652348667c721b1f05bb8108d36fef4907e7ff067a8875452be75068c97ff68e2a0f8de35445a6acf10127fc4b7c15aeebdd9c735",
+        "raw": 1500,
+        "request_sha512": "76cb3ad39eb08170b77aa09f030610563c5dbd3ca0bdca7956805b47c6b33fdf23f7d5e15ec68ddc9bfba7e5fb183ba08e2fc9ca5d2151d9f3ee4da13ab469e7",
+        "seq": 5540
+      },
+      {
+        "blocks": 125,
+        "distinct": 989,
+        "endpoint_sha512": "0f6dc4a945e8cfa444e47649288efbc7dd810af33d1ba4c88821ffaee5021d62d5423166467e784a0ff64278acc1f38453a5772902ecc98d0699a6a5facc2f9a",
+        "level": 1,
+        "plan_sha512": "d965f0a317a24b88175801171d2b3e2d6a54c0eab6d1fa452777c12d638c95556e7296bd2af7948d3a2e40df45340d57ca80e78fe3b81dfc4da99a48370e3315",
+        "raw": 1000,
+        "request_sha512": "206134885128e5f7f05c76e36c532b40631ba3a5859ddf1c672e2de538bc9d3631ec949f8ffeb9ee42949d306b45b86aa430a8ab70c1f8ffa4eb37012e859495",
+        "seq": 7237
+      },
+      {
+        "blocks": 125,
+        "distinct": 898,
+        "endpoint_sha512": "2370163c7465bbd907d81eb0a71eb9fcdfb26f529a23ca696c9657a05901a4635f95d55858e8b4fb2d4ec319374d836db342793c4bd427003da335d79af55109",
+        "level": 2,
+        "plan_sha512": "257ba68798a3b7a7d99591ba0404956746986b9976e2545b2dd435700268b6fffbaeb4eff1885c7241e8fb4c41ebff208a25f6b62d05edcb921cd4a11dd51d82",
+        "raw": 1000,
+        "request_sha512": "b7dbd4a78fe736e139b9cc1d1c6643525645c6c563fb6e13684f8399016f770336ebfa8142f360de74a51b9d1e3cf0d537a0a5994f9b1c5f9a9ba93c76cff797",
+        "seq": 8362
+      },
+      {
+        "blocks": 125,
+        "distinct": 252,
+        "endpoint_sha512": "8ee940c6ab825851f5063de58c190dd1e7c6198dd4568526a3a708426ad8a8582644505ef93dd95498e220efbea6bcfe1a15a9dede918d949b18f7ea6525db34",
+        "level": 3,
+        "plan_sha512": "b8537f3559ef5533ff06014d4abe2ccde14d1c038f62c53983e568f79c5c1d8318c22bd5a1d8f96cbf9cded10e9d4e51a047743553d56ad132c8536d59ea7806",
+        "raw": 1000,
+        "request_sha512": "84f50b2f30a7b83077eb51f104f4b5bd14113229c10e138d330a6bb7822a17101d27443c9665e4092a44a39d78e86e9ae0d5499717b236f8382e86ebf2adfe76",
+        "seq": 9396
+      },
+      {
+        "blocks": 188,
+        "distinct": 1499,
+        "endpoint_sha512": "b2ee810525492eedf6fa1c4c4650917bcd063316c5d6cdb55ab442e135f1e5c8e7887fb496e091dfb70989cc14eb9613869dd20c3d6821f0938d89af38ff16ac",
+        "level": 0,
+        "plan_sha512": "d012884b39d3e5e343de5acc8b4189f704b3073fe41fdbe8d54e660b176b154fb6ab9a74b82c29e34a6e7b06a0e496445c2b9af67078c782f1a76bc0c5a40bcc",
+        "raw": 1500,
+        "request_sha512": "9cfaa30f43184240fdb805857b169e1cde850feb4d7891e38c026d17fe6c0933918a0e5dcec7737d76c8da20a4d67b6e5b9931437e05778262d543715add7306",
+        "seq": 5552
+      },
+      {
+        "blocks": 125,
+        "distinct": 992,
+        "endpoint_sha512": "b6ec2c7cd50bd64ba89c6cf52350d44fae8e945c06a7dac3cf00a4f6952cc7131967ae35000b5ea2bc1825c94fe9173cdd3d4095d526923d690a7e37edb4391e",
+        "level": 1,
+        "plan_sha512": "52a8a2f526cecde3a4447efd030f6e88c950cea9f788d25482494d17da48be96d48c65f250db6c48f289efca71c365e4c90aefa16cb2edbd4ebfc3092bdbbee9",
+        "raw": 1000,
+        "request_sha512": "300c659e81a9d1ba6409b1f75ec9ab46959cece1175688096268dc19dc4ad6bc5f074a79dd29bfed9b0d87f6e7b4d456023a56f5f0db413cafa8dae979fe5f23",
+        "seq": 7250
+      },
+      {
+        "blocks": 125,
+        "distinct": 884,
+        "endpoint_sha512": "354124c5ddda8e45a99d1904aac9d053c41bf1947fc4dda1f430fba8ec31c87b96c58f8400190354a3cd2be6410922a7382dc83ef428627f3b882effeab79c13",
+        "level": 2,
+        "plan_sha512": "ca1a3e6a9ec1de42983a139749952e40a51942281033f6f2cf3dd0d681953ca181b13a1512dee5417d1ca3cf1d41d25a9aad3475cad6d9c65592a36021e514c7",
+        "raw": 1000,
+        "request_sha512": "26b68ec6899b5013ee59998755832d8d8035e72f16158c29e4612bec120231f70c67380e528928620b600f51d4b742cedafe24472fdd07d5dfe7a854ce847ad8",
+        "seq": 8378
+      },
+      {
+        "blocks": 125,
+        "distinct": 250,
+        "endpoint_sha512": "9821a6da030f9add32b3eb99b4859bde664b85827d586c49326dd48894335c8a88f6616bc9b3b9993f805dcc743f53c8c6747802725105e292d33f58dc978690",
+        "level": 3,
+        "plan_sha512": "ac170724d66eb421e3ac58452864a0e962f01fff01fcc642c658f8b820df954f6bdeef8a47a239e973f841d116141aebbd31f4504f4f1ec8b1c713cb27c05656",
+        "raw": 1000,
+        "request_sha512": "59e082205d01491f9e002eeb055aab75f018b449ae3f27470d56b149d6bb0c7c7b437ed08ce64d4bbb60f6f89c2479abd8bee80594e065f11da421dfac187faa",
+        "seq": 9398
+      }
+    ]
+  },
+  "controls": {
+    "synthetic_successes": {
+      "all_zero_or_extreme_words_including_last_legal_counter": 16,
+      "change_final_unread_word_at_level_zero_preserving_choices_but_changing_link": 5
+    },
+    "invalid_tapes": {
+      "one_byte_in_each_consumed_preimage": 2855,
+      "truncations": 80,
+      "reordered_blocks": 20,
+      "different_root": 20,
+      "shifted_sequence": 20,
+      "different_level": 20,
+      "missing_root": 20,
+      "counter_overflow": 16
+    },
+    "native_barrier": "On each successful run check premature queries, double arming, another level, a non-power-of-two domain, repeated query and rearming at the old level. Failed attempts must preserve the counter and digest.",
+    "scope": "A malformed tape fails the independent reader and the test observer. The verifier derives its own events. These are replay checks, not new receipt controls."
+  },
+  "formal": {
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "IndexStream": {
+        "declarations_checked": 2266,
+        "events_sha256": "62bf5f67a73d34b210d9db3a9ed6e2f1a2c69dfdae63be6bf5eabe61089d9953",
+        "source_sha256": "f908190d6b087d8acd2d4757a2e11cc637bf529da83d2c7312e8ee4fcc884449"
+      },
+      "IndexEvents": {
+        "declarations_checked": 5765,
+        "events_sha256": "13e37025cd46a8a7e78ae1189447a6dd4c7078746ed4f893988ecda186d553d6",
+        "source_sha256": "f4f99907e93a4bd64408730708fd6feb54df99491b62af47b5ade39d131d159b"
+      },
+      "IndexReplay": {
+        "declarations_checked": 6273,
+        "events_sha256": "afdbbdf18d5f8550946273d0a076adf033ec809bc21c3f165d7c2fd28bf50d35",
+        "source_sha256": "41cc9648538dfed41342fdf5f276a8e4aa893ff25806d7276c7603a6db666975"
+      }
+    },
+    "clean_module_count": 165,
+    "scope": "Conditional on the recorded tape, previous chain, inclusion and agreement on exposed addresses. No theorem that the compiled Rust supplies all premises."
+  },
+  "status": "No new timings, format or milestone. Implementation-level 128-bit PQ soundness remains open.",
+  "gate_status": "unverified",
+  "milestone_counted": false
+}

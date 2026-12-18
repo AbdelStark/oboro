@@ -261,7 +261,7 @@ static CtaPool& pool256() { static CtaPool p(256); return p; }
 extern "C" {
 
 int run_gemv(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
-             uint32_t k, uint32_t cols, uint32_t degree, int packed, uint32_t split_k) {
+             uint32_t k, uint32_t cols, uint32_t degree, int packed, uint32_t split_k, uint32_t biased) {
     g_trapped.store(0);
     std::vector<uint8_t> packed_tiles;
     const uint32_t* ch_ptr = challenge;
@@ -288,8 +288,8 @@ int run_gemv(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
         for (unsigned bx = 0; bx < col_blocks; ++bx) {
             blockIdx = {bx, 0, 0};
             pool128().run_cta([&]() {
-                if (packed) oboro_gemv_packed_sm90(ch_ptr, weights, out, k, cols, degree);
-                else oboro_gemv_sm90(ch_ptr, weights, out, k, cols, degree);
+                if (packed) oboro_gemv_packed_sm90(ch_ptr, weights, out, k, cols, degree, biased);
+                else oboro_gemv_sm90(ch_ptr, weights, out, k, cols, degree, biased);
             });
         }
         return g_trapped.load() ? -2 : 0;
@@ -301,8 +301,8 @@ int run_gemv(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
         for (unsigned bx = 0; bx < col_blocks; ++bx) {
             blockIdx = {bx, by, 0};
             pool128().run_cta([&]() {
-                if (packed) oboro_gemv_splitk_packed_sm90(ch_ptr, weights, partials.data(), k, cols, degree);
-                else oboro_gemv_splitk_sm90(ch_ptr, weights, partials.data(), k, cols, degree);
+                if (packed) oboro_gemv_splitk_packed_sm90(ch_ptr, weights, partials.data(), k, cols, degree, biased);
+                else oboro_gemv_splitk_sm90(ch_ptr, weights, partials.data(), k, cols, degree, biased);
             });
         }
     }
@@ -364,6 +364,7 @@ int run_gemm(const uint8_t* lanes, const int8_t* weights, int32_t* out,
 
 
 MOCK_LIBCUDA_C = r'''
+#include <assert.h>
 #include <cuda.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -649,12 +650,14 @@ CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
             memset(packed + 6, 0x22, 10);
         }
     } else if (strcmp(name, "oboro_gemv_splitk_sm90") == 0) {
+        assert(*(uint32_t *)args[6] == 0u);
         ++g_splitk_launches;
         g_last_splitk_gy = gy;
         CUdeviceptr partials = *(CUdeviceptr *)args[2];
         if (((uintptr_t)partials & 255u) != 0) ++g_misaligned_arena_ptrs;
         if (partials) memset((void *)(uintptr_t)partials, 0x5A, 16);
     } else if (strcmp(name, "oboro_gemv_splitk_packed_sm90") == 0) {
+        assert(*(uint32_t *)args[6] == 1u);
         ++g_splitk_packed_launches;
         g_last_splitk_gy = gy;
         CUdeviceptr partials = *(CUdeviceptr *)args[2];
@@ -837,7 +840,7 @@ int main(void) {
     for (int i = 0; i < 10; ++i) {
         assert(oboro_hopper_run(handle, 0 /*GEMV*/, ch, sizeof(ch), w, sizeof(w),
                                 gemv_out, sizeof(gemv_out), 64, 64, 12,
-                                split_k | (1ull << 8) /* packed split_k=8 */,
+                                split_k | (3ull << 8) /* packed, biased split_k=8 */,
                                 NULL, 0, pack_bytes + partials_bytes,
                                 &call_ticket, test_account) == 0);
         assert(gemv_out[64 * 12 - 1] == 42u);
@@ -1109,6 +1112,7 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             ctypes.c_uint32,
             ctypes.c_int,
             ctypes.c_uint32,
+            ctypes.c_uint32,
         ]
         lib.run_gemv.restype = ctypes.c_int
         lib.run_splitk_reduce.argtypes = [
@@ -1172,12 +1176,13 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             expected = _ref_gemv(challenge, weights, k, cols, degree)
             ch_arr = (ctypes.c_uint32 * max(1, len(challenge)))(*(challenge or [0]))
             w_arr = (ctypes.c_int8 * max(1, len(weights)))(*(weights or [0]))
+            biased = (ctypes.c_int8 * max(1, len(weights)))(*(w + 128 for w in weights))
             for packed in (0, 1):
                 if packed and k == 0:
                     continue
                 for sk in split_ks:
                     out_arr = (ctypes.c_uint32 * (cols * degree))()
-                    rc = self._gemv_lib.run_gemv(ch_arr, w_arr, out_arr, k, cols, degree, packed, sk)
+                    rc = self._gemv_lib.run_gemv(ch_arr, w_arr, out_arr, k, cols, degree, packed, sk, 0)
                     self.assertEqual(
                         rc,
                         0,
@@ -1189,6 +1194,11 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
                         expected,
                         f"GEMV mismatch: k={k}, cols={cols}, deg={degree}, packed={packed}, split_k={sk}",
                     )
+                    direct = (ctypes.c_uint32 * (cols * degree))()
+                    self.assertEqual(self._gemv_lib.run_gemv(
+                        ch_arr, biased, direct, k, cols, degree, packed, sk, 1
+                    ), 0)
+                    self.assertEqual(list(direct), expected, (k, cols, degree, packed, sk))
 
     def test_cp_async_gemm_3stage_exact_parity_and_padding_isolation(self):
         rng = random.Random(0xC0A57C02)
@@ -1280,12 +1290,14 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
         dummy_out = (ctypes.c_uint32 * 16)()
 
         # NC-1: k = 65794 > MAX_SAFE_INT32_K = 65793 must trap in GEMV & Split-K GEMV.
-        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 65794, 1, 16, 0, 1), 0)
-        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 65794, 1, 16, 0, 4), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 65794, 1, 16, 0, 1, 0), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 65794, 1, 16, 0, 4, 0), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 65794, 1, 16, 0, 4, 1), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 1, 1, 16, 0, 1, 2), 0)
         # NC-2: invalid degree (14) must trap.
-        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 1, 1, 14, 0, 1), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 1, 1, 14, 0, 1, 0), 0)
         # NC-3: split_k > 32 must trap in Split-K kernel and reducer.
-        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 1, 1, 16, 0, 33), 0)
+        self.assertNotEqual(self._gemv_lib.run_gemv(dummy_ch, dummy_w, dummy_out, 1, 1, 16, 0, 33, 0), 0)
         p_ok = (ctypes.c_uint32 * 4)(1, 2, 3, 4)
         self.assertNotEqual(self._gemv_lib.run_splitk_reduce(p_ok, dummy_out, 2, 0), 0)
         self.assertNotEqual(self._gemv_lib.run_splitk_reduce(p_ok, dummy_out, 2, 33), 0)

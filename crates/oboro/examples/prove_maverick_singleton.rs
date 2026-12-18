@@ -210,7 +210,7 @@ fn register(
         let stage = target.with_extension(format!("stage-{}-{nonce}", std::process::id()));
         fs::create_dir(&stage)?;
         let staged = (|| -> Result<()> {
-            register_tiles(gpu, &stage, &m.words, k, templates, slot == 0)?;
+            register_tiles(gpu, &stage, &m.words, k, templates, slot == 0, |_, _| {})?;
             fs::write(stage.join("physical.sha512"), m.physical)?;
             if slot == 0 {
                 register_aux(cache, gpu, token, &stage)?;

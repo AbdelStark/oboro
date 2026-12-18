@@ -7,6 +7,8 @@ from finite_checks import (
     budget_and_masks,
     circle_distance,
     coupled_view,
+    index_sampling,
+    indexed_qrom,
     paired_line_udr,
     poles_and_circle,
 )
@@ -25,6 +27,8 @@ EXPERIMENTS = (
     budget_and_masks,
     circle_distance,
     coupled_view,
+    index_sampling,
+    indexed_qrom,
     paired_line_udr,
     poles_and_circle,
 )

@@ -1162,6 +1162,46 @@ mod tests {
     }
 
     #[test]
+    fn ext16_rejects_p_and_discards_the_unused_retry_words() {
+        use crate::Ext16M31;
+        let mut tr = Transcript512::new(b"sample");
+        bind_header(&mut tr, ArithmeticProfile::ExactCqis16M31Td);
+        tr.absorb_phase1_root(b"wit_root", &[7; 64]).unwrap();
+        // Fixed SHA-512 vector. The second word in event 3 is 0x7fff_ffff.
+        let label = 51_017_018_u64.to_le_bytes();
+        let first = tr
+            .squeeze_ext::<Ext16M31>(ChallengePhase::Sumcheck, &label)
+            .unwrap();
+        assert_eq!(tr.sequence(), 4);
+        assert_eq!(
+            first.to_m31_limbs().map(|x| x.value()),
+            [
+                0x1dc9_a99c,
+                0x7158_a589,
+                0x294a_ba93,
+                0x5a3f_fd39,
+                0x57e9_9d08,
+                0x1302_c4a8,
+                0x3f6b_c8c6,
+                0x2624_b0ac,
+                0x2954_c080,
+                0x1118_3b55,
+                0x1b82_d2ca,
+                0x0d9e_28bf,
+                0x14d6_b4dc,
+                0x6c56_0a5b,
+                0x7769_4a2f,
+                0x205f_50dd,
+            ]
+        );
+        let next = tr
+            .squeeze_ext::<Ext16M31>(ChallengePhase::Sumcheck, &label)
+            .unwrap();
+        assert_eq!(tr.sequence(), 5);
+        assert_eq!(next.to_m31_limbs()[0].value(), 0x79bf_2199);
+    }
+
+    #[test]
     fn nonzero_sampling_retries_with_a_fresh_counter_and_domain() {
         let mut seen = Vec::new();
         let sample = retry_nonzero(|attempt| {

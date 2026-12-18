@@ -1,5 +1,5 @@
 //! Safe slice-based operations on one private CUDA driver context.
-//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_120`, or `sm_120a`) at build
+//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_103a`, `sm_120`, or `sm_120a`) at build
 //! time to embed the compiled device image. Without it, opening a device returns
 //! [`DeviceError::Unavailable`]. The loader checks the embedded fatbin against
 //! its SHA-512 digest from the same trusted build. Authenticating the release
@@ -26,7 +26,7 @@ mod resident_gkr;
 mod resident_quad;
 mod resident_unified;
 pub use resident_gkr::{ResidentGkr, ResidentProduct};
-pub use resident_quad::ResidentQuad;
+pub use resident_quad::{indexed::ResidentIndexed, ResidentQuad};
 pub use resident_unified::ResidentUnified;
 #[cfg(test)]
 mod ptxas;
@@ -51,6 +51,21 @@ pub enum DeviceError {
     /// The driver could not confirm the original CUDA context on the calling
     /// OS thread. Retire that thread from CUDA and discard this device handle.
     ContextStateUncertain,
+}
+
+/// Signed GEMV entries or the same digits stored with a bias of 128.
+pub enum GemvRows<'a> {
+    Signed(&'a [i8]),
+    Biased(&'a [u8]),
+}
+
+impl GemvRows<'_> {
+    pub fn byte_len(&self) -> usize {
+        match self {
+            Self::Signed(w) => w.len(),
+            Self::Biased(w) => w.len(),
+        }
+    }
 }
 
 /// Owns a private driver context and serializes calls on that context. The
@@ -162,9 +177,20 @@ impl CudaDevice {
         cols: usize,
         degree: usize,
     ) -> Result<Vec<u32>, DeviceError> {
-        let (k, out_len) = gemv_shape(challenge.len(), weights.len(), cols, degree)?;
+        self.gemv_rows(challenge, GemvRows::Signed(weights), cols, degree)
+    }
+
+    /// Like [`Self::gemv`] with an explicit row encoding.
+    pub fn gemv_rows(
+        &self,
+        challenge: &[u32],
+        weights: GemvRows<'_>,
+        cols: usize,
+        degree: usize,
+    ) -> Result<Vec<u32>, DeviceError> {
+        let (k, out_len) = gemv_shape(challenge.len(), weights.byte_len(), cols, degree)?;
         check_bytes(
-            [challenge.len(), weights.len(), out_len],
+            [challenge.len(), weights.byte_len(), out_len],
             [4, 1, 4],
             self.arena.cap_bytes(),
         )?;
@@ -179,14 +205,17 @@ impl CudaDevice {
         }
         #[cfg(oboro_hopper_image)]
         {
-            self.driver.gemv(
-                challenge,
-                weights,
-                &mut output,
-                k as u32,
-                cols as u32,
-                degree as u32,
-            )?;
+            let shape = [k as u32, cols as u32, degree as u32];
+            match weights {
+                GemvRows::Signed(w) => {
+                    self.driver
+                        .gemv::<i8, false>(challenge, w, &mut output, shape)
+                }
+                GemvRows::Biased(w) => {
+                    self.driver
+                        .gemv::<u8, true>(challenge, w, &mut output, shape)
+                }
+            }?;
             Ok(output)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -639,6 +668,13 @@ fn verify_image(bytes: &[u8], expected: &[u8; 64]) -> Result<(), DeviceError> {
     Ok(())
 }
 
+/// Borrow the raw words for a read-only driver input without staging a second copy.
+pub fn m31_words(values: &[oboro_core::M31]) -> &[u32] {
+    // SAFETY: M31 is repr(transparent) over u32. The shared slice keeps
+    // the same allocation, alignment, element count and borrow lifetime.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), values.len()) }
+}
+
 fn canonical(words: &[u32]) -> Result<(), DeviceError> {
     if words.iter().any(|&x| x >= PRIME) {
         return Err(DeviceError::Shape);
@@ -671,6 +707,17 @@ fn check_bytes<const N: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn m31_words_borrows_the_exact_slice() {
+        let values = [7, 0, 1, PRIME - 1, PRIME, u32::MAX].map(oboro_core::M31::new);
+        let rows = &values[1..];
+        let words = m31_words(rows);
+        assert_eq!(words.as_ptr(), rows.as_ptr().cast::<u32>());
+        assert_eq!(words, &[0, 1, PRIME - 1, 0, 1]);
+        assert_eq!(canonical(words), Ok(()));
+        assert!(m31_words(&rows[..0]).is_empty());
+    }
+
     #[test]
     fn host_geometry_and_buffer_cap_are_checked_before_launch() {
         for degree in [12, 16] {

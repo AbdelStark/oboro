@@ -100,11 +100,69 @@ class LatticeTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
-    def test_write_failure_drains_bounded_queues_without_retaining_rows(self):
+    @classmethod
+    def setUpClass(cls):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        gen = importlib.import_module("llama31-device-generate")
+        cls.gen = importlib.import_module("llama31-device-generate")
 
-        class Writer(gen.Sink):
+    def test_sink_hashes_completed_extents_before_releasing_results(self):
+        import hashlib
+        import mmap
+        import tempfile
+        import threading
+        from unittest.mock import patch
+
+        # Keep the first read stalled while the writer reuses a short ring.
+        rows = np.zeros((23, 4104), dtype=np.uint16)
+        rows[:, 0] = np.arange(len(rows))
+        rows[np.arange(len(rows)), 4096 + np.arange(len(rows)) % 8] = 0x3f80
+        release = threading.Event()
+        make_map = mmap.mmap
+        mappings = []
+
+        def delayed(fd, length, *, access, offset):
+            self.assertEqual(access, mmap.ACCESS_READ)
+            self.assertEqual(offset % mmap.ALLOCATIONGRANULARITY, 0)
+            self.assertLessEqual(offset + length, os.fstat(fd).st_size)
+            if not release.wait(5):
+                raise TimeoutError("writer depended on an incomplete hash")
+            block = make_map(fd, length, access=access, offset=offset)
+            mappings.append(block)
+            return block
+
+        with (tempfile.TemporaryDirectory() as d,
+              patch.object(self.gen, "OFFSETS", [0, 0]),
+              patch.object(self.gen, "WORDS", rows.shape[1])):
+            path = Path(d) / "capture"
+            with patch.object(mmap, "mmap", delayed):
+                sink = self.gen.Sink(path)
+                ring = np.zeros((10, rows.shape[1]), dtype=np.uint16)
+                try:
+                    sink.put(rows[:0])
+                    sink.put(rows[:3])
+                    for j in range(3, len(rows)):
+                        i = j % len(ring)
+                        ring[i] = rows[j]
+                        sink.put(ring[i:i + 1])
+                finally:
+                    release.set()
+                    sink.finish()
+            self.assertEqual(path.read_bytes(), rows.tobytes())
+            self.assertEqual(sink.hash.digest(), hashlib.sha512(rows).digest())
+            self.assertEqual(sink.winners, [i % 8 for i in range(len(rows))])
+            self.assertEqual(sink.digests, [hashlib.sha512(r[4096:]).hexdigest() for r in rows])
+            self.assertEqual(len(mappings), 1 + len(rows) - 3)
+            self.assertTrue(all(block.closed for block in mappings))
+            with patch.object(mmap, "mmap", side_effect=OSError("cannot map")):
+                short = self.gen.Sink(Path(d) / "short")
+                short.put(rows[-1:])
+                with self.assertRaisesRegex(OSError, "cannot map"):
+                    short.finish()
+            self.assertTrue(short.stream.closed)
+            self.assertTrue(all(not t.is_alive() for t in short.threads))
+
+    def test_write_failure_drains_bounded_queues_without_retaining_rows(self):
+        class Writer(self.gen.Sink):
             def _hash(self, rows):
                 pass
 
@@ -118,7 +176,7 @@ class CaptureTests(unittest.TestCase):
                 return 0
             raise OSError("unexpected retry")
 
-        stream = SimpleNamespace(write=write, close=lambda: None)
+        stream = SimpleNamespace(write=write, tell=lambda: 0, close=lambda: None)
         sink = Writer(SimpleNamespace(open=lambda *args, **kwargs: stream))
         refs = []
         for _ in range(32):
@@ -165,6 +223,19 @@ class DeviceTests(unittest.TestCase):
             self.rng.normal(size=shape)
             * 2.0 ** self.rng.integers(-spread, spread, size=shape)
         )
+
+    def test_final_kv_chronological_checksums(self):
+        n = 7
+        rng = np.random.default_rng(20261217)
+        keys, values = rng.integers(0, 65536, size=(2, 3, 32, 8, n + 2, 128), dtype=np.uint16)
+        dk, dv = (self.dev(a)[:, :, :, :n] for a in (keys, values))
+        expected = []
+        for k, v in zip(keys, values, strict=True):
+            view = SimpleNamespace(keys=k.swapaxes(1, 2), values=v.swapaxes(1, 2))
+            expected.append((self.gen.kv.kv_digest(view, n), 32 * n * 2 * 8 * 128 * 2))
+        self.assertEqual(self.gen.kv_checksums(self.torch, dk, dv), expected)
+        self.assertEqual(self.gen.kv_checksums(self.torch, dk[:1], dv[:1]), expected[:1])
+        self.assertNotEqual(self.gen.kv_checksums(self.torch, dv, dk), expected)
 
     def test_add_multiply_and_silu(self):
         p = self.gen.ptr
@@ -443,6 +514,36 @@ class DeviceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid projection tensor"):
                 load([tensor])
 
+    def test_decode_row_l2_encloses_exact_finite_squares(self):
+        p, torch = self.gen.ptr, self.torch
+        for k in (4096, 14336, 16383):
+            rows = np.full((5, k + 5), 0x7FFF, dtype=np.uint16)
+            rows[0, :k] = 0x8000
+            rows[1, :k] = 1
+            rows[2, :k] = 0xFF7F
+            rows[3, :k] = 1
+            rows[3, [0, 1023, 1024, k - 1]] = (0xBF80, 0x3B80, 0xA580, 0x4000)
+            rows[4, :k] = np.arange(k, dtype=np.uint16) % 0x7F80
+            out = torch.empty(5, dtype=torch.float64, device="cuda")
+            for scale in (1, 3):
+                x = self.dev(rows)
+                self.k.row_l2(p(x), k + 5, k, 5, scale, p(out), self.stream)
+                for norm, row in zip(out.tolist(), rows, strict=True):
+                    # Compare exact integers on the BF16 square grid of 2^-266.
+                    num, den = norm.as_integer_ratio()
+                    self.assertGreaterEqual(num, 0)
+                    squared = 0
+                    for word in map(int, row[:k]):
+                        e = (word >> 7) & 255
+                        m = (word & 127) + (128 if e else 0)
+                        squared += (m * m) << (2 * max(e - 1, 0))
+                    self.assertGreaterEqual((num * num) << 266, squared * (scale * den) ** 2)
+                    self.assertEqual(norm == 0, squared == 0)
+            rows[:, k - 1] = (0x7F80, 0xFF80, 0x7F81, 0xFF81, 0x7FFF)
+            x = self.dev(rows)
+            self.k.row_l2(p(x), k + 5, k, 5, 1.0, p(out), self.stream)
+            self.assertTrue(torch.isposinf(out).all().item())
+
     def test_row_l2_gemv_l2_and_certify_listed_against_host_oracle(self):
         import canonical_linear as linear
 
@@ -507,6 +608,45 @@ class DeviceTests(unittest.TestCase):
             p(tiny_pending), 1, p(overflow_err), self.stream,
         )
         self.assertGreater(int(overflow_err.item()), 0)
+
+    def test_listed_rounding_extremes_and_nonfinite(self):
+        p, torch = self.gen.ptr, self.torch
+        for k in (3, 37, 4096, 14336, 16384):
+            w = np.zeros((10, k), dtype=np.uint16)
+            x = np.zeros((6, k + 5), dtype=np.uint16)
+            one = 0x3F80
+            w[:, :3] = [[one, 0x3B80, 1], [one+1, 0x3B80, 1], [0xBF80, 0xBB80, 0x8001],
+                        [0x7F7F, 0xFF7F, 1], [one, 0xBF80, 0], [0x8001, 0, 0],
+                        [0x7F80, 0, 0], [0, 0x7FC0, 0], [0, 0, 0], [one, 0, 0]]
+            x[:, :3] = [[one, one, 1], [one, one, 0x8001], [one, one, 0],
+                        [0x3F00, 0, 0], [0x7F7F, 0x7F7F, 1], [0, 0, 0xFFFF]]
+            w[9, -1] = 0x3B80
+            x[0, k-1] = one
+            x[:, k:] = 0x7FC0
+            dw, dx = self.dev(w), self.dev(x)
+            expected = np.full((len(x), len(w) + 1), 0x7FC0, dtype=np.uint16)
+            out = self.dev(expected)
+            # Reverse the list and leave one finite pair and all padding untouched.
+            ids = list(range(len(x) * len(w) - 1, 0, -1))
+            pending = torch.tensor([len(ids), *ids], dtype=torch.int32, device="cuda")
+            failures = 0
+            for index in ids:
+                t, r = divmod(index, len(w))
+                row = x[t, :k]
+                try:
+                    if ((w[r] & 0x7FFF) > 0x7F7F).any() or ((row & 0x7FFF) > 0x7F7F).any():
+                        raise ValueError("nonfinite")
+                    expected[t, r] = oracle(w[r], row)
+                except ValueError:
+                    failures += 1
+                    expected[t, r] = 0
+            errors = torch.zeros_like(self.errors)
+            self.k.resolve_listed_bounded(
+                p(dw), p(dx), dx.stride(0), p(out), out.stride(0), k, len(w),
+                p(pending), len(ids), p(errors), self.stream,
+            )
+            np.testing.assert_array_equal(self.host(out), expected)
+            self.assertEqual(int(errors.item()), failures)
 
     def test_attention_prefill_matches_attention_wide_and_position_zero(self):
         p, torch = self.gen.ptr, self.torch
@@ -714,6 +854,31 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(out_sw), ops.multiply(ops.silu(gate), up))
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_residual_norm_respects_order_at_bf16_midpoint(self):
+        p, torch = self.gen.ptr, self.torch
+        h = 4096
+        # The tiny squares disappear after 2,048 ones. In the reverse
+        # order they move 259/256 just below its halfway boundary.
+        big, tiny = [0x3F80] * 2048, [0x3480] * 2047
+        a = self.dev([[w] + rest for w in (0x3F60, 0xBF60) for rest in (big + tiny, tiny + big)])
+        gamma = self.dev([0x3F94] + [0x3F80] * (h - 1))
+        out = torch.empty_like(a)
+        eps = 1.0 - (2048.0 + (7 / 8) ** 2) / h
+        errors = torch.zeros_like(self.errors)
+
+        def run():
+            self.k.residual_rmsnorm_l2(
+                p(a), h, None, 0, None, 0, p(gamma), p(out), h, None, 0, None, 0,
+                None, h, 4, eps, p(errors), self.stream,
+            )
+            return self.host(out)[:, 0].tolist()
+
+        self.assertEqual(run(), [0x3F82, 0x3F81, 0xBF82, 0xBF81])
+        self.assertEqual(errors.item(), 0)
+        gamma[0] = 0x7F80
+        run()
+        self.assertEqual(errors.item(), 4)
+
     def test_fused_qkv_scatter_and_swiglu_decode_gemv_match_host_oracle(self):
         import canonical_linear as linear
 
@@ -793,7 +958,7 @@ class DeviceTests(unittest.TestCase):
         p, torch = self.gen.ptr, self.torch
         table = self.dev(ops._unaries()[1])
         for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7),
-                           (5, 264, 16), (5, 14336, 16)):
+                           (5, 264, 16), (5, 4096, 16), (5, 14336, 16)):
             with self.subTest(t=t, k=k, rows=rows):
                 # Exercise full MMA tiles, K tails and partial CTAs whose
                 # inactive warps still supply x. Poison every row-stride gap.
@@ -889,9 +1054,10 @@ class DeviceTests(unittest.TestCase):
         ).reshape(t, 4096)
         np.testing.assert_array_equal(self.host(out)[:, :4096], want)
 
-        # Decode mode across tile & softmax boundaries via device `at`, matching attention_wide.
+        # Decode across tile and softmax boundaries. Keep an independent host cache.
         shape = (requests, 2, 8, capacity, 128)
-        keys_d, values_d = self.dev(self.words(shape, 2)), self.dev(self.words(shape, 2))
+        keys_h, values_h = self.words(shape, 2), self.words(shape, 2)
+        keys_d, values_d = self.dev(keys_h), self.dev(values_h)
         q_d = self.dev(self.words((requests, 4096), 2))
         k_d = self.dev(self.words((requests, 1024), 2))
         v_d = self.dev(self.words((requests, 1024), 2))
@@ -918,11 +1084,18 @@ class DeviceTests(unittest.TestCase):
             for b in range(requests):
                 qh = self.host(q_d)[b].reshape(32, 128)
                 kh = self.host(k_d)[b].reshape(8, 128)
-                qr_w = qh if n == 1 else kv.rotate(ops, qh, rope_host[n - 1])
-                kr_w = kh if n == 1 else kv.rotate(ops, kh, rope_host[n - 1])
-                att_in = self.dev(
-                    np.concatenate([qr_w.reshape(-1), kr_w.reshape(-1), self.host(v_d)[b]])
+                vh = self.host(v_d)[b].reshape(8, 128)
+                cache = SimpleNamespace(
+                    length=n - 1,
+                    keys=keys_h[b, 1:2].swapaxes(1, 2),
+                    values=values_h[b, 1:2].swapaxes(1, 2),
                 )
+                ctx, qr, kr, _, probs = kv.attend_one(ops, 0, cache, rope_host[n - 1], qh, kh, vh)
+                np.testing.assert_array_equal(self.host(q_rot_d)[b], qr.ravel(), (n, b))
+                np.testing.assert_array_equal(self.host(keys_d[b, 1, :, n - 1]), kr, (n, b))
+                np.testing.assert_array_equal(self.host(values_d[b, 1, :, n - 1]), vh, (n, b))
+                np.testing.assert_array_equal(self.host(out_d)[b], ctx.ravel(), (n, b))
+                att_in = self.dev(np.concatenate([qr.ravel(), kr.ravel(), vh.ravel()]))
                 want_row = torch.full((4098,), 7, dtype=torch.int16, device="cuda")
                 self.k.attention_wide(
                     p(att_in), p(k_ref[b, 1]), p(v_ref[b, 1]), p(scale), p(exp), p(work_ref),
@@ -932,7 +1105,17 @@ class DeviceTests(unittest.TestCase):
                     want_row[:4096].view(8, 4, 128).copy_(
                         v_d[b].view(8, 1, 128).expand(8, 4, 128)
                     )
-                np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
+                if n > 1:
+                    np.testing.assert_array_equal(
+                        self.host(work_ref)[:, :n], probs.reshape(32, n), (n, b)
+                    )
+                # The wide path can request host fallback for an ambiguous value dot.
+                wide = self.host(want_row)
+                unresolved = wide[:4096] == 0x7FFF
+                self.assertEqual(int(wide[4096:].view(np.uint32)[0]), int(unresolved.any()), (n, b))
+                if unresolved.any():
+                    print(f"wide fallback at {(n, b)} words {np.flatnonzero(unresolved)}", file=sys.stderr)
+                np.testing.assert_array_equal(wide[:4096][~unresolved], ctx.ravel()[~unresolved], (n, b))
 
     def test_flash_attention_decode_request_and_group_order(self):
         p, torch = self.gen.ptr, self.torch

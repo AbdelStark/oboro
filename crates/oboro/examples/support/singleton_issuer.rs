@@ -5,7 +5,7 @@ use oboro::core::WireLimits;
 use oboro::cuda::GpuKernelBackend;
 use oboro::ir::native_fp::Bf16DigitGrid;
 use oboro::pcs::MerkleAuthPath512;
-use oboro::prover::certify::PublicEmbeddingRow;
+use oboro::prover::{certify::PublicEmbeddingRow, native_projection::Bf16ResidentSource};
 use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -81,6 +81,7 @@ pub(super) fn register_tiles(
     k: usize,
     templates: Vec<Bf16ProjectionAnchor>,
     check_first: bool,
+    mut retain: impl FnMut(usize, Bf16ResidentSource),
 ) -> Result<()> {
     let mut row = 0;
     for t in templates {
@@ -92,7 +93,8 @@ pub(super) fn register_tiles(
             .get(row * k..end * k)
             .ok_or("tile rows exceed matrix")?;
         let salts = stage.join(format!("{row}.salts"));
-        let anchor = register_tile(backend, tile, t, &salts)?;
+        let (anchor, source) = register_tile(backend, tile, t, &salts)?;
+        retain(row, source);
         if check_first && row == 0 {
             let time = std::time::Instant::now();
             check_cpu_registration(&anchor, tile, &salts)?;
@@ -213,10 +215,12 @@ pub(super) struct IssuanceCounts {
     pub publish: Duration,
     pub tile_timings: super::singleton_tiles::TileTimings,
     pub base_source_builds: usize,
+    pub retained_sources: usize,
     pub receipts_generated: usize,
     pub receipts_published: usize,
     pub receipts_reused: usize,
     pub indexed_device_frames: usize,
+    pub indexed_resident_frames: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -407,7 +411,8 @@ mod tests {
                     anchor,
                     &reg.join(format!("{}.salts", i * 3)),
                 )
-                .unwrap(),
+                .unwrap()
+                .0,
             );
         }
         let slot = RegisteredSlot {

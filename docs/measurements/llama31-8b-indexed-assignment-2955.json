@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_ordered_challenges",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "implementation": "Public receiver with test-only observers in a clean export. Independent Python 3.12 and compiled Lean 4.37.0-rc2 byte readers.",
+  "source": {
+    "reference_job": 2955,
+    "arm": 2,
+    "tiles": 5,
+    "sample": "public-tile-audit-2955.tar.gz",
+    "sample_sha256": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+    "local_bundle": "mix-scan-2955.tar.gz",
+    "bundle_sha256": "8ea01b5a5239fb8bf7ffdde92f0e8721510e21c31e9f90614c4edaae5e67fb52"
+  },
+  "method": [
+    "Rebuild each address from the preceding SHA-512 answer and exact sequence number, tag, label and payload. Compare every chain and the combined ordered pin with the original receiver replay.",
+    "Check the entire row, position and group assignment against the byte reader, including the remaining polynomial event. Check all four seeded column draws, their repeats and their sorted distinct plans for each tile.",
+    "Compare the compiled output byte-for-byte, including the digest and counter at the end of each run. Repeat from a new extraction. Keep the 60 synthetic successes separate from the five measured assignments.",
+    "Reject altered values, removed or repeated blocks, wrong order, geometry, counter, previous digest, labels, tags and counter wrap. No observed block required an Ext16 retry. The synthetic answers exercise high bits and retries."
+  ],
+  "checks": {
+    "assignment": 5,
+    "distinct_per_call_sum": 18148,
+    "events": 47624,
+    "indices": 2815,
+    "mix_blocks": 25700,
+    "mix_coordinates": 25700,
+    "mix_suffix": 5,
+    "raw_draws": 22500,
+    "recorded": 20,
+    "rejected_mixes": 250,
+    "retry": 60
+  },
+  "transcripts_sha512": "79f1386abd3169a1e0f2f79d80c1fdc84dd94c5cecf2f984e80c230a2e243b8b2a4585b5817eb8b7390edbbb163a36e7ecfbaad434bace27bad2f9afad0eb203",
+  "reader_output_sha512": "b163ebdee657f8ddb01d48295f1f23a545a99c3da96f3aeb2361f0e510f0f1c40dee0d85fd7764993ef4d2160af1375dd140b86d9f7446ede5b313ef3b6992eb",
+  "compiled_runs": 335,
+  "repeat_matched": true,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "The byte reader supplies the conditional mixing record for ReceiverProduct. No proof of compiler or complete native execution correspondence, hardware timing or security promotion."
+}

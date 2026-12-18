@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "kind": "Public indexed byte construction of barrier and symbol inputs",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "source": "docs/measurements/llama31-8b-h100-indexed-2955.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "terminal-join-4349.tar.gz",
+  "bundle_sha256": "8a34746feadea852bf6cdd27a4993993fd3a2532e7c154d2cc0eebdd21988ca8",
+  "commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "original_draw_bundle_sha256": "4af3d9ea0d7c682372283aa2925076d69f1a8f3cbb1b46c00ca0727890c27984",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "row_input_bundle_sha256": "7a4d67a5a29cd13fce9f45785c71e0f204aeb642bbb6f643474e73f59e336d5a",
+  "path_report": "docs/measurements/llama31-8b-indexed-path-replay-4349.json",
+  "path_bundle_sha256": "e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556",
+  "sample_bundle_sha256": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+  "field_checker_bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 203,
+    "finite_checks": "python3 -B formal/check.py",
+    "compiled_reader_workers": 5,
+    "modules": [
+      {
+        "module": "BarrierStream",
+        "theorems": [
+          "BarrierStream.stepped",
+          "BarrierStream.finished"
+        ],
+        "declarations": 453,
+        "export_sha256": "c1c2cb62f3c1a504bd208d251585cbfe52bac6d7632228600187747074b4a7b2",
+        "leanchecker_fresh_s": 63.33
+      },
+      {
+        "module": "BarrierMessages",
+        "theorems": [
+          "BarrierMessages.descriptor",
+          "BarrierMessages.header",
+          "BarrierMessages.transition",
+          "BarrierMessages.symbols",
+          "BarrierMessages.terminal",
+          "BarrierMessages.linked",
+          "BarrierMessages.last"
+        ],
+        "declarations": 8425,
+        "export_sha256": "e72843eb43b9e9f6bc0a140ace18b6544fc23c1862eac5c81a13814a0740a13d",
+        "leanchecker_fresh_s": 521.42
+      },
+      {
+        "module": "BarrierLevel",
+        "theorems": [
+          "BarrierLevel.sent",
+          "BarrierLevel.lengths",
+          "BarrierLevel.authenticated"
+        ],
+        "declarations": 17905,
+        "export_sha256": "41bd92e427420fe4b8e08c7a48b75b941945d098c0e8cbf39d908744a2288d2e",
+        "leanchecker_fresh_s": 535.34
+      },
+      {
+        "module": "BarrierReplay",
+        "theorems": [
+          "BarrierReplay.equations",
+          "BarrierReplay.checked"
+        ],
+        "declarations": 20248,
+        "export_sha256": "702bf4e612c6eaf1b755007233c5d1f453a94fbf86a8c27895274730e52bcb2f",
+        "leanchecker_fresh_s": 537.54
+      }
+    ]
+  },
+  "small_sample": {
+    "levels": [
+      7493,
+      4965,
+      4436,
+      1254
+    ],
+    "ordered_vectors_sha512": "4be440e988db69fce200e41a193cc201a57158171c452ae413110bf35b5d1fc154bb23aaf758254f08728985eeee0194ede2a59afc89e6040ca3081210177df7",
+    "pins": {
+      "006-000000": "0a9310c69b0e450e53bb842abbb78ada1e04b70228a49318b502f19f9c356f34a80f0f5dd5eff40a147dc33e2e7d186a55492878e3c1aef718c257c310701377",
+      "008-000000": "8d807e512adc2da83a8c6c4db8aac5978527b2c894fe1755dcd0d56bf70141ef04e0ab0f5facd0565b31fbeffa517e1f29a2b194216e6a9a2531a0851d9bb4c9",
+      "082-008192": "6aef1ffd80ab15720f928c4021bac186d64a35e93a4254c19fac78ec3bfec82bf0e6176b8649d5614fbca08b96504cd55ee5e71daa2754c7aa698a2af6220b4f",
+      "193-000000": "9a7219954473a57f43063a38dcd214ad82c8ae67bec86c0d6184f1271d0ed47ddd2712749fbd8b947c99b5a13387ff8dec279ab3d3332c77d3a95087219e910d",
+      "224-122880": "f3cee6836666b20b891687d59b0223455bc4b6a94db9a46c086d6eb061773ce11387ad7fe989ac17f65bf0f9cc0241f09bdaa4a23938245fdb6db1486467b979"
+    },
+    "results_sha512": "10cba73afa7fc1771ada03df3e99bc8ff129d1a65b02def89c1420d772d147a8c2c1ca21029274820ea701415a4ffdebc062a13a798c009d8b71ae121daa7ba8",
+    "totals": {
+      "altered_preimages": 105,
+      "barriers": 20,
+      "bytes": 90869712,
+      "changed_dots": 5,
+      "changed_symbols": 1254,
+      "changed_terminal_digests": 5,
+      "reader_controls": 20,
+      "rounds": 60,
+      "symbol_pins": 15,
+      "terminal_dots": 5,
+      "terminal_symbols": 1254,
+      "tiles": 5
+    }
+  },
+  "method": [
+    "The recorded product point, terminal value, five raw BF16 inputs, ordered transcript draws and the full OBIO for each sample enter the checker. The SHA-512 row pins from the CPU inventory match these raw streams. The existing byte checker reconstructs each column from its original opening and verifies all hash paths.",
+    "The independent C++ path builds initial weights from the row grids and evaluation points. At each reduction it checks the column symbols, applies the mixing factors and checks each sumcheck round. It expands each requested generator directly. At the end it checks the dot product and every code symbol.",
+    "Two writers, Python and compiled Lean, must agree on every preimage and associated answer. SHA-512 of each reconstructed message must agree with the recorded answer. Per tile, flip a bit at the beginning, halfway through and at the end of each of the seven preimages. Each new digest must differ.",
+    "The canonical coefficient change flips bit zero of the first word. The terminal digest, terminal dot product and every terminal query must change. Twenty sample reader checks on tile 008-000000 require ten wrong extents, counts or ranges to fail and ten altered sources, roots, states, symbols or coefficients to produce different bytes."
+  ],
+  "status": "All small-sample predictions matched. A successful read connects each typed state, its checked symbols and the seven recorded hash answers to the ordered opening replay. Byte-to-field arithmetic, input registration and log membership remain explicit. This is separate from checking the full product factor or establishing implementation and post-quantum correspondence.",
+  "source_arm": 2,
+  "inventory_revision": "a2383d250df1e6311c9f6e8fe186279a983f60c3"
+}

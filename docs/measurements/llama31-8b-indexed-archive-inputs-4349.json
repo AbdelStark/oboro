@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "kind": "Public indexed session input reconstruction",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "archive-inputs-4349.tar.gz",
+  "bundle_sha256": "7a4d67a5a29cd13fce9f45785c71e0f204aeb642bbb6f643474e73f59e336d5a",
+  "commit": "a2383d250df1e6311c9f6e8fe186279a983f60c3",
+  "inventory_report": "docs/measurements/llama31-8b-indexed-inventory-4135.json",
+  "inventory_bundle_sha256": "a2872ad15fa0ddd2341eb975ea1ea5e2fd39abfeedbf08d887c8c6dde12a2fb8",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "observer_bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "panel_report": "docs/measurements/llama31-8b-indexed-panel-inputs-2955.json",
+  "panel_bundle_sha256": "fdb2220a049cc3f004b37690c14039d5a5d40a1d539f81b8d161a9ac4e3ac73c",
+  "sample_bundle_sha256": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+  "slot_one_reporting": {
+    "slots": 225,
+    "distinct_inputs": 129,
+    "positions": 5115,
+    "vocabulary": 128256,
+    "greedy_decisions": 2560,
+    "rows_in_225_files": 1150875,
+    "bytes_per_file": 352999,
+    "bytes_all_files": 79424775,
+    "input_output_pairs": 336,
+    "ordered_claim_frames": 53760,
+    "price_sha256": "4fdcdb4272a7d5e9a326823dc55211057ac7acbe8e24b2ba84701c67ae813280",
+    "input_output_reference_sha512": "d3804e5c182b04716e3b792c6601d23dde8751052429e5df2b5aead3db9ed00f66a33ea334d81a020b3c59292ce44058846a6377556471f183213edf2914ff66"
+  },
+  "panels": {
+    "counts": {
+      "claims": 53760,
+      "context": 53760,
+      "context_bytes": 137879280,
+      "descriptor": 336,
+      "descriptor_bytes": 66528,
+      "group": 53760,
+      "group_bytes": 9354240,
+      "header_changes": 7056,
+      "row_uses": 1718640,
+      "substitutions": 2352
+    },
+    "output_sha512": "2ee38b9f8db536baae7e5ce3d485e8c21a8074cafa4eb0bd648c97365373caedec382f8819396f00f17b89a2f4b15d324bfb61413144ac3032902cd5abb7350b"
+  },
+  "sample": {
+    "tiles": [
+      "006-000000",
+      "008-000000",
+      "082-008192",
+      "193-000000",
+      "224-122880"
+    ],
+    "raw_input_rows": 25575,
+    "row_record_controls": 120
+  },
+  "observations": [
+    "The 4349 allocation failed after timing during post-processing. The independent restarted observer in job 4807 supplies the second complete event stream and the original frame and input/output digest pins.",
+    "Each CPU run used the 4135 teacher-forced graph at the indicated inventory revision, with only the local capture writer and its checks changed. Each of the 225 files contains 5,115 signed exponent, digit count and SHA-512 row records followed by a whole-input SHA-512 hash. Check those, the 336 separate output hashes, per-position widths and all 53,760 original claim hashes against the independent capture split. The inventory, layer states, full vocabulary digests and feedback checks stay enabled.",
+    "The compiled Lean reader and a separate Python reconstruction matched the descriptor, five requests, cohort positions, group digests and every context field. Inputs include the verified registry and catalog digests, the group frame hashes, the row grids and the per-row input hashes. The short reader itself consumes pins and does not reevaluate arbitrary raw BF16 words or decode each full claim.",
+    "For each of 336 tiles the tests rehashed the event prefix under seven changes to the registered codeword, norm catalog, context or claim digests. The reader rejected every substitution and 21 other source or framing changes per tile. A clean archive rebuild reproduced both the sample and full run."
+  ],
+  "replay": {
+    "complete_cpu_runs": 2,
+    "short_reader_verified_again_from_archive": true,
+    "byte_identical_pin_files": 225,
+    "interrupted_cpu_runs": 1,
+    "interruption": "An intermediate run stopped at projection 133 after the temporary model shards disappeared. Restored a private temporary copy from the approved fixture, checked all shard digests, and reran from projection zero."
+  },
+  "status": "Matched all predictions. The receiver traces and session inputs agree on these concrete public examples. This does not prove implementation correspondence or close any noninteractive post-quantum gate."
+}

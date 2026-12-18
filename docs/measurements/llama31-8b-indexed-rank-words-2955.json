@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_rank_words",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 4,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "7841e7d733e897ee19ba23ef68947adfb5f53dba",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78"
+  },
+  "method": {
+    "bundle": "rank-words-2955.tar.gz",
+    "bundle_sha256": "047e0a6acde6da2cf8be44894fa6d440b67b04ad98981f38f3e205c5668172fb",
+    "build": "Two private offline Rust 1.95.0 exports, verifier-only, parallel-reply and simd-sha512. Native single-process Lean 4.37.0-rc2 with RankWords.scatter. Compare every position in order.",
+    "inputs": "Recheck the SHA-512 manifest, 800 public frames, contexts, independently captured BF16 inputs, all five openings and five output digests. Require all five operand and answer traces to match the pinned receiver before delayed reduction.",
+    "trace": "Keep the production function. Copy the checked source in the temporary export and add a dump of unreduced sums and corresponding M31::from_u64 results. Require identical dots to the untouched method before accepting a trace.",
+    "comparison": "The compiled Lean reader visits the live prefix of each weight array in row order and groups by the recorded u16 ranks. Compare every u64 and reduced u32 in little-endian order using ordinary remainder, including a rerun from the packed archive."
+  },
+  "results": {
+    "tiles": [
+      {
+        "entries": 10475520,
+        "input": "6ba7b4c717ba379ddad89a2f53910a35636443fcb17425535fd9731d45bfee3bd5f0f0015d3a4b3f9e7dd9a21080357f2971395f9fa07eb500ddcc42e7946715",
+        "limbs": 249232,
+        "maximum": 2204734511478,
+        "padded": 2048,
+        "positions": 5115,
+        "ranks": 15577,
+        "rows": 2048,
+        "sha512": "7744c2286c03fec81631fbf5a50a191be07c971432d4a4d0b50f49ad231150d802c2f1042fc308013679f5dbba004627573979f02e123f4d992c6a70e2d37447",
+        "tile": "006-000000"
+      },
+      {
+        "entries": 5237760,
+        "input": "1e48f5703d9545a87ac78602284d08ef9eb4d74549107891419620b5c155d9562cfb01b9ed69b25557bc6426e05d0476a428263112f1aa6eee7bbcebe8519650",
+        "limbs": 274368,
+        "maximum": 1094402591290,
+        "padded": 1024,
+        "positions": 5115,
+        "ranks": 17148,
+        "rows": 1024,
+        "sha512": "877a67f3f4aa18f5c25fd8525de12829646b6ac0f05f8f0ea80c17ede0f3d48a92a78d60e605f1d32b4fab909ffb2cb3d1186a6c846d2e1ee2eea2801ecc93d0",
+        "tile": "008-000000"
+      },
+      {
+        "entries": 31426560,
+        "input": "2f0848ae966cbdcd928f8103eef7885a81ad634cfdb8a7c0577eb188ebedb5a14f11f55db6b5fb6e13b11fc10cf00f715c7a51b79b5740a5208e9d351636dec7",
+        "limbs": 274416,
+        "maximum": 6648112050842,
+        "padded": 8192,
+        "positions": 5115,
+        "ranks": 17151,
+        "rows": 6144,
+        "sha512": "dafc2aeefc63f3c08b0bb9581f14fa119c2f08f15fe2ffc0f91a209aaea5b669cbd1c2475f384f7bdefa79358dadedb0f82f758578cb71c972a85416cc6a4c6c",
+        "tile": "082-008192"
+      },
+      {
+        "entries": 41902080,
+        "input": "b7f85a47546dd509748d9937c4d251b406bad2f2784831c8a38a38c10cf9b3c23b51a46e697cc764f07cb6cfb12d673b51ca573fb938fce6904ed937b262bbb9",
+        "limbs": 254928,
+        "maximum": 8657210064529,
+        "padded": 8192,
+        "positions": 5115,
+        "ranks": 15933,
+        "rows": 8192,
+        "sha512": "04b76eee6425d36f516c3ec5d914bd31ada62e6e75820b4fd83b754a51c24ee5a6930b455749e400d9ab6d99cede1030b31636b6b688e0e1a148bfccc69b4443",
+        "tile": "193-000000"
+      },
+      {
+        "entries": 27498240,
+        "input": "98f9a380bc995a0668912833145eabcbc80e0ad858cd5f25815c8d85c3ea6d30c8f753bb622042ef8a23fbc2a7f7d8976f1d237b7f820d9263e1a88af101ceff",
+        "limbs": 228736,
+        "maximum": 5847452527727,
+        "padded": 8192,
+        "positions": 5115,
+        "ranks": 14296,
+        "rows": 5376,
+        "sha512": "488955db778373eb9d8eee605a383112317845afa19d4182d960e3e03cfa5947391f529e2b2a43b3ee312b4d6dcbbe80e0b0b7f82ab2c6bc722604fca4b6065a",
+        "tile": "224-122880"
+      }
+    ],
+    "positions": 25575,
+    "entries": 116540160,
+    "local_ranks": 80105,
+    "additions": 1864642560,
+    "wide_sums": 1281680,
+    "reduced_sums": 1281680,
+    "maximum_observed": 8657210064529,
+    "cap": 17592186028032,
+    "byte_equality": true
+  },
+  "controls": {
+    "trace_cases": 4,
+    "trace_rejections": 10,
+    "same_total_changed_assignment": true,
+    "coverage": "Maximal one-rank total, cancellation, reassignment preserving the overall sum, an empty rank. Reject truncated, trailing, noncanonical and out-of-range traces. These probe the trace reader. nc32_27 separately checks receipt rejection."
+  },
+  "formal": {
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "RankWords": {
+        "declarations_checked": 1718,
+        "events_sha256": "fbef158a28564327d7eedefce4eef72544bbac6e1866f344a3c9679382e81bb7",
+        "source_sha256": "4bc6c7a22e8d39095689c8efce46e7a04c884260b8ef73a5bd3d6c384b03dad7"
+      },
+      "RankLimbs": {
+        "declarations_checked": 8801,
+        "events_sha256": "c72e94a4725b2c50561b5a10d8d47df8e2f9b490af627ce9ce537f439ef79969",
+        "source_sha256": "e29adc62b6045b0154227b32825fb13afc32258a87c8b315b2dbd42c5a004612"
+      },
+      "ReceiverTerminal": {
+        "declarations_checked": 19071,
+        "events_sha256": "221d4f10f6200a6f15abd74f87a826f8315b05f9b2104646c8eafbbc29b2ed8d",
+        "source_sha256": "4ac2e8fae40a3ebfb4af5456771265fab0f0d8b603b4f20acd3ce251d5544ca9"
+      }
+    },
+    "clean_module_count": 168,
+    "scope": "ReceiverTerminal.checked assumes the recorded Session, the digit-width guard, an ordered partition, the constructed schedule maps, a sufficient padded extent, the supplied challenges and a valid final check with the computed factor. No trusted native execution correspondence."
+  },
+  "status": "No new timings, format or milestone. Implementation-level 128-bit PQ soundness remains open.",
+  "gate_status": "unverified",
+  "milestone_counted": false
+}

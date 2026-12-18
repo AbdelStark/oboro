@@ -7,7 +7,7 @@ use crate::carry_collapse::{
 use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
-use oboro_cuda_sys::{CarryCollapseMeta, CudaDevice, DeviceError};
+use oboro_cuda_sys::{m31_words, CarryCollapseMeta, CudaDevice, DeviceError, GemvRows};
 use oboro_pcs::circle::CircleFftPlan;
 
 /// A process-local reservation arena for explicit device-buffer payloads. Clones
@@ -126,12 +126,12 @@ impl CudaKernelBackend {
     fn gemv<F: ExtensionField, const D: usize>(
         &self,
         x: &[F],
-        weights: &[i8],
+        weights: GemvRows<'_>,
         cols: usize,
         to_limbs: fn(F) -> [M31; D],
         from_limbs: fn([M31; D]) -> F,
     ) -> Result<Vec<F>, CudaError> {
-        check_shape(x.len(), weights.len(), cols)?;
+        check_shape(x.len(), weights.byte_len(), cols)?;
         let output_words = cols.checked_mul(D).ok_or(CudaError::AllocationFailed)?;
         let mut coordinates = Redacted::new(reserved_vec(x.len() * D)?);
         for &value in x {
@@ -141,7 +141,7 @@ impl CudaKernelBackend {
         }
         let raw = Redacted::new(
             self.device
-                .gemv(coordinates.expose_secret(), weights, cols, D)
+                .gemv_rows(coordinates.expose_secret(), weights, cols, D)
                 .map_err(device_error)?,
         );
         let raw = raw.expose_secret();
@@ -171,7 +171,7 @@ impl GpuKernelBackend for CudaKernelBackend {
     ) -> Result<Vec<Ext12M31>, CudaError> {
         self.gemv(
             x,
-            weights,
+            GemvRows::Signed(weights),
             cols,
             Ext12M31::to_m31_limbs,
             Ext12M31::from_m31_limbs,
@@ -185,7 +185,22 @@ impl GpuKernelBackend for CudaKernelBackend {
     ) -> Result<Vec<Ext16M31>, CudaError> {
         self.gemv(
             x,
-            weights,
+            GemvRows::Signed(weights),
+            cols,
+            Ext16M31::to_m31_limbs,
+            Ext16M31::from_m31_limbs,
+        )
+    }
+
+    fn tensor_core_split_gemv_ext16_biased(
+        &self,
+        x: &[Ext16M31],
+        rows: &[u8],
+        cols: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        self.gemv(
+            x,
+            GemvRows::Biased(rows),
             cols,
             Ext16M31::to_m31_limbs,
             Ext16M31::from_m31_limbs,
@@ -211,6 +226,22 @@ impl GpuKernelBackend for CudaKernelBackend {
         self.device
             .diagonals(lanes, weights, k, k, rows, plane / k, planes, digits)
             .map_err(device_error)
+    }
+
+    fn resident_indexed(
+        &self,
+        weights: &[i8],
+        planes: usize,
+        rows: usize,
+        lanes: &[u8],
+        k: usize,
+        digits: &[usize],
+    ) -> Result<Option<crate::IndexedSession<'_>>, CudaError> {
+        let session = self
+            .device
+            .resident_indexed(lanes, weights, k, rows, planes, digits)
+            .map_err(quad_error)?;
+        Ok(session.map(|s| Box::new(s) as crate::IndexedSession<'_>))
     }
 
     fn try_pack_indexed(
@@ -555,11 +586,10 @@ impl GpuKernelBackend for CudaKernelBackend {
         salts: &[[u8; 64]],
         out: &mut [[u8; 64]],
     ) -> Result<(), CudaError> {
-        let words = canonical_words(values)?;
         self.device
             .witness_source_leaves(
                 source_id,
-                words.expose_secret(),
+                m31_words(values),
                 width,
                 &forward_table(salts.len())?,
                 salts,
@@ -582,10 +612,9 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(|_| CudaError::InvalidKernelShape {
                 reason: "requested source column lies outside the codeword",
             })?;
-        let words = canonical_words(values)?;
         let out = self
             .device
-            .witness_source_columns(words.expose_secret(), width, &forward_table(n)?, &indices)
+            .witness_source_columns(m31_words(values), width, &forward_table(n)?, &indices)
             .map_err(device_error)?;
         Ok(out.into_iter().map(M31::new).collect())
     }
@@ -1626,6 +1655,39 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl<'a> crate::IndexedProducts<'a> for oboro_cuda_sys::ResidentIndexed<'a> {
+    fn pack_limit(&self) -> usize {
+        self.pack_limit()
+    }
+
+    fn pack(
+        &mut self,
+        rows: usize,
+        positions: &[(&[i32], i32)],
+        layout: &mut [[u32; crate::INDEXED_RANKS + 1]],
+    ) -> Result<Option<&[u8]>, CudaError> {
+        self.pack(rows, positions, layout).map_err(quad_error)
+    }
+
+    fn fold(&mut self, alpha: &[Ext16M31], k: usize) -> Result<Vec<Ext16M31>, CudaError> {
+        self.fold(alpha, k).map_err(quad_error)
+    }
+
+    fn expand(
+        self: Box<Self>,
+        powers: &[Ext16M31],
+        scales: &[[Ext16M31; crate::INDEXED_RANKS]],
+    ) -> Result<Box<dyn crate::QuadSession + 'a>, CudaError> {
+        Ok(Box::new(
+            (*self).expand(powers, scales).map_err(quad_error)?,
+        ))
+    }
+
+    fn close(self: Box<Self>) -> Result<(), CudaError> {
+        (*self).close().map_err(quad_error)
     }
 }
 

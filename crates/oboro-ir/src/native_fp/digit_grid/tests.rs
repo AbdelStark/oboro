@@ -414,3 +414,42 @@ fn from_words_fast_path_matches_reference_decode_across_all_edge_cases() {
         assert_eq!(Bf16DigitGrid::from_words(&row), ref_from_words(&row));
     }
 }
+
+#[test]
+fn digit_planes_match_checked_pairs_for_every_bf16_word() {
+    for exponent in -133..=-127 {
+        let count = (1 + (127 - exponent) / 7) as usize;
+        let grid = Bf16DigitGrid::from_descriptor(exponent, count).unwrap();
+        let words: Vec<_> = (0..=u16::MAX)
+            .filter(|&word| grid.digit_pair(word).is_ok())
+            .collect();
+        for words in words.chunks(MAX_NATIVE_DOT_LEN - 3) {
+            let stride = words.len().next_power_of_two();
+            let mut expected = vec![128u8; (count + 1) * stride];
+            expected[count * stride..].fill(1);
+            for (i, &word) in words.iter().enumerate() {
+                let (plane, low, high) = grid.digit_pair(word).unwrap();
+                expected[plane * stride + i] = (128 + i16::from(low)) as u8;
+                if high != 0 {
+                    expected[(plane + 1) * stride + i] = (128 + i16::from(high)) as u8;
+                }
+            }
+            let actual = Bf16DigitGrid::pack_lanes(&[words], &[grid], words.len()).unwrap();
+            assert!(actual == expected, "grid exponent {exponent}");
+        }
+        for word in (0x7f80..=0x7fff).chain(0xff80..=0xffff) {
+            assert!(Bf16DigitGrid::pack_lanes(&[&[word]], &[grid], 1).is_err());
+        }
+    }
+    let top = Bf16DigitGrid::from_descriptor(127, 1).unwrap();
+    assert!(Bf16DigitGrid::pack_lanes(&[&[0]], &[], 1).is_err());
+    assert!(Bf16DigitGrid::pack_lanes(&[&[0]], &[top], 2).is_err());
+    assert!(Bf16DigitGrid::pack_lanes(&[], &[], MAX_NATIVE_DOT_LEN + 1).is_err());
+    assert_eq!(
+        Bf16DigitGrid::pack_lanes(&[&[0x7f00, 0xff00]], &[top], 2).unwrap(),
+        [129, 127, 1, 1]
+    );
+    for word in [0x0001, 0x3f80, 0x7f01] {
+        assert!(Bf16DigitGrid::pack_lanes(&[&[word]], &[top], 1).is_err());
+    }
+}

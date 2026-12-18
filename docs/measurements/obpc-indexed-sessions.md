@@ -1,5 +1,11 @@
 # Indexed claims for five Llama 3.1 8B replies
 
+On one H100 SXM, [job 4135](#eight-concurrent-workers-for-the-final-file-sync)
+measured a median **13.452 GPU-s per reply** for a 53.44 GB indexed
+session. The [H100 NVL](#concurrent-groups-on-h100-nvl-job-4774)
+and [B300](#b300-paired-schedule-job-4858) comparisons use separate
+hardware baselines. All three are public experiments.
+
 In the [first comparison](#first-full-session-comparison),
 the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
 the median release from **99.63 to 53.44 GB** (46.37% smaller).
@@ -9,9 +15,10 @@ With four lanes, indexed proving took 71.54 GPU-s per reply,
 [batching uploads](#sending-several-positions-in-one-transfer)
 and [reusing device buffers](#reusing-device-buffers-across-indexed-frames)
 brought the indexed median to **42.29 GPU-s per reply** in
-the latest trial. The [complete format](llama31-8b-h100-public-session.md)
-remains faster at 21.20 in the first comparison. Both formats
-publish public values.
+[job 2492](#repeat-job-2492). [Keeping products on the device](#keeping-signed-products-on-the-h100)
+reduced that to **27.714** in one run. [Retaining grouped values](#retaining-the-sums-used-by-the-bit-packer)
+brought it to **23.838**. A separate [complete sums run](llama31-8b-h100-obpc-2769.json)
+took 21.224. Both formats publish public values.
 
 ## First full-session comparison
 
@@ -490,3 +497,687 @@ export ARMS="$a;$b;$c;$d;$d;$c;$b;$a"
 cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:15])))')
 taskset -c "$cpus" bash scripts/brr/job.sh
 ```
+
+## Keeping signed products on the H100
+
+In the first arm of [job 2776](llama31-8b-h100-indexed-2776.json),
+`b716908` issued the five replies
+in **138.57 s**. That is **27.714 GPU-s per reply**. The unchanged
+[complete issuer](llama31-8b-h100-obpc-2769.json) took 21.224
+in a separate run and wrote almost twice as many bytes.
+
+In that revision, the [device issuer](https://github.com/AbdelStark/oboro/blob/b71690864d489e8523874ca9932f23c9fe4b1867/crates/oboro-cuda-sys/src/resident_quad/indexed.rs)
+retains the signed diagonals and a column of row ranks in the
+alternate quadratic buffer. The CPU binds all frames, reads them
+again and computes the grouped sum from the decoded bytes. Only
+after binding can the device fold the raw products with the row
+challenges. The issuer compares their middle coefficient with
+the grouped sum before evaluation. The independent receiver and
+wire format are unchanged.
+
+The device path handled 333 whole tiles, or 53,280 frames. The
+other three tiles each exceeded the eight-rank dictionary once.
+The issuer wipes a rejected tile and retries all 160 of its frames
+before publishing any of them. Of those 480 frames, 477 still fit
+the independent device encoder. All 53,760 match the pin from
+[job 2252](llama31-8b-h100-indexed-2252.json).
+
+Both indexed builds ran once, in this order on the same H100.
+The new issuer saved **72.33 s** (34.30%) over the five replies.
+Verification took 0.22 s longer. This pair does not estimate
+run-to-run variance. CPU use comes from cgroup samples during
+proving. The memory column is the highest three-second device
+sample during proving and can miss brief peaks.
+
+| Commit | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| b716908 | 173.44 | 23.09 | 138.57 | 27.714 | 307.30 | 275.50 | 63,529 |
+| 6499482 | 176.25 | 22.22 | 210.90 | 42.180 | 307.08 | 503.68 | 48,354 |
+
+The receiver reproduced all 5,115 positions, 163,680 block
+results and 2,560 output decisions in each run. All 672 opening
+hashes were distinct. Each run rejected 14 alterations including
+a changed model and a change to the final opening. Neither run
+establishes concrete post-quantum security.
+
+To repeat, use the [job 2492 setup](#repeat-job-2492) with the
+same claims digest and only arms C then D. Set `rev1` to
+`b71690864d489e8523874ca9932f23c9fe4b1867`
+and `rev2` to `6499482eb51ca9b721451a50a67c9dc6716822d3`.
+Use the recorded one-GPU allocation with 16 CPUs, 15 for
+the workload, and Ceph for the durable parts. Both revisions
+use the earlier `gates_pass` field for public checks. The record
+uses `public_session_checks_pass` for that same condition.
+
+### Recalculate the public interactive estimate
+
+Use the enrolled tile counts in the record. The integer check
+below charges the sampling term at all four levels with
+replacement, the declared proximity bound for every row variable,
+three interlevel reductions and the indexed product. It checks
+the arithmetic under the registration and binding assumptions.
+The [concrete QROM obligations](../spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
+remain open.
+
+```sh
+python3 - <<'PY'
+from fractions import Fraction
+from pathlib import Path
+import json
+
+doc = json.loads(Path("docs/measurements/llama31-8b-h100-indexed-2776.json").read_bytes())
+budget = doc["interactive_ledger"]
+tiles = budget["tiles_by_shape"]
+assert sum(t["count"] for t in tiles) == 336
+position_bits = (doc["workload"]["verified_positions"] - 1).bit_length()
+algebraic = 0
+for t in tiles:
+    bits = (t["rows"] - 1).bit_length()
+    algebraic += t["count"] * (bits + 2 + 28 + 2 * (bits + position_bits))
+degree = dict(algebraic=algebraic, interlevel=336 * 3 * (1 + 2 * 4), proximity=0)
+error = Fraction(0)
+for level in budget["levels"]:
+    width = 1 << level["log_cols"]
+    length = width << level["blowup_bits"]
+    radius, count = level["strict_radius"], level["tiles"]
+    assert 3 * radius < length - width <= 3 * (radius + 1)
+    degree["proximity"] += 2 * level["log_rows"] * (radius + 1) * count
+    passing = max(length - radius - 1, width + radius)
+    error += count * Fraction(passing, length) ** level["queries"]
+assert degree == budget["degree_numerators"]
+error += Fraction(sum(degree.values()), ((1 << 31) - 1) ** 16)
+assert Fraction(1, 2**387) < error <= Fraction(1, 2**386)
+assert doc["gate_status"] == "unverified" and not doc["milestone_counted"]
+PY
+```
+
+## Retaining the sums used by the bit packer
+
+[Job 2810](llama31-8b-h100-indexed-2810.json) measured one pair
+in the following order on the same H100. Reusing the grouped
+values saved **18.90 seconds per session** (13.69%). The
+independent CPU check took 1.02 seconds longer.
+
+| Commit | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4b13072 | 172.68 | 22.41 | 119.19 | 23.838 | 308.50 | 159.54 | 74,137 |
+| b716908 | 173.77 | 21.97 | 138.09 | 27.618 | 307.48 | 275.12 | 74,137 |
+
+The [packer](../../crates/oboro-cuda-sys/kernels/obic.cuh)
+saves each signed group sum at its starting diagonal in a
+separate buffer. The issuer reads the rank and mask layout
+from the actual frames. It binds all 160 frames of the tile
+before drawing challenges. The device then folds both the
+raw products by rank and the retained sums by start column.
+The [issuer](../../crates/oboro/src/public_bf16_projection/slices/opening/indexed/prover.rs)
+still checks that the middle coefficient derived from raw
+products equals the weighted sum of the claims. It absorbs
+the coefficients before the evaluation challenge. The receiver
+still decodes and checks every external claim.
+
+In these nine-lane runs, aggregate worker time in binding and
+row folding fell from 270.20 to 56.77 seconds. Encoding grew
+from 163.35 to 200.90 seconds. These intervals overlap across
+workers. Measure the gain from the complete prove clock.
+
+Both runs matched the ordered SHA-512 digest over 53,760
+claims, including 480 frames that required a whole-tile retry.
+All 672 fresh openings passed, the full verified position
+records were identical and 14 mutations per run were rejected.
+The [interactive calculation](#recalculate-the-public-interactive-estimate)
+is unchanged. The noninteractive post-quantum gate remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=4b13072635953a5b9805d299f998b056ee0f850d`
+and `rev2=b71690864d489e8523874ca9932f23c9fe4b1867`. Pass
+only the two nine-lane arms, `export ARMS="$c;$d"`.
+
+## Scheduling by row stride
+
+[Job 2861](llama31-8b-h100-indexed-2861.json) compared the
+same proof and the same workload with two work queues. The
+[driver](../../scripts/llama31-h200-session.py) splits the
+head and 32 layers into 33 wide and 33 narrow ranges. Each
+wide assignment consumes two of 18 units. A narrow assignment
+consumes one. The queue admits the first pending range that
+fits, with at most twelve active processes. The control
+assigns entire layers to at most nine processes.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 30f378b | 172.78 | 22.10 | 105.93 | 21.186 | 307.45 | 170.80 | 64,354 |
+| 1 | 4b13072 | 174.91 | 21.91 | 120.71 | 24.142 | 308.08 | 159.68 | 74,137 |
+| 2 | 4b13072 | 175.53 | 21.94 | 119.14 | 23.828 | 309.97 | 162.58 | 74,137 |
+| 3 | 30f378b | 173.05 | 22.02 | 108.40 | 21.680 | 309.89 | 175.20 | 62,380 |
+
+The median fell from 23.985 to **21.433 GPU-s per reply**
+(10.64%). Run order affected the size of the gain. Comparing
+0 with 1 gives 12.24%, comparing 3 with 2 gives 9.01%.
+These four observations do not measure long-run variability.
+The CPU-s column covers the prove stage and omits the separate
+verification. Memory samples are three seconds apart.
+
+Each run released 51,139,964,587 bytes of OBIC claims,
+matched all reference results, opened 336 tiles and rejected
+14 alterations. No opening was reused. The indexed public
+[interactive estimate](#recalculate-the-public-interactive-estimate)
+is unchanged. The noninteractive security gate is unverified.
+A [separate single-tile audit](llama31-8b-indexed-transcript-host-2861.json)
+used a copy taken after the last arm's honest verification.
+
+To repeat, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=30f378b9b59297319fa0366ec8099d9ab1550e39`
+and `rev2=4b13072635953a5b9805d299f998b056ee0f850d`. Set
+`--lanes 12` on arm C, leave D at nine and run
+`export ARMS="$c;$d;$d;$c"`.
+
+## Sharing the input preparation
+
+[Job 2955](llama31-8b-h100-indexed-2955.json) measured
+preparing grids, digit lanes and norms once per shared member.
+The [issuer](../../crates/oboro/examples/support/llama_joint_issuer.rs)
+checks the exact BF16 words, including signed zeros. Each
+tile still gets its own bounds, transcript and opening.
+The independent verifier derives its own norms as before.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 12317ab | 176.77 | 22.51 | 106.81 | 21.362 | 310.59 | 165.54 | 59,500 |
+| 1 | 30f378b | 175.07 | 22.25 | 107.42 | 21.484 | 308.16 | 171.24 | 55,634 |
+| 2 | 30f378b | 173.97 | 22.19 | 106.39 | 21.278 | 307.69 | 171.58 | 63,336 |
+| 3 | 12317ab | 177.45 | 22.42 | 104.30 | 20.860 | 311.04 | 158.10 | 64,232 |
+
+The median was **21.111 GPU-s/reply** on 12317ab and
+**21.381** on 30f378b. Setup is outside CO-9. The median
+CPU verification time rose 0.94%. The CPU-s per reply column
+measures the prove stage only. Each run reproduced the same
+5,115 positions and ordered claims, verified 336 fresh
+openings, and rejected all 14 mutations. The conditional
+interactive bound and open post-quantum gate are unchanged.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`
+and `rev2=30f378b9b59297319fa0366ec8099d9ab1550e39`. Set
+`--lanes 12` on both C and D, then
+`export ARMS="$c;$d;$d;$c"`.
+
+## Writing claims while computing the opening
+
+[Job 3114](llama31-8b-h100-indexed-3114.json) measured
+the same indexed proof on one H100 SXM with 15 prover CPUs.
+After constructing immutable frames for a tile, the issuer
+can append them to their original destinations while the
+opening reads them. It joins the writer and checks both
+outcomes before publishing the opening or starting a new
+tile. A write failure prevents a receipt.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 568ebe4 | 176.19 | 22.12 | 92.24 | 18.448 | 308.76 | 153.68 | 48,882 |
+| 1 | 12317ab | 177.14 | 22.43 | 103.24 | 20.648 | 308.66 | 155.44 | 70,020 |
+| 2 | 12317ab | 177.15 | 22.11 | 102.45 | 20.490 | 308.67 | 155.36 | 70,054 |
+| 3 | 568ebe4 | 173.72 | 21.97 | 93.66 | 18.732 | 308.59 | 153.76 | 53,912 |
+
+The median prove clock fell from **20.569 to 18.590
+GPU-s/reply**. Both pairs improved. Each receiver read the
+payload twice, checked the full 5,115-position output, and
+rejected all 14 mutations. Median receiver wall time was
+308.675 s with overlap and 308.665 s without it. The public
+interactive argument is unchanged. The post-quantum gate
+remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=568ebe4dd68185d7bbae38a906d4bdfe9567e653`
+and `rev2=12317abba8c2c9288cff72ea8e57f7f8aa7f9e87`. Set
+`--lanes 12` on both C and D, then
+`export ARMS="$c;$d;$d;$c"`.
+
+## Smaller tables and more concurrent workers
+
+[Job 3249](llama31-8b-h100-indexed-3249.json) compared
+16 workers with 23 admission units to 12 with 18. The first
+and last arms reduced the scratch region to a quarter of a
+table where the dimensions allowed it. All four arms used
+the same receiver and 15 prover CPUs.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 553f78c | 176.54 | 22.06 | 93.44 | 18.688 | 304.48 | 159.38 | 65,929 |
+| 1 | 1efc068 | 175.83 | 22.34 | 93.22 | 18.644 | 306.08 | 155.02 | 54,704 |
+| 2 | 1efc068 | 177.08 | 22.19 | 94.25 | 18.850 | 310.30 | 157.64 | 50,868 |
+| 3 | 553f78c | 176.65 | 22.36 | 91.28 | 18.256 | 306.56 | 161.20 | 59,791 |
+
+The median was **18.472 versus 18.747 GPU-s/reply**.
+The candidate took 0.24% longer in the first pair and 3.15%
+less time in the second. This does not establish a repeatable
+gain. Every independent verification accepted the honest
+receipt and rejected 14 alterations. Ordered claims and all
+5,115 positions matched the reference. The PQ gate remains open.
+
+To reproduce, use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=553f78c57b2e9157a68d798702b66644023414ae`
+and `rev2=1efc068a9c5d0658f9788c9c1ca81f4d296eb7a9`. Set
+`--lanes 16` on C and `--lanes 12` on D, then
+`export ARMS="$c;$d;$d;$c"`.
+
+## Loading the model while registering it
+
+[Job 3308](llama31-8b-h100-indexed-3308.json) overlapped
+model-only GPU preparation with the CPU catalog in arms 0
+and 3. The generator receives the actual prompts only after
+the prove clock starts. All arms used the 16-worker queue.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | e4b32f5 | 176.32 | 14.76 | 82.39 | 16.478 | 304.17 | 156.36 | 48,352 |
+| 1 | 553f78c | 175.29 | 22.16 | 91.66 | 18.332 | 305.37 | 160.06 | 52,416 |
+| 2 | 553f78c | 175.16 | 22.32 | 90.30 | 18.060 | 305.12 | 162.04 | 50,470 |
+| 3 | e4b32f5 | 176.98 | 14.57 | 84.27 | 16.854 | 308.08 | 157.22 | 52,058 |
+
+Median generation was 14.665 versus 22.240 seconds per
+session. CO-9 fell **8.41% to 16.666 GPU-s/reply**.
+From registration through release the median was 259.980
+versus 266.205 seconds. The candidate uses one enclosing
+timer. The control sums its rounded registration and prove
+clocks. Every honest verification accepted, all 56 controls
+rejected and all ordered claim digests matched. PQ remains
+unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492)
+with `rev1=e4b32f5789d262da0d91b531281b17e05063866a`
+and `rev2=553f78c57b2e9157a68d798702b66644023414ae`. Set
+`--lanes 16` on both arms and
+`export ARMS="$c;$d;$d;$c"`.
+
+## Reusing the authenticated model sources
+
+[Job 3368](llama31-8b-h100-indexed-3368.json) kept the weights,
+planes, salts and Merkle trees in their registering processes
+in arms 0 and 3. Every arm builds its own fresh registry,
+preloads the generator during setup and uses the same queue.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | a0d7144 | 169.84 | 14.70 | 74.40 | 14.880 | 312.46 | 126.04 | 68,840 |
+| 1 | e4b32f5 | 176.41 | 14.63 | 83.50 | 16.700 | 307.81 | 157.12 | 71,177 |
+| 2 | e4b32f5 | 183.35 | 14.73 | 83.98 | 16.796 | 309.02 | 157.02 | 48,354 |
+| 3 | a0d7144 | 167.92 | 14.47 | 72.56 | 14.512 | 304.80 | 120.38 | 58,882 |
+
+Median CO-9 fell **12.25% to 14.696 GPU-s/reply**. Median
+registration through release was 242.365 versus 263.620 s.
+The 107.5 GiB of logical state excludes the L0 codeword.
+Both retained runs reused exactly 336 sources. All 56
+mutations rejected. Every token, full-vocabulary digest and
+ordered claims pin matched. Verification changed by +0.07%.
+Concrete PQ security remains unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=a0d7144a7ed8d39760c9ef3685871ed71ca754d7` and
+`rev2=e4b32f5789d262da0d91b531281b17e05063866a`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Folding the activation from signed digit lanes
+
+[Job 3406](llama31-8b-h100-indexed-3406.json) compares
+the H100 fold in arms 0 and 3 against direct BF16 replay.
+All four independent receivers use the direct replay.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 13c6412 | 164.23 | 14.47 | 73.41 | 14.682 | 309.37 | 110.70 | 63,090 |
+| 1 | a0d7144 | 168.78 | 14.52 | 72.71 | 14.542 | 305.22 | 120.40 | 58,916 |
+| 2 | a0d7144 | 171.35 | 14.54 | 73.00 | 14.600 | 309.54 | 121.82 | 64,528 |
+| 3 | 13c6412 | 166.14 | 14.94 | 72.69 | 14.538 | 305.97 | 110.68 | 64,363 |
+
+Median CO-9 rose 0.268% to **14.610 GPU-s/reply**. The first
+pair lost 0.963%, the second gained 0.425%. Issuer CPU charge
+fell from 121.11 to 110.69 s per reply. All honest receipts
+matched every reference pin and all 56 controls rejected.
+The concrete PQ obligation remains open.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=13c6412995c3b4162213d0bd05cfbb93b37ef394` and
+`rev2=a0d7144a7ed8d39760c9ef3685871ed71ca754d7`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Verifying 32-position cohorts packed in wider panels
+
+[Job 3463](llama31-8b-h100-indexed-3463.json) tests 256
+positions in arms 0 and 3 against 32 positions. All
+four use the same ordered independent receiver.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 3161409 | 164.05 | 14.51 | 69.37 | 13.874 | 208.86 | 109.82 | 64,528 |
+| 1 | 40e8d60 | 164.31 | 14.49 | 71.74 | 14.348 | 209.41 | 111.36 | 68,840 |
+| 2 | 40e8d60 | 164.87 | 14.48 | 71.38 | 14.276 | 210.86 | 111.40 | 74,596 |
+| 3 | 3161409 | 165.94 | 14.63 | 72.02 | 14.404 | 210.91 | 110.92 | 63,643 |
+
+Median CO-9 fell 1.209% to **14.139 GPU-s/reply**.
+One order won 3.304%, the other lost 0.897%. Both pairs
+improved issue time. All tokens, vocabulary and frame
+pins matched. Four receipts verified and all 56
+mutations rejected. Concrete PQ remains open.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=31614095ec4f7b8f5473df50154470cccceba44c` and
+`rev2=40e8d603a5dac5246e1adcabe97b4e464a4babe3`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Validating one panel while the next is packed
+
+[Job 3471](llama31-8b-h100-indexed-3471.json) compares
+concurrent validation in arms 0 and 3 with validation
+on the packing thread. All four runs record handoff time.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 71b22ad | 164.28 | 14.60 | 72.26 | 14.452 | 209.68 | 110.66 | 53,856 |
+| 1 | 8fb700d | 164.04 | 14.59 | 70.19 | 14.038 | 208.63 | 109.64 | 61,740 |
+| 2 | 8fb700d | 163.97 | 14.68 | 69.72 | 13.944 | 209.07 | 109.24 | 65,968 |
+| 3 | 71b22ad | 163.89 | 14.77 | 69.69 | 13.938 | 209.70 | 110.60 | 74,596 |
+
+Median CO-9 increased by 1.458% to **14.195 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 926 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=71b22ad16bc495f7bdd6f9e9af660d56b4b94473` and
+`rev2=8fb700db629b2cad1ed6e1546c1bda2820cb0ba8`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Hashing validated panels ahead of the transcript
+
+[Job 3484](llama31-8b-h100-indexed-3484.json) adds a
+hash worker in arms 0 and 3. Both retain ordered draws.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 87b7a72 | 164.15 | 14.58 | 69.04 | 13.808 | 208.78 | 109.66 | 64,528 |
+| 1 | 71b22ad | 164.25 | 14.55 | 69.37 | 13.874 | 209.16 | 110.54 | 61,620 |
+| 2 | 71b22ad | 163.77 | 14.50 | 71.05 | 14.210 | 209.84 | 109.74 | 74,596 |
+| 3 | 87b7a72 | 163.90 | 14.78 | 69.24 | 13.848 | 209.37 | 109.78 | 60,702 |
+
+Median CO-9 fell 1.524% to **13.828 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 930 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca` and
+`rev2=71b22ad16bc495f7bdd6f9e9af660d56b4b94473`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Recycling public frame storage within one range
+
+[Job 3547](llama31-8b-h100-indexed-3547.json) reused the
+last fully released allocation in arms 0 and 3.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5e1d748 | 164.64 | 14.57 | 72.47 | 14.494 | 210.68 | 109.70 | 71,718 |
+| 1 | 87b7a72 | 168.53 | 14.78 | 70.42 | 14.084 | 209.95 | 109.22 | 65,798 |
+| 2 | 87b7a72 | 164.47 | 14.64 | 70.71 | 14.142 | 209.09 | 108.10 | 56,802 |
+| 3 | 5e1d748 | 164.62 | 14.55 | 69.68 | 13.936 | 208.22 | 109.14 | 65,968 |
+
+Median CO-9 rose 0.723% to **14.215 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 934 passing negative tests. The security
+gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=5e1d748873ab70015403d8dfe8699d468cfa841b` and
+`rev2=87b7a727cc5a16e72c4e9dbf8b768e0d87232dca`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Nine distinct masks per device frame
+
+[Job 3687](llama31-8b-h100-indexed-3687.json) retained
+all 53,760 frames in arms 0 and 3. Arms 1 and 2 retained
+53,280 with the existing eight-mask limit.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5251a5c | 164.61 | 14.92 | 69.39 | 13.878 | 210.49 | 106.50 | 56,523 |
+| 1 | 5e1d748 | 164.77 | 14.79 | 69.34 | 13.868 | 211.28 | 110.58 | 52,172 |
+| 2 | 5e1d748 | 168.31 | 14.65 | 71.18 | 14.236 | 210.15 | 111.72 | 63,090 |
+| 3 | 5251a5c | 166.45 | 14.49 | 69.19 | 13.838 | 210.60 | 107.76 | 57,898 |
+
+Median CO-9 fell 1.38% to **13.858 GPU-s/reply**.
+Each run matched the ordered pins for all requests,
+captures and claims. Four honest accepts, 56 control
+rejections, 938 passing negative tests. The pairs differ
+in sign. The security gate is still unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=5251a5c42285c0c521fa1aff2cacf70dc14ba08b` and
+`rev2=5e1d748873ab70015403d8dfe8699d468cfa841b`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Prepare CUDA before the range receives its request pin
+
+[Job 3960](llama31-8b-h100-indexed-3960.json) used
+the first 15 ranges during generation in arms 0 and 3.
+Later, four waiting ranges could prepare before release.
+Every range waited for its pin before reading captures.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1275b84 | 167.65 | 15.90 | 69.39 | 13.878 | 208.83 | 106.46 | 68,053 |
+| 1 | 2ab09f2 | 166.42 | 14.61 | 69.39 | 13.878 | 209.47 | 106.84 | 63,466 |
+| 2 | 2ab09f2 | 165.57 | 14.43 | 69.77 | 13.954 | 208.18 | 105.68 | 65,968 |
+| 3 | 1275b84 | 169.44 | 15.81 | 68.76 | 13.752 | 210.02 | 105.32 | 56,201 |
+
+The 13.815 versus 13.916 GPU-s/reply median includes the
+1.335 s additional generation wall per session. The first
+comparison tied. All four accepts, 56 control rejections,
+940 negative tests, 215,040 ordered claim frames and
+1,344 distinct fresh openings passed. Security unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=1275b8417ee0001fdd7045061cc274e467985803` and
+`rev2=2ab09f23fba262e3be553c0e41f0ee99f1db5996`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## Eight concurrent workers for the final file sync
+
+[Job 4135](llama31-8b-h100-indexed-4135.json) measured
+the complete writeback including the background join,
+trailers, final file syncs, directory syncs and rename.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 164.98 | 15.71 | 67.78 | 13.556 | 209.95 | 106.38 | 76,689 |
+| 1 | 1275b84 | 165.07 | 15.70 | 69.35 | 13.870 | 208.64 | 106.42 | 65,901 |
+| 2 | 1275b84 | 164.44 | 15.72 | 68.46 | 13.692 | 208.26 | 104.26 | 66,619 |
+| 3 | bf76a12 | 163.99 | 15.63 | 66.74 | 13.348 | 208.07 | 106.30 | 60,072 |
+
+Median CO-9 was 13.452 with parallel sync versus 13.781.
+Combined shutdown and final file wait was 8.611 versus
+8.402 s. The observed savings came earlier. All four
+honest accepts, 56 control rejections, 940 passing negative
+tests, 215,040 pinned claim frames and 1,344 distinct
+salted openings checked. Security remains unverified.
+
+Use the [two-checkout instructions](#repeat-job-2492) with
+`rev1=bf76a12f4fd7150efd0233b15c97e730e044c4c0` and
+`rev2=1275b8417ee0001fdd7045061cc274e467985803`. Reserve 380 GiB,
+use `--lanes 16` for both and `export ARMS="$c;$d;$d;$c"`.
+
+## H100 NVL reference, job 4349
+
+[Measurement](llama31-8b-h100-nvl-indexed-4349.json).
+Use the same frozen requests on h100-nvl-vm-2 with one
+H100 NVL, 300 GiB requested memory and 16 CPUs. Bind 15
+to the job script. The other CPU records telemetry. Set
+`OBORO_DISABLE_MPS=1`, use the pinned CUDA 12.8 toolchain
+and the four-lane arguments in the measurement. Check
+the SHA-512 claims pin during issuance. All 33 owners
+drop the registration device before waiting and the
+generator exits before issuance. At most four device
+processes run together.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 195.98 | 17.07 | 140.25 | 28.050 | 230.60 | 150.88 | 48,282 |
+
+The 140.25 seconds include fresh generation, issuance
+and durable release for five requests. One-time model
+registration and the independent receiver are separate.
+All public checks passed. The additional CPU replay
+started after the timed arm and its controls. Slurm
+reported FAILED with exit 1 during that extra audit.
+The audit matched the original verifier output byte
+for byte and reached all 336 tiles before failing an
+aggregate leaf count. See the separate audit report. This is a
+new baseline with no cross-device speed ratio. The
+concrete PQ gate remains unverified.
+
+## Four device processes on H100 NVL, job 4656
+
+[Measurement](llama31-8b-h100-nvl-indexed-4656.json) and
+[queue model](llama31-8b-indexed-lane-price-4656.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | bf76a12 | 194.96 | 17.01 | 141.71 | 28.342 | 229.53 | 150.60 | 48,284 |
+| 1 | e622304 | 186.94 | 15.87 | 118.32 | 23.664 | 231.89 | 145.86 | 48,284 |
+| 2 | 7841e7d | 195.32 | 12.67 | 113.62 | 22.724 | 234.23 | 140.12 | 48,282 |
+| 3 | 7841e7d | 192.01 | 12.56 | 118.16 | 23.632 | 233.11 | 139.00 | 25,306 |
+| 4 | e622304 | 193.11 | 16.96 | 120.21 | 24.042 | 230.68 | 146.78 | 48,284 |
+| 5 | bf76a12 | 190.68 | 17.06 | 140.68 | 28.136 | 230.94 | 150.50 | 48,284 |
+
+Each row uses one H100 NVL on h100-nvl-vm-2, 15 CPUs
+for the measured task and one for sampling. Each row
+includes five fresh replies. The data cover two orders
+for each transition. Setup includes the one-time model
+registration. The prove clock includes generation,
+issuance, packing and durability. Samples can miss peaks.
+
+The second tile worker reduced CO-9 from 28.239 to 23.853
+GPU-s/reply. The combined generation, reader and issuer
+changes reduced it further to 23.178. Verification took
+230.235, 231.285 and 233.670 seconds per five replies
+respectively. The last change reduced combined prove and
+verify time by 0.990 seconds per batch. These timings do
+not isolate any one component of the bundle.
+
+All six sessions reproduced every full-vocabulary digest,
+capture and ordered claims hash. Each received a fresh
+registration and 336 fresh salted openings. All 84
+mutations were rejected. The public interactive ledger
+is conditional. The concrete post-quantum gate remains
+unverified.
+
+## Comparing four-lane schedules
+
+The [benchmark driver](../../scripts/brr/e2e.py) uses two activation
+groups per layer with `--indexed --lanes 4`. The output head runs
+separately. The report records the choice in `four_lane_schedule`.
+
+| `--four-lane-schedule` | Registration ranges | Concurrent groups per process |
+| --- | ---: | --- |
+| `two-groups` (default) | 33 | Two per layer, one for the head |
+| `three-groups` | 33 | Three per layer, one for the head |
+| `four-owners` | 4 | Two per range, with the head in the last range |
+
+The last two options are experiments. The timings below apply to
+the recorded revisions. Neither experiment inherits those timings.
+
+## Concurrent groups on H100 NVL, job 4774
+
+[Measured sessions](llama31-8b-h100-nvl-indexed-4774.json) and
+[queue model](llama31-8b-indexed-lane-price-4774.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 7421ec4 | 190.64 | 12.68 | 89.20 | 17.840 | 233.37 | 129.28 | 32,182 |
+| 1 | 7841e7d | 189.02 | 12.93 | 114.31 | 22.862 | 233.92 | 141.32 | 48,282 |
+
+Each arm used four device processes. Within a retained
+layer the first arm ran two independent groups, each
+with a separate permit for its two tile workers. The
+second ran one group at a time. The head ran separately
+in both arms. Issuance fell by 24.85 s and total proof
+creation fell by 25.11 s over five replies. The independent
+receiver took 0.55 s less for the first arm. The pair ran
+once, in this order.
+
+Every generation and capture matched the frozen corpus
+and both ordered claims pins matched. Each registration
+produced fresh openings. Both receivers accepted the
+honest session and rejected each of 14 changes. The two
+negative suites passed 239 and 238 cases respectively.
+Concrete post-quantum soundness remains unverified.
+
+## B300 control, job 4822
+
+[Measured session](llama31-8b-b300-indexed-4822.json) and
+[four-lane estimates](llama31-8b-b300-lane-price-4822.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 3195eb6 | 306.81 | 118.18 | 318.77 | 63.754 | 235.83 | 168.54 | 48,589 |
+
+One B300 SXM6 AC on b300-cc-1 ran the four-lane
+`bf76a12` control with the qualified SM 10.3 schedule
+and pinned generator environment. The control matched
+all 5,115 captured positions and all 53,760 original claim
+frames. The independent receiver accepted the 336 fresh
+openings across 161 parts and rejected all 14 mutations.
+All 235 negative controls passed. The concrete
+post-quantum gate remains unverified.
+
+CO-9 per reply included 23.636 seconds of generation,
+40.052 of issuance, 0.020 of durability and 0.046 of
+other work. Setup was model-only. Decode and finalization
+took 100.648 seconds across the session. Coarse device
+samples during issuance averaged 30.9% utilization.
+The sampled maximum in the table spans the whole run.
+
+Replaying the head and 32 layer assignments took 200.178
+seconds against 200.253 between the first dispatch and
+the last report. At fixed service times perfect balance
+could recover at most 1.091 seconds per reply. Removing
+all backend opens and closes in isolation would save an
+estimated 7.909 seconds. Other timers overlap these costs.
+The replay rejected 13 changed timing inputs. These are
+derived estimates. Use job 4822 as the control only on
+this device and runtime.
+
+## B300 paired schedule, job 4858
+
+[Measurements](llama31-8b-b300-indexed-4858.json) and
+[service-time replay](llama31-8b-b300-lane-price-4858.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 530948f | 290.37 | 110.69 | 274.44 | 54.888 | 239.23 | 169.38 | 48,511 |
+| 1 | 3195eb6 | 293.76 | 108.93 | 318.60 | 63.720 | 236.33 | 165.30 | 48,519 |
+| 2 | 3195eb6 | 288.76 | 108.55 | 319.91 | 63.982 | 235.09 | 165.86 | 48,511 |
+| 3 | 530948f | 297.00 | 114.95 | 278.23 | 55.646 | 237.35 | 170.62 | 48,617 |
+
+On one B300 SXM6 AC with 15 prover CPUs, ports of
+`7421ec4` (D) and `bf76a12` (A) ran in D A A D order.
+Each fresh process issued and durably packed five replies.
+D averaged 55.267 GPU-s/reply, down 13.44% from A's
+63.851. Its two-group schedule includes earlier overlap
+and generator changes. It saved 9.398 s/reply in issuance
+while generation took 0.816 more. The independent
+receiver took 2.58 s longer per five and total CPU cost
+rose by 4.42 CPU-s/reply. All four runs matched the
+5,115 frozen positions and 53,760 original frames, with
+1,344 distinct salted openings across the runs. All 56
+changed inputs were rejected. These are unverified public
+sessions. They earn no H100 or cryptographic milestone.
+
+Replaying four concurrent lanes with fixed service times
+put the two-group backend lifetime ceiling at 8.459
+s/reply and the perfect balancing ceiling at 0.882.
+The Ligerito and claim-encoding estimates overlap with
+other work. They cannot be added to those ceilings.
+The estimator rejected 15 altered inputs.

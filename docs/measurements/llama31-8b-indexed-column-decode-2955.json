@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_column_parser_comparison",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 3,
+  "parallelism": "Up to three native Lean readers. Cargo, compilers and separate formal checks excluded.",
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "e622304ca87f8bc153d9a055c03dd45a7ab10ef5",
+  "implementation": "Verifier-only Rust 1.95.0. Test-only export at the visit callback of codec::read_position. Compiled unmodified PackingWire.lean with Lean 4.37.0-rc2 and leanc. No implementation change.",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "frames": 800,
+    "frame_bytes": 759915347,
+    "positions": 25575,
+    "mode_counts_source": "llama31-8b-indexed-claim-widths-2955.json",
+    "sum_column_blocks": {
+      "zero": 4068,
+      "raw": 104642,
+      "pfor_index": 43456,
+      "pfor_bitmap": 25533,
+      "rice": 1129544
+    }
+  },
+  "checks": {
+    "records": "In the order of the sample manifest and then frame 0 to 159. Each little-endian u64 record length precedes a complete frame of groups with u16 mask, u16 count, each u16 row index and all signed i32 sums in row-major order.",
+    "records_bytes": 1406432788,
+    "records_sha512": "b07a38012e9497a4a635c32cd4a34dc07510749a7b284194c1d0229e9e13ab4d8880acce79561b06236a6a97ee8449a49ab9879f3252bebfdfcb67bfc53c53a8",
+    "position_ranks_and_offsets_matched": 116540160,
+    "output_bf16_words_matched_by_tile_sha512": 116540160,
+    "group_masks_matched": 80105,
+    "signed_sums_matched": 293258012,
+    "exhausted_frames": 800,
+    "per_tile_fields": [
+      "rank_and_offset_pairs",
+      "sums",
+      "masks"
+    ],
+    "per_tile": {
+      "006-000000": [
+        10475520,
+        31923389,
+        15577
+      ],
+      "008-000000": [
+        5237760,
+        12718312,
+        17148
+      ],
+      "082-008192": [
+        31426560,
+        76914495,
+        17151
+      ],
+      "193-000000": [
+        41902080,
+        100436870,
+        15933
+      ],
+      "224-122880": [
+        27498240,
+        71264946,
+        14296
+      ]
+    },
+    "rejected_malformed_columns_each_reader": 3375,
+    "noncanonical_zero": {
+      "bytes": [
+        97,
+        1
+      ],
+      "rows": 1,
+      "rust": "rejected at mode selection",
+      "lean": "decoded as zero"
+    },
+    "rejected_test_changes": {
+      "frame_headers": 30,
+      "truncated_frames": 5,
+      "appended_byte": 5,
+      "shorter_position_count": 5,
+      "expected_records": 20
+    },
+    "local_bundle": "column-reads-2955.tar.gz",
+    "bundle_sha256": "7981ededfda69a8b845f4b6584d3be33b6b3dc4d7b78ffa4b56ac97520ec8ba9",
+    "fresh_archive_replay_passed": true
+  },
+  "proofs": {
+    "scope": "Successful modeled fixed reads, Rice refill and output traces, PFOR list and bitmap checks and ordered column traces imply the stated decoder values and cursor. Executable correspondence remains open.",
+    "fresh_replay": true,
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "RiceWindow": {
+        "declarations_checked": 2686,
+        "events_sha256": "3cadae6cfb6e4f8a44f25b85f2a8c2de7c795535a70f958d02d956e3135c4b6a",
+        "source_sha256": "52724cb6d41cfc5a734d23e9ad9956731435e9577b30b3d80d93dce103b065e8"
+      },
+      "PatchWords": {
+        "declarations_checked": 2476,
+        "events_sha256": "530513a5637b9157e6f9b871f8bb26ad42bc233cc720f2064dc28e6cd3dbfe19",
+        "source_sha256": "d049ad3d84c7de5ffc0d66c47f13314d5df42d5314890080e77a609ccebb97f8"
+      },
+      "RiceColumn": {
+        "declarations_checked": 2871,
+        "events_sha256": "5cb42a30d0f187fb36cd0691ddc9300f162435bc3560d23dcea5f736970b8bab",
+        "source_sha256": "1055160f6ed7fc33314b57a5c3681aa486953e39668bdc7e8a6dc4c02d67b953"
+      },
+      "PatchIndex": {
+        "declarations_checked": 2669,
+        "events_sha256": "fd95a360cfb15c4720f39d424d030dca54ca51d4e1e2b436000c275cccbb440b",
+        "source_sha256": "5a88b004eb9c0580b009caee67e8bbd6ed7c4e86c46ac69c54a6d14574a878f4"
+      },
+      "PatchBitmap": {
+        "declarations_checked": 2748,
+        "events_sha256": "99566f33854431b2a7688ff9e90351e23fda0080eaa53f6304e44eadd7fe1f25",
+        "source_sha256": "5e22fcbc3e226fef9766926698af2468fb195b36c22ab79bfca097d92b7a832c"
+      },
+      "BitmapBytes": {
+        "declarations_checked": 3074,
+        "events_sha256": "9bb10c2e8e5d8eb894f729b6c1873040726536b242c21c435fd0a210363049d7",
+        "source_sha256": "dbde621b47fd3b567bb41d3fea7b2cec99d7562fb4a19fae04951168227fc4c9"
+      },
+      "BlockMatrix": {
+        "declarations_checked": 2865,
+        "events_sha256": "7517b3ff42381d3f470e54c79c2d778ed00ba76f6f51006a208a977212fe2815",
+        "source_sha256": "1009e5677c75b1b848bc5a496e6c2dd784a92c0c7dd2ead332056876fe18db2e"
+      }
+    }
+  },
+  "milestone_counted": false,
+  "gate_status": "unverified"
+}

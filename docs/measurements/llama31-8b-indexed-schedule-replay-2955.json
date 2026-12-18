@@ -1,0 +1,240 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_schedule_comparison",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 4,
+  "parallelism": "Up to four receiver workers in the parallel build. One worker in the control. Compilers, independent decoding and formal checks counted separately.",
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "661020559ff0a30c6f69ed5734bc15f80c977dad",
+  "implementation": "Rust 1.95.0 verifier-only export. Record the ordered local keys, IDs and remaps during indexed_batch and the final keys, IDs and stored ranks. Repeat with parallel-reply and simd-sha512. Compare to first occurrence in Python over the structural PackingWire decoder compiled by Lean. Derive each input width from the occupied bits of the original BF16 operands. No production changes.",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "frames": 800,
+    "frame_bytes": 759915347,
+    "positions": 25575,
+    "mode_counts_source": "llama31-8b-indexed-claim-widths-2955.json",
+    "sum_column_blocks": {
+      "zero": 4068,
+      "raw": 104642,
+      "pfor_index": 43456,
+      "pfor_bitmap": 25533,
+      "rice": 1129544
+    }
+  },
+  "checks": {
+    "tiles": {
+      "006-000000": {
+        "1": {
+          "changed_remaps": 0,
+          "detected ignore width": 1,
+          "ids": 15577,
+          "masks_multiple_widths": 15,
+          "ranks": 10475520,
+          "rejected": 17,
+          "rust_bytes": 21034256,
+          "rust_sha512": "7b979e4626c3e58dad61a66634616f161164c17278816a78072f58433c2ef99851e680da5bc921c412116c0df3558277b65807165e738762f609e054c493a2f9",
+          "unique": 44,
+          "worker_entries": 44
+        },
+        "4": {
+          "changed_remaps": 102,
+          "detected ignore width": 1,
+          "detected skip remap": 1,
+          "ids": 15577,
+          "masks_multiple_widths": 15,
+          "ranks": 10475520,
+          "rejected": 17,
+          "rust_bytes": 21034898,
+          "rust_sha512": "cb0b9fc1b95e5b9393105a9b18a5b39c5dd91c941a07d5d46c4c4e6fe9f57764569dad4a15c22703ab10c34b88b923fb9d69cf92092eac8209a48bfb0b91fbdd",
+          "unique": 44,
+          "worker_entries": 149
+        },
+        "lean_sha512": "daf575c53321f5bd02b57a643db86245db83667c5ea94e14a8adbb2119e3fbc584f74230c760b43b526d00da0b74f2bdcc9fc7a996d5bd1ce6f201e3d9e000ab",
+        "output_sha512": "ca0f20e74987434f804bfcda0bb452eb612afbe1a3ff0fccf3773902bc0bfbb935547bb85fdc0bda758baa6dcd3f2a17d1c181eb9548cdd2358ac52062e1d34c"
+      },
+      "008-000000": {
+        "1": {
+          "changed_remaps": 0,
+          "detected ignore width": 1,
+          "ids": 17148,
+          "masks_multiple_widths": 8,
+          "ranks": 5237760,
+          "rejected": 17,
+          "rust_bytes": 10565070,
+          "rust_sha512": "5e85e3078e1e71552a587175fd0e5970acfd892894dc85c8236697cc2a592ac395eb7659eb6c21be100f64533036d02e2444ff11ade9ed665e68935ef2488863",
+          "unique": 49,
+          "worker_entries": 49
+        },
+        "4": {
+          "changed_remaps": 112,
+          "detected ignore width": 1,
+          "detected skip remap": 1,
+          "ids": 17148,
+          "masks_multiple_widths": 8,
+          "ranks": 5237760,
+          "rejected": 17,
+          "rust_bytes": 10565736,
+          "rust_sha512": "29ad2a3641428712990dbb0b5c6213d5c7eba034b68bea5818a0e26bd69be40cf221ee06b59147be12b33b7af1b4925de1501c85fce6575f59e856ef0abd6082",
+          "unique": 49,
+          "worker_entries": 158
+        },
+        "lean_sha512": "e6cea5eea4eb5e756d7fed9ba7d4cab2ee0df8b1597a9469cf89f81113fa73c9d86a5fa56e5213c1c60797dbf1614946b60827af754f11501f557a3e64e61cd4",
+        "output_sha512": "3acce5f4534da645a496d4890466740fe5c999e341b784725a8f4a090e63984709b6d05dfef32191f9b7678cca8780a5b0f731a22c4b7332c2b44b347c874f73"
+      },
+      "082-008192": {
+        "1": {
+          "changed_remaps": 0,
+          "detected ignore width": 1,
+          "ids": 17151,
+          "masks_multiple_widths": 12,
+          "ranks": 31426560,
+          "rejected": 17,
+          "rust_bytes": 62942562,
+          "rust_sha512": "78e59b3cf8f182bd589eb23272f676160bb6b2d968e6f12ae2387c6d597f04aae6fc3145d631c4974bcb91fb327eafde80bc6c10a29a8bec2f9b76c2ef2ca532",
+          "unique": 37,
+          "worker_entries": 37
+        },
+        "4": {
+          "changed_remaps": 84,
+          "detected ignore width": 1,
+          "detected skip remap": 1,
+          "ids": 17151,
+          "masks_multiple_widths": 12,
+          "ranks": 31426560,
+          "rejected": 17,
+          "rust_bytes": 62943048,
+          "rust_sha512": "3de4a3b323e4c3ae0c092f1d238c9bd275952890111c7ec60d55a4b3a5bc0193003798764af820ee32f9bce4e67acdcaade523ca724430f471163ec26fc263ec",
+          "unique": 37,
+          "worker_entries": 116
+        },
+        "lean_sha512": "7ee75bc07437ec9fd8eb68a3a01ae8b481019b1497d8f4ae877547ea108f513f126f79230f82a813691ac7aaf6669b03320e6de89d443ea067ef27e421802ceb",
+        "output_sha512": "6fbf0749342a8b942545eb7ea6f8be4d07ad5d25a3cf9ab49b3695223e2cd53575ab846294816bc53c6ea1af65beecf4526b0f78aaf39a98ca15e950bb8f786c"
+      },
+      "193-000000": {
+        "1": {
+          "changed_remaps": 0,
+          "detected ignore width": 1,
+          "ids": 15933,
+          "masks_multiple_widths": 12,
+          "ranks": 41902080,
+          "rejected": 17,
+          "rust_bytes": 83888720,
+          "rust_sha512": "067d22e12e9b60d2aa0e1583f19e8d7eee324e1d515a863d36087070521aee7215c5c197c45d4aa3693da3e68f68e5ad535008b7b02858fa29c20136e7001689",
+          "unique": 36,
+          "worker_entries": 36
+        },
+        "4": {
+          "changed_remaps": 65,
+          "detected ignore width": 1,
+          "detected skip remap": 1,
+          "ids": 15933,
+          "masks_multiple_widths": 12,
+          "ranks": 41902080,
+          "rejected": 17,
+          "rust_bytes": 83889158,
+          "rust_sha512": "0e88e455bd9923031153498b8fc4b1015911aaff4526e6a9d66b9e3e06359b87cfc55a4d87489c455634f284342aaa9b02a9fc086e552cc0a274dd7fb6c7b47c",
+          "unique": 36,
+          "worker_entries": 107
+        },
+        "lean_sha512": "eeb9cc125f5dca520b77c147ab05df03cb1a324564803007b0d2e26aa3d014bc6eb5d2d7152e08f48b4061c503d63e771134357e9dca21cefdc7f01c30ab34c6",
+        "output_sha512": "211894f077dbccf4b02b3801cd8e98007e16a49ee5fed1a954abf72c4182bd8e8fe4340cb0bcaae55879612a7835ba0dd20290f3ec62f5b949f953ae9389d50b"
+      },
+      "224-122880": {
+        "1": {
+          "changed_remaps": 0,
+          "detected ignore width": 1,
+          "ids": 14296,
+          "masks_multiple_widths": 7,
+          "ranks": 27498240,
+          "rejected": 17,
+          "rust_bytes": 55074372,
+          "rust_sha512": "3faec4dbd0aa33deaaa9abef938258a63cb0df3b237d312aba976f753b7dce4cdf036b031535000ba7e0606f0c1fc363d61a3c0263a35e3de03b1511ad076e9a",
+          "unique": 24,
+          "worker_entries": 24
+        },
+        "4": {
+          "changed_remaps": 63,
+          "detected ignore width": 1,
+          "detected skip remap": 1,
+          "ids": 14296,
+          "masks_multiple_widths": 7,
+          "ranks": 27498240,
+          "rejected": 17,
+          "rust_bytes": 55074762,
+          "rust_sha512": "58cbd88308080295f4f1be4d08dccf37f7c3a9453edf523e95530569c8cf848526502cdd333516176d2a2c1c2ab0272723265467694c7320de668905a20de1ba",
+          "unique": 24,
+          "worker_entries": 87
+        },
+        "lean_sha512": "8f52bba4a49de28fbd164f5fa7b2a186cf3a8065b02732da2fc1d7f53ffa24c16bd8396d66db707d0c407fc0fcb9faed23388c5c1ad50fcf9a034656c460c1f0",
+        "output_sha512": "c015643f15d04bff367a2d83d4eac1421f0d701298dfc9cb1a5a42ada39437958ead5b5b46a700acebcfadbed9ef7a461687ac9d1fe7756725564a6fc52ad396"
+      }
+    },
+    "totals": {
+      "1": {
+        "detected ignore width": 5,
+        "ids": 80105,
+        "masks_multiple_widths": 54,
+        "ranks": 116540160,
+        "rejected": 85,
+        "unique": 190,
+        "worker_entries": 190
+      },
+      "4": {
+        "changed_remaps": 426,
+        "detected ignore width": 5,
+        "detected skip remap": 5,
+        "ids": 80105,
+        "masks_multiple_widths": 54,
+        "ranks": 116540160,
+        "rejected": 85,
+        "unique": 190,
+        "worker_entries": 617
+      }
+    },
+    "local_bundle": "schedule-reads-2955.tar.gz",
+    "bundle_sha256": "583e8b0bfefba9dbb5f4f9d7cc30570f76e0642abc71544b8de2b20a1f90515c",
+    "fresh_archive_replay_passed": true,
+    "scope": "Keys and masks are counted per tile. The same 800 frames are read in each configuration. Each rejected change affects a recorded table, ID, count, rank or extent. Extra cases substitute an ID from a different width with the same mask or skip a nonidentity remap. These are comparison checks, separate from protocol controls."
+  },
+  "proofs": {
+    "scope": "Model the map with width and UInt16 mask as a key. Resolve the saved rank, converted local and shared IDs and final entry from the recorded panel and worker order assumptions. The result uses extensional lookup and insertion, with compiled execution and the standard library outside this proof.",
+    "fresh_replay": true,
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "ScheduleTable": {
+        "declarations_checked": 4584,
+        "events_sha256": "c2610ce5d1bb04a8f27b6664aa85fc8112900b0b98cee8fb0b962be09112440a",
+        "source_sha256": "96b0b8c98d82e7db3a3290dfa7c71b30a6995f2a46888509f5d878a76507fa8b"
+      },
+      "ScheduleRemap": {
+        "declarations_checked": 4698,
+        "events_sha256": "f56bdf2b0271ddd7e7b1282d2593a0b1015cd59815416340ae5fa61360232045",
+        "source_sha256": "bd4f8ab3cb071fef25f0db169ccae77d37504d502c0bd04e57e0f80c99c9ed5a"
+      },
+      "RankStores": {
+        "declarations_checked": 8036,
+        "events_sha256": "6a9600c328c840ebfbdaa4a942a384f84aec7cef29c5c55ec595be311211b255",
+        "source_sha256": "346418b510838393b388843ba7ac626c854e0ce858efb0e4d0fdb9245cfe5425"
+      },
+      "ReceiverSchedules": {
+        "declarations_checked": 10212,
+        "events_sha256": "66287c8809c9e519025f8ca7844ccfb8a3d0aa87df719727e007e4219b9e5b36",
+        "source_sha256": "79b897a0f9f92feec8707216ddd6c6508021cf67c5fc3903977fbe7b40b35cbd"
+      }
+    }
+  },
+  "milestone_counted": false,
+  "gate_status": "unverified"
+}

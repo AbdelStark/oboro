@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "source_node": "h100-sxm-1",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "source_job": 2955,
+  "source_arm": 2,
+  "registry_sha512": "1c440b020657e019f70bf55950b0f7775d864a3f88b98f2ace631e7578743927e3fbfb455f88fa5744f6516dfd931339f54cfa091f810ed7a7c61cb69b3be6d6",
+  "catalog_sha512": "935f0cf49b2d8160414dc5aa93e6ca38a1ebd406a45184f9ac8befce3987aecb671d940db4447fcd7d1373a11934863871174aef11dd197aed2e78ff7c7b6aa6",
+  "candidate": "edb03701273d626ec6640ee3cd91074280fecf09",
+  "purpose": "CPU replay of the bounded rank validator on archived claims with artificial panel boundaries.",
+  "source_audit": "llama31-8b-indexed-transcript-host-2955.json",
+  "processes": 1,
+  "co9_gpu_s_per_reply": null,
+  "procedure": [
+    "Recompute the original SHA-512 ordered claims and inputs pins. Derive per-position lengths and mask offsets from the archived on-wire data with the independent C++ decoder.",
+    "Supply only the payload and directory through an IndexedProducts test double. Reconstruct the original immutable frame buffers in Rust while checking all positions on the scoped helper. Compare each complete frame, including header, against the archive.",
+    "Replay at both 32 and 256 positions per panel. For a ninth rank require the entire session to close before retry. In a separate positive run omit the one unsupported cohort and check every other frame byte for byte.",
+    "For each successful run corrupt the first, middle or last directory, requiring a malformed mask error and no result."
+  ],
+  "scope": "Host-only structural replay, without GPU calls. No claim about runtime or the full fallback prover. Timing values from the mock were discarded.",
+  "adapter_sha512": {
+    "make-layout.cc": "11938b84b2d02e2288c89de4f4c07d77cf8e019ce163ceed3324461a3b0c1244670e8e00c627e22514f706f2a74f56d9ccdde74ee7c083d886840532d73b8beb",
+    "mock.rs": "19d2f924212c7b34a57cf45a1b6b512a245321ee3839c1842d55a52a7c1d640c382bba60603a2b2cc95c1bdbeb27b094d19f5b10896e777df68bca4f2a19ff64"
+  },
+  "tiles": [
+    {
+      "tile": "006-000000",
+      "layout_sha512": "96bf7ec3685a86d71282934f861349aca44f4b69816e79bf8b945f3fb6f750ba7624a130a113821daaa0155083e39c225440b5fb50657280f7f2df525d46b943",
+      "claims_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "eligible_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 81227391,
+      "excluded_request_cohort": []
+    },
+    {
+      "tile": "008-000000",
+      "layout_sha512": "930346cef41c8544940253e6364a82cfac709f5e6d9a86e6ea710b3e34634b173845113ec95fa1940f1e0c62347143cdabdaafc9e44740208f163845b52fa2f3",
+      "claims_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "eligible_sha512": "18aa359d3b5c1e4901188c6a80d3029865083d595a9539f6461cc9b516a9df7b42351d742f09896f2fd563f1bf042c8dc1006215f5d7b0143cd1f04abccda6bc",
+      "eligible_frames": 159,
+      "eligible_positions": 5083,
+      "eligible_bytes": 34552752,
+      "excluded_request_cohort": [
+        [
+          3,
+          27
+        ]
+      ]
+    },
+    {
+      "tile": "082-008192",
+      "layout_sha512": "b2e10fc6651e7997c03df56461bbdee0766e49c3102778674410754ad5a66488905d6168b41914202dfd0baf698ed827cd7db7f120ab47352c22c7bd384d13ce",
+      "claims_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "eligible_sha512": "a017ecd4b3e9071fc1f4ffcb9b69f431853c18780ccfa2f9bdc18b0a24385416e69c873c5537aaa1b70fd420f65f99af0fd0c087e8f015c3eac82867a64946be",
+      "eligible_frames": 159,
+      "eligible_positions": 5083,
+      "eligible_bytes": 195089137,
+      "excluded_request_cohort": [
+        [
+          4,
+          15
+        ]
+      ]
+    },
+    {
+      "tile": "193-000000",
+      "layout_sha512": "6ee73b37da0f09bafc5a9ce339c4dd45ca200bf63e36e1d202a1a7d3db096a361d7ab3ec38855fedb011d74aace0d57a14572aecc1222dc66faf6447e088e31f",
+      "claims_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "eligible_sha512": "e1b9e84692040595f8e63eb0672f2097f596db3d245ff853ebcf3611112a0b029fbae02811d3463fdb1db567befe427b94cc322157b20b677ef7ed093f2d38aa",
+      "eligible_frames": 159,
+      "eligible_positions": 5083,
+      "eligible_bytes": 263534655,
+      "excluded_request_cohort": [
+        [
+          3,
+          30
+        ]
+      ]
+    },
+    {
+      "tile": "224-122880",
+      "layout_sha512": "628e61f45b72c8ac95e22e35feb0bb7328347270ba430664941773b0a06574f1bbf12932f1b1f4dca5d09b3696c7d1a1edb18e4b3e49c2ddf6816e63cf5ba9f9",
+      "claims_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "eligible_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "eligible_frames": 160,
+      "eligible_positions": 5115,
+      "eligible_bytes": 182388966,
+      "excluded_request_cohort": []
+    }
+  ],
+  "per_panel_capacity": {
+    "eligible_frames": 797,
+    "eligible_positions": 25479,
+    "eligible_bytes": 756792901
+  },
+  "capacities": [
+    32,
+    256
+  ],
+  "changed_directories_rejected": 30,
+  "closed_for_fallback": 6,
+  "eligible_match": true
+}

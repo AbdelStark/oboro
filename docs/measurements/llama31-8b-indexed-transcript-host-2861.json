@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "purpose": "Single public tile consistency check for the candidate argument in formal/indexed-qrom.md. No timing or security claim.",
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "cxx": "Apple Clang 21.0.0",
+  "source_job": 2861,
+  "source_arm": 3,
+  "source_node": "h100-sxm-1",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Public layer 0 key transform. Model slot 1, row offset 0. One enrolled tile, 1024 rows by 4096 inputs, all 160 cohorts in five replies. Sample copied on the sixteenth CPU after honest verification.",
+  "registry_sha512": "5e5cb8497562df2bc9ab151bf80c47ce65fbf869c63eaca7af147686eaa730432744845a0551d45fee4775d7dd5184df03a20345e1292a84a040a31d886f39c0",
+  "catalog_sha512": "7526b2833c5e0164649908cd089463b10ba87fbe864ed9d75fac56c3891f4697a964b0d658032cf2a91fb0ad0c4a53942157c7ea0d7dfb1a1f6bfaa25d5f740d",
+  "opening_sha512": "b6d326694b67443ab41899c33b2e0d918724eb5c62d33f208a703861a8c4ab2f50e751a2a18fb1c20a17d438e4346568d86b025fdc64d5119f76e72738597e2c",
+  "opening_bytes": 3980716,
+  "concatenated_160_obic_frames_sha512": "18a6160df68e1dc025f15f9089426a73683bb7b1682b8ff7de605ee05b61070c18ece274fc45907130ce62dcb96026e5f374538f55e00e3304a5762fbe21ee82",
+  "obic_bytes": 36307307,
+  "method": [
+    "Replay every sampled embedding path and first RMSNorm in an isolated verifier-only export. Capture the ordinary SHA-512 messages and authenticated column bundles for the tile. Repeat with simd-sha512 and parallel-reply enabled. The optional feature may use a scalar fallback.",
+    "Rehash the captured messages independently. Recover the chain starting from the domain and then in reverse after collapsing index blocks. Check pointers into contexts, activation hashes, frame hashes and commitments. Derive query indices and rebuild each salted Merkle path from the ordered leaves and missing siblings.",
+    "Decode the actual grouped frames with a separate scalar C++20 program. Check input grids, integer spans, absolute bounds and both exact BF16 endpoints. Combine complex coefficient pairs directly using z^8=2+i. Check the middle coefficient, all product rounds and terminal factor. Recompute the registered row and column weights and use direct Circle basis evaluation for the interlevel reductions and final checks.",
+    "Flip one bit at a time in the extracted arithmetic trace, then restore and repeat. Rebuild with AddressSanitizer and UndefinedBehaviorSanitizer and compare the entire output word digest."
+  ],
+  "events": {
+    "sha512_records_including_repeats_before_merkle_reconstruction": 15289,
+    "unique_before_merkle_reconstruction": 11206,
+    "ordered_transcript_events": 9526,
+    "index_blocks": 563,
+    "seed_events": 4,
+    "ordinary_events_after_collapsing_blocks": 8963,
+    "field_blocks": 8562,
+    "field_retries_observed": 0,
+    "ordered_event_answers_sha512": "2ae147aa230282fff38bda4ffa17ac38b1d9b3139bd97470672f5237848b0850cbb93aa8459c56f1efe3b8c6dc23d038f37fb1b9d392e638f78d283749d6e8e9",
+    "reachable_ordinary_records_after_merkle_reconstruction": 35856,
+    "unreached_records": 0,
+    "largest_raw_pointer_offset_bytes": 2503
+  },
+  "pcs": [
+    {
+      "log_domain": 19,
+      "draws": 1500,
+      "distinct": 1498,
+      "authenticated_parents": 12834,
+      "sibling_hashes": 11337
+    },
+    {
+      "log_domain": 16,
+      "draws": 1000,
+      "distinct": 991,
+      "authenticated_parents": 6126,
+      "sibling_hashes": 5136
+    },
+    {
+      "log_domain": 12,
+      "draws": 1000,
+      "distinct": 899,
+      "authenticated_parents": 2359,
+      "sibling_hashes": 1461
+    },
+    {
+      "log_domain": 8,
+      "draws": 1000,
+      "distinct": 251,
+      "authenticated_parents": 255,
+      "sibling_hashes": 5
+    }
+  ],
+  "positions": 5115,
+  "activation_grid_lengths": {
+    "5": 3661,
+    "6": 1446,
+    "7": 8
+  },
+  "group_sums": 13436447,
+  "output_words": 5237760,
+  "bf16le_output_sha512": "0086360dba15e25a6c687f223f75f4d46ef2f3a079e4fa0542d84a977d9301fc7b0e5c1d6c18ea5fc45a28b22e30221739706784c515412784c4f9be623b63bc",
+  "ordered_events_equal": true,
+  "hash_multisets_equal": true,
+  "all_four_roots_equal": true,
+  "all_equations_hold": true,
+  "output_words_equal": true,
+  "restored_trace_accepted": true,
+  "sanitizers_pass": true,
+  "residual_controls_rejected": [
+    "middle",
+    "z",
+    "terminal",
+    "weights0",
+    "opened0",
+    "beta0",
+    "weights1",
+    "opened1",
+    "beta1",
+    "weights2",
+    "opened2",
+    "beta2",
+    "weights3",
+    "last_coeff",
+    "opened3"
+  ],
+  "local_supplement": {
+    "filename": "public-tile-audit-2861.tar.gz",
+    "sha512": "86ed535d0c7bfa168d8cd57c1b29f91038984e4cf8ca3b2efe522bf40b0b3bbf02031a5ad95f0326c20226cd38f1bef99476a13154f8114ecb471c8b38aa2a53",
+    "entry": "bash run.sh /path/to/oboro",
+    "included_in_repository": false,
+    "source_sha512": {
+      "README.md": "f845d64ce76f426fa14a49dbe034a3050068785abcbe226f1111881e9dbfb34f28d1360bf4e148fc207f75f2239f5ad786d6c3195634276cad390d7cdc64cdcd",
+      "SAMPLE.sha512": "56ef67b22675a61243a13b895d69233fde0e89b40594575e12d717ef08acdd7c7f965bc790375a8cee82fd4ae060ddbcc7565d02e149eedcfc534011b15f4c2c",
+      "STREAM.sha512": "f254550b955c65be19b7ca62c71d019525af673c33f27e229d9b93905d7ef6f9e834f9cdbcbbe9fa4815c821425826945aa8ec94d2b8f7578e3629b699660bb9",
+      "WORDS.sha512": "7edc712d0f7b49e25cfba53bececef4b0db96d72f0db76afed477ab44752c6106b35081fc3f287e54672361536ce8a7186d823665ae55d4b91aa2e8579fb4b83",
+      "corrupt.py": "d3759d446e15e6ad0bdd4a009bef627b53741743cdcafb4ff235b08ad423c665cd2aa86c9b3bae8db3b8ee6a0718346f43e7b686a300b35b97721c9a8a83e056",
+      "direct.cc": "145e214b84eb009d9af7ff54ca6c20f972510fae46778711b8378aab34f9959b2c57cd36f0291e3356097c0100b0703bdd12fa217b6502e7cd4d22d32d39918f",
+      "observe.patch": "499300616f894f472c6e77f8c5e85a145044ac00af298a5218d86d06d4d5d9e633a7e27f780fc5933d465537200fbd020ad3f14b82096b0f28330468db0b8de9",
+      "parse.py": "046fccb2b26ad0d8bd3c05025c24cf42eefdcef57469274b5cdc9ab5638d4e9969840351be3178f9a93d0253edc880d57f5205dccff1925c7d6c32034ac41d56",
+      "run.sh": "dd5ac67e4fc148bcfb7035afbd140fb70f4ffa3d34704340e7163c2a52c019d9039998bfd97eb9203f2fd8aeaae3b32ad80be9ecfdd94e6fb0b28e800667c854"
+    }
+  },
+  "limits": [
+    "The trusted-sample check consumes observer output. It does not independently parse the entire release or reimplement the graph or the RMSNorm.",
+    "These are single-trace perturbations, separate from the independent session controls. They cannot establish a security theorem or bound the probability of a forgery."
+  ]
+}

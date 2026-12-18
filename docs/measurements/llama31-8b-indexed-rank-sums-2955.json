@@ -1,0 +1,663 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_terminal_rank_sums",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "7841e7d733e897ee19ba23ef68947adfb5f53dba",
+  "control": "8d56bb928906a26018414aecdb13788f5a6c6204",
+  "workload": {
+    "source_job": 2955,
+    "source_arm": 2,
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "frames": 800,
+    "frame_bytes": 759915347,
+    "tiles": 5,
+    "positions_per_tile": 5115,
+    "row_assignments": 116540160,
+    "local_ranks": 80105
+  },
+  "method": {
+    "compiler": "Rust 1.95.0 -O -C target-cpu=native",
+    "inputs": "Private export of control, full indexed verifier with four receiver workers and simd-sha512. After deriving row weights at the terminal point, collect rank indices, local schedule IDs, weights, multipliers and all reference answers. Require the registered openings and the original output digest on each tile.",
+    "kernel": "Single-threaded comparison of the original Position::mask_dot body to the candidate on the same recorded operands. A is the original method, B reduces the sixteen u64 sums once per rank. Pre-size the output vector before timing. Validate every answer after stopping the clock.",
+    "protocol": "Two clean exports. One discarded warmup of each arm per tile, then 12 rounds of all five tiles. Rotate the first tile by one each round. Alternate AB and BA, starting AB. Each pair is [original_ns, delayed_ns] regardless of execution order. Profile times come from the separate reference receiver method pass.",
+    "equivalence": "Changing the order of addition within one rank preserves the field sum. At most 8192 canonical M31 limbs per coordinate. No products before reduction. All sixteen coordinates are reduced independently. Rank IDs, multipliers, challenge order, padding and terminal comparison stay fixed.",
+    "max_limb_sum": 17592186028032,
+    "upper_bound_exclusive": 17592186044416,
+    "private_bundle": "terminal-ranks-2955.tar.gz",
+    "bundle_sha256": "b0ddc728acd088db72a0b8ef41b032da54805faa93842d51a00a16db135d6e5c",
+    "candidate_replay": "Fresh export of the candidate with the same observer. Verified each opening. All five operand and output files matched control byte for byte. No timing credit for this export."
+  },
+  "results": {
+    "predicted_reduction_fraction": [
+      0.15,
+      0.45
+    ],
+    "pairs": 120,
+    "wins": 120,
+    "median_paired_reduction_fraction": 0.163980685946928,
+    "runs": [
+      {
+        "faster": 60,
+        "median_delayed_ns": 363343624.5,
+        "median_fraction_saved": 0.17835564781182267,
+        "median_orig_ns": 442184063.5,
+        "pairs": 60,
+        "profile_ns": 515991167
+      },
+      {
+        "faster": 60,
+        "median_delayed_ns": 375525625.0,
+        "median_fraction_saved": 0.14946719342563558,
+        "median_orig_ns": 442887874.5,
+        "pairs": 60,
+        "profile_ns": 447404999
+      }
+    ],
+    "tiles": [
+      {
+        "tile": "006-000000",
+        "rows": 2048,
+        "local_ranks": 15577,
+        "input_sha512": "6ba7b4c717ba379ddad89a2f53910a35636443fcb17425535fd9731d45bfee3bd5f0f0015d3a4b3f9e7dd9a21080357f2971395f9fa07eb500ddcc42e7946715",
+        "profile_ns": [
+          47898250,
+          39639625
+        ],
+        "pairs_ns": [
+          [
+            [
+              39333458,
+              32367916
+            ],
+            [
+              39305541,
+              32221375
+            ],
+            [
+              39145625,
+              32232125
+            ],
+            [
+              39129375,
+              32148375
+            ],
+            [
+              39187083,
+              32457833
+            ],
+            [
+              39123209,
+              32326083
+            ],
+            [
+              39291583,
+              32535459
+            ],
+            [
+              39161416,
+              32625000
+            ],
+            [
+              39243250,
+              32207167
+            ],
+            [
+              39526667,
+              33523125
+            ],
+            [
+              39159417,
+              32729667
+            ],
+            [
+              39206292,
+              32512583
+            ]
+          ],
+          [
+            [
+              39362459,
+              33844666
+            ],
+            [
+              39323917,
+              33832416
+            ],
+            [
+              39061625,
+              33470084
+            ],
+            [
+              39551125,
+              33143584
+            ],
+            [
+              39308375,
+              33141375
+            ],
+            [
+              39305667,
+              33772583
+            ],
+            [
+              39256959,
+              33883041
+            ],
+            [
+              39321042,
+              33798208
+            ],
+            [
+              39199708,
+              33796250
+            ],
+            [
+              39698334,
+              33863125
+            ],
+            [
+              39289042,
+              33537541
+            ],
+            [
+              39337000,
+              33545083
+            ]
+          ]
+        ]
+      },
+      {
+        "tile": "008-000000",
+        "rows": 1024,
+        "local_ranks": 17148,
+        "input_sha512": "1e48f5703d9545a87ac78602284d08ef9eb4d74549107891419620b5c155d9562cfb01b9ed69b25557bc6426e05d0476a428263112f1aa6eee7bbcebe8519650",
+        "profile_ns": [
+          24931792,
+          21125083
+        ],
+        "pairs_ns": [
+          [
+            [
+              20981750,
+              17666167
+            ],
+            [
+              20845500,
+              17152291
+            ],
+            [
+              20853209,
+              17098250
+            ],
+            [
+              20851375,
+              17288083
+            ],
+            [
+              20872875,
+              17157167
+            ],
+            [
+              20928584,
+              17209459
+            ],
+            [
+              20905042,
+              17147542
+            ],
+            [
+              20883291,
+              17084625
+            ],
+            [
+              20948084,
+              17303875
+            ],
+            [
+              20850417,
+              17156583
+            ],
+            [
+              20948209,
+              17194291
+            ],
+            [
+              20839584,
+              17472166
+            ]
+          ],
+          [
+            [
+              20978875,
+              18110875
+            ],
+            [
+              21277625,
+              18083583
+            ],
+            [
+              20841834,
+              18099958
+            ],
+            [
+              20825709,
+              18040708
+            ],
+            [
+              20907708,
+              17999750
+            ],
+            [
+              20834208,
+              17345042
+            ],
+            [
+              20849834,
+              18841250
+            ],
+            [
+              21003959,
+              18116167
+            ],
+            [
+              20888541,
+              17531125
+            ],
+            [
+              20895750,
+              17526750
+            ],
+            [
+              20937375,
+              18047792
+            ],
+            [
+              20865833,
+              17914291
+            ]
+          ]
+        ]
+      },
+      {
+        "tile": "082-008192",
+        "rows": 6144,
+        "local_ranks": 17151,
+        "input_sha512": "2f0848ae966cbdcd928f8103eef7885a81ad634cfdb8a7c0577eb188ebedb5a14f11f55db6b5fb6e13b11fc10cf00f715c7a51b79b5740a5208e9d351636dec7",
+        "profile_ns": [
+          144449875,
+          125145416
+        ],
+        "pairs_ns": [
+          [
+            [
+              123797625,
+              100390375
+            ],
+            [
+              124584584,
+              100465208
+            ],
+            [
+              123908959,
+              99901917
+            ],
+            [
+              124474708,
+              100745375
+            ],
+            [
+              124229791,
+              101345375
+            ],
+            [
+              124048583,
+              101002416
+            ],
+            [
+              123900041,
+              101063792
+            ],
+            [
+              124157708,
+              102020000
+            ],
+            [
+              123968500,
+              108883125
+            ],
+            [
+              124303375,
+              101989791
+            ],
+            [
+              125013167,
+              101700833
+            ],
+            [
+              130834458,
+              104475542
+            ]
+          ],
+          [
+            [
+              123987959,
+              104374000
+            ],
+            [
+              124260875,
+              104843334
+            ],
+            [
+              123779709,
+              105608834
+            ],
+            [
+              124027083,
+              104636917
+            ],
+            [
+              124079458,
+              104604125
+            ],
+            [
+              130444292,
+              103780000
+            ],
+            [
+              128429584,
+              105679542
+            ],
+            [
+              124586167,
+              104362083
+            ],
+            [
+              123782917,
+              104951250
+            ],
+            [
+              124100166,
+              104848042
+            ],
+            [
+              123962167,
+              104578500
+            ],
+            [
+              124142500,
+              103812250
+            ]
+          ]
+        ]
+      },
+      {
+        "tile": "193-000000",
+        "rows": 8192,
+        "local_ranks": 15933,
+        "input_sha512": "b7f85a47546dd509748d9937c4d251b406bad2f2784831c8a38a38c10cf9b3c23b51a46e697cc764f07cb6cfb12d673b51ca573fb938fce6904ed937b262bbb9",
+        "profile_ns": [
+          169890417,
+          150394375
+        ],
+        "pairs_ns": [
+          [
+            [
+              144971875,
+              120122459
+            ],
+            [
+              146253167,
+              119933750
+            ],
+            [
+              145419083,
+              121071500
+            ],
+            [
+              145328500,
+              120535458
+            ],
+            [
+              145018375,
+              119754666
+            ],
+            [
+              148111958,
+              126510334
+            ],
+            [
+              152383917,
+              122147250
+            ],
+            [
+              145313083,
+              120778875
+            ],
+            [
+              145392166,
+              121107875
+            ],
+            [
+              145698834,
+              121261500
+            ],
+            [
+              146103292,
+              122283125
+            ],
+            [
+              156054625,
+              122644916
+            ]
+          ],
+          [
+            [
+              147278209,
+              125910667
+            ],
+            [
+              146560041,
+              125843625
+            ],
+            [
+              150348292,
+              125571958
+            ],
+            [
+              147493958,
+              126566542
+            ],
+            [
+              147435708,
+              124920084
+            ],
+            [
+              148078625,
+              128502125
+            ],
+            [
+              146539708,
+              124550500
+            ],
+            [
+              145742583,
+              124778459
+            ],
+            [
+              146862375,
+              124911167
+            ],
+            [
+              147389500,
+              125723208
+            ],
+            [
+              146531625,
+              124863625
+            ],
+            [
+              146871959,
+              125189833
+            ]
+          ]
+        ]
+      },
+      {
+        "tile": "224-122880",
+        "rows": 5376,
+        "local_ranks": 14296,
+        "input_sha512": "98f9a380bc995a0668912833145eabcbc80e0ad858cd5f25815c8d85c3ea6d30c8f753bb622042ef8a23fbc2a7f7d8976f1d237b7f820d9263e1a88af101ceff",
+        "profile_ns": [
+          128820833,
+          111100500
+        ],
+        "pairs_ns": [
+          [
+            [
+              110201958,
+              89529458
+            ],
+            [
+              110776000,
+              89350625
+            ],
+            [
+              113000875,
+              90236666
+            ],
+            [
+              110684000,
+              89355250
+            ],
+            [
+              110603084,
+              89660833
+            ],
+            [
+              110636708,
+              89163958
+            ],
+            [
+              110823750,
+              91209083
+            ],
+            [
+              114934833,
+              90260916
+            ],
+            [
+              110288042,
+              89797583
+            ],
+            [
+              118278125,
+              93220791
+            ],
+            [
+              110816291,
+              90009917
+            ],
+            [
+              110247958,
+              91256208
+            ]
+          ],
+          [
+            [
+              110812166,
+              93558875
+            ],
+            [
+              110941292,
+              94382125
+            ],
+            [
+              110482042,
+              93472708
+            ],
+            [
+              111355000,
+              93118709
+            ],
+            [
+              110791625,
+              92652708
+            ],
+            [
+              111627917,
+              93296000
+            ],
+            [
+              110638500,
+              94101750
+            ],
+            [
+              110780208,
+              93266084
+            ],
+            [
+              110870417,
+              92849709
+            ],
+            [
+              112087542,
+              92896792
+            ],
+            [
+              110799667,
+              94398750
+            ],
+            [
+              112237791,
+              95083333
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "controls": {
+    "synthetic_dense_reference": "One, three, nine and 8192 ranks. Near-modulus limbs, one full 8192-row rank, cancellation, padding, distinct multipliers. Both arms matched the dense field reference.",
+    "negative": "nc32_27 adds B[1] to selector A[0] and subtracts B[0] from A[1] in distinct ranks. The claimed sum and B are unchanged. Recompute the full sumcheck and honestly open B. Both the original and new verifier rejected at the terminal product relation.",
+    "release_tests": {
+      "singleton_example": 11,
+      "verifier_only_lib": 93,
+      "negative_controls": 238
+    }
+  },
+  "queue_sensitivity": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "job": 4135,
+    "arms": [
+      0,
+      3
+    ],
+    "units": "GPU-s/reply at fixed service for unaffected phases. Nonadditive.",
+    "basis": "Use job 3363 per-tile terminal shape minus activation folding as a proxy on 4135. Activation rescaling cancels in this difference. This still contains other work. Replay the measured queue with the indicated fraction removed.",
+    "worker_seconds": [
+      31.48148,
+      31.48148
+    ],
+    "delete_10_percent": [
+      0.02646,
+      0.05056
+    ],
+    "delete_25_percent": [
+      0.06616,
+      0.12642
+    ],
+    "delete_100_percent": [
+      0.29564,
+      0.49202
+    ]
+  },
+  "status": "Local candidate only. No full generated session, device time or security promotion. The 128-bit PQ gate remains unverified."
+}

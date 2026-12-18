@@ -2,6 +2,8 @@
 use crate::{CudaDevice, DeviceError};
 use oboro_core::{Ext16M31 as F, Redacted, M31};
 
+pub(crate) mod indexed;
+
 // Aligned with enum quad_op in resident_quad.h.
 #[derive(Clone, Copy, PartialEq)]
 #[repr(u32)]
@@ -23,7 +25,7 @@ pub struct ResidentQuad<'a> {
     device: &'a CudaDevice,
     slot: Option<usize>,
     // Logical log2(rows), window count, column count (zero for a dense
-    // pair) and stored indexed prefix (zero for a full table).
+    // pair) and indexed prefix (zero for full), with bit 31 for quarter scratch.
     shape: [u32; 4],
     round: u32,
     next: Option<QuadOp>,

@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3483,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "5f837bcc00d9fc48f182cc5580189b96b162699e",
+  "elapsed_seconds": 105,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "fe86936ba7edc30cfc5e0bfde2d95106317dd3a179ab43ac8a7d96ffba9033ba",
+  "stage_sha256": {
+    "rank9.py": "b02bbdf680ecb983f0df6191baa611b14cd4994fbad96976e8824a6adac2aa0d",
+    "rank9.rs": "b799f70e61d87b54ccf23260c1ac03981e4748a20aec7f97ffdae9ea93f2061e",
+    "rank9.sh": "5e6a0d5ac12d77e214ed7fc3c0c5c8e82492dad502277547f704382349f0ac47"
+  },
+  "executable_sha256": "f36b02acfc28843a60137b043441413f79184299143797fab3ee00e3fb3cf74e",
+  "cuda_sys_tests": 24,
+  "ptxas_zero_spill_build_gate": true,
+  "negative_controls": 234,
+  "resident_tests": 5,
+  "device_parity": true,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "scope": "Device layout, rank and algebra checks on five public tiles. No receipt issued. No CO-9 time, verifier speed or security claim.",
+  "source_job": 2955,
+  "source_arm": 2,
+  "source_claims": "llama31-8b-indexed-rank-nine-host-2955.json",
+  "source_sha256": "e1410643d14c9524acec0d0de5ac336b8e5bd83362197cdf50bf270068db7ab0",
+  "input_trace": "llama31-8b-indexed-transcript-host-2955.json",
+  "trace_sha256": "5f590fe5eb1cc24915458923ce0c5075fca5bdd8ea625ab09404697f14b4d34e",
+  "case_manifest_sha256": "6c332758110071f61e60bbed7dcd29d0088f8e39ed1133a476fab27396107d31",
+  "model_shards_sha256": {
+    "model-00001-of-00004.safetensors": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+    "model-00002-of-00004.safetensors": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+    "model-00003-of-00004.safetensors": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+    "model-00004-of-00004.safetensors": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b"
+  },
+  "method": [
+    "Check the hash of each registered checkpoint shard before extracting sliced BF16 words. Recheck the archived activation inputs. Decode archived layouts and per-row ranks separately on the host.",
+    "For both capacities on each tile, contract, pack, fold and expand with fixed diagnostic SHA-512-derived challenges through every degree-two round. Check every frame digest, directory word, inactive fold entry, mask width, grouped sum and terminal identity.",
+    "Recompute the left terminal from independent ranks and CPU equality coefficients. Pin all raw and grouped folds, round pairs and right terminal together. Verify the declared live bytes and full arena release.",
+    "All four trials run in one process per tile. The first is cold. Durations span device contraction through terminal readout, excluding setup of the inputs and subsequent diagnostic checks. They do not measure an issuer or constitute a timing comparison."
+  ],
+  "synthetic_device_cases": [
+    "Nine distinct ranks with equal frequencies. Check both folds and every round independently.",
+    "Ten ranks require checked fallback"
+  ],
+  "tiles": [
+    {
+      "tile": "006-000000",
+      "tensor": "model.layers.0.mlp.down_proj.weight",
+      "weight_sha512": "994d8c89789263d7b623b7afd73e3a11e315d8f4e9c525f5720fae0a5595b3850fecb2e625b367e466ab43abbc656d0ed66229bc401eb2cf9054e49cf6d08967",
+      "input_sha512": "7698f21aa94ddce768ca1d9288e514489339f2dc49c4e6b42091b6665331f8904a1e32c3db0c3623ee50b3c8768ef912a23b8dfd824f4ff8412e62a59e26d4e4",
+      "rows": 2048,
+      "k": 14336,
+      "stride": 2048,
+      "width": 12,
+      "depth": 24,
+      "expected_live_bytes": 1508475072,
+      "live_bytes_released": true,
+      "claims_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "frame_bytes": 81227391,
+      "rank_bytes": 10475520,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [],
+      "fold_values": 613800,
+      "folds_rounds_terminal_sha512": "3d705b734cebfa871cf093e1aa188afce59408f059e1daade6c17a81e66cd50d47e920dffa36136f5bc829ecc1dc065f0736fe3e624410ab0283674b05d8a025",
+      "samples": {
+        "columns": [
+          "panel",
+          "calls",
+          "us"
+        ],
+        "values": [
+          [256, 20, 240225],
+          [32, 160, 261061],
+          [32, 160, 259926],
+          [256, 20, 233769]
+        ]
+      }
+    },
+    {
+      "tile": "008-000000",
+      "tensor": "model.layers.1.self_attn.k_proj.weight",
+      "weight_sha512": "0b042048f9826374e489d372d810b6d28b9aa0b76367e08617110cdce518c0c55d2feca6e43f2b6a6e8ad760a1f5af6a8e0ef5fde2904368ad278b4f5818d662",
+      "input_sha512": "f6d9010356decb07bdf61672ded57ba844cba245e12f5662235b68371ec7f5172d1c5454401d6d3d942b63cf3535c717a64ee73d4bc1fce7cc18d82ebb8bd0c6",
+      "rows": 1024,
+      "k": 4096,
+      "stride": 1024,
+      "width": 12,
+      "depth": 23,
+      "expected_live_bytes": 754237632,
+      "live_bytes_released": true,
+      "claims_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "frame_bytes": 34775453,
+      "rank_bytes": 5237760,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [3951],
+      "fold_values": 613800,
+      "folds_rounds_terminal_sha512": "d43be8c6c436fddbc580f6d36d05d4377ed1e088feb5e8f5141fef98c86de0755bee273cd70820b16ff61c601fd7b6cee06b69267e491044e244b068be89c716",
+      "samples": {
+        "columns": [
+          "panel",
+          "calls",
+          "us"
+        ],
+        "values": [
+          [256, 20, 99985],
+          [32, 160, 121023],
+          [32, 160, 118616],
+          [256, 20, 93191]
+        ]
+      }
+    },
+    {
+      "tile": "082-008192",
+      "tensor": "model.layers.11.mlp.up_proj.weight",
+      "weight_sha512": "234cbfec4a2a57e686247bcf88e091c39f4386a5df47e26d0d95c5d2b561f74dd17ecbdbad35fe8ff7787b89204c47e20b63145341a15ebf55b4e59b921c290d",
+      "input_sha512": "76b99d5359bae1d8a03a9f4121092c861b036c64060c78d373b35bc0118613f715eab402ee47603cd605d391d2bd402bc295e8ed63781cf744e4a20a12307cc3",
+      "rows": 6144,
+      "k": 4096,
+      "stride": 8192,
+      "width": 10,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "frame_bytes": 196313778,
+      "rank_bytes": 31426560,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [4582],
+      "fold_values": 511500,
+      "folds_rounds_terminal_sha512": "78236c16a2be1196fcda2f46828f054230b7caf242b88afc15e58b7361b74545eba293476249ad99323f710fa89e1bd5b40a143396ec301eb0b6bc47618dd29f",
+      "samples": {
+        "columns": [
+          "panel",
+          "calls",
+          "us"
+        ],
+        "values": [
+          [256, 20, 282193],
+          [32, 160, 327926],
+          [32, 160, 329257],
+          [256, 20, 273908]
+        ]
+      }
+    },
+    {
+      "tile": "193-000000",
+      "tensor": "model.layers.27.mlp.gate_proj.weight",
+      "weight_sha512": "d8e924791dea4cb9f6e706ccc5de94eeb609942ebd2fb4f44e7e19264d5aaa3f449ad80baafe2e73c5ba7bf563f455e5ee4839b0c6b3fdb9cf9c24d21099c321",
+      "input_sha512": "1595ffaf20771e65a648fde31cefcc4d526193df708e23ac1a909d2342cf4de54c5d76548faeddceba6027fe7a36083a7df481992e6df75b37f956c7d0f875e7",
+      "rows": 8192,
+      "k": 4096,
+      "stride": 8192,
+      "width": 11,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "frame_bytes": 265209759,
+      "rank_bytes": 41902080,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [4046],
+      "fold_values": 562650,
+      "folds_rounds_terminal_sha512": "7efff4049331f482db140fada5f8e6f559728766156adad362ca40c91d0ec95ddbe7952b1354d89458d69933b06d8fa34cb749779ec209958dd0c96ab87eb0fa",
+      "samples": {
+        "columns": [
+          "panel",
+          "calls",
+          "us"
+        ],
+        "values": [
+          [256, 20, 363609],
+          [32, 160, 405776],
+          [32, 160, 412898],
+          [256, 20, 341830]
+        ]
+      }
+    },
+    {
+      "tile": "224-122880",
+      "tensor": "lm_head.weight",
+      "weight_sha512": "ce02f68aff0f8a9a107f7fe980683a778bac809a64c12825073b54b5dfd0faa4c63a2d071da55de0ea837f6c6b3c6bb2124626a36acf8b54fef231db03bf09c4",
+      "input_sha512": "ba70850cdefeee915d28b758ccb7a4517ecd0b81d71a23fb4733c3ac631fffe785448791fc22fbfb06abc4cf39bd610c053f13dad4b2d7f09bcea346282e3642",
+      "rows": 5376,
+      "k": 4096,
+      "stride": 8192,
+      "width": 9,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "frame_bytes": 182388966,
+      "rank_bytes": 27498240,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [],
+      "fold_values": 460350,
+      "folds_rounds_terminal_sha512": "e054056033005422f42684024cbcfabee1a63208dd3fe840104870da3d796682aad83b173ba6d3cbd510635623e22d00d952a318d656643963d57bd35390259c",
+      "samples": {
+        "columns": [
+          "panel",
+          "calls",
+          "us"
+        ],
+        "values": [
+          [256, 20, 255286],
+          [32, 160, 295395],
+          [32, 160, 296553],
+          [256, 20, 252156]
+        ]
+      }
+    }
+  ],
+  "per_trial_set": {
+    "positions": 25575,
+    "panels": 800,
+    "total_claim_bytes": 759915347,
+    "directory_words": 255750,
+    "ranks": 116540160,
+    "fold_values": 2762100,
+    "ninth_positions": 3,
+    "sumcheck_rounds": 125
+  }
+}

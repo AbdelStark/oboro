@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_lane_price",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "job_id": 4822,
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "bound_gpus": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "source": "docs/measurements/llama31-8b-b300-indexed-4822.json",
+  "local_bundle": "lane-price-4822.tar.gz",
+  "bundle_sha256": "b2441cf6f2bf5a1db38a41097408bae81d27f1d7dff4426a5319caca393d27cc",
+  "method": [
+    "Replay the head followed by 32 complete layers on four FIFO lanes. Measure from each parent handoff to worker exit less the wait for the request pin. Check the first dispatch to last report interval against filesystem timestamps.",
+    "Hold other service fixed. Delete up to a single timer per owner at a time, clamped to the available time, and reassign each queued owner to the first free lane. Only within a fixed dispatch order and unchanged competing costs is this an optimistic improvement bound. Timers overlap. Never add them.",
+    "Each arm uses only its own reports. service_s sums seconds across the 33 ranges. free and quarter are modeled seconds saved per reply at zero and 75% of the original cost. cpu. values include only the instrumented thread. perfect_balance_ceiling distributes all handoff time evenly across four lanes. outside includes process overhead outside the inner worker.",
+    "Thirteen malformed sets of timing reports were rejected. Check monotonicity on all 729 six-task queues with integer durations 0, 1 or 2 and a one-unit reduction to each positive task. Rebuild and compare the entire report from the private archive."
+  ],
+  "arms": [
+    {
+      "modeled_s": 200.177825,
+      "observed_s": 200.253172047,
+      "parts": {
+        "activation_fold": {
+          "free": 1.9253636,
+          "quarter": 0.4813409,
+          "service_s": 35.322765
+        },
+        "append": {
+          "free": 2.1906476,
+          "quarter": 0.5476619,
+          "service_s": 43.134219
+        },
+        "backend": {
+          "free": 7.9085662,
+          "quarter": 1.9338476,
+          "service_s": 170.253399
+        },
+        "backend_close": {
+          "free": 3.053764,
+          "quarter": 0.763441,
+          "service_s": 79.339427
+        },
+        "backend_open": {
+          "free": 5.170397,
+          "quarter": 1.1704067,
+          "service_s": 90.913972
+        },
+        "capture_read": {
+          "free": 1.8661428,
+          "quarter": 0.4665357,
+          "service_s": 33.746004
+        },
+        "claims_encode": {
+          "free": 4.1935982,
+          "quarter": 1.0483996,
+          "service_s": 78.85771
+        },
+        "contractions": {
+          "free": 4.4728402,
+          "quarter": 1.1182101,
+          "service_s": 83.33117
+        },
+        "cpu.activation_fold": {
+          "free": 0.9989838,
+          "quarter": 0.2497459,
+          "service_s": 19.709955
+        },
+        "cpu.append": {
+          "free": 2.0686862,
+          "quarter": 0.5171716,
+          "service_s": 38.797559
+        },
+        "cpu.claims_encode": {
+          "free": 1.9272814,
+          "quarter": 0.4818204,
+          "service_s": 36.857884
+        },
+        "cpu.device_sums": {
+          "free": 1.4419162,
+          "quarter": 0.3604791,
+          "service_s": 27.950432
+        },
+        "cpu.digit_lanes": {
+          "free": 2.1595718,
+          "quarter": 0.539893,
+          "service_s": 38.659968
+        },
+        "cpu.ligerito": {
+          "free": 7.0411896,
+          "quarter": 1.7602974,
+          "service_s": 131.092102
+        },
+        "cpu.rounding_proof": {
+          "free": 0.3528032,
+          "quarter": 0.0882008,
+          "service_s": 6.600374
+        },
+        "cpu.row_fold": {
+          "free": 1.188019,
+          "quarter": 0.2970047,
+          "service_s": 22.439781
+        },
+        "cpu.weight_gemv": {
+          "free": 1.6726088,
+          "quarter": 0.4181522,
+          "service_s": 31.569679
+        },
+        "device_sums": {
+          "free": 1.6859818,
+          "quarter": 0.4214954,
+          "service_s": 33.008515
+        },
+        "digit_lanes": {
+          "free": 2.1603318,
+          "quarter": 0.5400829,
+          "service_s": 38.711002
+        },
+        "handoff": {
+          "free": 40.035565,
+          "quarter": 10.0088912,
+          "service_s": 778.895304
+        },
+        "ligerito": {
+          "free": 11.69998,
+          "quarter": 2.8931183,
+          "service_s": 219.530677
+        },
+        "outside": {
+          "free": 8.297741,
+          "quarter": 2.0207367,
+          "service_s": 177.471631
+        },
+        "publication": {
+          "free": 0.0810752,
+          "quarter": 0.0202688,
+          "service_s": 1.527483
+        },
+        "registry": {
+          "free": 0.0171918,
+          "quarter": 0.004298,
+          "service_s": 0.374646
+        },
+        "rounding_proof": {
+          "free": 1.7385422,
+          "quarter": 0.4346355,
+          "service_s": 33.247587
+        },
+        "row_fold": {
+          "free": 1.392143,
+          "quarter": 0.3480357,
+          "service_s": 26.658548
+        },
+        "weight_gemv": {
+          "free": 2.7575124,
+          "quarter": 0.6893781,
+          "service_s": 51.701758
+        },
+        "worker": {
+          "free": 30.9125988,
+          "quarter": 7.9881545,
+          "service_s": 601.423673
+        }
+      },
+      "perfect_balance_ceiling": 1.0907998,
+      "work_s": 778.895304,
+      "arm": 0,
+      "commit": "3195eb6bb3104f391bc67aa90249e7fbf6b3f4a3"
+    }
+  ],
+  "rejected": 13
+}

@@ -1,0 +1,794 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3232,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "5a6fa2ff8cc81d8784dd02d9eecbd0ad0f2c1a45",
+  "elapsed_seconds": 409,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "aa0e875b447eb9253f72b34c1a98401c471c5f53c18de36fd4e11b81b7a28ab5",
+  "stage_sha256": {
+    "direct.sh": "30d587d5088ee56e0cd881bf673792611ff2a83ef7d0a022c5ceadeed14759bb",
+    "delayed.py": "e5c2bb14bd9bc09c04d2039cda90d4c47f6ba1ad5666533c1524de5305b03b41"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "Isolated diagnostics only. No issuance, publication, receipt verification, PQ claim or CO-9 time.",
+  "terminal_activation": {
+    "source": "scripts/brr/check-terminal-activation.rs",
+    "note": "Real inputs from warmup generation. R0, R1, R2 stand for CPU, signed-copy split GEMV and device conversion in the order column. Times include scalar expansion and all transfers. candidate_us includes signed conversion on the host. direct_us uses the original biased lanes. Twelve trials per slot in balanced orders after warmup. Compare every coefficient and the zero tail each time. The first 11 output vector digests including warmup match job 3107. Combined digest covers all 13 in order.",
+    "matched_job_3107": true,
+    "positions": 5115,
+    "all_vectors_equal": true,
+    "slots": [
+      {
+        "slot": 0,
+        "name": "model.layers.0.self_attn.q_proj.weight",
+        "k": 4096,
+        "rows": 4096,
+        "sha512": "aab35b52bc5798655d0c47de0040517f137d79759615ed66e6f8bca25a9d674b1e1a16f65e28488cf092701e44a2cd2e4ebcc258fb1c1510e79d4759b434794f",
+        "digits": 27037,
+        "stride": 4096,
+        "medians": {
+          "cpu_us": 83498.0,
+          "candidate_us": 61092.0,
+          "prepare_us": 41704.5,
+          "direct_us": 16562.0,
+          "scalar_us": 3631.0
+        },
+        "cpu_over_direct": 5.0415,
+        "percent_below_signed": 72.89,
+        "combined_output_sha512": "d416ed07dcf1cfa31d73b26de7901495a4e0bb3ee3f480e703933f2b92815fb8cc1c9e38298641c13f4e84b6e9be49911c82e5a46827ce1270a1e5dd2cbdf689",
+        "columns": [
+          "trial",
+          "order",
+          "cpu_us",
+          "candidate_us",
+          "prepare_us",
+          "direct_us",
+          "scalar_us"
+        ],
+        "values": [
+          [
+            0,
+            "R012",
+            83002,
+            69568,
+            48674,
+            17512,
+            3597
+          ],
+          [
+            1,
+            "R120",
+            83497,
+            63516,
+            43721,
+            16258,
+            3530
+          ],
+          [
+            2,
+            "R201",
+            82909,
+            62493,
+            42463,
+            17092,
+            3917
+          ],
+          [
+            3,
+            "R210",
+            83412,
+            60434,
+            41894,
+            16899,
+            3727
+          ],
+          [
+            4,
+            "R102",
+            90932,
+            77280,
+            41710,
+            39732,
+            3520
+          ],
+          [
+            5,
+            "R021",
+            83593,
+            66867,
+            46567,
+            17214,
+            4042
+          ],
+          [
+            6,
+            "R012",
+            83340,
+            61584,
+            41928,
+            15859,
+            3518
+          ],
+          [
+            7,
+            "R120",
+            83593,
+            60458,
+            41661,
+            15639,
+            3535
+          ],
+          [
+            8,
+            "R201",
+            83031,
+            61529,
+            41699,
+            16138,
+            3907
+          ],
+          [
+            9,
+            "R210",
+            83069,
+            59746,
+            41066,
+            16405,
+            3815
+          ],
+          [
+            10,
+            "R102",
+            83614,
+            59950,
+            41437,
+            17225,
+            3516
+          ],
+          [
+            11,
+            "R021",
+            83499,
+            60655,
+            41510,
+            16660,
+            3951
+          ],
+          [
+            12,
+            "R012",
+            84155,
+            60180,
+            41461,
+            16464,
+            3513
+          ]
+        ]
+      },
+      {
+        "slot": 4,
+        "name": "model.layers.0.mlp.gate_proj.weight",
+        "k": 4096,
+        "rows": 14336,
+        "sha512": "ac29f1d2c6d48bd89158befa7d9db069dcada9d0d6eea1e89b78901cc6c398e63c86ce1d860e37c279a96bb9a9a28cd9082c6fc59642382180e44bd49cbe5cbb",
+        "digits": 20315,
+        "stride": 4096,
+        "medians": {
+          "cpu_us": 83525.5,
+          "candidate_us": 44508.5,
+          "prepare_us": 30578.5,
+          "direct_us": 11239.5,
+          "scalar_us": 2686.5
+        },
+        "cpu_over_direct": 7.4314,
+        "percent_below_signed": 74.748,
+        "combined_output_sha512": "da125b5ec633bd4f2b3ef1006e045d1376bf1fc8ae2f9055e2bd8cf0255261a81e4702246ed3fad43bc9b6fb942591cdea3bcf38543b57d1f3d6be4222807a0f",
+        "columns": [
+          "trial",
+          "order",
+          "cpu_us",
+          "candidate_us",
+          "prepare_us",
+          "direct_us",
+          "scalar_us"
+        ],
+        "values": [
+          [
+            0,
+            "R012",
+            83271,
+            47291,
+            31797,
+            12149,
+            2689
+          ],
+          [
+            1,
+            "R120",
+            83503,
+            45138,
+            31041,
+            11027,
+            2750
+          ],
+          [
+            2,
+            "R201",
+            83282,
+            46683,
+            31540,
+            11013,
+            2642
+          ],
+          [
+            3,
+            "R210",
+            83388,
+            44110,
+            30286,
+            11852,
+            3044
+          ],
+          [
+            4,
+            "R102",
+            83507,
+            43144,
+            29965,
+            11576,
+            2694
+          ],
+          [
+            5,
+            "R021",
+            83769,
+            46182,
+            30951,
+            12059,
+            3000
+          ],
+          [
+            6,
+            "R012",
+            83658,
+            44243,
+            30342,
+            11005,
+            2658
+          ],
+          [
+            7,
+            "R120",
+            83524,
+            44292,
+            30519,
+            10829,
+            2679
+          ],
+          [
+            8,
+            "R201",
+            83658,
+            46600,
+            31485,
+            10798,
+            2643
+          ],
+          [
+            9,
+            "R210",
+            83544,
+            44113,
+            30246,
+            11683,
+            2987
+          ],
+          [
+            10,
+            "R102",
+            83527,
+            43075,
+            29876,
+            11370,
+            2648
+          ],
+          [
+            11,
+            "R021",
+            83440,
+            45129,
+            30638,
+            11892,
+            2985
+          ],
+          [
+            12,
+            "R012",
+            83663,
+            44725,
+            30745,
+            11109,
+            2648
+          ]
+        ]
+      },
+      {
+        "slot": 6,
+        "name": "model.layers.0.mlp.down_proj.weight",
+        "k": 14336,
+        "rows": 4096,
+        "sha512": "7698f21aa94ddce768ca1d9288e514489339f2dc49c4e6b42091b6665331f8904a1e32c3db0c3623ee50b3c8768ef912a23b8dfd824f4ff8412e62a59e26d4e4",
+        "digits": 25587,
+        "stride": 16384,
+        "medians": {
+          "cpu_us": 284958.5,
+          "candidate_us": 223610.5,
+          "prepare_us": 156206.0,
+          "direct_us": 51436.0,
+          "scalar_us": 3430.0
+        },
+        "cpu_over_direct": 5.5401,
+        "percent_below_signed": 76.998,
+        "combined_output_sha512": "2a973860878515f715aab0f5a3bb6a0770f111c2015b12e9300c55ade15cbc446e2422619959ffbcfc966f46a190216b2e937eb18f0f087dd4a70d10aafcab48",
+        "columns": [
+          "trial",
+          "order",
+          "cpu_us",
+          "candidate_us",
+          "prepare_us",
+          "direct_us",
+          "scalar_us"
+        ],
+        "values": [
+          [
+            0,
+            "R012",
+            286821,
+            243999,
+            171546,
+            50620,
+            3455
+          ],
+          [
+            1,
+            "R120",
+            285210,
+            223444,
+            154816,
+            50256,
+            3338
+          ],
+          [
+            2,
+            "R201",
+            284404,
+            232638,
+            161643,
+            51337,
+            3782
+          ],
+          [
+            3,
+            "R210",
+            284998,
+            222745,
+            155806,
+            51274,
+            3770
+          ],
+          [
+            4,
+            "R102",
+            284430,
+            223098,
+            156006,
+            51555,
+            3330
+          ],
+          [
+            5,
+            "R021",
+            285893,
+            224304,
+            156495,
+            51920,
+            3826
+          ],
+          [
+            6,
+            "R012",
+            285825,
+            223777,
+            156178,
+            50820,
+            3334
+          ],
+          [
+            7,
+            "R120",
+            285726,
+            221938,
+            155000,
+            50670,
+            3338
+          ],
+          [
+            8,
+            "R201",
+            284619,
+            231001,
+            157505,
+            51657,
+            3758
+          ],
+          [
+            9,
+            "R210",
+            284919,
+            231662,
+            159339,
+            51675,
+            3756
+          ],
+          [
+            10,
+            "R102",
+            284165,
+            225653,
+            161748,
+            51603,
+            3332
+          ],
+          [
+            11,
+            "R021",
+            285714,
+            222074,
+            156234,
+            51535,
+            3522
+          ],
+          [
+            12,
+            "R012",
+            284666,
+            221155,
+            155609,
+            50822,
+            3336
+          ]
+        ]
+      },
+      {
+        "slot": 224,
+        "name": "lm_head.weight",
+        "k": 4096,
+        "rows": 128256,
+        "sha512": "ba70850cdefeee915d28b758ccb7a4517ecd0b81d71a23fb4733c3ac631fffe785448791fc22fbfb06abc4cf39bd610c053f13dad4b2d7f09bcea346282e3642",
+        "digits": 16827,
+        "stride": 4096,
+        "medians": {
+          "cpu_us": 82551.5,
+          "candidate_us": 35923.0,
+          "prepare_us": 24600.5,
+          "direct_us": 9040.0,
+          "scalar_us": 2226.0
+        },
+        "cpu_over_direct": 9.1318,
+        "percent_below_signed": 74.835,
+        "combined_output_sha512": "c29b135256ea134de0a4fd27a4fd8ed412f83dead54ad7b6c5664eedadca54b8058d29b965ba1a8a87092f9c0a7a0383198e1a9d20ea37af7897a6f31c8cc8b8",
+        "columns": [
+          "trial",
+          "order",
+          "cpu_us",
+          "candidate_us",
+          "prepare_us",
+          "direct_us",
+          "scalar_us"
+        ],
+        "values": [
+          [
+            0,
+            "R012",
+            82428,
+            39712,
+            26912,
+            10412,
+            2275
+          ],
+          [
+            1,
+            "R120",
+            82422,
+            37847,
+            26148,
+            8856,
+            2262
+          ],
+          [
+            2,
+            "R201",
+            82358,
+            38218,
+            25747,
+            8971,
+            2205
+          ],
+          [
+            3,
+            "R210",
+            82561,
+            35969,
+            24669,
+            10111,
+            2580
+          ],
+          [
+            4,
+            "R102",
+            82449,
+            35271,
+            24295,
+            9109,
+            2194
+          ],
+          [
+            5,
+            "R021",
+            82542,
+            36944,
+            24879,
+            9760,
+            2482
+          ],
+          [
+            6,
+            "R012",
+            83526,
+            35625,
+            24554,
+            8670,
+            2196
+          ],
+          [
+            7,
+            "R120",
+            82778,
+            35296,
+            24207,
+            8415,
+            2247
+          ],
+          [
+            8,
+            "R201",
+            82586,
+            37930,
+            25492,
+            8482,
+            2194
+          ],
+          [
+            9,
+            "R210",
+            82795,
+            35877,
+            24450,
+            9230,
+            2468
+          ],
+          [
+            10,
+            "R102",
+            82436,
+            34988,
+            24049,
+            9184,
+            2204
+          ],
+          [
+            11,
+            "R021",
+            82750,
+            36354,
+            24647,
+            9612,
+            2485
+          ],
+          [
+            12,
+            "R012",
+            82445,
+            35417,
+            24232,
+            8643,
+            2195
+          ]
+        ]
+      }
+    ]
+  },
+  "generation": {
+    "source": "scripts/llama31-device-generate.py",
+    "note": "Nine fresh five-request processes on the original MPS and affinity settings. Trial zero supplies the activation inputs and is excluded from all medians. Wall includes process lifetime. Internal stage times come from batch.json.",
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "captured_positions_per_generation": 5115,
+    "all_tokens_winners_full_logits_grids_capture_match": true,
+    "gpu_attention_host_fallbacks": 0,
+    "columns": [
+      "ordinal",
+      "chunk",
+      "wall",
+      "setup_seconds",
+      "first_prefill_chunk_seconds",
+      "prefill_seconds",
+      "decode_and_finalize_seconds",
+      "total_seconds",
+      "peak_tensor_bytes"
+    ],
+    "values": [
+      [0, 128, 22.481654155009892, 6.615472416044213, 1.5967991949873976, 4.970968575973529, 7.001815504045226, 20.630748902040068, 43278376960],
+      [1, 128, 25.942420648992993, 6.550008994992822, 2.2857887629652396, 7.582724444975611, 8.086983759014402, 24.284308772999793, 43278376960],
+      [2, 128, 22.051306246954482, 6.485269444005098, 1.6506757640163414, 4.8499731970368885, 6.998417094990145, 20.378147198993247, 43278376960],
+      [3, 128, 21.939959698996972, 6.432413803006057, 1.6486849709763192, 4.830485804006457, 6.971146721974947, 20.278177300002426, 43278376960],
+      [4, 128, 25.75313059799373, 6.463230494002346, 2.214643037994392, 8.120273772976361, 7.497938907996286, 24.125861265987623, 43278376960],
+      [5, 128, 22.207999307021964, 6.463078937958926, 1.5919790780171752, 5.006061179039534, 7.023314209014643, 20.53916385897901, 43278376960],
+      [6, 128, 26.2639418420149, 6.5448265700251795, 2.240075004985556, 8.5520891820197, 7.457476009032689, 24.604930756031536, 43278376960],
+      [7, 128, 27.04242162196897, 6.439524521003477, 2.492889404995367, 9.877510108985007, 7.034888752968982, 25.396166266000364, 43278376960],
+      [8, 128, 22.095557257998735, 6.436365703993943, 1.6676030840026215, 4.931864282989409, 7.029487295018043, 20.44089394499315, 43278376960]
+    ]
+  },
+  "cpu_preparation": {
+    "source": "scripts/brr/check-model-preparation.rs",
+    "note": "Same 128-token prefill in eight fresh timed processes. Four start 66 CPU workers at nice +10 after the first post-pin directory appears. Delay measures from process launch to observation. The combined time ends when generation and all workers have completed preparation. Include launch, all model preparation and generation, exclude release of held buffers. RSS sums all 66 live processes and can double count shared mappings. Times read_us and pack_us sum worker durations. Use public pins from 2955 arm 0. No request pins, salts or claims are used by the CPU preparation.",
+    "registry_sha512": "0ff960464d92a266d4e0ec51112935dcc1ed2c0b99e775baacf286d686d4f102a54c04d9912dfacf4b39cf5838862cc3dc58cb782f1d84c67fa901b94b51c3bb",
+    "catalog_sha512": "afec70b07dbafe501f972f3bce78b494e804fa66b9a6726a2833fb2ed0cd03adbff25728dd994498127338dc009cdb318ae310b820b7cc820111f4ad0629ff94",
+    "including_preparation_seconds": 26.103244,
+    "generation_only_seconds": 22.073547,
+    "overhead_seconds": 4.029697,
+    "trials": [
+      {
+        "ordinal": 1,
+        "overlap": true,
+        "together": 25.94248303299537,
+        "wall": 25.942420648992993,
+        "setup_seconds": 6.550008994992822,
+        "first_prefill_chunk_seconds": 2.2857887629652396,
+        "prefill_seconds": 7.582724444975611,
+        "decode_and_finalize_seconds": 8.086983759014402,
+        "total_seconds": 24.284308772999793,
+        "peak_tensor_bytes": 43278376960,
+        "delay": 7.569170315982774,
+        "prepare_seconds": 12.72412006900413,
+        "prepared": 20.293290384986904,
+        "live_rss_kib": 82083976,
+        "tiles": 336,
+        "weight_bytes": 15009316864,
+        "plane_bytes": 66571993088,
+        "read_us": 346576599,
+        "pack_us": 164809065
+      },
+      {
+        "ordinal": 2,
+        "overlap": false,
+        "together": 22.051363133999985,
+        "wall": 22.051306246954482,
+        "setup_seconds": 6.485269444005098,
+        "first_prefill_chunk_seconds": 1.6506757640163414,
+        "prefill_seconds": 4.8499731970368885,
+        "decode_and_finalize_seconds": 6.998417094990145,
+        "total_seconds": 20.378147198993247,
+        "peak_tensor_bytes": 43278376960
+      },
+      {
+        "ordinal": 3,
+        "overlap": false,
+        "together": 21.940014271996915,
+        "wall": 21.939959698996972,
+        "setup_seconds": 6.432413803006057,
+        "first_prefill_chunk_seconds": 1.6486849709763192,
+        "prefill_seconds": 4.830485804006457,
+        "decode_and_finalize_seconds": 6.971146721974947,
+        "total_seconds": 20.278177300002426,
+        "peak_tensor_bytes": 43278376960
+      },
+      {
+        "ordinal": 4,
+        "overlap": true,
+        "together": 25.75330868497258,
+        "wall": 25.75313059799373,
+        "setup_seconds": 6.463230494002346,
+        "first_prefill_chunk_seconds": 2.214643037994392,
+        "prefill_seconds": 8.120273772976361,
+        "decode_and_finalize_seconds": 7.497938907996286,
+        "total_seconds": 24.125861265987623,
+        "peak_tensor_bytes": 43278376960,
+        "delay": 7.479027130990289,
+        "prepare_seconds": 12.836957950959913,
+        "prepared": 20.315985081950203,
+        "live_rss_kib": 82086964,
+        "tiles": 336,
+        "weight_bytes": 15009316864,
+        "plane_bytes": 66571993088,
+        "read_us": 356904665,
+        "pack_us": 139767181
+      },
+      {
+        "ordinal": 5,
+        "overlap": false,
+        "together": 22.208177761000115,
+        "wall": 22.207999307021964,
+        "setup_seconds": 6.463078937958926,
+        "first_prefill_chunk_seconds": 1.5919790780171752,
+        "prefill_seconds": 5.006061179039534,
+        "decode_and_finalize_seconds": 7.023314209014643,
+        "total_seconds": 20.53916385897901,
+        "peak_tensor_bytes": 43278376960
+      },
+      {
+        "ordinal": 6,
+        "overlap": true,
+        "together": 26.26400588202523,
+        "wall": 26.2639418420149,
+        "setup_seconds": 6.5448265700251795,
+        "first_prefill_chunk_seconds": 2.240075004985556,
+        "prefill_seconds": 8.5520891820197,
+        "decode_and_finalize_seconds": 7.457476009032689,
+        "total_seconds": 24.604930756031536,
+        "peak_tensor_bytes": 43278376960,
+        "delay": 7.580579869041685,
+        "prepare_seconds": 12.363359904964454,
+        "prepared": 19.94393977400614,
+        "live_rss_kib": 82083328,
+        "tiles": 336,
+        "weight_bytes": 15009316864,
+        "plane_bytes": 66571993088,
+        "read_us": 346504097,
+        "pack_us": 147675350
+      },
+      {
+        "ordinal": 7,
+        "overlap": true,
+        "together": 27.042588236974552,
+        "wall": 27.04242162196897,
+        "setup_seconds": 6.439524521003477,
+        "first_prefill_chunk_seconds": 2.492889404995367,
+        "prefill_seconds": 9.877510108985007,
+        "decode_and_finalize_seconds": 7.034888752968982,
+        "total_seconds": 25.396166266000364,
+        "peak_tensor_bytes": 43278376960,
+        "delay": 7.46619628398912,
+        "prepare_seconds": 11.794839470996521,
+        "prepared": 19.26103575498564,
+        "live_rss_kib": 82089992,
+        "tiles": 336,
+        "weight_bytes": 15009316864,
+        "plane_bytes": 66571993088,
+        "read_us": 293595116,
+        "pack_us": 169401695
+      },
+      {
+        "ordinal": 8,
+        "overlap": false,
+        "together": 22.095730997039936,
+        "wall": 22.095557257998735,
+        "setup_seconds": 6.436365703993943,
+        "first_prefill_chunk_seconds": 1.6676030840026215,
+        "prefill_seconds": 4.931864282989409,
+        "decode_and_finalize_seconds": 7.029487295018043,
+        "total_seconds": 20.44089394499315,
+        "peak_tensor_bytes": 43278376960
+      }
+    ]
+  }
+}

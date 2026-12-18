@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "cxx": "Apple Clang 21.0.0",
+  "gpu": null,
+  "source_job": 2861,
+  "source_node": "h100-sxm-1",
+  "source_arm": 3,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "purpose": "Independent recheck of the public ordering, path authentication and first normalization in the 2861 arm 3 real-tile replay.",
+  "related": "llama31-8b-indexed-transcript-host-2861.json",
+  "native_result_sha512": "e4f6809d07f29a387e6b60d66e8e5c0fa927b94163d09aefb1fa4cf474e7eba24b2146d171ec430d7f3c52cc0cd0030998a0cc02bd60720d3f29bba8878caa6b",
+  "selected_results_sha512": "677b8dfb50c2fad41dc37dc6061d4fe96de062bf76e33a757357ff9d9ff2bd4cc3741d642fcb3a30e174faea92e0fd0b0a2aab932dff1bc3b5cdbab5f0fe3b70",
+  "verified_sha512_pins": [
+    "registry",
+    "catalog",
+    "embedded registry",
+    "five complete OBRQ requests"
+  ],
+  "checked": {
+    "replies": 5,
+    "groups": 160,
+    "paths": 5115,
+    "depth": 17,
+    "distinct_tokens": 1352,
+    "first_norm_bytes": 41902080,
+    "first_norm_sha512": "aab35b52bc5798655d0c47de0040517f137d79759615ed66e6f8bca25a9d674b1e1a16f65e28488cf092701e44a2cd2e4ebcc258fb1c1510e79d4759b434794f",
+    "feedback_tokens": 2560,
+    "final_positions_with_no_new_input": 5,
+    "altered_pins_rejected": 2,
+    "altered_paths_rejected": 960,
+    "altered_feedback_rejected": 15,
+    "old_single_tile_trace_mutations_rejected_again": 15
+  },
+  "steps": [
+    "Match both public pins. Check each catalog registry link and the five OBRQ hashes against saved receiver fields.",
+    "For every embedding path recompute the 128-byte VZP header, 4096 little-endian 32-bit cells and 17 ordered parents. Require repeated token lookups to supply identical words.",
+    "For each distinct row reconstruct the ascending binary64 normalization with its registered gain and epsilon. Use a search over finite BF16 values with nearest-even midpoint selection, including signed zero. Recheck each served-value one-ULP enclosure by integer squaring.",
+    "Compare every normalized byte with the parsed input before the first key projection. Check every feedback step from position 511 through position 1022.",
+    "Change each of the two pinned files. For the first row in each group separately change the index, first and last payload bytes, salt, first and final siblings. Change the first, first cross-group and final reply tokens separately in each request. Require rejection in the corresponding host checks.",
+    "Extract the supplement into an empty directory, replay both verifier builds and the C++ checks with and without address and undefined behavior sanitizers. Require exactly the original trace and normalized input bytes."
+  ],
+  "limits": [
+    "Inputs and winning IDs come from an earlier public session. No complete recomputation of the vocabulary or the later layers. The checksum comparison against job 3461 is over normalized inputs, not salted roots.",
+    "One real trace does not prove implementation correspondence or post-quantum security. No hardware time or speed claim."
+  ],
+  "local_supplement": {
+    "filename": "public-release-audit-2861.tar.gz",
+    "sha512": "799df0098bf1f08c47c6ef7a78525d6f767e4d98ab24e673c4284767d3c3bbb5e84ec7f458950f0332ac129d1fb59184a7f5a1166f739b2bed58eeeccf6c238d",
+    "entry": "bash run.sh /path/to/oboro",
+    "included_in_repository": false,
+    "source_sha512": {
+      "README.md": "ca3f26fd5f05fb542ef00bc14750d79dc590bd296e6c87516ca220a39bef782d54e99a0cb3132e85f462666aedd0c57ffa8ce313c5663bbfd455411b33ca7763",
+      "SAMPLE.sha512": "3905dc01be14c14d7997a7b51331601f3c0b4f1e9ee8b88146074fbf8a3ff7d71dc5bb1776e35146fd52c4ad01ba77bcfb3deaf8ce06c5961a06daa5e9505ebc",
+      "STREAM.sha512": "f254550b955c65be19b7ca62c71d019525af673c33f27e229d9b93905d7ef6f9e834f9cdbcbbe9fa4815c821425826945aa8ec94d2b8f7578e3629b699660bb9",
+      "WORDS.sha512": "7edc712d0f7b49e25cfba53bececef4b0db96d72f0db76afed477ab44752c6106b35081fc3f287e54672361536ce8a7186d823665ae55d4b91aa2e8579fb4b83",
+      "check_embeddings.py": "56b42e119c634f647c5d964ccd5fa66c3667008d8232c1dd1cde679d51eede536665222f315cf7073ce78e6b16deae14e1e8341c3e1d13f778e073dbe2fbd409",
+      "corrupt.py": "d3759d446e15e6ad0bdd4a009bef627b53741743cdcafb4ff235b08ad423c665cd2aa86c9b3bae8db3b8ee6a0718346f43e7b686a300b35b97721c9a8a83e056",
+      "direct.cc": "145e214b84eb009d9af7ff54ca6c20f972510fae46778711b8378aab34f9959b2c57cd36f0291e3356097c0100b0703bdd12fa217b6502e7cd4d22d32d39918f",
+      "observe.patch": "499300616f894f472c6e77f8c5e85a145044ac00af298a5218d86d06d4d5d9e633a7e27f780fc5933d465537200fbd020ad3f14b82096b0f28330468db0b8de9",
+      "parse.py": "046fccb2b26ad0d8bd3c05025c24cf42eefdcef57469274b5cdc9ab5638d4e9969840351be3178f9a93d0253edc880d57f5205dccff1925c7d6c32034ac41d56",
+      "run.sh": "7f78483751b39268ab12c5f016d75a30a923fc68de5495d012da735a896fbfad698dc6e593b507d9357a8511cd202f7d5e2e8cce45e6feee753fe014d721de66"
+    }
+  }
+}

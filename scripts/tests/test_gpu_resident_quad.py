@@ -56,10 +56,11 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2),
                     reinterpret_cast<unsigned long long*>(ptr(3)), u(4),
                     ptr(5), ptr(6), ptr(7))
-                RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3))
+                RUN(oboro_cc_quad_rank_fold_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
+                RUN(oboro_cc_quad_indexed_sm90, ptr(0), ptr(1), u(2), u(3), u(4))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
-                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5), u(6))
+                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5), u(6), u(7))
                 _oboro_trap();
             });
             if (g_trapped.load()) return 1;
@@ -130,8 +131,13 @@ int direct_round(uint32_t *eq, uint32_t *w, uint32_t *out, unsigned half,
     CUdeviceptr x = (uintptr_t)eq, y = (uintptr_t)w, acc = (uintptr_t)out;
     CUdeviceptr r = (uintptr_t)bind, dst = (uintptr_t)folded;
     uint32_t pitch = 0;
-    void *args[] = {&x, &y, &acc, &half, &r, &dst, &pitch};
+    void *args[] = {&x, &y, &acc, &half, &r, &dst, &pitch, &pitch};
     return run_quad("oboro_cc_quad_round_sm90", gx, windows, 64, args);
+}
+int rank_fold(uint32_t *src, uint32_t *grouped, uint32_t *dst, uint32_t n, uint32_t bound) {
+    CUdeviceptr x = (uintptr_t)src, g = (uintptr_t)grouped, y = (uintptr_t)dst;
+    void *args[] = {&x, &g, &y, &n, &bound};
+    return run_quad("oboro_cc_quad_rank_fold_sm90", src[3], src[2], 128, args);
 }
 int step(uint32_t *shape, uint32_t op, uint32_t round,
          uint32_t *layout, size_t windows, const uint32_t **cols, size_t count,
@@ -155,6 +161,22 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
     if (!s.context) s.context = malloc(1);
     if (op == QUAD_BUILD || op == QUAD_EXPAND) downloads = 0;
     size_t bytes = oboro_hopper_quad_bytes(shape);
+    if (op == 7) {
+        // Resume at the resident expansion with a synthetic packed product table.
+        struct quad_layout p;
+        if (!quad_plan(shape, &p) || !p.quarter || base || ni < 4 || ni > p.table / 4) abort();
+        struct indexed_shape q = {.words=(uint32_t)ni};
+        memcpy(q.quad, shape, 16);
+        memcpy(q.header, in, 16);
+        size_t scale = 4 + 16 * (in[0] + in[3]) + 3 * in[2];
+        if (scale + 144 * in[2] > ni) abort();
+        CUcontext previous;
+        if (push_context(&s, &previous) || resident_allocate(&s, &base, bytes, &bytes, charge) ||
+            s.h2d(base + p.controls, in, ni * 4) || restore(&s, previous)) abort();
+        return oboro_hopper_indexed(&s, &base, bytes, &q, INDEX_EXPAND,
+                                    in + 4 + 16 * in[0], 64 * in[3], in + scale, 576 * in[2],
+                                    NULL, 0, NULL, 0, &bytes, charge);
+    }
     int rc = op == 6 ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
         : oboro_hopper_quad(&s, &base, bytes, shape, op, round, layout, windows, cols, count,
                             in, ni, out, no, &bytes, charge);
@@ -203,6 +225,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.lib = ct.CDLL(str(compile_surrogate(Path(tmp.name))))
         p, size = ct.POINTER(ct.c_uint32), ct.c_size_t
+        cls.lib.rank_fold.argtypes = [p, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.direct_round.argtypes = [p, p, p, ct.c_uint32, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.step.argtypes = [p, ct.c_uint32, ct.c_uint32, p, size, ct.POINTER(p), size, p, size, p, size]
         cls.lib.evaluate_columns.argtypes = [ct.c_uint32] * 4 + [ct.POINTER(p), p, size, p]
@@ -223,7 +246,7 @@ class ResidentQuadTests(unittest.TestCase):
         ptrs = (ct.POINTER(ct.c_uint32) * len(columns))(*arrays)
         rc = self.lib.step(
             self.shape, op, j, words(layout), len(layout) if op == 4 else len(layout) // 2, ptrs, len(columns),
-            words(fields if op == 4 else sc.flatten_exts(fields)), len(fields), out, count,
+            words(fields if op in (4, 7) else sc.flatten_exts(fields)), len(fields), out, count,
         )
         self.assertEqual(rc == 0, not fail, (op, j))
         if fail:
@@ -286,6 +309,47 @@ class ResidentQuadTests(unittest.TestCase):
             self.lib.mock_set_failures(*fault, 0)
             self.evaluate_columns(2, 2, cols, 1, [one] * 4, fail=True)
             self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
+
+    def test_rank_fold_signed_edges_and_mixed_widths(self):
+        rng = random.Random(2769)
+        stride, rows, width, count = 64, 39, 3, 2
+        bound = 2 * 16384 * 127**2
+        alpha = [sc.rand_ext(rng) for _ in range(stride)]
+        data = [stride, rows, count, width] + sc.flatten_exts(alpha + [zero] * width)
+        directory = len(data)
+        data += [0] * ((3 + 144) * count)
+        first = len(data)
+        expected = [zero] * (count * 10 * width)
+        grouped = [0] * first
+        limit = (1 << 29) - 1
+        for pos, d in enumerate((width, 1)):
+            at = directory + 3 * pos
+            data[at:at + 3] = [len(data), d, 0]
+            ranks = [(5 * i + pos) % 9 for i in range(rows)]
+            data.extend(ranks)
+            grouped.extend([0] * rows)
+            for i, rank in enumerate(ranks):
+                for j in range(d):
+                    v = [-bound, bound, -1, 0, 1][(i + j) % 5]
+                    data.append(v)
+                    g = [-limit, 0, limit, -127, 128][(2*i + j) % 5]
+                    grouped.append(g)
+                    k = (10 * pos + 9) * width + j
+                    expected[k] = add(expected[k], sc.ext_scale(alpha[i], g % sc.P))
+                    k = (10 * pos + rank) * width + j
+                    expected[k] = add(expected[k], sc.ext_scale(alpha[i], v % sc.P))
+        out = words([sc.P] * (16 * len(expected)))
+        run = lambda: self.lib.rank_fold(words(data), words(grouped), out, len(data), bound)
+        self.assertEqual(run(), 0)
+        self.assertEqual(list(out), sc.flatten_exts(expected))
+        for index, value in [(first, 9), (first + rows, -bound - 1), (first + rows, bound + 1),
+                             (4, sc.P), (directory, first - 1), (directory + 1, width + 1)]:
+            old, data[index] = data[index], value
+            self.assertNotEqual(run(), 0)
+            data[index] = old
+        for g in (-limit-1, limit+1):
+            grouped[first + rows] = g
+            self.assertNotEqual(run(), 0)
 
     def test_indexed_pair_expands_exactly_into_both_padded_tables(self):
         self.check_indexed_pair(12, 33, 0)
@@ -400,6 +464,56 @@ class ResidentQuadTests(unittest.TestCase):
             self.step(4, fields=bad, fail=True)
             self.step(6)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+    def test_reverse_stripes_and_in_place_pairs_match_dense(self):
+        # The last raw position ends 391 words before the end of the slab's
+        # first table. Most positions overlap the output addresses.
+        dims, stride, count, rows, width, stored = 13, 64, 67, 62, 13, 4352
+        self.shape = words([dims, 1, 0, (1 << 31) | stored])
+        plan = self.lib.oboro_hopper_quad_bytes
+        self.assertEqual(plan(self.shape), 192 + 144 * stored)
+        self.assertEqual(plan(words([26, 1, 0, (1 << 31) | (8192 * 5115)])), 192 + 144 * 8192 * 5115)
+        rng = random.Random(323)
+        alpha = [sc.rand_ext(rng) for _ in range(stride)]
+        powers = [sc.rand_ext(rng) for _ in range(width)]
+        scales = [sc.rand_ext(rng) for _ in range(9 * count)]
+        data = [stride, rows, count, width] + sc.flatten_exts(alpha + powers)
+        directory = len(data)
+        data.extend([0] * (count * 3))
+        data.extend(sc.flatten_exts(scales))
+        header = len(data)
+        state = [(zero, zero)] * (1 << dims)
+        for pos in range(count):
+            at = directory + pos * 3
+            data[at:at + 3] = [len(data), width, 0]
+            ranks = [(pos + j) % 9 for j in range(rows)]
+            data.extend(ranks)
+            for i, rank in enumerate(ranks):
+                right = zero
+                for power in powers:
+                    x = rng.randint(-2**31, 2**31 - 1)
+                    data.append(x)
+                    right = add(right, sc.ext_scale(power, x % sc.P))
+                state[pos * stride + i] = mul(alpha[i], scales[9 * pos + rank]), right
+        self.assertEqual(16 * stored - len(data), 391)
+        self.step(4, fields=data, fail=True)
+        for idx, value in [(directory, header + 1), (directory + 2, 1), (header, 9)]:
+            bad = data.copy()
+            bad[idx] = value
+            self.step(7, fields=bad, fail=True)
+            self.step(6)
+        self.lib.mock_reset_stats()
+        self.step(7, fields=data)
+        self.assertGreater(self.lib.mock_get_launch_calls(), 1)
+        previous = []
+        for j in range(dims):
+            expected = [message(state, t) for t in (0, 2)]
+            self.assertEqual(self.step(1, j, previous, 2), expected, j)
+            previous = [sc.rand_ext(rng)]
+            state = gkr.fold(state, previous[0])
+        self.assertEqual(self.step(2, dims, previous, 1), [state[0][1]])
+        self.step(6)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_indexed_upload_full_batch_and_short_tail(self):
         # The directory and the first three positions fill 2 MiB exactly.

@@ -2976,6 +2976,12 @@ fn nc31_8_zero_cut_rejects_last_row_bf16_overflow() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_22_reordered_group_boundary_inputs_with_identical_integer_claims_are_rejected() {
+    input_slice_opening::indexed::reordered_prefix();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc32_1_indexed_openings_bind_rows_positions_and_reply_boundaries() {
     input_slice_opening::indexed::batch_and_padding();
 }
@@ -3032,6 +3038,136 @@ fn nc32_9_indexed_frame_hashes_bind_each_lane_and_the_final_context() {
 #[test]
 fn nc32_10_indexed_nonzero_padding_fails_with_an_honest_terminal_opening() {
     input_slice_opening::indexed::nonzero_padding();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_11_indexed_resident_rank_shift_rejected_before_expansion() {
+    input_slice_opening::indexed::resident_rank_shift();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_12_indexed_resident_group_shift_and_directory_rejected() {
+    input_slice_opening::indexed::resident_claim_shift();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_13_indexed_reissued_wire_sum_with_same_bf16_word_is_rejected() {
+    input_slice_opening::indexed::retained_sum_differs_from_wire();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_14_indexed_rejects_reuse_after_zero_sign_change() {
+    input_slice_opening::indexed::changed_activation();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_15_indexed_first_fold_alias_rejected_with_honest_terminal() {
+    input_slice_opening::indexed::first_fold_alias();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_16_indexed_rejects_stale_tree_with_identical_weights_and_claims() {
+    input_slice_opening::indexed::stale_registered_tree();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_17_indexed_rejects_biased_terminal_and_nonzero_input_padding() {
+    input_slice_opening::indexed::terminal_bias();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_18_indexed_panel_boundary_shift_rejected_at_identical_flat_payload() {
+    input_slice_opening::indexed::panel_boundary(false);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_19_indexed_late_directory_and_cross_panel_substitution_rejected() {
+    input_slice_opening::indexed::panel_boundary(true);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_20_indexed_final_digest_substitutions_rejected() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Fresh);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_23_indexed_frame_rejects_stale_header_mask_and_tail() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Stale);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_24_unused_ninth_rank_cannot_hide_a_fold_or_offset() {
+    input_slice_opening::indexed::unused_ninth_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_25_interleaved_openings_reject_both_context_swaps() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Interleaved);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
+    input_slice_opening::indexed::hidden_product();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
+    input_slice_opening::indexed::cross_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
+    input_slice_opening::indexed::cross_member(&[1, 3]);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_31_three_groups_reject_all_six_crossed_openings() {
+    input_slice_opening::indexed::cross_member(&[1, 3, 5]);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Cached);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block() {
+    input_slice_opening::indexed::noncanonical_binary_ranks();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
+    input_slice_opening::indexed::cached_rank_padding();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
+    input_slice_opening::indexed::cross_layer();
 }
 
 #[cfg(feature = "proving")]

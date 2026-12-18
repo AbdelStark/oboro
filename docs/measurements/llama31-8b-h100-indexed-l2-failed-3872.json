@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "job": 3872,
+  "commit": "4f7db56e06e1d8c5010e4955d55469186ef57605",
+  "control": "e8250f862744f91b119329bd80f653d9e73ce9e5",
+  "node": "h100-sxm-1",
+  "allocation": "billing=16,cpu=16,gres/gpu:h100=1,gres/gpu=1,mem=280G,node=1",
+  "wall_limit": "00:18:00",
+  "elapsed_seconds": 68,
+  "state": "FAILED",
+  "exit_code": "1:0",
+  "evidence_class": "failed_hardware_diagnostic",
+  "gate_status": "failed",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "device": "NVIDIA H100 80GB HBM3",
+  "log_sha256": "611bbbe6f139256f2f5da829a113d3f13066adf439d0118308d53fa2ccd32dc1",
+  "stage_sha256": {
+    "l2.py": "ce3353467bc39eb3678f676addb02aae9dc2a4016b25f2f856cac7258ecd2867",
+    "l2.sh": "a9f96437adac40370675c568fd94bcfb7e8226adc77d592611e0f28ca244471d"
+  },
+  "kernel_sha256": "a1d99a0405fb461dde8c6dbafe2d37be9a4ac915332aec193fd46ec11696b661",
+  "negative_controls_passed": 226,
+  "forward_tests": 29,
+  "failed": "test_residual_rmsnorm_l2_and_swiglu_match_host_oracle",
+  "mismatch": {
+    "width": 4096,
+    "rows": 5,
+    "stride": 4104,
+    "scale": 1,
+    "mismatch_count": 4,
+    "max_absolute_difference": 2.84217094e-14,
+    "max_relative_difference": 2.18382498e-16
+  },
+  "note": "The first device suite failed equality of upward norms between a standalone 1,024-thread reduction and the fused 256-thread reduction. Stopped before running the baseline suite or any generation. No receipt issued."
+}

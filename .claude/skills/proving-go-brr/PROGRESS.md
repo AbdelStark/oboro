@@ -10,8 +10,38 @@
 | OBPC v3, eight sync workers | **21.012** in both runs, 99.63 GB for five replies | 7.01 time, 1.59 size | [2115, arms 1 and 2](../../../docs/measurements/llama31-8b-h100-obpc-2115.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
-| Target | **1.47** | 100 | |
+| Indexed, resident products | **27.714**, 53.44 GB for five replies | 5.31 time, PQ unverified | [2776, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2776.json) |
+| Indexed, grouped values on device | **23.838**, 53.44 GB for five replies | 6.18 time, PQ unverified | [2810, arm 0](../../../docs/measurements/llama31-8b-h100-indexed-2810.json) |
+| Indexed, twelve workers by row stride | **21.433 median**, 53.44 GB for five replies | 6.87 time, PQ unverified | [2861, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2861.json) |
+| Indexed, shared activation preparation | **21.111 median**, 53.44 GB for five replies | 6.98 time, PQ unverified | [2955, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-2955.json) |
+| Indexed, publish during opening | **18.590 median**, 53.44 GB for five replies | 7.92 time, PQ unverified | [3114, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3114.json) |
+| Indexed, 16 workers | **18.472 median**, 53.44 GB for five replies | 7.97× time, PQ unverified | [3249, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3249.json) |
+| Indexed, model-only graph preload | **16.666 median**, 53.44 GB for five replies | 8.84× time, PQ unverified | [3308, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3308.json) |
+| Indexed, instrumented combined prototype | **14.272** single arm | 10.32× time, PQ unverified | [3363, diagnostic only](../../../docs/measurements/llama31-8b-h100-indexed-3363.json) |
+| Indexed, retained sources | **14.696 median**, 53.44 GB for five replies | 10.02× time, PQ unverified | [3368, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3368.json) |
+| Indexed, signed terminal fold | **14.610 median**, 53.44 GB for five replies | 10.08× time, PQ unverified | [3406, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3406.json) |
+| Indexed, wider panels | **14.139 median**, 53.44 GB for five replies | 10.41× time, PQ unverified | [3463, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3463.json) |
+| Indexed, concurrent validation | **14.195 median**, 53.44 GB for five replies | 10.37× time, PQ unverified | [3471, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3471.json) |
+| Indexed, concurrent hashes | **13.828 median**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3484, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3484.json) |
+| Indexed, transfer profile | **13.824 diagnostic**, 53.44 GB for five replies | 10.65× time, PQ unverified | [3510, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json) |
+| Indexed, frame reuse | **14.215 median**, 53.44 GB for five replies | 10.36× time, PQ unverified | [3547, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3547.json) |
+| Indexed, nine ranks | **13.858 median**, 53.44 GB for five replies | 10.63× time, PQ unverified | [3687, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3687.json) |
+| Indexed, larger GEMV arena | **14.260 diagnostic**, 53.44 GB for five replies | 10.33× time, PQ unverified | [3882, one instrumented session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json) |
+| Indexed, early CUDA startup | **13.815 median**, 53.44 GB for five replies | 10.66× time, PQ unverified | [3960, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-3960.json) |
+| Indexed, parallel final sync | **13.452 median**, 53.44 GB for five replies | 10.95× time, PQ unverified | [4135, arms 0 and 3](../../../docs/measurements/llama31-8b-h100-indexed-4135.json) |
+| Indexed NVL, four workers | **28.050**, 53.44 GB for five replies | Official arm passed, post-audit failed, PQ unverified | [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) |
+| Indexed NVL, two tile workers | **23.853** | −15.53% against A, unverified | [4656 B](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
+| Indexed NVL, generation and issuer bundle | **23.178** | −2.83% against B, unverified | [4656 C](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
+| Indexed NVL, two activation groups | **17.840** | −21.97% against C, unverified | [4774 D](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) |
+| Indexed B300, control | **63.754** | new device baseline, unverified | [4822 A](../../../docs/measurements/llama31-8b-b300-indexed-4822.json) |
+| Indexed B300, A · control | **63.851** | repeat pair, unverified | [4858 A](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
+| Indexed B300, D · two groups | **55.267** | −13.44% vs A, unverified | [4858 D](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
+| Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
+
+The GPU rows compare wall clocks. Public interactive checks
+leave concrete post-quantum security open. No time ratio alone
+qualifies for a milestone.
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
 
@@ -5119,3 +5149,6146 @@ products on the device from contraction through packing
 and folding while preserving the ordered frame digests
 and all integer bounds. Generation alone still took
 21.955 s for five replies against a 7.3625 s total target.
+
+### 2026-12-16 · Recheck the speed default before choosing the next change
+
+Resume from 6499482. The cluster lists h100-sxm-1 as its only
+H100 SXM host (probe 2768). Its /tmp is tmpfs. Keep the 161
+durable parts on Ceph, fresh captures in shared memory and one
+bound H100 with 15 of 16 CPUs. Job 2492 profiled the smaller
+indexed path at 42.292 GPU-s per reply. The fastest complete
+format used 21.012 in job 2115. Reprofile complete claims on
+main before choosing which work to remove. Expect 20–23 GPU-s
+per reply and a receiver under 360 s for five replies. Keep
+the 53,760-frame OBPC v3 pin and the same controls. This is a
+public profile. The interactive bound alone cannot earn a
+post-quantum milestone.
+
+### 2026-12-16 · Keep the indexed contractions in the quadratic session
+
+The 2769 monitor saw about 110 s between release creation and
+verification. Complete claims still cost nearly 100 GB to
+publish. Changing only their arithmetic will leave the write
+floor. For the 53.44 GB indexed release the job 2492 nine-lane
+median is 42.292 GPU-s/reply. With perfect lane balance the
+worker charges for binding and row folding, encoding, contraction
+and quadratic proving are 12.41, 6.23, 5.50 and 2.29 GPU-s/reply.
+Zeroing each in isolation gives 1.42x, 1.17x, 1.15x and 1.06x.
+Zeroing all four gives 2.67x. None is fully removable.
+
+Use the existing checked quadratic allocation from the first
+contraction onward. Keep the signed diagonals there through
+OBIC packing, rank reduction and expansion. Only the canonical
+frames and folded values need to reach the CPU. Retain the
+independent grouped dot product, both frame hashes, the middle
+coefficient check, all round checks and exact fallback. Predict
+30–35 GPU-s/reply and receiver time within 5% of the control.
+Compare nine lanes on both commits, same ordered OBIC pin and
+fresh salts. These projections are DerivedRoofline with
+measured_hardware_claims_permitted=false.
+
+### 2026-12-16 · Complete reprofile on 6499482
+
+| [Job 2769](../../../docs/measurements/llama31-8b-h100-obpc-2769.json) | GPU-s/reply | Seconds for five |
+| --- | ---: | ---: |
+| Generation with prompt claims in flight | 7.482 | 37.41 |
+| Remaining issuance incl. shutdown | 10.702 | 53.51 |
+| Durability | 2.874 | 14.37 |
+| Other timed work | 0.166 | 0.83 |
+| CO-9, unverified for the PQ ladder | **21.224** | **106.12** |
+
+One H100 SXM on h100-sxm-1, ten lanes. Registration took
+91.30 s outside the clock. The independent CPU receiver
+accepted in 341.13 s wall, 325.47 s native. All five captures,
+tokens, full-vocabulary digests and 163,680 block results match.
+All 53,760 OBPC frames match the ordered SHA-512 pin. All
+336 openings were fresh. Seven control runs exited 1 with
+protocol errors and 222 negative-control tests passed.
+The public interactive estimate is 386.16 bits conditional on
+registration and binding. FO-QROM-1 and FO-PCS-3 remain open.
+No concrete 128-bit PQ result or milestone.
+
+Both predictions held. The lanes finished about 80.1 s in.
+Another 25.2 s went into shutdown and durability, with a
+99,633,182,720-byte release. Test a smaller release with
+less transfer work before revisiting complete claims.
+
+### 2026-12-16 · Separate indexed host work before another change
+
+The first 2776 arm finished the lane interval with 945.33
+worker-seconds excluding request waits. Binding and row folding
+took 257.60 s, encoding 164.42 s. At fixed service times and
+nine lanes, removing both would save at most 9.38 GPU-s/reply
+of evenly divided work. A different ceiling is 1.88 for
+reconstructing the model source and 1.89 for Ligerito.
+These are DerivedRoofline projections with
+measured_hardware_claims_permitted=false.
+
+Diagnose the existing issuer on one archived group before
+choosing the next change. Predict that recomputing activation
+norms and checking interval endpoints together take at least
+one third of a scalar host pass through the indexed batch.
+Use all 336 real frames, public registration, derived inputs and
+the first 32 verified logit digests. Report this as a CPU
+diagnostic only. It cannot replace either complete session.
+
+| [Apple M4 Max diagnostic](../../../docs/measurements/llama31-8b-indexed-host-2776.json) | Positions | Median batch | Plans + endpoints |
+| --- | ---: | ---: | ---: |
+| 1 group, scalar SHA-512 tail | 32 | 2.849 s | 23.41% |
+| 4 groups, four-stream SHA-512 | 128 | 8.092 s | 32.40% |
+
+The one-third prediction was high. The single-group case
+overweights the scalar SHA-512 tail. With four groups, sum
+decoding costs 1.435 s and folding those sums costs 1.357 s.
+Merely caching plans leaves both. Test whether the producer
+can retain the checked grouped values through the device fold.
+These are five in-process CPU repetitions per case, no openings
+and no CO-9 time. The 2776 comparison remains in progress.
+
+### 2026-12-16 · Keep the products resident, job 2776
+
+Both revisions used one H100 SXM on h100-sxm-1 with the same
+15-CPU affinity, nine lanes and fresh registrations. The resident
+issuer ran first. Exclude only the model setup and verification
+from CO-9. Durability includes the trailers and final syncs of
+all 161 parts. In the [paired record](../../../docs/measurements/llama31-8b-h100-indexed-2776.json),
+setup and CPU verification are per session. The remaining
+columns give GPU-seconds per reply.
+
+| Revision | Setup s | Generation | Issue | Durability | Other | GPU-s/reply | CPU verify s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| b716908, resident | 173.44 | 4.618 | 22.980 | 0.086 | 0.030 | **27.714** | 307.30 |
+| 6499482, control | 176.25 | 4.444 | 37.624 | 0.084 | 0.028 | 42.180 | 307.08 |
+
+The time prediction was conservative. The resident issuer cut
+work in four places at once. Keeping the same products on the
+device reduced CPU packing and the cost of the quadratic proof
+as well as the expected transfer work. Worker clocks overlap
+and include device and I/O waits.
+
+| Sum of seconds over 33 workers | Contraction | Encoding | Binding and row fold | Quadratic proof | All work after wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6499482 | 247.57 | 278.09 | 546.58 | 104.41 | 1,580.83 |
+| b716908 | 76.27 | 164.43 | 257.60 | 27.33 | 945.33 |
+
+Both runs passed all 14 mutations, device parity and independent
+replay, with 223 and 222 negative controls respectively. Every
+one of the 53,760 frames matched the pin. All 672 opening
+hashes across the two runs are distinct. Their native receivers
+took 298.87 and 298.65 s. The public interactive estimate is
+386.16 bits. Keep both observations unverified for the PQ ladder.
+
+One pair measured a 34.30% reduction in CO-9 with 0.07%
+longer verification, within the predicted 5%. The complete
+issuer is still faster. Even eliminating the entire indexed
+binding and row fold phase in a nine-lane queue replay leaves
+21.965 GPU-s/reply. Eliminate redundant decoding first, then
+reassess overlapping generation and issuance. Generation alone
+is 23.09 s against the 7.3625 s target for the entire session.
+The queue replay uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Re-rank from job 2776 and remove the second host decode
+
+Replay the 33 measured service times in dispatch order with
+nine initially free lanes. Use the first free lane each time.
+Holding service times fixed gives 112.89 s through the last
+worker against 114.90 measured. Subtract just one component at
+a time and add the resulting delta to measured CO-9.
+
+| Component removed completely | GPU-s saved per reply | Best speedup |
+| --- | ---: | ---: |
+| Binding and row folding | 5.749 | 1.26× |
+| Generation | 4.618 | 1.20× |
+| Encoding | 3.837 | 1.16× |
+| Source reconstruction | 2.169 | 1.08× |
+| Ligerito opening | 2.130 | 1.08× |
+| Contraction | 1.857 | 1.07× |
+| Activation fold | 1.436 | 1.05× |
+
+The first full GPU experiment addressed transfers. The next
+largest opportunity is the host's second pass over grouped
+values it just generated. The public decoder must still
+recompute them. Reuse the packer's signed bitstream inputs
+on the issuer alone. Keep them separate from the rank-folded
+raw diagonals to preserve the independent middle check.
+Recover ranks and masks from private, immutable issuer buffers.
+Bind every public frame before any challenge. Use the original
+decoder for every externally supplied frame, including both
+receiver passes. Do not change the wire format or reservation.
+
+Removing 70% of row time while adding 10% to encoding predicts
+24.14 GPU-s per reply. Expect 23.5–25.2 and a receiver within 5%.
+Compare to b716908 at nine lanes with all 14 mutations and the
+same OBIC pin. Repeat in reverse if below a 10% difference.
+All projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Even eliminating generation and all CPU folding would leave
+most of the target gap. To approach 100×, also need faster exact
+generation and a smaller authenticated release. Preserve the
+current speed default while the indexed architecture is slower.
+
+### 2026-12-16 · Profile the new host preparation costs
+
+While the first receiver was running, replayed four groups from
+job 2776 against the matching registered source. This
+[CPU diagnostic](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json)
+uses the issuer routines at 4b13072 with mask offsets taken
+from the independent decoder. All 128 provisional winners and
+logit hashes matched before timing. These are medians of five
+single-threaded runs on an M4 Max. They do not predict GPU wall
+times.
+
+| Cost across 336 tiles for 128 positions | ms |
+| --- | ---: |
+| Input grid for contraction | 69.37 |
+| Packing the signed digit lanes with the 128 bias | 338.66 |
+| Encoding plans including activation norms | 672.03 |
+| Rank and mask layout from the issued frames | 635.92 |
+| Input grid for the terminal relation | 66.61 |
+
+An extra, isolated pass computing the activation norms took
+592.13 ms. This work is already in the 672.03 ms line.
+Do not add it again. The on-device packer time is absent.
+
+There are 129 distinct activation sources in the public graph.
+Sharing preparation across identical inputs would reduce the
+full-session count of words to prepare from 10,391,715,840 to
+4,378,767,360. Inputs associated with different tile claims
+must still agree byte for byte before sharing. All weight norms,
+mask choices and transcript operations remain tile specific.
+
+### 2026-12-16 · Keep the grouped values on the device, job 2810
+
+[Same job, same H100 SXM, nine lanes](../../../docs/measurements/llama31-8b-h100-indexed-2810.json).
+Registration and receiver wall times cover the full five replies.
+The remaining columns are GPU-seconds per reply including the
+durable archive release. The new issuer ran first.
+
+| Revision | Setup s | Generation | Issue | Durability | Other | GPU-s/reply | CPU verify s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4b13072, retain groups | 172.68 | 4.482 | 19.258 | 0.068 | 0.030 | **23.838** | 308.50 |
+| b716908, decode groups | 173.77 | 4.394 | 23.108 | 0.086 | 0.030 | 27.618 | 307.48 |
+
+The 13.69% reduction landed within the 23.5–25.2 forecast.
+The independent receiver took 0.33% longer. The native clocks were
+299.90 s and 298.90 s. Across both registrations every verified
+position, token, full-vocabulary digest and block result matched.
+The 53,760-frame OBIC pins agree, 672 openings were distinct and
+all 28 mutation runs rejected with protocol errors. The hardware
+runs passed 224 and 223 negative controls respectively, device
+parity and 24 forward tests each. Both registered ledgers give
+386.16 conditional interactive bits. FO-QROM-1 and FO-PCS-3 remain
+open. Neither run counts toward a rung.
+
+| Overlapping worker seconds | Row fold | Encoding | Publication | Quadratic proof | All after waits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4b13072 | 56.77 | 200.90 | 85.49 | 41.94 | 784.39 |
+| b716908 | 270.20 | 163.35 | 57.88 | 27.92 | 953.44 |
+
+The row savings exceeded the forecast, as did the extra cost
+of encoding. CPU time spent appending stayed near 25 s while
+wall time spent appending rose. Removing the host decode changed
+the bottleneck. Start the next comparison from the new profile.
+
+After the hardware build, 95143ed added a receiver test using
+valid BF16 words and a real opening. Local CI passed all 11
+stages. The 13 host resident-quad tests and six driver and GEMM
+tests also passed with Apple Clang 21 AddressSanitizer and
+UndefinedBehaviorSanitizer. These host checks do not instrument
+GPU execution.
+
+### 2026-12-16 · Re-rank after jobs 2769, 2776 and 2810
+
+Replayed the fresh 4b13072 profile. Place each of 33 measured
+worker durations, minus the request wait, on the next free
+lane in head-first order. At nine lanes this takes 93.407 s
+against 96.289 s observed. Zero one component in each worker
+and reschedule. The savings below are projections at fixed
+service time for all remaining work. They do not add.
+
+| Isolated change | Ceiling in GPU-s/reply |
+| --- | ---: |
+| Remove all encoding | 4.778 |
+| Schedule the existing work on 12 lanes, ignoring memory | 4.458 |
+| Remove all generation | 4.482 |
+| Remove source reconstruction | 1.875 |
+| Remove Ligerito or publication, individually | 1.779 |
+| Remove all contractions | 1.643 |
+| Remove the remaining row fold | 1.337 |
+| Remove activation folding | 1.286 |
+
+1. Split concurrent work by row stride. The 12-lane ceiling
+   requires less simultaneous storage. Avoid synchronizing
+   the widest claims across whole layers. Test this first.
+2. Share only identical activation preparation. Removing
+   57.86% of all 43.72 CPU-s of digit lanes and the estimated
+   55% input share of 123.99 CPU-s of encoding would save
+   about 1.44 GPU-s/reply at nine evenly loaded lanes, before
+   counting grids, validation and contention.
+3. Consider a new generation and release architecture. The
+   22.41 s generation alone exceeds the 7.3625 s session budget.
+   At current size even a producer starting at time zero would
+   have to sustain over 7.25 GB/s to release 53.44 GB by then.
+   A future integrated generator would still have to absorb
+   every indexed frame before its challenges.
+
+**Next experiment.** Keep the nine-lane schedule unchanged.
+For indexed runs above nine lanes, interleave wide work (head
+or each pair of gate and up slots) with narrow work (a down
+slot and the next layer's first four slots, with shorter ends).
+Limit active work to twelve processes and eighteen units of
+4,096 rows of stride. A wide worker uses two units. Use the
+first pending range that fits. Every registered tile still
+gets one fresh opening over all 160 cohorts. Hold all workers
+until request pins are available.
+
+For sensitivity, divide each measured layer into 40%, 50% or
+60% wide work. Give 66% of the remainder to its first four
+slots and 34% to down. Add 350 ms per range for startup.
+At fixed worker speed the 12-lane queue saves 4.32, 4.18 or
+3.14 GPU-s/reply respectively. Allowing for shared CPU, GPU
+and write bandwidth, predict **20.5–22.7 GPU-s/reply**, fewer
+than 80,000 MiB sampled and receiver time within 5%. Compare
+against 4b13072 with nine lanes on the same H100. Repeat in
+reverse below a 10% difference. Require all public checks and
+the identical OBIC frame pin. The PQ gate remains independent.
+All projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Host probe for shared activation preparation
+
+During independent replay of the scheduling comparison, measure
+a possible replacement for its repeated preparation on the CPU.
+This diagnostic leaves the GPU comparison unchanged. Use the same
+128 public positions and 336 registered tiles as the
+[encoding probe](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json).
+Compare the existing repeated grid, biased-lane and norm work
+with preparing each of the 129 distinct inputs once, verifying
+equality on reuse. Include input validation and per-tile bounds
+in both paths. Compare computing activation norms directly from
+the BF16 words with a reduction of the biased lanes, checking
+the absolute maximum, L1 and squared L2 exactly. Include signed
+zero, subnormals, group order and non-dyadic padding in tests.
+
+Prediction on the same host, before timing the replacements:
+sharing should remove **45–60%** of this preparation. Reading
+the already split lanes may save a further **10–30%** of the
+remaining preparation. If reducing the lanes loses, keep the
+simpler independent norm pass. No time in this probe counts
+towards CO-9. Neither the wire nor the verifier changes.
+
+[Measured on the M4 Max](../../../docs/measurements/llama31-8b-indexed-activation-host-2776.json)
+from an instrumented export of 30f378b. The six orders of the
+three preparations each ran once in a single release process.
+
+| CPU diagnostic, 128 positions | Pass median, ms | Relative to previous |
+| --- | ---: | ---: |
+| Prepare every tile | 1,180.648 | |
+| Same bytes, once per member | 497.898 | −57.83% |
+| Also derive norms from biased lanes | 287.146 | −42.33% |
+
+Sharing landed inside the prediction. Reducing the existing
+bytes saved more than expected. Both new paths matched the
+original bytes, three norms, grids and bounds at 43,008 tile
+positions. The second method avoids another BF16 decode. The
+host probe includes per-tile prefix and bound checks. It omits
+contraction, encoding, absorption, opening and release. A
+full H100 session is still needed for a performance claim.
+
+### 2026-12-16 · Candidate if the twelve-worker comparison holds
+
+Job 2861 arm 0 completed its full checks on public data. It
+took 21.186 GPU-s per reply, split into 4.420 generation,
+16.544 issuance, 0.184 durability and 0.038 other. This is
+one observation. Wait for the complete comparison before
+selecting the control for the next H100 measurement.
+
+The 66 measured worker durations replay in 79.255 s compared
+with 82.72 s observed. Zeroing all encoding saves at most 4.03
+GPU-s per reply in this replay. The corresponding savings for
+all generation, source reconstruction, publication, Ligerito,
+contractions and the activation fold are 4.42, 1.84, 1.83,
+1.71, 1.40 and 1.17 individually. They do not add.
+
+**Hypothesis.** Derive biased planes, grids and three norms
+per plane once per distinct activation member within the
+current lane. Retain one member at a time. Compare all
+activation words before reuse. Recompute the bounds from each
+tile's authenticated weight norms and keep its opening and
+all challenges separate. Use the same packed bytes for retry.
+The portable receiver continues deriving everything itself.
+
+The host diagnostic's shared packing cost per live word
+was 1.24 times the old packing cost. The head needs 1/16
+of its previous words, gate and up 1/4, other ranges 1/2.
+At that ratio, removing 40%, 50% or 65% of the CPU portion
+of encoding as well would save 1.29, 1.52 or 1.86 GPU-s per
+reply respectively. All other durations are held fixed.
+These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+If 30f378b holds, predict **19.0–20.8 GPU-s per reply**
+against 30f378b, within 5% of the independent verification
+time and identical OBIC bytes. Compare twice in opposite
+orders. Check every position, signed zeros, padding and
+cross-slot substitutions. A speedup cannot close FO-QROM-1
+or FO-PCS-3.
+
+### 2026-12-16 · Both orders favor scheduling by row stride
+
+[H100 job 2861](../../../docs/measurements/llama31-8b-h100-indexed-2861.json)
+measured all four arms in one allocation. Times include
+generation and publication. Verification is separate.
+
+| Arm | Revision | Workers | Generation | Issuance | Durability | Other | GPU-s/reply | CPU verify s/session |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 30f378b | 12 | 4.420 | 16.544 | 0.184 | 0.038 | 21.186 | 307.45 |
+| 1 | 4b13072 | 9 | 4.382 | 19.590 | 0.138 | 0.032 | 24.142 | 308.08 |
+| 2 | 4b13072 | 9 | 4.388 | 19.328 | 0.080 | 0.032 | 23.828 | 309.97 |
+| 3 | 30f378b | 12 | 4.404 | 17.072 | 0.174 | 0.030 | 21.680 | 309.89 |
+
+The two orders saved 12.24% and 9.01%. The median fell from
+23.985 to **21.433 GPU-s/reply**, inside the 20.5–22.7
+prediction. Receiver time fell 0.11%. Sampled peak memory was
+64,354 MiB across the two twelve-worker runs and 74,137 MiB
+across the controls. Both met the 80,000 MiB sample target.
+
+All four matched every token, full-vocabulary digest and
+reference reply trace, plus the 53,760-frame OBIC pin.
+All 1,344 opening hashes and four registry hashes were distinct.
+Each run rejected all 14 mutations and passed its full
+negative suite (225 tests on 30f378b and 224 on 4b13072).
+**Unverified**, no milestone. The
+[conditional transfer](../../../formal/indexed-qrom.md)
+requires a proof that the actual replay satisfies its hypotheses.
+
+**Reflection.** The extra concurrency worked even though median
+aggregate worker time increased 15.03%. The indexed median
+is still above the earlier OBPC 21.012. Encoding remains the
+largest issuer interval. Use 30f378b as the control for the
+shared activation prediction above. Job 2955 compares 12317ab
+and 30f378b twice, using twelve workers in both.
+
+### 2026-12-16 · Candidate to overlap the indexed archive writes
+
+Preliminary profile from job 2955 arm 0 at 12317ab. The
+first staged bytes appeared roughly 22 s into the prove
+stage, the last nonempty sample at 105.5 s. This places
+generation near 4.4 GPU-s/reply and the rest of the prove
+stage near 17. These samples bracket work only approximately.
+Wait for the independent checks and both controls before
+reporting a CO-9 comparison.
+
+| Phase | Worker s summed | Saving in GPU-s/reply at zero cost |
+| --- | ---: | ---: |
+| Publication | 151.33 | 2.54 |
+| Claims encoding | 142.32 | 2.53 |
+| Source reconstruction | 101.97 | 1.84 |
+| Ligerito | 103.25 | 1.71 |
+| Row fold | 79.96 | 1.32 |
+| Activation fold | 67.06 | 1.15 |
+| Weight read | 50.42 | 0.91 |
+| Contractions | 53.20 | 0.84 |
+| Capture read | 25.73 | 0.43 |
+
+These are separate queue replays with 12 workers, 18 stride
+units and 78.735 s of scheduled time before any omission.
+Only 29.76 of 150.6 s in the actual append calls ran on CPU.
+Zeroing just the waiting portion of encoding saves 1.33
+GPU-s/reply. Publication comes first. The exact generator
+still has to get faster for the 100× target.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+**Hypothesis.** Let one scoped thread per active indexed
+worker append this tile's immutable frames while the current
+thread proves the opening of those same frames. Join before
+appending the opening or starting another tile. Keep all
+writes, syncs, digest checks and full-stage atomic publication.
+A failed writer must prevent release, even if the opening is
+valid. Exercise both error directions. Count the entire
+append duration separately from exposed publication time.
+
+Hiding 50–75% of publication in this replay saves 1.32–1.97
+GPU-s/reply. Predict **19.0–20.6 GPU-s/reply** against the
+serial writer on 12317ab, unchanged OBIC digest, receiver
+wall within 5%. Compare twice in opposite orders after 2955
+passes the public checks. Determine the effect of activation
+sharing from 2955 separately. No wire or security change.
+
+### 2026-12-16 · Diagnostic before selecting a resident transfer size
+
+In the first 2955 lane trace, encoding spans 142.315 worker-s,
+of which 60.64 s ran on the calling thread. The queue replay
+gives at most 1.33 GPU-s/reply from eliminating the difference.
+There are 160 groups per tile. At 32 positions per call, each
+successful call starts only 32 CTAs in the pack kernel. It
+also waits for the lengths, payload and mask offsets. The
+older [2277](../../../docs/measurements/obpc-indexed-panels-h100-2277.json)
+found a regression with 128 positions on **nonresident**
+products. Recheck before changing the resident issuer.
+
+Measure in a separate H100 diagnostic. Hold the product
+layout, arithmetic, frame boundaries and 5,115 inputs fixed.
+Sweep 32, 64, 128, 256 and 512 positions per resident call.
+Allow a distinct short last panel per reply. Use the
+authenticated layer-zero activations of 2861 and its 160
+archived Key frames, plus wider rows. Compare all returned
+bytes, lengths, mask offsets and rank folds with the 32-position
+run. Include host staging and checked return in packing time.
+Measure the full contraction, pack, fold and wipe separately.
+Keep this diagnostic outside all session clocks.
+
+Predict 128 or 256 positions will reduce median resident pack
+time by at least 20% on wide rows by increasing the number of
+active blocks per launch. An isolated 20% cut to the waiting
+portion of encoding is worth only about 0.27 GPU-s/reply in
+the first queue. This is a diagnostic to inform the re-rank,
+not a session candidate or milestone. Projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-16 · Recheck prefill with no indexed issuer overlap
+
+In job 2955 arm 0, fresh generation used 4.502 of 21.362
+GPU-s/reply. Removing all prefill alone would save 1.050
+GPU-s/reply, setup 1.286, and decode with finalization 1.414.
+These independent ceilings are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The decode alone costs almost the entire 1.4725 target.
+
+Job 10263's earlier architecture needed a short first chunk
+to start prompt claims. Indexed workers now wait for the full
+requests. Recheck the existing 128, 256 and 512 chunk sizes
+in the isolated diagnostic allocation after the packing test.
+Use fresh processes, all five frozen prompts, the same MPS
+and 15-CPU affinity, and recompute every capture digest. Use
+each order of the three sizes once. Keep profiler diagnostics
+outside the timings. No end-to-end or security claim.
+
+Predict the best larger chunk will save 0.6–1.6 s per session
+in prefill with unchanged logits. This would recover at most
+0.32 GPU-s/reply. The main reason to profile is to separate
+the setup, exact projection and capture costs before changing
+the generation path.
+
+### 2026-12-16 · Isolate the terminal activation calculation
+
+Job 2955 arms 0 and 1 spent 67.06 and 60.17 worker-s on
+the indexed terminal activation fold. A replay of each queue
+with this cost removed saves 1.15 and 1.06 GPU-s/reply.
+The shared inputs already contain every digit biased by
+128. Their byte rows could serve an Ext16 split GEMV after
+undoing the bias and excluding the final unit lane. For
+5,115 positions with at most eight digits the reduction has
+at most 40,920 terms, below the signed 65,793 limit. Check
+the padded columns separately.
+
+In the same isolated diagnostic allocation, use real captures
+from the fresh generation checks. Time the current CPU routine
+against the existing GPU GEMV including signed-byte preparation,
+coefficient generation, uploads and result return. Check every
+M31 coordinate, vary the deterministic challenge and include
+widths 4,096 and 14,336. Predict at least a 2× speedup for this
+operation alone, or at most about 0.6 GPU-s/reply saved at
+that ratio under fixed queue rates. The queue calculation uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The diagnostic changes no issuer or verifier.
+
+### 2026-12-16 · Separate model preparation from request-dependent work
+
+In 2955 arms 0 and 1, checkpoint reads plus BF16 weight
+plane construction took 83.28 and 74.39 worker-s. Their
+removal in the 12-worker queue would save 1.50 and 1.30
+GPU-s/reply respectively. Including all source reconstruction
+would raise those ceilings to 2.67 and 2.49. The latter would
+compete for the GPU during generation. Start with CPU work.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+After the isolated generation and terminal trials, time
+an interleaved diagnostic with 128-token prefill, with and
+without CPU preparation during fresh generation. Start 66
+nice +10 processes on the same 15 CPUs, as for the 12-worker
+queue but without a GPU context. Check the registry and
+catalog pins of 2955 arm 0, read and hash all 225 slots,
+validate each tile and hold all 336 sets of planes until the
+last worker and the generator have finished. Count the memory
+cost of retaining all 15,009,316,864 raw weight bytes and
+66,571,993,088 plane bytes. Use no other session's salts,
+witnesses or replies. Include model preparation in every
+overlap timing. Leave the issuer and full session clocks
+unchanged.
+
+Predict complete preparation before generation ends and at
+most 3.0 s additional wall per session in the median of two
+opposite-order pairs. A longer penalty could consume most of
+the benefit. Check all tokens, full-vocabulary digests and
+captures as in the other generation trials. This is a
+scheduling diagnostic without proofs or a milestone.
+
+### 2026-12-16 · Test a smaller resident pair before raising concurrency
+
+This is an isolated storage experiment. Start with the first
+three fresh service traces of 2955. In arm 0, generation takes
+4.502 GPU-s/reply and issuance takes 16.678. Within issuance
+the replay ceiling from removing all encoding is 2.526,
+reconstruction 1.844 and activation folding 1.148. More than
+one phase must change to get under 14.725. The first pair
+shows only 0.122 from sharing activation preparation.
+
+The active queue budgets 18 units of 4,096 by 5,115 cells,
+two units for the wide stride. Current resident memory per
+cell is 192 B, plus 192 B of control space per pair. With
+144 B, 24 units would use the same arena bytes before the
+controls. Replay the same ordered ranges and unchanged service
+times with a higher admission limit.
+
+| 2955 arm | 12 workers, 18 units (s) | 15, 23 | 16, 23 | 16, 24 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 78.735 | 64.678 | 60.837 | 60.547 |
+| 1 | 79.914 | 65.794 | 63.522 | 60.705 |
+| 2 | 80.414 | 65.987 | 62.470 | 61.951 |
+
+At 16 workers with 23 units the optimistic saving is
+3.28–3.59 GPU-s/reply. Shared CPU, HBM and write bandwidth,
+extra contexts and startup will cost time. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Before implementation.** Keep both live tables. Replace
+the third table with one quarter of a table. Place the raw
+products before both outputs. Expand positions from high to
+low in nonoverlapping launches with a proved byte gap above
+the remaining inputs. Compact the first two binds within
+the input groups themselves. The third bind fits in the
+quarter table. Keep the existing dense layout for shapes
+whose upload, metadata or scratch would not fit. No new
+proof, encoding, digest or changes to challenge order.
+
+Compare the exact same public inputs at strides 1,024,
+4,096 and 8,192. Predict 25% less table storage on all
+three, unchanged claims and all rounds and terminal words,
+and at most 10% slower median expansion plus sumcheck time
+in isolation. Check wipe accounting, the short tail, sources
+near the capacity boundary, corrupted rank or layout and a
+deterministic first-fold alias forgery. If those checks pass,
+price the admission change again against the next full profile
+before selecting a session comparison. Tentative range with
+23 units and serial publication is 18.5–20.5 GPU-s/reply,
+verifier within 5%. The independent security gate remains open.
+
+### 2026-12-16 · Sharing activation preparation saved 1.26% of the session
+
+[Job 2955](../../../docs/measurements/llama31-8b-h100-indexed-2955.json)
+ran on one h100-sxm-1 with 16 CPUs allocated, 15 for proving.
+Arms 0 and 3 share exact activation words within each member
+on 12317ab. Arms 1 and 2 use 30f378b. All used twelve lanes.
+
+| Median GPU-s/reply | Generation | Issue | Durability | Other | CO-9 | CPU verify s/session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shared | 4.493 | 16.471 | 0.116 | 0.031 | 21.111 | 310.815 |
+| Per tile | 4.444 | 16.727 | 0.179 | 0.031 | 21.381 | 307.925 |
+
+Both orders favored the change, by 0.57% and 1.96%. All four
+sessions matched 5,115 positions, 163,680 block results and
+the 53,760-frame digest. All 1,344 openings were fresh. The
+receivers accepted the honest artifacts and rejected the 56
+mutations. The negative suite passed 226 tests in each changed
+arm and 225 in each control. The independent public interactive
+calculation still gives 386 whole bits conditional on binding.
+The concrete PQ gate is unverified. No milestone.
+
+**Reflection.** The 19.0–20.8 forecast missed. Claims and
+digit preparation saved 89.825 CPU-s in aggregate, while
+publication and opening took 74.68 more worker-s between them.
+Keep the CPU saving for the next overlap test. Sustained
+reductions need a shorter release path and faster generation.
+
+### 2026-12-16 · Isolated H100 diagnostics before changing the queue
+
+[Job 3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+on 5f7a9c1 used one H100 on h100-sxm-1 with 15 of 16 CPUs.
+The times below exclude issuance and verification. They supply
+no CO-9 result. The public security gate remains unverified.
+
+| Test | Control | Candidate | Outcome |
+| --- | ---: | ---: | --- |
+| Key packing, 1,024 rows, ms | 55.383 | 30.577 | −44.79% |
+| Query packing, 4,096 rows, ms | 165.926 | 116.142 | −30.00% |
+| Doubled Query, 8,192 rows, ms | 305.342 | 228.176 | −25.27% |
+| Fresh generation, 128 vs 256 tokens, s | 22.225 | 23.091 | +0.866 s |
+| Fresh generation, 128 vs 512 tokens, s | 22.225 | 23.709 | +1.484 s |
+| Terminal activation Q, Gate, Down, head, ms | 84, 83, 283, 83 | 66, 51, 223, 41 | 1.27–2.04× |
+| Generation with CPU model preparation, s | 22.254 | 26.817 | +4.563 s |
+
+Ten rotations per packing size, including reverse orders.
+At 256 positions per call, the full contraction, pack,
+rank fold and wipe saved 28.38%, 21.95% and 19.29%.
+The synthetic doubled Query tests geometry only. All 160
+frames, mask offsets and folds matched the 32-position
+path at every size and the Key matched the archived digest.
+All 23 generations reproduced the five captures, every
+winner and all full-vocabulary digests. All terminal vectors
+matched over ten alternating trials per slot after warmup.
+The preparation trials used opposite orders. No proof
+changed or issued. The 226 negative controls passed.
+
+**Reflection.** Only wider resident packing met the general
+prediction. Keep 128-token prefill. The signed conversion
+kept three terminal cases below 2×. CPU preparation completed
+early, but exceeded the 3 s overhead forecast by 1.56 s.
+Test starting after the checkpoint pins before selecting it.
+Do not add the independent savings to the 2955 clock.
+
+### 2026-12-16 · Quarter-table scratch on the H100
+
+[3109](../../../docs/measurements/llama31-8b-h100-indexed-storage-3109.json)
+compared c2dbb56 against 568ebe4 on h100-sxm-1 in the order
+144, 192, 192, 144 bytes per cell. Each process warmed each
+shape once, then timed five runs. Medians use ten trials
+per configuration. The arena also includes 192 control bytes.
+
+| Rows | Old MiB | New MiB | Old expansion through release, ms | New, ms | Total trial change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 959.063 | 719.297 | 21.594 | 21.867 | +0.11% |
+| 4,096 | 3,836.250 | 2,877.188 | 44.731 | 45.991 | −1.58% |
+| 8,192 synthetic | 7,672.500 | 5,754.375 | 75.601 | 77.619 | +1.08% |
+
+All 5,115 positions, 160 claims per tile, layouts, rank folds,
+rounds and terminal words matched within every shape. Key
+also matched job 2861. Release returned to the starting arena
+usage with zero unconfirmed bytes. Both device suites passed,
+as did all 226 and 227 negative controls respectively on the
+control and candidate, including the first-fold alias test
+on c2dbb56. No session or security claim. Unverified.
+
+**Reflection.** The 25% table saving was exact. Expansion through
+release cost 1.27–2.82% more, within the 10% limit. The only
+expected session gain comes from scheduling more work at once.
+Use the publication comparison in job 3114 to price concurrency
+with a new worker profile before changing admission.
+
+### 2026-12-16 · Admission test after the quarter-table diagnostic
+
+The two orders of 3109 met the isolated scratch and timing
+predictions. On the first 3114 overlap trace, all 66 workers
+finished by the 91.13 s sample. The last nonempty staged
+sample then held 53.44 GB. This is a timing bracket, pending
+the complete four-run comparison. The first independent
+receiver accepted and reproduced all 163,680 block results.
+The following queue replays reuse the service times of those
+workers. They omit process startup before worker timing.
+
+| Trace | Worker s | 12 / 18 units, s | 15 / 23 | 16 / 23 | 16 / 24 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2955 arm 0 | 901.50 | 78.735 | 64.678 | 60.837 | 60.547 |
+| 2955 arm 3 | 866.43 | 76.398 | 62.077 | 61.748 | 56.813 |
+| 3114 arm 0 | 742.11 | 64.810 | 53.058 | 53.424 | 49.321 |
+
+In the last trace, 168.33 worker-s went to claims encoding,
+103.92 to Ligerito, 100.75 to reconstruction, 62.52 to row
+folds and 60.52 to activation folds. Making each free in
+isolation would save 2.88, 1.63, 1.77, 1.22 and 0.90
+GPU-s/reply respectively. The 256-position diagnostic
+suggests about 0.54 from 29% off the waiting part of encoding.
+The model work could save up to 1.38 excluding the tree,
+which competes with the generator. Concurrency comes first.
+
+**Hypothesis before changing admission.** With 16 processes
+and 23 units, admit the first fitting range up to each limit. Allow the same 66 ranges and guard the exact slot
+inventory and both failure directions. Keep 23 units because
+of the two observed wide retries and because contexts and
+other device phases share the GPU. At unchanged rates the
+last trace gives up to 2.28 GPU-s/reply. With 10%, 15% and
+20% slower workers, savings fall to 1.21, 0.67 and 0.14.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+If the full publication comparison supports the overlap,
+test c2dbb56 plus the higher admission limit against 568ebe4
+in opposite orders on the same H100. Predict 16.7–18.3
+GPU-s/reply against the overlap control, verifier wall
+within 5%, sampled usage below 80,000 MiB and unchanged
+ordered claims. Keep the 227 negative controls including
+the early overwrite. Re-price against all four 3114 arms
+before selecting the test. No milestone while PQ remains open.
+
+### 2026-12-16 · Remove host conversion and defer model preparation
+
+Two isolated H100 tests follow 3107. No change to public
+proofs, prompt order or setup accounting. No rung.
+
+* The first 3114 overlap profile spent 60.52 worker-s in
+  terminal activation folds. Making them free in the original
+  queue replay saves up to 0.90 GPU-s/reply. In 3107 the
+  signed GEMV required a second copy of 69–419 MB per tile.
+  Feed the original biased bytes to the same signed tensor
+  operation, removing 128 as each word is transposed on the
+  device. Predict a median at least 40% below the signed
+  copy plus GEMV time and at least 2× faster than CPU on
+  all four real shapes. Rotate all three orders with fresh
+  challenges, compare every coefficient and zero tail to
+  the CPU and the 3107 hashes. Require the same signed INT8
+  bound at 65,793, odd widths, split K, unconfirmed bytes
+  zero and no new spills.
+* Weight reads and packing would save at most 1.38 GPU-s/reply
+  in that replay. Immediate preparation added 4.56 s/session
+  to generation in 3107, mostly during checkpoint loading.
+  Delay the 66 CPU workers until the generator has verified
+  every pin. About 12 s remain for the observed 11.6 s of
+  CPU work. Measure through both completions, with all weights
+  and planes held, in two opposite orders against plain 128
+  prefill. Predict median overhead at most 1.6 s/session with
+  every original capture and vocabulary check intact.
+
+Queue estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Even success would need measurements of PCIe and host memory
+contention in a full session.
+
+### 2026-12-17 · Resolve the prefill list before building exact bins
+
+A generation-only hypothesis after the 3107 profile. All four
+128-token chunks together spent 1.774 of 2.542 self CUDA s in
+`resolve_listed_bounded`. Eliminating it saves at most 0.355
+GPU-s/reply against a generation wall of 4.445. That is small
+against all of CO-9. Even free issuance would still leave
+generation three times the end target. Test this independently
+of the larger issuer changes and profile loading again.
+
+Try two directed binary64 sums on the pending rows. Every
+finite BF16 product is exactly representable. Reduce each
+endpoint outwards. Accept only identical finite BF16 words
+including the sign, normalizing an exactly zero endpoint to
+positive zero. Retain the entire integer lattice for straddled
+midpoints, nonfinite inputs and range boundaries. Predict
+at most 0.80 self CUDA s in this kernel over four prefills
+and 3.65–4.30 s median prefill in uninstrumented generations.
+Compare the same binaries except for this kernel in two ABBA
+orders, using fresh generations on one H100. Check all five
+capture hashes, full distributions and winners each time.
+Track startup, shard verification, model upload and decode
+separately. Check forced ambiguous products, exact cancellation,
+signed underflow, overflows and nonfinite inputs on the device.
+No wire, proof or benchmark gate change. This diagnostic
+cannot earn a rung.
+
+### 2026-12-17 · Test model loading during independent enrollment
+
+In 2955 each indexed catalog took 85.71–88.00 s. After this,
+the generator took another 22.19–22.51 s including 6.43–6.54 s
+of setup. Even zero-cost generation would save only 4.44–4.50
+GPU-s/reply. Removing only its timed setup saves 1.29–1.31
+plus any overlap of process startup. This is worth testing
+separately from issuance. The 3107 diagnostic ran CPU preparation
+alongside this setup and slowed both. The catalog is one
+independent model scan with no request data.
+
+**Hypothesis before implementation.** During indexed enrollment
+start the single five-request graph with the pinned model,
+tokenizer, RoPE table and batch shape alone. Keep it alive for
+all five replies. Require successful pin checks and CUDA
+synchronization before ending setup. Send no prompts, schedule
+no request work and generate no captures until the prove clock
+is running. Keep the usual independent authenticators, corpus
+comparison and mutation checks. Record the full overlapping
+interval and its wait in the one-time clock under the
+[frozen rule](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
+No cross-session retention.
+
+In opposite orders on one H100, predict 14.0–15.5 s generation
+including process shutdown, 1.35–1.65 GPU-s/reply off CO-9
+at unchanged issuance, setup at most 3 s longer and at least
+4 s lower median setup-through-release time per five replies.
+Report the latter alongside CO-9. A pure clock transfer fails
+the hypothesis. Require verifier wall within 5%. An isolated
+catalog and generation check, if needed, has no proof result.
+The forecast is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The open PQ condition still bars every milestone.
+
+### 2026-12-17 · Verify the entry projection before replaying the graph
+
+This is an isolated receiver experiment. The CO-9 gain is
+**zero**. Every indexed receiver in 3114 spends about 200 s
+before testing the first projection opening. In arm 0 the
+honest native run took 299.86 s. The first claim, last reply's
+first claim, mixed version, coefficient, round, terminal and
+recursive mutations cost 199.26–201.66 s each. Eliminating
+the graph work on these seven invalid sessions would save
+about 1,400 s per full gate run. The accepted path still
+needs the entire graph and all openings.
+
+**Hypothesis before implementation.** Authenticate the complete
+first Query projection over all positions after checking the
+embedding paths. Its inputs depend only on those embeddings
+and the registered first RMSNorm. Keep both reads, their
+SHA-512 comparison, all opening budgets and the immutable
+first-pass bytes through graph replay. Compare the computed
+graph inputs to the authenticated words. Never return an
+individual reply early. Keep the receiver independent and
+the opening order, challenge schedule and proof unchanged.
+
+Use the 161 public parts of 3114 arm 3, retained by link
+after honest acceptance and outside the timed session.
+On the same H100 node and 15 verifier CPUs, compare honest
+runs in opposite orders and require the complete outputs
+to agree. Compare representative early failures on both
+revisions and require all 14 original mutations to reject
+on the new one. Predict below 10 s native per early
+first-projection rejection and honest wall within 5%.
+Do not count this as an issuance or soundness result.
+
+### 2026-12-17 · Publish claims during the opening, job 3114
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3114.json)
+on h100-sxm-1, one SXM, 15 of 16 CPUs, 12 lanes, 18 stride
+units. The two orders improved 10.65% and 8.58%. Both beat
+the 19.0–20.6 forecast for the overlapping writer.
+
+| Revision | Generation | Issuance | Durability | Other | GPU-s/reply | CPU verify, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 568ebe4 | 4.409 | 13.891 | 0.259 | 0.031 | 18.590 | 308.675 |
+| 12317ab | 4.454 | 15.825 | 0.260 | 0.030 | 20.569 | 308.665 |
+
+Each arm matched all tokens, all 5,115 positions, 163,680
+vocabulary blocks and the ordered SHA-512 of 53,760 frames.
+The independent verifier accepted four times and rejected
+56 mutations. All 904 negative tests passed. All 1,344
+opening digests were distinct. The numerical 7.92× ratio to
+10116 stays **unverified**. The public interactive calculation
+still needs the full noninteractive argument.
+
+Summed appends took 147.40 seconds. Exposed publication,
+including launch, join and opening publication, took 26.11. The time waiting for encoding grew while the time
+opening shrank. The net 109.53 worker-s saving was almost
+exactly the change in exposed publication. Both receivers
+stayed within 0.04% of their paired controls.
+
+### Re-rank after jobs 2861, 2955 and 3114
+
+Re-read all 264 traces in 3114. Median overlap worker time
+was 750.39 s, down from 859.92 s. Replaying the first-fit
+queue from time zero gives 65.08 versus 74.94 s. The actual
+median issuance intervals were 69.46 versus 79.13 s.
+The following savings remove one cost at a time from the two
+overlap traces, leaving other service times fixed. They are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The subrows overlap and cannot be added.
+
+| Operation | Median summed worker s | Zero-cost saving, GPU-s/reply |
+| --- | ---: | ---: |
+| All openings | 323.50 | 5.46 |
+| Ligerito inside openings | 102.66 | 1.59 |
+| Row fold inside openings | 63.40 | 1.15 |
+| Terminal activation fold inside openings | 60.50 | 0.79 |
+| Claims encoding | 167.62 | 2.83 |
+| Read weights and reconstruct | 149.29 | 2.60 |
+| Read weights and form planes only | 78.31 | 1.37 |
+| Contractions | 52.98 | 0.85 |
+| Capture reads | 25.15 | 0.47 |
+| Exposed publication | 26.11 | 0.35 |
+
+1. Select the already specified **16 processes / 23 units**
+   comparison. The full four traces give queue times 53.42,
+   60.67, 61.33 and 55.33 s at those limits. On the two
+   overlap traces the ceiling drops to 2.14 GPU-s/reply.
+   A 10%, 15% or 20% slowdown leaves 1.05, 0.51 or −0.04.
+   At 15/23 the same traces predict 53.72 s on average,
+   a difference of 0.13 GPU-s/reply. Keep the 16th slot
+   available. Avoid 24 units while the two wide dense
+   retries and independent contexts share HBM. Keep the
+   16.7–18.3 forecast, all 227 tests and 80,000 MiB limit.
+2. Run the predeclared isolated generator, model preparation
+   and terminal tests before integrating any of them. The
+   6.475 s model load alone costs 1.295 GPU-s/reply within
+   generation. A reusable model-only graph must save time
+   across registration and proving together. The 256-position
+   packer still touches the same 51.14 GB and only affects
+   part of claims encoding.
+3. For a larger gain, consider moving all *model-only* work
+   into a reusable, authenticated prepared model. Account
+   for retained planes and tree data, local reload, setup
+   and every prompt-dependent operation. Even free issuance
+   leaves generation at 4.409 GPU-s/reply. Even free
+   generation leaves 14.181. A 100× result needs both a
+   different opening or release architecture and faster
+   exact generation. A queue change alone cannot reach it.
+
+### 2026-12-17 · Two isolated H100 tests, job 3232
+
+[Diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-direct-3232.json)
+at 5a6fa2f. No session receipt. Both experiments are
+unverified for CO-9. All 226 negative controls, five resident
+device tests, CUDA parity, 24 forward tests and the build's
+zero-spill check passed.
+
+The first row of each experiment was a warmup. Real 5,115
+position folds in all six orders twice produced identical
+coefficients and zero padding. GPU times include all transfers
+and scalar preparation. Shown in ms per tile.
+
+| Input | CPU | Signed copy and GPU | Biased bytes and GPU | CPU / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Query | 83.498 | 61.092 | 16.562 | 5.04 |
+| Gate | 83.526 | 44.509 | 11.240 | 7.43 |
+| Down | 284.959 | 223.611 | 51.436 | 5.54 |
+| Head | 82.552 | 35.923 | 9.040 | 9.13 |
+
+Direct conversion beat the signed copy by 72.89–77.00%
+against 40% predicted and beat CPU by more than 2× throughout.
+The first 11 output digests per slot matched 3107. HBM live
+bytes returned to idle after each slot and zero bytes were
+unconfirmed.
+
+Nine fresh generations matched every pin, winner, grid and
+capture. Four timed runs started all 66 CPU workers after
+the model pins. Four controls used the same batch alone.
+All workers held 15.01 GB of weights and 66.57 GB of planes.
+Median completion rose from 22.074 to 26.103 s, missing the
+predicted 1.6 s maximum overhead. Setup was 6.450 versus
+6.504 s, prefill 4.891 versus 8.336 and decode plus finalize
+7.011 versus 7.478.
+
+**Reflection.** Deferral moves contention into prefill.
+Reject that launch plan. At 80% lower activation-fold cost
+the two overlap traces of 3114 predict 0.63 GPU-s/reply
+saved at 12/18, 0.57 at 16/23, before contention. This
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimate is too small to displace admission or model reuse.
+Reprice the fold after the concurrency comparison.
+
+### 2026-12-17 · Keep the model sources that registration already builds
+
+A second architecture test after 3232. Loading weights during
+generation competes for bandwidth. During registration the
+issuer already has the authenticated weights, packed planes
+and complete salted Merkle tree for every tile. Today it
+drops all three and rebuilds them during issuance. Retain
+that exact state in the registering process until the five
+requests use it. Keep no L0 codeword. Do not retain GPU
+contexts between registration and admission. No wire,
+transcript, second-pass FFT, salt or verification changes.
+This targets the 149.29 worker-s in weight reads and source
+reconstruction in 3114, including 65.70 s of tree work.
+
+The upper bound from both overlap traces is 2.60 GPU-s/reply
+at 12/18, or 2.08 at 16/23. At 80% effective elimination,
+the 16/23 estimate is 1.66. Keeping all weight words
+(15,009,316,864 B), physical planes (66,571,993,088 B),
+salts (11,274,289,152 B) and Merkle nodes (22,548,556,800 B)
+would consume about 107.5 GiB before allocator overhead.
+The 280 GiB job budget also covers captures,
+the active issuer and generator. Measure held bytes, process
+memory, setup, prove and the entire interval.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+estimates.
+
+**Hypothesis before implementation.** Keep the existing
+registration output and independent embedding and catalog
+checks. Start one issuer per eventual range, with only four
+registering concurrently. Drop CUDA before signaling readiness.
+No prompt, capture, request pin or fresh successor can be
+supplied until the prove clock and normal admission. Require
+all 336 observed retained roots and exact weight digests
+to match the sealed registry. A mismatch, absent, extra or
+misrouted tile must fail. Build zero replacement sources and
+reuse zero receipts. Protect aborted registration, early
+EOF, malformed handoff and worker failure.
+
+Price against the fastest full scheduler once measured.
+Predict 1.25–2.25 GPU-s/reply lower CO-9 at 16/23 or
+1.65–2.70 at 12/18, up to 5 s extra registration and a
+median reduction of at least 3 s across registration through
+release. Predict independent verifier time within 5%.
+The comparison must use identical graph setup on both
+sides. Report a slower complete clock as such. This is
+model-only reuse under [CO-9](https://github.com/OpenLabAIVerification/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md#cost).
+No cross-session retention or milestone claim.
+
+### 2026-12-17 · Resolve pending BF16 rows by enclosure, job 3235
+
+[H100 generation only](../../../docs/measurements/llama31-8b-h100-indexed-pending-3235.json)
+compared 97160e0 to 5a6fa2f in two opposite orders, four
+timed runs each. Two warmups and two profiler runs are
+excluded from the medians. Each binary passed all 25 device
+tests, including forced ambiguous cases. All twelve fresh
+generations reproduced every capture, grid, full distribution
+and winner. The 226 negative controls passed. No proof,
+verifier or CO-9 result. Unverified.
+
+| Median seconds | Directed sums first | Exact bins first |
+| --- | ---: | ---: |
+| Setup | 6.473 | 6.467 |
+| Four prefill chunks | 4.148 | 4.929 |
+| Decode and finalize | 7.043 | 7.000 |
+| Whole process | 21.399 | 22.155 |
+
+**Reflection.** Both targets held. The listed rows used
+0.777 versus 1.775 self CUDA s, and prefill was within
+3.65–4.30 s. All four bounded runs finished sooner than
+the fastest control. The whole-process difference works
+out to 0.151 s per reply. Keep the kernel candidate for
+a later full comparison. First remove duplicated model
+work. The load profile places the serial checkpoint uploads
+on the critical path.
+
+### 2026-12-17 · Reuse the model graph across five replies, job 3236
+
+[H100 catalog and generation test](../../../docs/measurements/llama31-8b-h100-indexed-preload-3236.json).
+The input registry was the public pin of 2955 arm 0. Every
+trial rebuilt its catalog from all four shards and compared
+the complete bytes. All five fresh generations reproduced
+every capture, grid, full logit digest and winner. Both
+concurrent trials finished verifying the model and building
+the five-request graph without producing any capture. No
+request was supplied before the generation clock. All 227
+negative controls and 24 forward tests passed.
+
+| Seconds, excluding the warmup | 27fcea3 sequential | a0750a4 concurrent |
+| --- | ---: | ---: |
+| Catalog plus wait | 86.182 | 86.282 |
+| Generation through process exit | 22.079 | 14.511 |
+| Entire measured interval | 108.324 | 100.858 |
+
+**Reflection.** The 14.0–15.5 s generation forecast held.
+Model readiness took 7.473 s within registration, with
+22 µs median wait at its end. The complete window saved
+7.487 and 7.445 s in opposite orders. No proof, verification
+or full CO-9 result. Unverified. Test this in isolation
+after worker admission with the original 1.35–1.65 GPU-s
+per reply forecast and setup-through-release condition.
+Then compare holding the registered sources on the same
+graph schedule.
+
+### 2026-12-17 · Indexed entry projection, job 3237
+
+[Independent check on the H100 node](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3237.json).
+One fixed 53,437,962,240-byte public receipt from 3114
+arm 3. No new proving clock. Every honest process reproduced
+the full accepted native response byte for byte. Adapter
+wall was 308.06 and 303.81 s on 1efc068 versus 307.82 and
+307.65 s on 568ebe4. The median changed by −0.59%. All 14
+mutations rejected. Flipping the last reply's output now
+fails the first projection binding before graph replay
+(`OBR-WIRE-009` instead of `OBR-VRFY-011`).
+
+The seven early projection mutations cost 0.88–1.41 s
+native each, all below 10 s as predicted. In opposite run
+orders the claim and recursive flips took 201.10 and
+201.47 s on the old receiver versus 1.21 and 1.41 s on
+the new. The adapter still spends time on artifact I/O.
+Keep checking the whole honest artifact and the final
+opening. This only shortens the experimental loop.
+
+Use 1efc068 as the issuance control for the selected 16/23
+test. Its producer matches the 3114 overlap arm. Apply the
+same receiver to the quarter-table candidate 553f78c.
+Keep the 16.7–18.3 s prediction, two run orders, all
+mutations and all 227 candidate or 226 control tests.
+No CO-9 or PQ milestone for this diagnostic.
+
+### 2026-12-17 · Fuse terminal input folding with the retained digit lanes
+
+**Prediction before integrating the 3232 kernel.** In 3114
+the two overlap arms spent 60.50 worker-s (median) on
+the CPU activation fold. Deleting it would save 0.90 and
+0.67 GPU-s/reply in the 12-worker queue replay. At 80%
+savings the model gives 0.71 and 0.55. For the first two
+3249 arms at their actual worker counts, deleting it saves
+0.63 and 1.06, or 0.48 and 0.88 at 80% savings.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The isolated H100 fold ran 5.04–9.13× faster including
+transfers. Repeat after testing model-only reuse first.
+
+Borrow the exact immutable activation bytes already prepared
+for retained OBIC contractions. Multiply each position's
+equality weight by its digit powers. Exclude the final
+unit lane, reverse the byte bias in the existing signed
+GEMV path and preserve the signed INT32 cap. The selector
+factor still uses its separate rank and position weights.
+Keep the independent verifier on the direct BF16 input.
+Test a bad terminal column claim with a real opening,
+including a zeroed padding lane. Preserve the CPU path for
+unsupported dimensions and report any fallback.
+
+Predict at least 60% lower summed activation fold time,
+0.35–0.90 GPU-s/reply lower CO-9 and median independent
+verification within 5% in an opposite-order comparison
+using the selected schedule and identical registration
+on both sides. Reprice the exposed time from the latest
+profile before scheduling. No PQ or milestone claim.
+
+### 2026-12-17 · Quarter table and 16 workers, job 3249
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3249.json)
+compared 553f78c (16 workers with 23 weight units) against
+1efc068 (12 workers with 18 units) on the same H100 SXM.
+Each used the ordered independent receiver. Arms cost
+18.688, 18.644, 18.850 and 18.256 GPU-s/reply in order.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 553f78c | 4.442 | 13.893 | 0.106 | 0.031 | 18.472 | 305.52 |
+| 1efc068 | 4.453 | 14.169 | 0.093 | 0.032 | 18.747 | 308.19 |
+
+The ordered digest of all 53,760 frames matched in every
+arm. Every position, greedy token and full vocabulary result
+matched. All 1,344 openings were fresh. The four independent
+checks accepted and 56 mutations rejected. All 906 negative
+tests passed. The peak device sample was 65,929 MiB. The
+7.97× ratio to 10116 remains **unverified** because the public
+interactive argument has no complete PQ transfer.
+
+**Reflection.** The 18.472 median missed 16.7–18.3.
+One pair lost 0.24% and one gained 3.15%. The 1.47%
+difference in medians is inconclusive. The 16-worker
+schedule needed 18.3% more worker time. The projected
+queue reduction shrank from 12.04 to 3.24 s using the
+measured service times. Keep the lower median as a fixed
+control while testing larger changes. Generation still
+costs 4.44 GPU-s/reply and issuance costs 13.89.
+
+### 2026-12-17 · Full graph preload comparison
+
+Compare e4b32f5 against 553f78c twice in opposite orders
+at 16 workers / 23 units. The predeclared 3236 change
+removes duplicated startup while model enrollment runs.
+Keep the earlier predicted generation of 14.0–15.5 s
+per session and reduction of 1.35–1.65 GPU-s/reply, or
+16.82–17.12 given the 3249 median. Recheck total setup
+through release, the 3 s setup and 5% receiver budgets,
+every mutation and all 227 tests. The selected H100
+job has a 115-minute limit to fit before the next
+scheduled allocation. The previous comparison took 74:49.
+
+### 2026-12-17 · Compare terminal folds on five archived openings
+
+[CPU differential](../../../docs/measurements/llama31-8b-indexed-terminal-host-2955.json)
+on f737ed8 used the original ordered activation words and
+field draws from the five-tile replay of 2955 arm 2. The
+proposed issuer fold agreed with both the original scalar
+path and all 1,310,720 recorded column weights. Each tile
+detected a coefficient swap, a coefficient increment and a
+flipped digit bias. This tests correctness only.
+
+The new NC32.17 reissues valid PCS tails for wrong terminal
+columns while keeping every product message unchanged. Both
+the biased live input and a nonzero padded input rejected.
+The latter even preserves the terminal dot. Keep the 3232
+performance forecast for a full H100 comparison. No rung.
+
+### 2026-12-17 · Test wider resident packing without changing OBIC
+
+**Prediction before integrating 3107.** Removing all
+encoding from 3249's 16-worker traces would save 3.14 and
+2.94 GPU-s/reply in the queue model. Removing 15% would
+save 0.50 and 0.51. The isolated 3107 packer on identical
+grids saved 25–45% by batching up to 256 positions per
+call. The end-to-end phase also includes host validation
+and transfers, with many workers sharing the device.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+projections for session cost.
+
+Where the allocated device scratch permits it, pack up to
+eight consecutive cohorts at a time. Split the compact
+payload back into the original frames using checked
+per-position lengths. Keep all byte and tile limits, the
+ninth-rank retry, the original cohort order and transcript.
+Never mix activation groups or permit an external frame
+larger than 32 positions. Test a boundary shift with an
+otherwise valid signed product and a malformed cross-frame
+length. Predict 10–22% lower summed encoding time,
+0.25–0.80 GPU-s/reply saved, median independent verification
+within 5% and identical ordered claims, subject to all
+existing controls. Reprice from a current full trace before
+submission. No rung with the PQ gate open.
+
+### 2026-12-17 · Certify the exact ordered normalization during decode
+
+At step 700 the two 3235 profiles spend 2.291 and 2.295 ms
+in 65 residual RMSNorm calls out of 13.014 and 13.016 ms.
+One thread adds 4,096 squares in order on every row. At a
+constant step cost, eliminating that kernel would save at
+most 1.172 s over 511 decode steps or 0.234 GPU-s/reply.
+This is a derived extrapolation, not a measured session gain.
+Even with zero issuance, the 7.043 s median decode and
+finalization alone uses nearly the entire 7.3625 s target.
+The larger issuer experiments retain priority.
+
+Test parallel bounds on the **original sequential** binary64
+sum. Include all the rounding error of the tree and the
+sequential order. Propagate both endpoints through the
+original mean, epsilon, square root and output arithmetic.
+Take a row only when every normalized BF16 word, including
+signed zero, is forced. Otherwise replay the whole ordered
+computation. Keep checks on nonfinite data and output range,
+fanout, residuals and upward L2. No wire or verifier change.
+
+Compare with 97160e0 in a generation-only H100 test during
+the short gap before the large allocation. Predict under
+1.25 ms for these calls at step 700 and at least 0.45 s
+saved on median decode including finalization across two
+balanced four-arm orders. Check both device suites, halfway
+results and adjacent words for which the addition order
+matters. Match every full-vocabulary digest, token and
+capture for each generation. Do not count this as a rung.
+
+### 2026-12-17 · Resolve the remaining issuer costs per tile
+
+Reserve a single instrumented session in the gap after the
+normalization test. Use the existing prototype with retention,
+direct input folding, 256-position panels and the checked entry
+projection. Keep the 128-token prefill and graph timing from
+3308. No new arithmetic, batching, verifier mode or digest.
+One instrumented arm cannot establish a speedup.
+
+A replay of 3308 arm 2 gives 60.825 s for the 16/23 queue.
+Deleting weight reads and reconstruction, reducing activation
+fold by 80% and encoding by 16% gives 44.132 s. From there
+the upper bounds for deleting remaining encoding, recursive
+opening, row fold, indexed sumcheck and weight GEMV are 2.387,
+1.680, 1.295, 0.712 and 0.401 GPU-s/reply respectively. All
+are derived estimates. With 4–10 s of unmodeled overhead,
+14.8 s generation and 1 s publication tail, forecast
+12.8–14.2 GPU-s/reply. Expect 100–175 summed worker s for
+resident pack calls, 30–75 s for query-driven L0 selection
+and under 25 s for the redundant dot preceding the opening.
+Check the full public session and all controls.
+
+Measure inclusive wall time per tile and enough substeps to
+separate device packing, CPU parsing, ordered absorption,
+rank folding, projection, recursive commitment, column
+selection, reduction and encoding. The existing per-thread
+CPU counter excludes helpers. Also record process CPU ticks
+by phase. Nested clocks overlap. Keep this instrumentation
+on the prototype branch. Use the breakdown to choose the
+next structural change after the controlled comparisons.
+
+### 2026-12-17 · Model-only preload, job 3308
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3308.json)
+compared e4b32f5 to 553f78c on one H100 SXM with the
+same 16-worker queue, 23 admission units and 15 task CPUs.
+The two pairs reduced elapsed prove time by 10.11% and
+6.68%. Arm order was 16.478, 18.332, 18.060, 16.854.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| e4b32f5 | 2.933 | 13.566 | 0.138 | 0.029 | 16.666 | 306.125 |
+| 553f78c | 4.448 | 13.459 | 0.259 | 0.030 | 18.196 | 305.245 |
+
+Setup increased 1.425 s per session. The median time from
+registration through release fell from 266.205 to 259.980 s,
+including model loading. For the earlier revision this uses
+the sum of the two rounded clocks. The 7.533 and 7.594 s
+preloads needed less than 16 microseconds of extra wait each.
+All five generations still start after the clock begins.
+
+The four full reference comparisons matched every generated
+token, vocabulary digest, position, layer state and ordered
+claims pin. Four honest accepts, 56 rejections, 908 passing
+negative tests, 1,344 fresh openings. The 8.84× time ratio
+to 10116 remains **unverified**. The public interactive
+estimate does not discharge concrete PQ soundness.
+
+**Reflection.** Generation took 14.665 s and saved 7.575 s
+per session. The 1.530 GPU-s/reply reduction, setup cost,
+complete clock and 0.29% verifier change met the predictions.
+The absolute 16.666 beat 16.82–17.12 partly because the
+same-job control beat 3249. Issuance accounts for 81.4% of
+the remaining time. Reuse prepared model sources next.
+
+### 2026-12-17 · Full retained-source comparison
+
+Compare a0d7144 to e4b32f5 twice in opposite orders after
+the instrumented session. Use the same memory reservation
+in each arm. The 3308 candidate queues replay in 60.34 and
+63.10 s. Removing the weight read and source reconstruction
+would save 2.32 and 2.39 GPU-s/reply at unchanged other
+service times. This derived estimate supports the earlier
+1.25–2.25 prediction, or 14.416–15.416 GPU-s/reply. Keep
+the 5 s registration, 3 s full-clock gain and 5% verifier
+checks. Require 336 validated sources and no rebuilds.
+
+### 2026-12-17 · Ordered normalization on the H100, job 3360
+
+[Generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-rms-3360.json)
+compared 3703848 with 97160e0 on one H100. Both versions
+passed 26 forward tests, including the opposite-order BF16
+midpoint cases for both signs. The prototype passed 226
+negative tests. All 12 generations matched all five sets of
+tokens, winners, vocabulary digests, grids and captures.
+
+| Phase | Ordered | Certified interval |
+| --- | ---: | ---: |
+| 65 RMSNorm calls at step 700, ms | 2.294 | 1.271 |
+| Full step 700, GPU self ms | 12.998 | 11.988 |
+| Decode with finalization, median s | 7.020 | 6.462 |
+| Generation process wall, median s | 21.348 | 20.772 |
+
+**Reflection.** After two warmups, all four measured pairs
+saved 0.529–0.582 s in decode. The 0.558 s difference in
+medians cleared the predicted 0.45 s. The per-step component
+missed 1.25 ms by 0.021 ms. Two extra profile runs were
+excluded from the medians. Keep the candidate for the full
+comparison. This is roughly 0.112 s per reply in decode and
+does not by itself address the much larger issuance cost.
+No receipt or CO-9 claim.
+
+### 2026-12-17 · Decode the previous panel while packing the next one
+
+The 3363 diagnostic trace contains all 336 tiles and 66
+workers. It spent 92.55 summed worker s in device packing,
+49.70 in copying and validating the returned frames, and
+52.92 in binding and drawing. The CPU cost of unpacking
+alone was 41.77 s. The first 45 s of issuance used roughly
+9–11 of 15 task CPUs. Try a bounded producer and consumer.
+Keep the CUDA context on the issuing thread. Split directly
+into the final frame buffers there, then validate the exact
+stored bytes, masks and ranks on one helper in order. Prove,
+publish or retry only after it joins. Keep all canonical
+decoding, input checks and the independent receiver unchanged.
+Do not start any challenge early.
+
+The 16/23 queue replay gives 45.329 s. Removing the pack,
+unpack, recursive opening, sumcheck rounds, or context and
+draw phases separately would save 1.228, 0.870, 1.604,
+0.975 and 0.627 GPU-s/reply. For 20 equal panels per tile,
+with the frame copy costing a quarter of unpack, ideal overlap
+would save 35.35 worker s or 0.619 GPU-s/reply. The model
+ignores device queue changes and contention. It is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Predict 12–23% lower summed encoding time, 0.25–0.65
+GPU-s/reply less and receiver wall within 5% in an
+opposite-order comparison after repricing the measured
+control. Exercise malformed late directories, worker errors
+and late whole-tile fallback. Check every ordered claim,
+capture, negative test and receipt control. No PQ claim.
+
+### 2026-12-17 · Indexed issuer profile on one H100 SXM
+
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+ran `84aed1b` once with all three provisional changes and
+instrumentation. The 71.36 s session cost **14.272 GPU-s/reply**.
+Generation used 2.980, issuance 11.096 (10.472 in lanes,
+0.624 after the last lane), durability 0.164, other 0.032.
+Setup cost 163.58 s and registration through release 234.95 s.
+One instrumented arm cannot separate retention, direct terminal
+folding, wider device panels, instrumentation and job noise.
+
+Independent verification took 304.57 s. All 5,115 positions,
+163,680 graph blocks, 53,760 ordered claims and 336 fresh
+openings passed. All 14 changes were rejected and 230 negative
+tests passed. The 66 workers retained 336 sources, with zero
+rebuilt and zero timed weight reads. Their RSS sum at registration
+was 120,764,356 KiB, which can count shared pages more than once.
+The public session still has an **unverified** PQ gate.
+
+The 16/23 queue replay predicted 44.132 s plus 4–10 s overhead.
+The measured lanes took 52.358 s. The wall forecast missed high
+by 0.072 GPU-s/reply, with 3.122 s charged after the last lane.
+Summed pack calls were 92.55 s, below the predicted 100–175.
+L0 queries (36.27 s) and the extra dot (5.57 s) met their
+forecasts. Keep the paired tests. The next candidate is the
+checked panel pipeline above. The dot is worth only 0.062
+GPU-s/reply even if free in this model.
+
+### 2026-12-17 · Reconstruct real frames through the panel pipeline
+
+Prototype `edb0370` keeps the resident device context and frame
+copy on the caller. A helper checks the stored ranks and
+directories in original order with a queue bounded to one
+panel. A partial failure joins before any retry or publication.
+`nc32_19` crosses the one, 32, one split and checks an altered
+late directory, retry and cross-panel claim substitution.
+
+[CPU replay of 2955](../../../docs/measurements/llama31-8b-indexed-panels-host-2955.json)
+matched all 797 eligible frames (756,792,901 bytes) per panel
+capacity, rejected 30 malformed directories and confirmed six
+whole-session closes for unsupported ranks. All 32 repeats
+of the cross-panel test passed. Fast and full local CI passed
+in 380 and 683 s. The test double supplies archived bytes.
+No CUDA timing or milestone follows. Measure after isolating
+the other changes in 3363.
+
+### 2026-12-17 · Prepare both indexed digests before each panel leaves the CPU
+
+**Prediction before building.** In
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+the bind-and-draw stage used 52.918 summed worker s and 87.05
+summed process CPU s during that interval. Preparation overlaps
+the writer. The process count includes concurrent threads.
+A fixed 16/23 queue replay gives 45.329 s wall for the workers.
+Eliminating the stage alone saves at most 0.627 GPU-s/reply
+in that replay. Eliminating the polynomial rounds, recursive
+opening or all packing is worth 0.975, 1.604 or 1.228
+respectively. The first two require deeper changes.
+
+Test an independent, bounded stream for SHA-512 on validated
+owned frames, in groups of four. Reuse the grid derived from
+each checked BF16 row, keep exact little-endian row hashing
+and tie both digests to the immutable buffers. Keep the
+transcript on the original thread and absorb in the same
+reply and cohort order. No partial result on a late retry.
+Keep authentication and canonical reads for all external data.
+
+For each tile let P equal pack and bound time plus one quarter
+of unpack, D the remaining unpack time and H the process time
+during binding. With 20 panels, use max(P,D,H)+(D+H)/20
+plus 18% of the original bind wall for exposed draws. This
+model gives 0.955 GPU-s/reply saved against 3363, versus
+0.619 for the two-stage pipeline alone. Sharing the decoder
+thread for all the hashing projects only 0.645. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 18% and work split are assumptions. Queueing may consume
+the gain. Forecast 30–55% lower summed row-fold time and
+0.12–0.43 GPU-s/reply less versus the checked pipeline, with
+receiver wall within 5%. Test the exact committed context
+and final short frame, cross-boundary substitution, fallback
+and immutable data ownership. Reprice before a full trial.
+
+### 2026-12-17 · Compare validated digests with the independent transcript
+
+Prototype `67669bd` uses a second bounded queue after checking
+the rank directories. Only the issuer can supply the two saved
+digests, tied to the original immutable frame and its checked
+input. Both queues join before a retry. The ordinary verifier
+recomputes the context and claims for every frame.
+
+[Host replay of 2955](../../../docs/measurements/llama31-8b-indexed-digests-host-2955.json)
+matched all 1,594 digests and 756,792,901 frame bytes per
+panel capacity. The 30 corrupted directories and six complete
+fallbacks behaved as expected. `nc32_20` reproduced the
+independent CPU proof byte for byte and rejected substitutions
+of either the last frame or its context with identical outputs.
+All 32 repeats passed. Fast and full local CI passed in 380
+and 654 s. This checks equivalence. The predicted speedup
+still needs a paired session and the PQ gate remains open.
+
+### 2026-12-17 · Compare the indexed cut directly with a BF16 rounding boundary
+
+**Prediction before building.** On the five archived tiles
+from [2955](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json),
+width minus first transmitted start summed to 538,001,242
+across 116,540,160 outputs. The current scheduler visits 4.62
+pairs of endpoints per row on average. All grid products
+here have exponent at least −83. After removing the omitted
+radix power, 116,540,159 centers have magnitude below 2⁵⁵.
+Keep the full i128 path for the remaining row and arbitrary
+small exponents.
+
+In [3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+the fixed worker replay prices eliminating the packing calls,
+all unpacking or all recursive checks at 1.228, 0.870 and
+1.604 GPU-s/reply respectively. The 92.55 worker s inside
+the calls include the device planner, rank packing, copies
+and contention. Suppose one third is the planner and removing
+repeated i128 rounding halves its time. This projects at most
+about 0.20 GPU-s/reply at first order.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one distance comparison per row and candidate start. Scale
+the integer center locally in radix 128. Preserve midpoint
+parity and the shorter interval below a power of two. Use the
+checked radius, keep every discarded bit via a sticky flag
+and retain the exact general path. This changes neither claims
+nor verification. Require bit parity for both signs of zero,
+subnormals, exponent transitions, overflow and the exact
+halfway cases on both sides. Test the real panel widths at
+a fixed 256. Predict 6–18% lower median isolated pack time,
+at least 3% lower contraction through descent at 4,096 and
+8,192 rows, no spills, identical frames, rank folds and all
+round messages. Measure before any integration. The separate
+full-session bet still needs a current profile.
+
+### 2026-12-17 · Reprice the separate signed fold before submission
+
+Arm 0 of 3368 has completed. Its 14.880 GPU-s/reply split
+was 2.940 generation, 11.424 issuance, 0.486 durability and
+0.030 other. The 16-worker replay took 51.795 s over 66 ranges,
+against 57.120 s measured issuance including shutdown. Costs
+below are independent deletions at those same service times.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Worker s | GPU-s/reply saved | Relative to 14.880 |
+| --- | ---: | ---: | ---: |
+| Generation | — | 2.940 | 19.8% |
+| Encoding | 209.05 | 2.830 | 19.0% |
+| Recursive opening | 143.93 | 1.724 | 11.6% |
+| Row folding | 83.46 | 1.418 | 9.5% |
+| Rounding proof | 52.98 | 0.894 | 6.0% |
+| Contractions | 58.53 | 0.727 | 4.9% |
+| Terminal activation fold | 70.07 | 0.579 | 3.9% |
+
+The isolated signed fold is already implemented and audited.
+Measure it before the wider panels that use its input API.
+Reducing its service cost by 60–80% now prices at 0.347–0.463
+GPU-s/reply. Keep the original prediction and treat values
+over 0.579 as requiring a second effect such as CPU relief or
+shorter queues. A 15% encoding saving prices at 0.540. The
+instrumented 3363 arm includes both changes and cannot
+attribute either saving. Retain the 16/23 queue, model-only
+preload and registered sources on both sides. Start an
+opposite-order repeat only if the retention comparison
+holds. Keep all security gates open pending verification.
+
+### 2026-12-17 · Retain registered sources, job 3368
+
+[Four full sessions](../../../docs/measurements/llama31-8b-h100-indexed-3368.json)
+compared a0d7144 and e4b32f5 in both orders, each with
+16 workers, 23 admission units and model-only graph preload.
+The prove reductions were 10.90% and 13.60%.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| a0d7144 | 2.917 | 11.364 | 0.384 | 0.031 | 14.696 | 308.630 |
+| e4b32f5 | 2.936 | 13.548 | 0.235 | 0.029 | 16.748 | 308.415 |
+
+Both candidate sessions used all 336 retained sources, with
+zero weight reads or reconstructions during issuance. The
+controls spent 175.40 and 175.16 summed worker s on those
+operations. Setup took 168.880 versus 179.880 s, registration
+through release 242.365 versus 263.620 s. The per-reply
+CPU charge fell from 157.07 to 123.21 s. Account for 107.5
+GiB logical registration state on the host. Summed process
+RSS was 115.0 and 115.4 GiB, including shared pages.
+
+Every reference and ordered claim pin matched. Four honest
+accepts, 56 rejections, 910 passing negative tests and 1,344
+fresh openings. The median time ratio to job 10116 is 10.02×.
+**Unverified.** No rung pending the concrete PQ proof.
+
+**Reflection.** Saving 2.052 GPU-s/reply met 1.25–2.25.
+The complete clock saved 21.255 s, including 11.000 s in
+setup. Only credit the timed reduction to CO-9. Verification
+changed by +0.070%. Issuance remains 77.3% of elapsed prove.
+
+**Reprice after retention.** Fixed-service replay of arms 0
+and 3 takes 51.795 and 48.377 s. Isolated deletion caps
+in GPU-s/reply, with `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`:
+
+| Removed work | Arm 0 | Arm 3 |
+| --- | ---: | ---: |
+| Generation | 2.940 | 2.894 |
+| Claims encoding | 2.830 | 2.420 |
+| Recursive opening | 1.724 | 1.442 |
+| Row fold | 1.418 | 1.008 |
+| Rounding proof | 0.894 | 0.668 |
+| Terminal activation fold | 0.579 | 0.780 |
+| Contractions | 0.727 | 0.604 |
+| Weight GEMV | 0.429 | 0.393 |
+| Publication | 0.301 | 0.363 |
+
+Keep the earlier signed terminal prediction of 0.35–0.90
+saved on the 14.696 reference. Its inputs also enable the
+wider panels. Over the longer term, deleting the entire
+issuer would still leave 14.585 s of generation for five
+requests, nearly twice the 7.3625 s budget. Both the exact
+generator and the proof path have to change. The panels
+alone cannot deliver the target.
+
+### 2026-12-17 · Indexed cut diagnostic, job 3405
+
+[Isolated H100 trials](../../../docs/measurements/llama31-8b-h100-indexed-cut-3405.json)
+compared dfa1846 to 67669bd with fixed 256-position calls.
+Use two opposite orders, 10 timed trials per process and
+shape, after one warmup. The control selects the cut by
+rounding both endpoints. The candidate measures the distance
+to the nearest boundary, with the original wide fallback.
+
+| Rows | Pack control ms | Candidate ms | Pack saved | Total saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 29.826 | 29.563 | 0.88% | 0.05% |
+| 4,096 | 115.242 | 113.597 | 1.43% | 1.40% |
+| 8,192 repeated Query | 227.240 | 223.072 | 1.83% | 1.24% |
+
+Each build passed the spill gate, 24 low-level tests, five
+resident tests and device parity. All 232 and 233 negative
+tests passed. The three shapes matched the 3109 frame,
+directory, folded and round-message references, including
+the real Key claims from 2861. No complete verification
+or milestone. These are isolated timings.
+
+**Reflection.** Both timing predictions missed. The joint
+packing interval gives little support for attributing a
+third of it to the old cut search. The change would save
+only about 0.02 GPU-s/reply at 1.83% of the 3363 packing cap,
+a derived first-order estimate. Keep the simpler control.
+Measure the rest of the packing stages before another change.
+
+### 2026-12-17 · Pipeline the verifier across consecutive groups
+
+**Receiver-only hypothesis before implementation.** On
+3368 the independent receiver spent a median 308.63 s for
+the retained revision. Even the failure at the final opening
+required about five minutes. The earlier 3237 isolation
+measured about 200 s before the opening pass on five
+parallel reply threads. The ceiling if that graph phase
+disappeared is about 200 s per session. Three workers per
+reply at constant per-core service would save at most
+133 s, while deleting the remaining opening phase could
+save about 100 s. Both save zero on CO-9.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Replay up to three consecutive indexed groups per reply
+on the existing 15 CPUs. Move each four-layer KV history
+forward only when the earlier group has completed all its
+positions at those layers. The next group must receive the
+right layer indices, prefix length and exact preceding IDs.
+Reuse the sequential operator and trace code. Preserve
+position order in each layer, feedback at every group
+boundary, per-group byte budgets, both SHA-512 reads,
+entry authentication, the second pass and late failures.
+Allow up to 15 live groups instead of five. Budget each
+at the same 1 GiB limit and measure receiver memory.
+
+Predict a 225–275 s median independent adapter clock,
+at least 12% improvement in both run orders on the same
+receipt, under 10 GiB additional peak RSS, no change to
+the honest output bytes and all 14 independent mutations
+rejected. Require sequential parity in tests for partial
+groups and failures. This is solely a receiver experiment.
+No change to the security gate or proving headline.
+
+### 2026-12-17 · Decompose the H100 packing call before further kernel work
+
+**Diagnostic prediction before instrumentation.** The wide
+control in 3405 spent 227.240 ms in pack and 380.224 ms
+through release. Query took 115.242 and 215.709 ms. These
+intervals include host mask plans, reserving and clearing
+scratch, device planning and packing, gathering, returning
+the layout and rebuilding 160 frames. Eliminating the
+entire interval in isolation could save up to 59.77% and
+53.42% of those respective medians. The much smaller
+queue estimate from 3363 is at most 1.228 GPU-s/reply.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 67669bd time the dispatch boundaries with synchronization
+and sample thread zero's cycle differences within each block.
+Also separate host frame assembly and the driver's calls.
+Repeat the same three fixtures and both process orders as
+3405, with and without instrumentation. Require all four
+sets of hashes to agree. Compare the total clocks first.
+Predict device packing at least 40% of the interval on
+4,096 and 8,192 rows, under 20% of sampled block cycles in
+schedule selection, and more cycles in value packing than
+in rank packing. Treat a probe moving pack time over 15%
+as too intrusive for precise attribution. There is no
+proving benchmark in this diagnostic.
+
+### 2026-12-17 · Time the ordered KV checksum separately
+
+**Prediction before building.** In 3368 arms 0–2 the batch
+clock less setup, prefill and the 511-step decode clock
+is 2.054, 2.050 and 2.047 s. The decode clock stops before
+five serial downloads and 327,360 per-row conversions and
+SHA-512 updates on strided host slices. This residual includes
+other finalization. Even if eliminated entirely the saving
+is at most 0.411 GPU-s/reply, versus 0.982 for the first
+arm's complete prefill and 1.408 for decode.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Reorder the 670,433,280 payload bytes once on the GPU into
+layer, position, key then value, head, lane order. Use the
+original little-endian BF16 words and one standard SHA-512
+stream per reply. Overlap five independent CPU hashes,
+join before publishing and keep all captures. Predict at
+least 1.20 s saved on the five-reply residual, at least
+0.9 s saved on the isolated whole process and no peak
+tensor growth beyond 256 MiB.
+
+Test 3703848 against this single change on a Lucid H100,
+two warmups then opposite-order four-run blocks. Check
+the exact payload sizes and five final KV digests against
+the original oracle path in every comparison, plus the
+existing position, token, vocabulary, capture and grid
+pins. A matching first-request digest is also available
+in the public numerical reference. This diagnostic has
+no issuer, independent receipt replay or milestone.
+
+### 2026-12-17 · Measure capture backpressure separately
+
+**Prediction before building.** In 3360 the enclosed RMSNorm
+arm took 4.148 s for prefill, including a 1.312 s first
+chunk, and 6.462 s for the 511 following steps. One
+separately profiled process spent 1.541 s in prefill kernels.
+A full prefill deletion saves at most 0.830 GPU-s/reply.
+Removing the 2.607 s difference between those clocks would
+save 0.521 if the decode and finalization clocks held fixed.
+That difference includes allocation, device copies, kernel
+launches and scheduling. It does not isolate a cause.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+A capture has 1,023 rows of 5,507,584 bytes. Each prompt
+produces 32 blocks of 16 rows per sink. Once the depth-four
+hash queue fills, the generator must stop or risk overwriting
+a borrowed host slot. A longer prefill queue alone would
+stall at decode. Instead put the already written extents into
+a bounded per-request queue. The original owner must write
+every byte before handing over an extent. Hash all those
+bytes by reading the same private file in order and recheck
+all vocabulary winners. Keep only the original bounded
+ring of pinned storage. Join both threads and propagate
+all read, write and hash errors before publication. Test
+ragged inputs, a stalled consumer, reuse, and incomplete reads.
+
+On top of 2da8902, time both warmup queues, then compare
+eight uninstrumented generations in opposite orders. Require
+all capture, grid, KV, vocabulary and token pins, including
+the original output lengths. Predict at least 0.50 s less
+prefill and 0.30–1.10 s less whole-process time, bounded
+additional host RSS under 1 GiB and no extra device tensors.
+Reject a change that only moves time into finalization.
+No full proving or security claim for this experiment.
+
+### 2026-12-17 · Price the tail between the last issuer and release
+
+**Prediction before building.** In 3368 the retained arms
+waited 2.423 and 3.564 s across lane shutdown and final file
+sync. In 3363 these took 3.936 s. In the first three arms
+of 3406 they took 4.027, 3.890 and 3.872 s. Eliminating
+the whole interval would save 0.485–0.805 GPU-s/reply in
+these six observations. The upper bound depends on storage
+load. Across all 17 observations of 3114, 3249, 3308, 3363
+and 3368 the median bound is only 0.328.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Stop starting speculative syncs when the issuers finish.
+Join the in-flight calls and abort on any exception. After
+closing all trailers, run the mandatory final sync on all
+161 files using the same eight-way concurrency as the
+background pass. Keep every directory and rename barrier,
+including parent sync. Exercise late errors, stopped passes
+and final ordering with deterministic events. No changes
+to the archive, timing boundaries or storage device.
+
+Predict a median reduction of 25–55% on shutdown plus final
+file sync and 0.12–0.40 GPU-s/reply saved overall on the
+same H100 with opposite run orders. This is a smaller bet
+than wider panels or hiding their validation. Test it
+independently after the more expensive stages.
+
+### 2026-12-17 · Signed terminal fold, job 3406
+
+[Four complete sessions](../../../docs/measurements/llama31-8b-h100-indexed-3406.json)
+ran 13c6412, a0d7144, a0d7144, 13c6412 on one H100.
+Both used retained registration, model-only graph preload
+and 16/23 scheduling. The candidate lost 0.140 GPU-s/reply
+in the first pair and won 0.062 in reverse order.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13c6412 | 2.941 | 11.341 | 0.298 | 0.030 | 14.610 | 307.670 |
+| a0d7144 | 2.906 | 11.220 | 0.416 | 0.029 | 14.571 | 307.380 |
+
+All 5,115 positions, 163,680 block results and ordered
+53,760-frame pins matched per arm. Every arm reused its
+own 336 registered sources. All 1,344 openings were fresh.
+Four honest accepts, 56 control rejects, 914 negative tests.
+Median receiver wall rose 0.0943%. The 10.08× time ratio
+is **unverified**. No rung pending the concrete PQ proof.
+
+**Reflection.** This missed the 0.35–0.90 saving despite
+a 67.16% faster activation fold. Summed worker time fell
+2.14% and CPU charge per reply fell 8.60%, but the total
+prove clock rose 0.268%. The difference in registration
+through release (238.235 versus 242.925 s) includes setup
+noise. Count no CO-9 gain. Keep the candidate as the common
+input representation for the next comparisons. Check the
+CPU versus device choice again once more host work overlaps.
+
+**Reprice after the signed fold.** The current queue model
+for arms 0 and 3 estimates 51.006 and 49.949 s versus
+54.761 and 52.605 s measured lanes. Independent deletions
+below use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Arm 0 GPU-s/reply | Arm 3 GPU-s/reply |
+| --- | ---: | ---: |
+| Claims encoding | 3.255 | 3.408 |
+| Generation | 2.894 | 2.988 |
+| Recursive opening | 1.900 | 1.793 |
+| Row fold | 1.343 | 1.297 |
+| Contractions | 1.165 | 0.972 |
+| Rounding proof | 0.885 | 0.834 |
+| Weight GEMV | 0.394 | 0.387 |
+| Terminal activation fold | 0.315 | 0.296 |
+
+Cutting encoding time by 10–22% prices at 0.357–0.785 and
+0.362–0.796 GPU-s/reply. Keep the original panel forecast
+of 0.25–0.80. Prioritize wider panels, concurrent rank
+validation and concurrent hashing. The controls used
+nearly 14.53 s just for generation, versus 7.3625 s for
+the entire target. A faster packer alone cannot bridge
+that gap. Time the generator's hashing separately and
+keep the full receipt check outside the numerator.
+
+### 2026-12-17 · Resolve the two attention products with outward rounding
+
+**Prediction before building.** In
+[3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+the fused attention kernels took 2.840 ms at step 700, behind
+the 6.142 ms decoder matrix products. Treating the sample
+as representative puts the ceiling for eliminating attention
+during all 511 steps at 1.451 s per session or 0.290
+GPU-s/reply. Removing all decode on 3703848 would save
+1.292 GPU-s/reply. These are isolated estimates,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each QK and PV lane currently maintains a sum and extremal
+product exponents. Test two directed binary64 bounds per lane
+and merge the bounds in the same warp layout. Every finite
+BF16 product is exact in binary64, even for two subnormals.
+Preserve the exact lattice fallback on disagreement, the
+positive zero of an exact dot cancellation, nonfinite
+rejection even at zero probability and the one-position
+bit copy. Keep the denominator, exp table and all limits.
+No approximate softmax. This is the generator path alone.
+
+Compare with 3703848 on the same H100. Recheck the one-
+and four-head paths against the host oracle, plus severe
+cancellation, sticky midpoints, signed zero, nonfinite and
+range limits. Require every pin from the generation suite.
+Predict a 15–35% reduction in attention self time at step
+700, a median 0.20–0.48 s reduction in the decode clock,
+and positive savings in at least three of four opposite-
+order whole-process pairs. No receipt or rung claim.
+
+### 2026-12-17 · Batched KV checksum, job 3437
+
+[Isolated H100 generations](../../../docs/measurements/llama31-8b-h100-indexed-kv-3437.json)
+compared 2da8902 with 3703848. The earlier attempt 3436
+stopped at the scratch check before any tests. After
+retiring the four checked 3406 salt sets, 3437 passed.
+Two warmups timed the KV section at 0.550 and 2.041 s.
+The next eight used unmodified processes in opposite orders.
+
+| Median for five replies | 2da8902 | 3703848 |
+| --- | ---: | ---: |
+| Prefill s | 4.307 | 4.315 |
+| Decode s | 6.431 | 6.397 |
+| Batch residual s | 0.516 | 2.047 |
+| Total process s | 20.845 | 22.360 |
+| Peak tensor bytes | 43,278,376,960 | 43,278,376,960 |
+
+All 50 KV digests agreed with the respective original
+checksums, including the first reply's published reference.
+All tokens, vocabulary hashes, grids and capture pins matched.
+The baseline passed 26 device tests, the experiment 27 and
+226 negative controls. No host attention retries.
+
+**Reflection.** Residual savings of 1.531 s and whole-process
+savings of 1.515 s beat the 1.20 and 0.90 s thresholds.
+All four pairs improved by 1.218–1.753 s. Carry this into
+a full comparison. Even eliminating the remaining residual
+would save only 0.103 s per reply. Focus the next generator
+test on prefill. No issuance, verification or milestone here.
+
+### 2026-12-17 · Independent receiver across consecutive groups, job 3438
+
+[Same archived receipt](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3438.json)
+from 3406 arm 3 in all four processes. The order was
+7f915c2, 1efc068, 1efc068, 7f915c2. The independent adapter
+median went from 303.00 to 211.63 s. The two reductions
+were 29.21% and 31.10%. The native medians were 294.155
+and 200.13 s. Output was byte-identical across processes
+and to the original 3406 verification. Peak RSS increased
+by 2.94 GiB at the median and at most 3.04 GiB by pair.
+Median user plus system CPU increased 24.39%.
+
+Checked 93 verifier tests and 227 negative controls.
+All 14 external mutations failed with the original error,
+including the wrong model and a bit in the late opening.
+The seven early projection failures took 0.88–1.39 s
+native. The last opening took 193.00 s before rejection.
+
+**Reflection.** The 30.16% median saving exceeded the
+225–275 s forecast and both orders cleared 12%. The
+additional memory stayed below 10 GiB. Keep three groups
+in flight per reply when 15 CPUs are available for five
+replies. Use this receiver in both arms of the panel test.
+There is no CO-9 saving here. The PQ gate stays open.
+
+### 2026-12-17 · Isolate the trace output path
+
+The first instrumented arm of 3443 already exceeded the
+15% perturbation limit. On 4,096 rows several 256-position
+calls spent under 0.4 ms in the kernel, yet more than 11 ms
+between the input upload and return from dispatch, including
+the diagnostic print. Several trials needed over 2.5 s for
+packing versus 115 ms on 3405. Attribute no precise phase
+cost to that run. Preserve its controls and report it.
+
+**Before changing output placement.** Redirect each arm's
+stdout and stderr to one file inside the node-local job
+directory. Copy it to the Slurm log only after that arm
+exits. Keep the two builds, hashes, timers, fixture, affinity
+and order unchanged. Predict that the wide pack overhead
+drops below 15% for both wide shapes and the 4,096-row pack
+falls below 160 ms. Keep the original kernel and cycle
+predictions. Moving diagnostics alone has zero projected
+production saving. No receipt or rung claim.
+
+### 2026-12-17 · Perturbed pack diagnostics, job 3443
+
+[All four processes](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3443.json)
+completed with matching frame, directory, folded and round
+hashes. Each build passed 232 negative tests, 24 CUDA system
+tests, five resident tests, parity and the zero-spill gate.
+
+| Rows | Control pack ms | Instrumented pack ms | Unassigned time |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 30.052 | 2,559.042 | 98.72% |
+| 4,096 | 114.420 | 2,693.942 | 95.55% |
+| 8,192 | 225.575 | 2,795.154 | 91.86% |
+
+**Reflection.** Every shape exceeded the 15% perturbation
+limit. The unassigned interval includes synchronous printing
+between measurements. Reject precise attribution. Rerun
+with local output as specified above. No receipt or rung.
+
+### 2026-12-17 · Same trace with local logging, job 3447
+
+[Four fresh processes](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3447.json)
+on 67669bd used the same 3443 instrumentation and wrote
+their outputs to job-local files. Both builds passed 24
+system tests, five resident tests, parity, 232 negatives
+and the zero-spill gate. All 132 trials matched the reference
+hashes for frame, layout, rank fold and sumcheck outputs.
+
+| Rows | Control pack ms | Probe pack ms | Change | Kernel | Resize | Frame copy |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 30.232 | 33.122 | +9.56% | 6.96% | 4.26% | 49.00% |
+| 4,096 | 115.695 | 117.627 | +1.67% | 4.94% | 16.01% | 56.04% |
+| 8,192 | 226.308 | 227.739 | +0.63% | 4.49% | 22.30% | 57.70% |
+
+**Reflection.** Local logging met the perturbation limit
+and 160 ms prediction. The kernel forecast was wrong. Its
+share was under 5% on both wider shapes. Planning including
+histogram construction took 53–55% of sampled block cycles,
+above the 20% forecast. Value coding cost more than ranks
+as predicted. The phase shares use summed measured times.
+Each trial copies payloads into a fresh large vector. This
+is a different allocation pattern from one buffer per
+cohort in the complete issuer. Test allocation and copy
+costs before more arithmetic work. No CO-9 or rung claim.
+
+### 2026-12-17 · Compare first writes with reusing host buffers
+
+**Hypothesis before implementation.** On 3447 eliminating
+the 4,096-row frame copies alone would save up to 65.405 ms
+per pack in that isolated fixture. Removing scratch resizing
+could save 19.176 ms. The combined 84.581 ms comes from
+independent medians. Applying the summed shares of 56.04%
+and 16.01% to 3363's 1.228 GPU-s/reply ceiling gives at most
+0.688 and 0.197 if those costs are present there. They may
+not be. The 3447 probe deliberately allocated one large
+contiguous vector. The real issuer allocates 160 separate
+buffers. No additional gain is possible from reusing pages
+that the allocator keeps hot. These are estimates under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 67669bd compare allocating each cohort once against
+reusing the 160 empty vectors, with and without keeping the
+initialized pack scratch at its largest length. In all four
+cases rebuild the headers and contents independently. Time
+packing, assembly and the whole path including release.
+Observe minor faults and peak resident memory. Use the same
+ten timed trials per process after a discarded warmup, then
+reverse process order. Predict less than 10% pack saving
+from explicit frame reuse on 4,096 and 8,192 rows if the
+allocator already reuses these sizes. Predict at least 12%
+from keeping scratch and at least 5% through release on both
+wide shapes. Reject if any bytes or messages differ. This
+is a hardware diagnostic without a receipt or rung claim.
+
+### 2026-12-17 · Directed attention sums, job 3450
+
+[Same H100, both orders](../../../docs/measurements/llama31-8b-h100-indexed-attention-3450.json)
+compared 5941b34 with 3703848. All 12 generations
+matched tokens, vocabulary hashes, grids and captures.
+Both builds passed 26 forward tests. The candidate passed
+226 negative controls. Neither needed a host attention retry.
+
+| Median for five replies | 5941b34 | 3703848 |
+| --- | ---: | ---: |
+| Prefill s | 4.093 | 4.080 |
+| Decode s | 6.083 | 6.475 |
+| Process s | 20.473 | 20.927 |
+| Peak tensor bytes | 43,278,376,960 | 43,278,376,960 |
+
+**Reflection.** In two separate profile processes the
+attention kernels used 2.136 and 2.834 ms at step 700.
+The 24.63% reduction met the 15–35% prediction. Unprofiled
+decode saved 0.392 s at the median. All four process pairs
+improved. Carry the interval version forward. Even removing
+the remaining attention work at the sampled rate would
+save only 0.218 GPU-s/reply on the 511 steps. Keep looking
+at the host and complete issuer. No proof or rung here.
+
+The first capture job 3449 stopped before timing. A
+short-write fixture lacked the file position used to name
+a completed extent. Fix a50ee04 models the initial position,
+moves the extent test out of the CUDA class and leaves the
+generator unchanged. Both tests passed 96 consecutive
+local repeats apiece before the new run.
+
+### 2026-12-17 · Completed capture extents, job 3457
+
+[H100 results](../../../docs/measurements/llama31-8b-h100-indexed-capture-3457.json) for a50ee04
+versus 2da8902. All ten generations matched all pins for
+all five requests including their final KV hashes. Both
+builds passed the forward suites (28 and 27 checks). The
+candidate passed 226 negative controls. Each generation's
+5,115 positions were read back independently.
+
+| Median seconds per generation | Borrowed | Completed extents |
+| --- | ---: | ---: |
+| Prefill | 4.101 | 3.035 |
+| Decode and finalize steps | 6.467 | 6.298 |
+| After decode | 0.507 | 0.976 |
+| Whole process | 19.271 | 18.753 |
+
+The instrumented warmups spent 1.046 and 0.001 s waiting
+to enqueue prefill. The saved wait comes partly due at
+join. All four uninstrumented pairs still improved by
+0.396–0.576 s wall. Both time predictions held. Peak RSS
+rose 874 KiB at the median. Peak live tensors did not change.
+Carry this to the loaded issuer for a comparison where
+the generator shares host resources with the registered
+sources. This job alone has no CO-9 or security result.
+
+### 2026-12-17 · Fresh pages dominate frame copies, job 3461
+
+[One binary, both orders](../../../docs/measurements/llama31-8b-h100-indexed-host-pages-3461.json)
+on 67669bd used 160 vectors per trial and identical headers,
+frame bytes, layouts, folded values, messages and terminals.
+All 232 negative controls, 24 sys, five resident and one
+device parity tests passed. Discard one warmup in each
+process. Each median pools 20 trials.
+
+| Rows | Fresh pack ms | Keep frames ms | Keep scratch ms | Both ms | Frame saving through release |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 30.174 | 19.089 | 30.225 | 19.079 | 18.83% |
+| 4,096 | 114.524 | 70.004 | 114.575 | 69.219 | 19.74% |
+| 8,192 | 224.433 | 134.605 | 225.102 | 134.545 | 23.36% |
+
+Both predictions missed. For 8,192 rows assembly went
+from 130.393 to 40.121 ms with frame reuse. Median minor
+faults went from 105,439 to 35,291. Scratch reuse alone
+cut minor faults too, but cost 0.93% through release.
+Reject the scratch proposal. Exact-size allocation on
+the same input repeatedly is an easier reuse case than
+the real graph. No complete receipt or milestone here.
+
+### 2026-12-17 · Recycle only completed frames in one lane
+
+**Prediction before building.** In 3363 the entire packing
+call accounted for up to 1.228 GPU-s/reply in the measured
+service-time queue. Apply 3461's frame-only fractions
+(36.737%, 38.874%, 40.024%, split at 1,024 and 4,096)
+to each tile's pack time after a strictly taller tile in
+the same lane. This saves 10.974 summed worker seconds
+or 0.221 GPU-s/reply. Including equal heights gives 24.553
+and 0.359. Neither estimates interaction with pipelined
+unpacking and hashing. These are queue projections under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one set of public frame buffers per lane. Reuse
+only after successful publication to staging and a
+successful opening, and only with exclusive ownership.
+The archive and opening must still see immutable frames.
+Require byte identity on arbitrary stale contents and
+shorter and longer replacements. Leave the existing
+entry point, retries and all receiver limits intact.
+Predict 6–16% less summed encoding and 0.10–0.35
+GPU-s/reply saved against 67669bd's pipeline, with no
+extra GPU allocation and verifier time within 5%. Reject
+any mismatch. Reprice with the actual pipeline.
+
+### 2026-12-17 · Two isolated prototypes ready for measurement
+
+Frame reuse is on `brr/resident-frame-reuse-16` at
+`5602013` over `67669bd`. The lane takes ownership back
+only after both the writer and the opening have joined.
+A shared frame array cannot be reused. Each recycled vector
+is emptied and its header and payload are rewritten under
+the original byte limits. The new `nc32_23` failed with a
+fresh allocation, then passed 48 times on used, oversized
+storage. It compares all bytes to a fresh issuance, checks
+the transferred allocation, exercises the independent proof
+and rejects mutations of the header, mask and tail. The
+nine issuer tests, 233 negative controls and both local CI
+modes passed (386/631 s). No H100 session claim yet.
+
+### 2026-12-17 · Overlap prompt copies with computation
+
+**Prediction before building.** In 3457 the completed-extent
+generator used 3.035 s for prefill and 0.976 s after decode.
+The first chunk alone took 1.059 s. Four 128-position
+chunks copy 14,099,415,040 B to pinned host buffers. A
+blocking handoff at each boundary stops the next chunk.
+Even free prefill would save at most 0.607 GPU-s/reply.
+Only the first three transfers can overlap the next chunk.
+At 32–55 GB/s of assumed useful copy throughput the
+corresponding transfer budget is 0.192–0.330 s per
+session, plus allocation time. This is a projection under
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On top of the measured generator changes through attention
+and capture, compare the existing sequential copy with
+one dedicated stream and at most one preceding chunk in
+flight. Wait for the producer, keep its storage alive
+through completion, join before cache release and propagate
+every transfer failure. Preserve the order, partial blocks,
+all pins and the bounded writer queues. Include the
+final hash drain. On one H100, use two instrumented
+warmups and eight uninstrumented generations, reversing
+order. Predict 0.15–0.50 s less prefill and 0.05–0.30 s
+saved overall per five requests, at most one more device
+capture chunk and less than 4 GiB extra host RSS. Reject
+a pure shift to finalization or any mismatch.
+
+The isolated copy experiment is on `brr/resident-attention-16`
+at `dca6ca7` over `04f383c` (3457's capture with 3450's
+attention). A new thread test holds up the first copy and
+exercises a failing transfer. The device test now dispatches
+two successive distinct chunks, including ragged lengths,
+and drops caller ownership. The host checks passed 96 times,
+as did all six capture kernel checks. Local fast CI passed
+in 326 s and full CI after the first-chunk timer fix in 545 s.
+The arm with transfers enabled records the later of compute
+and copy completion for the first chunk. Only the diagnostic
+warmups time inner sink operations.
+
+### 2026-12-17 · Account for time outside the worker timer
+
+**Diagnostic prediction before instrumentation.** In the
+first three runs of 3463, the difference between the
+modification times of each `go-NNN` and `tiles-NNN.json`
+exceeds the reported worker time by a summed 80.44,
+91.21 and 82.61 seconds for 66 ranges. The first 15
+owners have median differences of 1.74, 1.96 and 1.87 s.
+These are rough file-clock observations, sensitive to
+timestamping and different from CPU and queue wall.
+Including each measured difference in the 16/23 queue
+changes its predicted wall from 43.86 to 50.05, 48.21
+to 54.07 and 48.55 to 54.80 s. Deleting the difference
+would be worth about 1.17–1.25 GPU-s/reply in that model.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Instrument both arms of the next comparison. Keep the
+existing worker clock and separately measure registry and
+catalog checks, GPU open, GPU close and the parent span
+through worker exit using monotonic clocks. Predict >50%
+of the difference in opening and closing the GPU backend
+combined and <10% in catalog checks. The remaining span
+includes dispatch, host teardown and process reaping.
+Use the parent span as an additional queue replay input.
+No change to the CO-9 numerator or proof operations.
+
+### 2026-12-17 · Reprice the rank pipeline before the paired run
+
+In 3463 the two 256-position runs used 141.33 and
+147.15 summed encoding s compared with 204.35 and
+205.34 for 32. The 16/23 queue predicts 43.86 and
+47.60 s for those larger panels. Deleting encoding
+is worth 2.109 and 2.168 GPU-s/reply. Cutting it by
+12–23% gives 0.265–0.513 and 0.308–0.591. Including
+the measured file time differences as additional
+per-range service gives 0.290–0.554 and 0.304–0.593.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original 0.25–0.65 prediction for `edb0370`
+over `8fb700d`. Both sides will include the same
+backend timing. This follows the repeated phase
+improvement. The second wider-panel run still needs
+the receiver controls and release clock adjudication.
+
+### 2026-12-17 · Wider panels, job 3463
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3463.json)
+ran 3161409, 40e8d60, 40e8d60, 3161409 on one H100.
+Both used the ordered receiver from 3438, signed input
+folds and 16/23 scheduling. Only the resident packing
+panel limit differed, 256 versus 32 positions.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3161409 | 2.914 | 10.775 | 0.418 | 0.032 | 14.139 | 209.885 |
+| 40e8d60 | 2.897 | 11.113 | 0.273 | 0.029 | 14.312 | 210.135 |
+
+All four had 5,115 positions, 163,680 block results and
+the ordered pin over 53,760 frames. All matched. All four
+honest receipts accepted, all 56 controls rejected, 922
+negative tests passed. Each arm reused 336 sources with
+fresh registration. All 1,344 openings were distinct.
+Median receiver wall fell 0.119%. Time ratio 10.41×,
+**unverified**. No milestone while concrete PQ is open.
+
+**Reflection.** Summed encoding fell 29.59%, beyond
+10–22%. Total CO-9 fell 0.173, below 0.25–0.80. One
+pair won 0.474, the reverse lost 0.128. The issue
+clock improved in both pairs, but the reverse paid
+2.48 s more for durability. Treat the full clock as
+inconclusive. Registration through release fell
+from 236.155 to 235.695 s.
+
+**Fresh profile and ranking.** During seconds 15–59 the
+two 256-position runs used 8.84–11.16 CPU-s/s out of 15
+and 50.8–91.6% sampled GPU activity in 15 s windows.
+In the last window those figures were 0.90 and 4.07,
+1.8% and 21.8%. The following isolated ceilings in
+GPU-s/reply use the 16/23 queue on measured services,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+They are dependent and cannot be summed.
+
+1. Deleting all 14.57 s of generation saves 2.914.
+   Interleave producing and proving disjoint prefixes
+   only if the resulting challenges and release checks
+   stay causal. First test overlap within capture.
+2. Deleting encoding saves 2.109–2.168. Test overlap
+   with validation and hash, then reuse the frame pages.
+   Prior isolated diagnostics also favor avoiding the
+   three whole-tile CPU retries.
+3. Deleting Ligerito saves 1.578–1.671. Any replacement
+   must still authenticate the complete statement.
+   The row fold alone is worth 1.308–1.328. Hashing
+   in parallel with encoding is cheaper to test.
+4. Deleting time outside the worker (go and result file
+   timestamps) is worth 1.237–1.248. Measure process
+   and backend cost separately before pinning ranges
+   to fewer long-lived owners. Deleting the rounding
+   proof would save 0.881–1.015.
+5. The remaining exposed publication is worth
+   0.212–0.733 before final flush and release. A
+   delayed write can lose an otherwise better pair.
+
+Even zero issue and zero durability leave generation
+alone above the target. Conversely, cutting generation
+alone cannot deliver 100×. A different architecture
+needs to reduce repeated proof traffic and generation
+together. Keep all current checks while testing the
+cause of the elapsed-time gaps.
+
+
+### 2026-12-17 · Avoid a whole-tile retry on the ninth local rank
+
+**Prediction before building.** On 2955 the ninth masks
+occurred once each on the 1,024-row Key at slot 8 and
+the two tiles 82+8192 and 193+0. In 3363 these took
+2.890, 6.439 and 6.846 s. In all four 3463 traces the
+same three worker ranges (6, 81, 193) reported a missing
+160 resident frames each. Range 193 was the final range
+to finish in all four, 2.75, 3.15, 0.86 and 3.02 s after
+the previous worker. Scheduling by known positions of
+rare masks would rely on the workload. Support the larger
+dictionary uniformly for every input.
+
+The following queue projection uses
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+For the two wider-panel traces, include the gaps between
+file timestamps and worker service. Replace just the
+contraction, encode and row-fold times of the three
+workers by the median for matching workers one or two
+layers away (exclude the two graph endpoints).
+This saves 0.561 and 0.872 GPU-s/reply in the 16/23 queue,
+or 0.453 and 0.735 if every worker also pays one ninth of
+its original row fold. Rerunning the whole tile on the CPU
+can be more expensive than the extra upload and fold.
+
+Test nine masks and ten output bins (including the independent
+grouped check) on top of frame reuse. Preserve position order,
+rank ties, all 15 powers, canonical zero padding, exact signed
+claims and the original frame and opening encodings. Require
+whole-session fallback for a tenth mask. Exercise an actual
+ninth rank, bad metadata and a false fold in addition to
+all existing tests. The fixed arrays of the experimental
+indexed GPU interface change size, the wire does not.
+Predict 53,760 resident frames, 0.20–0.65 GPU-s/reply
+saved and receiver wall within 5%. Reject a correctness
+change or a time loss. Reprice with the combined pipeline.
+
+### 2026-12-17 · Nine-rank host replay
+
+[Archived cohorts from 2955](../../../docs/measurements/llama31-8b-indexed-rank-nine-host-2955.json)
+on `f469761` reproduced every one of the
+759,915,347 frame bytes and all 1,600 reference digests at
+each of 32 and 256 positions per panel. This includes the
+three previously excluded cohorts. All 36 corrupt last
+offsets rejected. `nc32_24` catches a shift that moves
+a real contribution to the unused ninth rank while
+preserving the total. The prior check failed with eight
+ranks. This host test supplies the packed data. It leaves
+device output and CO-9 for the hardware tests.
+
+**Reflection.** The extra rank removes the need to retry
+the archived cohorts at this boundary. The timing risk
+is the extra multiplier and bin for every other position.
+Measure the real device fold, then the total clock.
+
+### 2026-12-17 · Overlap capture copies with prefill, job 3470
+
+[Generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-precopy-3470.json)
+compared `dca6ca7` with `04f383c` on one H100. Both use
+directed dot intervals, certified RMS, batched KV hashes,
+ordered capture hashing and attention intervals. Two
+instrumented runs preceded eight ordinary runs with
+both orders repeated. Every full-vocabulary digest,
+token, winner, grid, capture byte pin and all 50 KV
+checksums matched. All 226 negative controls passed.
+The device suites passed 28 and 29 checks.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap | 2.101639 | 5.939823 | 2.370888 | 18.880809 |
+| Blocking | 2.952048 | 5.880588 | 1.459629 | 18.898487 |
+
+**Reflection.** Prefill saved 0.850 s, beating 0.15–0.50.
+The 0.018 s wall difference missed 0.05–0.30. The
+first two pairs improved, the last two lost. Residual
+rose 0.911 s. Peak device tensor allocation rose by
+3,525,312,512 bytes. Host peak RSS changed by −120 KiB.
+Reject the change for now. Reduce capture service time
+before retrying overlap. No proof, receipt or milestone.
+
+### 2026-12-17 · Hash each complete extent through a read-only mapping
+
+**Prediction before building.** In 3470 a blocking
+generator spent 1.460 s per session after decode.
+Eliminating that whole residual is worth at most
+0.292 GPU-s/reply before considering effects on other
+stages. Reading each completed extent into fresh
+storage took 10.04 summed request s or 2.01 s per
+request thread. SHA-512 remains compulsory. Map the
+already written range in the existing capture file,
+release it after consumption, and keep only the
+logits needed for per-row winner checks. Keep ordered
+hashes, exact capture pins, queues, write completion,
+failure propagation and capture lifetime identical.
+Use the blocking `04f383c` as control and two orders
+twice. Predict a reduction of 0.45–1.10 s for the
+residual, 0.30–0.95 s for process wall per five replies
+and under 4 GiB extra host RSS. Confirm the full 50 KV
+checksums, all captures and greedy feedback. Reconsider
+overlap only after the drain shrinks. Analytical prices
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Prepare fresh contexts ahead of activation
+
+**Prediction before building.** In 3471 arm 0, handoff
+minus worker is 81.386 summed seconds over 66 ranges.
+Opening the backend takes 53.565 s and closing it takes
+22.236 s (93.14% combined). Registry checks take 0.575 s
+(0.71%). Delete only opening in a 16/23 queue replay
+using actual handoff spans. The lane clock falls from
+50.482 to 46.511 s, worth at most 0.794 GPU-s/reply
+assuming other work stays fixed. Also deleting close
+is worth 1.036 total. Regrouping the 66 owners may add
+load imbalance. A first experiment can keep every range
+and the existing pin barrier.
+
+On the retained 16-lane path only, prepare the first
+15 contexts (eight wide, seven narrow) during generation
+**inside CO-9**. Once issuance starts, also prepare up
+to four outstanding contexts in pending order. An owner
+can parse the registry and open CUDA. It must still wait
+for release before opening captures, allocating any
+tile buffers, issuing or writing. At most 16 active
+workers and 23 active stride units. Stop all blocked
+owners and join all started ones on abort.
+
+Replaying the opening and registry times during the
+preceding work saves 0.407, 0.675, 0.680 GPU-s/reply
+for 2, 4 and 6 pending owners, including the first
+wave. Peak contexts including idle preparation are
+18, 20, 22. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Choose four. Predict 0.25–0.65 GPU-s/reply net, no
+more than 0.55 s generation interference and within
+5% median verification. Reject any pin, resource, exit,
+or correctness failure. Reprice on current service times
+before a full comparison.
+
+### 2026-12-17 · Reuse the product allocation while the previous opening finishes
+
+**Prediction before building.** In 3363 the product allocation
+had finished by the terminal read. The terminal input and
+weight calculations, dot, recursive opening and encoding
+still took 239.222 summed tile seconds. Their elimination
+prices at 2.787 GPU-s/reply in the 16/23 queue. The 336 tiles
+form 32 groups each of sizes one, two, three and four plus
+one group of sixteen. Replay each group with two threads.
+Only one may prepare and own a live product. On successful
+terminal read and release, start the next tile while the
+previous one finishes the remaining work. Wait for both
+before moving to a different activation. The estimate saves
+146.008 summed seconds, worth 1.964 GPU-s/reply. Three threads
+project 2.087 and lose the simple two-owner bound.
+
+Rescale the 3363 tile components by the measured per-range
+ratios for encoding, contractions, row fold, rounding, input
+fold, weight GEMV and recursive opening in 3471 arm 0. Use
+measured parent handoff times for lane lengths. The ceiling
+is 3.246 and the two-thread schedule projects 1.721. Allowing
+25% extra cost in the later phases and 20 ms per paired tile
+projects 1.298. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The queue holds other service times fixed. The GPU already
+shows 79–88% sampled activity in the main three windows and
+the host uses 8.6–11.1 of 15 CPUs. File and driver contention
+can dominate. Predict 0.40–1.10 GPU-s/reply saved, 4–12%
+less lane wall and independent verification within 5%.
+
+Test on the retained indexed path only. Hold the exclusive
+permit through every round and device cleanup. Never use a
+second live product or cross an activation boundary. Hold it
+through the entire fallback. Maintain each tile's transcript,
+digest, Merkle salts, independent append and join. Check
+two different statements with identical claims bytes and
+zero products, crossed openings, late errors, strict resource
+accounting and the full hosted controls. Reprice the paired
+run after the rank and release experiments.
+
+### 2026-12-17 · Reprice overlapping hashes on the measured rank pipeline
+
+The first and last 3471 arms have complete worker telemetry.
+The last independent receipt check is still underway. Both
+show faster encoding than their sequential partners. Summed
+encoding is 122.056 versus 142.556 s, within the forecast.
+Publication exposed in those workers is 45.719 versus 37.283 s.
+A full win remains uncertain. Keep the two-stage pipeline as
+the common control for measuring the third stage separately.
+
+Measured row-fold times on the pipeline are 80.188 and
+82.810 summed seconds. A 16/23 queue replay using parent
+handoffs prices deleting this work at 1.213 and 1.123
+GPU-s/reply. Cutting 30–55% prices at 0.395–0.726 and
+0.336–0.617. Using only worker service gives 0.396–0.665
+and 0.333–0.611. With two extra CPU tasks per active
+issuer and the measured publication interference, retain
+the prior prediction of 0.12–0.43 GPU-s/reply for 67669bd
+over 71b22ad. Recheck every committed byte and late failure.
+Prices are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Concurrent validation and the process boundary, job 3471
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3471.json)
+compared 71b22ad, 8fb700d, 8fb700d, 71b22ad. Both
+used 256-position panels with ordered 32-position
+frames and timed parent handoffs on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 71b22ad | 2.937 | 10.312 | 0.916 | 0.030 | 14.195 | 209.690 |
+| 8fb700d | 2.927 | 10.633 | 0.400 | 0.031 | 13.991 | 208.850 |
+
+All four matched 5,115 positions, 163,680 block results
+and 53,760 ordered claims frames each. All four fresh
+receipts accepted, all 56 controls rejected, 926 negative
+tests passed. The 1,344 fresh openings were distinct.
+Receiver time rose 0.402%. Registration through release
+took 235.055 vs 233.955 s. Time ratio 10.37×,
+**unverified**. No milestone while concrete PQ is open.
+
+**Reflection.** Summed encoding fell 14.38%, within
+12–23%. The projected 0.25–0.65 GPU-s/reply win missed.
+CO-9 rose 0.204 (+1.458%). One order lost 0.414 and the
+reverse won 0.006. Extra exposed write time, higher
+opening time and final sync absorbed the phase gain.
+Keep this as an experimental control for testing hash
+overlap. Compare the combined pipeline directly with
+the simpler control before choosing an implementation.
+
+**Reprofile.** Seconds 15–59 in the two concurrent
+arms used 8.62–11.10 CPU-s/s out of 15, with sampled GPU
+activity averaging 56.0–87.6% per 15 s window. By 60 s,
+56 of 66 ranges had finished in each. The tail used only
+1.43–1.50 CPU-s/s and 9.2–16.0% GPU activity. Maximum
+sampled dirty memory reached 7.58 and 7.56 GB.
+
+**Ranking.** Per-reply ceilings below use observed
+handoffs on the 16/23 queue. They are dependent,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Eliminate generation, 2.920–2.954 GPU-s/reply.
+   Its floor alone is too high for the current sequential
+   plan. Recheck exact prefill, decode and capture together.
+2. Eliminate recursive opening, 1.638–1.799. Overlap
+   opening with the next tile after freeing the product
+   table. Keep the same number of live product tables.
+3. Eliminate encoding, 1.518–1.817. Measure combined
+   binding and validation against this control, then
+   reuse frame storage. Removing only the row fold
+   would save 1.123–1.213.
+4. Remove all time outside the worker during handoff,
+   1.040–1.106. CUDA lifecycle costs dominate. Measure
+   bounded overlap with generation and remaining work.
+5. Removing rounding proof saves 0.761–0.925,
+   contraction 0.637–0.779, exposed publication
+   0.270–0.596. Durability must still finish.
+
+An architecture with a smaller receipt could cut writes,
+CPU hashes and final drain together. It would also need
+a new accounting of binding and the complete verifier.
+Keep the same wire and controls for the overlap tests.
+
+### 2026-12-17 · Mapping completed capture extents, job 3482
+
+[H100 generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-mapread-3482.json)
+compared `e8250f8` with `04f383c` in two instrumented
+warmups and eight timed runs, both orders twice.
+Each of the ten full generations matched all five
+ordered captures, all tokens, winners, full-vocabulary
+digests and grids. All 50 final KV checksums agreed.
+226 negative controls passed and each device suite
+passed 28 tests.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Mapped | 2.831078 | 5.796415 | 0.522960 | 17.309362 |
+| Copied | 2.942255 | 5.934694 | 1.345744 | 18.763399 |
+
+**Reflection.** Residual after decode fell 0.823 s,
+within 0.45–1.10. Wall fell 1.454 s, above 0.30–0.95.
+Every pair saved 1.329–1.502 s. Peak device allocation
+was unchanged. Median process RSS fell 788 KiB.
+The gain includes effects outside the final drain.
+Carry this forward to a full-session test. The next
+constraint is the ordered SHA-512 pass over complete
+capture bytes. No receipt, CO-9 time or milestone.
+
+### 2026-12-17 · Five archived tiles through nine device ranks, job 3483
+
+[Device replay](../../../docs/measurements/llama31-8b-h100-indexed-rank-nine-3483.json)
+ran 5f837bc on one H100. Each of five tiles from 2955 ran
+four times with panel sizes 256, 32, 32, 256. Checked
+all model shard hashes and activation pins. Each pass over
+the five tiles matched all 759,915,347 frame bytes by
+SHA-512, all 255,750 directory words and the three ninth
+rank positions. Reconstructed grouped folds from the raw
+rank folds and masks. With diagnostic challenges, checked
+the final sumcheck identity using the independently decoded
+116,540,160 ranks. All 2,762,100 fold values, 125 pairs
+and five terminals matched by digest across the four passes.
+Every run released the full allocation. All 234 negative
+controls, 24 host library tests, five resident CUDA tests
+and the device parity check passed. The resident tests
+include constructed nine- and ten-rank cases.
+
+**Reflection.** This confirms eligibility at the three
+known fallback positions. It leaves the cost of the
+extra fold channel across all 336 tiles open. Reprice
+after measuring frame reuse. The remaining whole-session
+coverage, CO-9 time, verifier and PQ gates are unverified.
+
+### 2026-12-17 · Measure device transfers on the complete issuing path
+
+The first verified 3484 arm used 155.081 summed worker s
+for encoding and 35.549 for the row fold. In a 16/23 queue
+with measured handoffs, eliminating encoding alone saves
+2.060 GPU-s/reply. Recursive opening is worth 1.703,
+the rounding proof 0.800, contraction 0.752, the row fold
+0.650, device sums 0.428, weight GEMV 0.414 and the
+activation fold 0.209. These are dependent estimates,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The remaining arms are still needed to score the pipeline.
+
+**Prediction before instrumentation.** The 3363 registry
+gives 46,231,715,840 bytes of live weight planes with
+dyadic K over all 336 tiles. At 5.5 input digits, activation
+lanes take about 60.84 GB before the unit lane. In a
+separate diagnostic on 5f837bc, predict 105–130 GB
+uploaded to resident contraction, 51.140 GB of actual
+claims bodies less 16 bytes per frame, and over 35 GB
+of additional operand uploads through ordinary device
+calls (GEMV and opening). Count each direction at the
+driver call site. Separate time in GPU calls from CPU
+wall and cleanup, including mandatory wipes. Do not
+synchronize extra kernels or treat waiting at readback
+as isolated transfer time. Test compact operand reuse
+only if the repeated volumes survive this profile. One
+full diagnostic session can check these counts and all
+receipt controls. No timing win or milestone from it.
+
+### 2026-12-17 · Recheck prefill overlap after shortening the final drain
+
+**Prediction before combining.** The mapped 3482 generator
+spent 2.831 s in prefill, 5.796 in decode and 0.523 after
+decode. Eliminating each separately would be worth 0.566,
+1.159 and 0.105 GPU-s/reply on the generator clock before
+overlap. The four measured prefill copies total 1.210 s in
+its instrumented run. Overlap only copies of completed prompt
+chunks with the next chunk's evaluation, retaining ordered
+release and bounded pinned storage. The prior 3470 comparison
+saved 0.850 s of prefill but extended the final drain by 0.911.
+With read-only mapping, hashing still needs about 7.44 s per
+thread. Some of the prefill gain can still move to shutdown.
+Use `e8250f8` as control and add only `dca6ca7` on top.
+
+Predict 0.45–0.90 s less prefill, 0.08–0.40 s less total
+process time per session, up to 3.6 GB additional device
+allocation. Check the original pins and KV stream on both
+sides. Keep overlap only with consistent total savings and
+no hidden increase in retained buffers. These extrapolations
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Reprice one reusable public frame set
+
+**Before integration.** In the first pair of 3484, 87b7a72
+spent 155.081 summed seconds in encoding against 118.909
+for 71b22ad. Row folding fell from 81.754 to 35.549.
+The reverse pair is pending. Replaying the 16/23 weighted
+queue on the new pipeline gives ceilings of 2.141 and
+2.060 GPU-s/reply for deleting encoding, using worker
+service and parent handoffs respectively. A 6–16% cut
+saves 0.122–0.322 and 0.147–0.392 in these models.
+The unmodified partner prices at 0.126–0.336 and
+0.126–0.335. Keep the 3461 frame-recycling prediction
+for 5602013 over 87b7a72 at 6–16% less summed encoding
+and 0.10–0.35 GPU-s/reply, receiver within 5%. The second
+pipeline stage competes for the same cores. Unchanged
+bytes and the usual independent receiver are mandatory.
+Queue projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-17 · Recompute the catalog and count occupied digits
+
+**Before the independent CPU pass.** Jobs 2955 and 3484
+have different registry pins. Their 17,603-byte OBNX
+catalogs agree exactly after the embedded registry digest.
+Test all 291 raw checkpoint tensors against both registries.
+Predict 225 projection roles with 7,504,658,432 words,
+all 1,947 plane triples reproduced per catalog, and
+identical tight descriptors on both. Reject any discrepancy.
+Test every finite BF16 pattern on the host first.
+
+A compact upload of the projection words would cost
+15,009,316,864 bytes against the 46,231,715,840 bytes
+of expanded weights predicted above. The first 3484
+contraction ceiling is 0.752 GPU-s/reply, of which
+operand delivery is only a part. In a separate pass,
+count nonzero digits and all-zero row planes to find
+how much of the expanded representation can be avoided.
+Each word contributes at most two nonzero digits and
+there are at least five planes. Predict below 35% nonzero
+across the unpadded cells. The byte and time estimates
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Use only independently pinned checkpoint and catalog data.
+This check carries no measured speed or security promotion.
+
+### 2026-12-17 · Hash one panel ahead, job 3484
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3484.json)
+compared 87b7a72, 71b22ad, 71b22ad, 87b7a72. Both
+used concurrent validation, 256-position panels with
+32-position frames and the 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 87b7a72 | 2.936 | 10.396 | 0.466 | 0.030 | 13.828 | 209.075 |
+| 71b22ad | 2.905 | 10.651 | 0.455 | 0.031 | 14.042 | 209.500 |
+
+CO-9 fell by 0.214 GPU-s/reply (1.524%). Both orders
+favored the helper, by 0.066 and 0.362. Verification
+fell by 0.203%. Registration through release took
+233.165 vs 234.215 s. All four matched 5,115 positions,
+163,680 block results and 53,760 ordered claims frames.
+All four receipts accepted, all 56 controls rejected,
+930 negative tests passed. All 1,344 fresh openings
+were distinct. Time ratio 10.65×, **unverified**.
+No milestone while concrete PQ remains open.
+
+**Reflection.** End to end within the predicted
+0.12–0.43 gain. Row folding fell 57.04%, slightly
+above the 30–55% projection. Encoding rose 27.26%.
+Keep this pipeline for the frame reuse trial. Its
+measured encoding ceiling is 2.060–2.325 GPU-s/reply
+on the parent handoffs. Queue projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+An entire phase would still have to disappear several
+times over to close the target. Recheck transfer costs
+and the ability to overlap openings.
+
+### 2026-12-17 · Copy overlap with mapped capture, job 3502
+
+[H100 generation diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-copymap-3502.json)
+compared `f93fbb1` with `e8250f8` in two instrumented
+warmups and eight timed runs, both orders twice.
+Each full generation matched all five ordered captures,
+tokens, winners, full-vocabulary digests and grids.
+All 50 final KV checksums agreed. The device suites
+passed 28 and 29 tests. All 226 negative controls passed.
+
+| Median for five requests | Prefill | Decode | Residual | Whole process |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap | 2.030362 | 5.798401 | 0.957832 | 17.297877 |
+| Blocking | 2.790472 | 5.791949 | 0.506200 | 17.249649 |
+
+**Reflection.** Prefill saved 0.760 s within 0.45–0.90.
+Whole process lost 0.048 s against a predicted saving of
+0.08–0.40. Three pairs lost and the other saved 0.006 s.
+The longer drain and process exit consumed the prefill
+gain. Peak tensor allocation rose 3,525,312,512 bytes.
+Drop speculative copies. Keep the mapped reader. No
+receipt, CO-9 time or milestone.
+
+### 2026-12-17 · Two independent registrations and the raw checkpoint, job 3504
+
+[CPU scan](../../../docs/measurements/llama31-8b-checkpoint-bounds-3504.json)
+on 15 pinned cores read all 8,030,261,248 BF16 words.
+The 291 tensor digests, embedding hash and 65 normalization
+vectors agreed. The independent grid scan matched 225
+projection descriptors. The maxima of absolute value,
+row sum of magnitudes and sum of squares agreed on all
+1,947 planes in each of two catalogs from 2955 and 3484.
+The salted roots themselves were outside this check.
+
+| Quantity | Count |
+| --- | ---: |
+| Projection words | 7,504,658,432 |
+| Live digits | 44,612,714,496 |
+| Padded digits | 46,231,715,840 |
+| Nonzero digits | 13,491,686,985 |
+| Occupied row planes | 6,011,039 of 8,915,456 |
+| All-zero tile planes | 5 of 1,947 |
+
+**Reflection.** Nonzero density was 30.24% live and
+29.18% padded, below 35% as predicted. Whole-plane
+skips would cover only five planes. Retaining the
+two-byte BF16 words through transfer would reduce
+the projection payload by 67.53%. That byte count
+is not an elapsed time. Price actual duplicate transfers
+on the instrumented build. No CO-9 or security claim.
+
+### 2026-12-17 · Transfers across the whole issuer, job 3510
+
+[One instrumented H100 session](../../../docs/measurements/llama31-8b-h100-indexed-3510.json)
+at 494a7f8 combines frame reuse, nine ranks and driver
+counters on the earlier receiver branch. Registration
+164.49 s, then 2.890 generation, 9.664 issuance, 1.240
+durability and 0.030 other per reply. CO-9 13.824
+GPU-s/reply. Independent verification 304.58 s. All
+5,115 positions, 163,680 blocks and 53,760 frames matched.
+All 336 fresh salted openings verified and all 53,760 frames
+stayed resident. All 14 controls rejected, 234 negative
+tests passed. The earlier attempt 3505 stopped at an old
+ninth-rank fallback assertion. The only intervening change
+was to the one-shot device test, which passed on rerun.
+**Diagnostic only, unverified.** No comparison or milestone.
+
+| Issuance transfers | Decimal GB |
+| --- | ---: |
+| Input, weight and layout upload | 92.545 |
+| Ordinary kernel uploads | 195.772 |
+| Total uploaded | 289.557 |
+| Total downloaded | 73.356 |
+| Within downloads, claim bodies | 51.139104427 |
+
+**Reflection.** Inputs averaged 3.866 digits per tile
+and position, below the assumed 5.5. Initial contraction
+volume fell below 105–130 GB. The 46,231,715,840 weight
+bytes and claims volume matched exactly. Subsequent
+operand uploads far exceeded the 35 GB floor. GEMV and
+source-column uploads alone cost 37.84 summed seconds.
+Changing only the original weight upload has little value.
+
+**Next steps.** The 16/23 queue replay using trigger
+and report timestamps prices away all recursive opening
+at 2.023 GPU-s/reply, encoding at 1.898, contraction
+at 0.673, and the rounding proof at 0.539. These
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Continue the isolated frame, rank and late-phase overlap
+comparisons. The transfer data favor an architecture
+that shares live operand storage across phases, subject
+to strict HBM accounting and confirmed wiping. A tighter
+format or different proof would be needed to remove
+the per-output work.
+
+### 2026-12-17 · Reuse the largest retained weight product allocation
+
+**Prediction before building.** In 3510 the 66 ranges made
+8,066 CUDA allocations and 8,066 frees after generation.
+The two calls took 40.279 summed host seconds. Removing
+all of this wait prices at 0.592 GPU-s/reply in the 16/23
+queue, versus 0.090 for all initial weight uploads.
+These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Use the existing checked and wiped arena for the retained
+issuer only. The largest weight GEMV fits 256 MiB of
+planes, 16 MiB of output, and two 64 KiB inputs including
+the packed copy. The 336 products split 208/64/64 across
+272.125, 144.0625 and 48.0078125 MiB. All 1,280 allocations
+should fit. Matching per-range digit totals to the driver
+byte counts and bounding each activation length between
+5,115 and 40,920 predicts a further 540–1,216 avoided
+allocations, 1,088 at the per-shape means. Other kernel
+buffers may also fit. Keep fallback for larger calls and
+retain all wipe barriers, error reporting and accounting.
+
+The added maximum for 16 simultaneous lanes is 3,842 MiB,
+taking a 74,596 MiB sample to 78,438 before any savings
+from fewer temporaries. Check the observed high water.
+Predict 28–42% fewer allocation pairs and 20–40% less
+summed allocator wait on the instrumented build, then
+0.08–0.27 GPU-s/reply saved, receiver within 5%, if
+comparing full sessions. Require all gates. Discard if
+it costs time or oversubscribes the card.
+
+### 2026-12-17 · Reprice nine device ranks over the overlapping issuer
+
+Before integration, replay the 16/23 weighted queue with
+file handoffs from 3484 and the first frame-reuse trace of
+3547. Replace only the measured contractions, encoding and
+row folds of the three fallback ranges with the medians of
+the same slots one or two layers away. Charge between zero
+and one ninth more row-fold time in all lanes.
+
+| Input | No surcharge | Half | Full |
+| --- | ---: | ---: | ---: |
+| 3484 arm 0 | 0.293 | 0.268 | 0.243 |
+| 3484 arm 3 | 0.568 | 0.542 | 0.517 |
+| 3547 arm 0 | 0.302 | 0.279 | 0.256 |
+
+The units are GPU-s/reply saved, all
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep 5e1d748 as the immediate control for isolation. Decide
+on frame recycling separately after the other sessions.
+No scheduling by the known mask positions. Apply the same
+capacity to every row. Include the corrected one-shot test
+from 3505. Predict 53,760 resident frames, 0.20–0.65
+GPU-s/reply saved and receiver wall within 5%. Require
+all frames, fresh openings and independent checks.
+
+### 2026-12-17 · Insert one mask per equal subset of a warp
+
+**Before prototyping.** Job 3510 attributes 53.887 summed
+seconds to the lengths readback, including the preceding
+pack work. The queue prices removal of that entire wait
+at 0.634 GPU-s/reply and all encoding at 1.898. A 4–15%
+cut in the wait alone models 0.024–0.097. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The five archived tiles replayed in 3483 have 116,540,160
+row labels. Counting distinct labels in each of 3,641,880
+consecutive warps leaves 7,041,770 mask insertions (6.04%).
+The exact frequency of a label must still count every row.
+
+Try one compare-and-swap chain and one population-count
+update per group of identical masks. Broadcast the winning
+slot within that group. Keep the same grouping, sorting,
+member order and wire, including failure precedence on
+mixed invalid and over-capacity inputs. Exercise partial
+warps and equal-frequency keys. Do not change any other
+kernel in this comparison. Predict 4–15% less elapsed time
+inside pack across the five archived tiles at panel 256.
+The saved atomics compete with synchronization and code
+size. Compare repeated orders on one H100 with the same
+weights, input, claims, rank metadata and fold checks.
+No CO-9 inference from the tile times. Require a clear
+win before taking this to a full session.
+
+### 2026-12-17 · Reuse the indexed terminal in the recursive claim
+
+**Before prototyping.** After subtracting the five timed
+opening components (activation fold, row fold, weight GEMV,
+recursive opening and product proof), job 3510 has 44.470
+summed opening seconds left. The two 3484 pipeline arms
+have 44.812 and 44.474. The first three 3547 arms have
+44.407, 42.769 and 44.712. This includes allocation, masks,
+auxiliary message construction and proof encoding. It also
+includes recomputing the full scalar product after the
+weight GEMV. For each of 336 tiles the dot reads two
+262,144-element extension vectors and may launch 15
+workers. This is 88,080,384 more extension products and
+up to 5,040 thread starts in the session.
+
+The 16/23 queue with timestamp gaps prices deleting all
+unassigned time at 0.445 in 3510, 0.636–0.666 in 3484
+and 0.433–0.674 in 3547. Removing half instead gives
+0.217–0.337 across these traces. All estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Only OBIO has just checked the product terminal against
+the running sum and absorbed that same word. Open that
+value against the registered source. Still compute the
+full weight GEMV, evaluate the actual PCS polynomials
+and reject the first inconsistent sumcheck relation.
+Keep the source dot in all other formats. In particular
+the retained grouped and joint paths need it. No change
+to the independent verifier or any challenge.
+
+Exercise a changed low product hidden by the cut, matching
+honest proof bytes with fixed test salts and rejection by
+the recursive prover and independent verifier. Predict
+25–60% less unattributed opening time, 0.10–0.35
+GPU-s/reply saved, receiver within 5%. Reject a gate
+regression. Test without a new wire or arithmetic mode.
+
+### 2026-12-17 · Right-size the CPU work in interlevel rounds
+
+Before a host probe, use the two newest candidate service
+traces, 3547 arms 0 and 3. Ligerito used 157.441 and
+144.157 summed seconds. Removing all of it from measured
+parent service times saves 1.695 and 1.788 GPU-s/reply in
+a 16/23 queue replay. A 15% reduction saves 0.244 and
+0.288. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The first three interlevel tables use 16 rows of widths
+16,384, 1,024 and 64. With 15 available CPUs the six
+candidate grain sizes give the following thread starts
+for a round sum and two folds across 336 openings.
+
+| Elements per worker | 8,192 | 16,384 | 32,768 | 65,536 | 131,072 | 262,144 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starts | 42,336 | 30,240 | 14,112 | 6,048 | 2,016 | 0 |
+
+The first round splits each of eight pairs across
+two workers even with a nominal limit of 15. Test on
+the actual 15-core allocation with the same AVX-512
+kernels. Use fixed inputs, four successive rounds per
+width, all three polynomial evaluations and both folded
+vectors. Reverse the order of the variants. Check against
+a serial reference after timing. At 8 and 16 concurrent
+issuers I predict 10–30% higher throughput at 65,536
+than at 8,192. At one issuer expect a loss of at least
+15%. This is a CPU diagnostic only. Do not worsen all
+single-request proofs on the strength of a busy queue.
+
+### 2026-12-17 · Reuse finished public frame allocations, job 3547
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3547.json)
+compared 5e1d748, 87b7a72, 87b7a72, 5e1d748. Both
+used concurrent validation and hashes, 256-position
+panels, 32-position frames and the 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5e1d748 | 2.912 | 10.464 | 0.810 | 0.029 | 14.215 | 209.450 |
+| 87b7a72 | 2.942 | 10.866 | 0.277 | 0.028 | 14.113 | 209.520 |
+
+CO-9 rose by 0.102 GPU-s/reply (+0.723%). Reuse
+lost 0.410 in the first pair and won 0.206 in reverse.
+Registration through release took 235.705 vs 237.070 s.
+All four matched 5,115 positions, 163,680 block results
+and 53,760 ordered claims frames. All receipts accepted,
+56 controls rejected, 934 negative tests passed. All
+1,344 fresh openings were distinct. Time ratio 10.36×,
+**unverified**. No milestone while concrete PQ remains open.
+
+**Reflection.** Missed the predicted 0.10–0.35 saving.
+Summed encoding rose 7.21%, reversing the microbenchmark.
+The net lane saving was offset by shutdown and sync.
+Drop reuse from the preferred build. Keep 5e1d748 only
+as the immediate control for the nine-mask trial.
+
+#### Reprofile and rank after 3471, 3484 and 3547
+
+At seconds 15–59 the recycling arms used 8.34–10.99 CPU-s/s
+out of 15 and 52.2–86.75% sampled GPU activity across
+15 s windows. By 60 s they finished 56 and 54 of 66
+ranges, then used 2.39 and 2.06 CPU-s/s and 9.6% and 5.75%
+GPU. Peak dirty pages reached 7.70 and 7.61 GB.
+
+Per-reply ceilings from replaying recorded handoffs on the
+16/23 queue are dependent,
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Removing generation saves 2.910–2.914. Integrate the
+   separately tested exact generator changes. Even the
+   optimized generation diagnostics still exceed 7.3625 s
+   for five, before proving. Try earlier overlap with
+   committed model access within CO-9.
+2. Removing encoding saves 1.992–2.252, row folding
+   0.410–0.732 and exposed publication 0.479–0.775.
+   Investigate a smaller representation only with a
+   fresh binding argument and full verifier accounting.
+3. Removing Ligerito saves 1.695–1.788, rounding proof
+   0.648–0.859, contractions 0.598–0.685. Two tiles in
+   progress per range with one product table at a time
+   price at 1.458–2.019 for the exposed tail. With
+   25% slower late work the estimate is 1.077–1.555.
+4. Prewarming four owners and the first wave prices at
+   0.368–0.930. Removing the entire unassigned opening
+   interval including the repeated dot prices at
+   0.499–0.674. Test these without a verifier change.
+
+### 2026-12-17 · Fresh allocation as the matched control
+
+Drop recycling after job 3547. It added 10.775 summed
+encoding seconds and lost 0.102 GPU-s/reply in the median.
+Keep the stale frame rejection directly on the receiver.
+Remove the extra API and pool from the issuer. Use the
+same fresh allocator for **both** arms of the next paired
+experiment. No gain will be attributed to this reversal.
+
+Before integrating 762e005, reprice prewarming at depth
+four on 3547. The two candidate traces predict 0.930
+and 0.368 GPU-s/reply before extra context contention.
+The first 15 contexts alone price at 0.251 and 0.243.
+These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original 0.25–0.65 prediction, no more than
+0.55 s generation interference per session and within
+5% median verification. Recheck service times against
+the nine-mask trial before submission. All owners must
+wait for the capture barrier and dispose on failure.
+
+### 2026-12-17 · Reprice final writeback after 3547
+
+Before integrating 72b97e3, remeasure shutdown plus the
+last sync of all closed files. Exclude neither step.
+
+| Four sessions | 3368 | 3406 | 3463 | 3471 | 3484 | 3547 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Median seconds | 2.035 | 3.959 | 3.996 | 5.733 | 4.732 | 4.585 |
+
+Median 4.089 s across these 24 and 5.555 s for the
+last 12. The first nine-mask session took 8.569 s.
+A 25–55% reduction on the last 12 saves 0.278–0.611
+GPU-s/reply before queue interference. The projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the original end-to-end forecast of 0.12–0.40 and
+the receiver within 5%. Prepare this independently over
+the bounded context variant. Both use a fresh frame
+allocation. Keep every final file sync, close, directory
+sync, rename and parent sync, with all errors propagated.
+
+
+### 2026-12-17 · Shorter decoder L2 reductions
+
+Before building, use the separate call totals from 3450.
+At step 700 the 64 unfused L2 kernels used 0.857273 ms
+of 11.277 ms self CUDA time, after attention took 2.136 ms
+and the 65 fused residual kernels took 1.275 ms. Deleting
+all 64 would save 0.438 s over 511 decode steps if all
+had that cost, or 0.0876 GPU-s/reply before overlap.
+The complete mapped generator in 3482 had a 5.796 s
+median decode. The projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Each output or down projection has only five activation
+rows. Use 1,024 rather than 256 threads per long row,
+reducing the longest serial accumulation from 56 to 14
+and the last 32 parts by a warp. Keep every operation
+upward, every nonfinite check, the original exact retry
+and all grid, capture and inference checks. Leave
+registered weights and prefill on the current launch.
+No protocol change. Predict 35–65% less self time in
+the 64 calls, 0.13–0.28 s less decode for five replies
+and no more than 0.10 s process regression. Test both
+orders twice over e8250f8. This is a generation
+diagnostic, separate from CO-9.
+
+
+### 2026-12-17 · Compare eight independent frame hashes per host vector
+
+Across the 800 archived OBIC frames from 2955, groups of
+four share complete SHA-512 blocks for 748,503,040 bytes
+of 759,915,347. Groups of eight cover 743,453,696.
+This is 98.50% and 97.83% respectively. Each stream still
+needs its own length, tail, padding and digest. Compare
+eight lanes of AVX-512 to two four-lane calls on the
+allocated Xeon, including the remaining single-chain work.
+
+Before building, the first two traces of 3687 have 146.039
+and 153.376 s in overlapping encoding workers. Removing all
+of that phase from parent handoffs would save 1.918–2.118
+GPU-s/reply on the 16/23 queue. Removing only CPU charged
+to the encoding caller prices at 0.387–0.543. This charge
+includes other work and can miss the parallel thread.
+A 10% shorter phase would save 0.215–0.247.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Forecast 20–40% lower host hash time, 0.05–0.20 GPU-s/reply
+if the work is exposed. First measure a private benchmark
+over the exact lengths and deterministic bytes of the five
+tiles. Check every digest against scalar, deliberately vary
+unaligned lengths and verify asymmetric last blocks and
+padding. Do not change production dispatch, absorption order
+or digest pins for this experiment. Keep a portable fallback.
+A host test cannot establish either CO-9 or verifier time.
+
+### 2026-12-17 · Nine device ranks on all 336 tiles, job 3687
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-indexed-3687.json)
+compared 5251a5c, 5e1d748, 5e1d748, 5251a5c. Both
+used frame reuse and the same 16/23 queue on one H100.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5251a5c | 2.941 | 9.526 | 1.360 | 0.031 | 13.858 | 210.545 |
+| 5e1d748 | 2.944 | 10.629 | 0.448 | 0.031 | 14.052 | 210.715 |
+
+CO-9 fell by 0.194 GPU-s/reply (1.38%). Nine lost
+0.010 in the first pair and won 0.398 in reverse.
+Registration through release took 234.815 vs 236.795 s.
+Verification changed by −0.081%. All four matched
+5,115 positions, 163,680 block results and 53,760
+ordered claim frames. Four receipts accepted, 56
+mutations rejected, 938 negative controls passed. All
+1,344 fresh openings were distinct. Time ratio 10.63×,
+**unverified**. No milestone while concrete PQ remains open.
+
+**Reflection.** Just missed the predicted 0.20–0.65
+saving. The control had three pack retries disabling
+three entire tiles for retained proving. Nine eliminated
+all three. Shutdown and sync absorbed most of the
+difference. Keep full device coverage for the next trial,
+drop the recycling pool per 3547, and use that same
+configuration in both arms. No repeatable win claimed.
+
+### 2026-12-17 · Reprice overlapping context startup on 3687
+
+The 16/23 queue matches 45.719 and 46.342 s of parent
+handoffs against 45.745 and 46.383 s measured by
+the queue. Hiding startup of only 15 active workers
+during timed generation saves 0.255 and 0.259 per reply.
+With two more owners in preparation the estimate rises
+to 0.491 and 0.406, with four to 0.723 and 0.519.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Keep the four-owner experiment. Generation must pay for
+every prewarmed context. Compare 1275b84 to 2ab09f2,
+fresh buffers in both. Predict 0.25–0.65 GPU-s/reply
+saved, ≤0.55 s generation interference and within 5%
+on independent verification. Require the exact same
+claim digest and all 53,760 retained device frames.
+
+### 2026-12-17 · Combining identical masks within a warp, job 3850
+
+[Eight arms with alternating order](../../../docs/measurements/llama31-8b-h100-indexed-warp-3850.json)
+compared 0f9c1c1 and 5251a5c on one H100. Both passed
+235 negative controls, device parity and retained
+contraction, packing and fold tests. Each of the 24
+five-tile sweeps reproduced the 759,915,347 claim
+bytes, including three ninth-rank positions. Each arm
+ran panel sizes 256, 32, 256.
+
+| Median over five tiles | Combined | Unchanged | Reduction |
+| --- | ---: | ---: | ---: |
+| Pack at 256, ms | 263.971 | 264.884 | 0.345% |
+| Pack at 32, ms | 499.162 | 502.299 | 0.625% |
+| Full probe at 256, ms | 1,225.939 | 1,204.603 | −1.771% |
+
+**Reflection.** Missed the 4–15% pack forecast. The last
+256 trials differed by only 0.007% at the median.
+Keep the simpler per-row update. No CO-9 measurement
+or security promotion from this device diagnostic.
+
+### 2026-12-17 · Right-size interlevel work, job 3866
+
+[15-CPU Xeon diagnostic](../../../docs/measurements/llama31-8b-h100-indexed-fan-3866.json)
+at 5251a5c used a warmup and six timed orders per
+concurrency. All polynomial evaluations and both folded
+vectors matched serial in all 168 batches. The 98 PCS
+tests passed. The table gives median milliseconds per
+batch and the change in throughput.
+
+| Issuers | 8,192 | 32,768 | 65,536 | Change at 65,536 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 14.318 | 16.150 | 18.756 | −23.66% |
+| 4 | 26.481 | 24.367 | 26.281 | +0.76% |
+| 8 | 49.932 | 45.032 | 44.398 | +12.46% |
+| 16 | 100.667 | 85.158 | 78.545 | +28.16% |
+
+**Reflection.** Met both high-contention forecasts and
+the single-issuer loss. In 3363 the affected work used
+18.919 s of 145.391 summed Ligerito seconds. Scaling
+each range's measured fraction to 3687 predicts only
+0.377–0.446 active issuers in those rounds on average.
+Even 20% shorter rounds project just 0.038–0.055
+GPU-s/reply from the handoff replay. Keep the current
+grain. No full-session result from this probe.
+
+### 2026-12-17 · Compare eight hashes to four, job 3868
+
+[Host probe on the assigned Xeon](../../../docs/measurements/llama31-8b-h100-indexed-eight-3868.json)
+used 800 recorded lengths totaling 759,915,347 bytes.
+Seven tests passed. Every digest matched scalar SHA-512
+on all 20 sweeps and both paths agreed on 512 additional
+groups of eight irregular messages. After the warmup,
+the median was 338.054 ms for AVX-512 versus 326.272 ms
+for the existing AVX2 backend, 3.61% slower. Each won
+four of eight pairs.
+
+**Reflection.** Missed the predicted 20–40% gain.
+Leave dispatch and receiver unchanged. No CO-9 claim.
+
+#### Rerank after 3850, 3866 and 3868
+
+Use the parent clocks from 3687, both nine-rank arms.
+The 16/23 queue matches within 0.041 s per session.
+Dependent deletion estimates in seconds per reply are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+1. Generation takes 2.898–2.984 alone. Preserve the
+   separately tested exact changes and measure registered
+   prework inside the clock.
+2. Eliding Ligerito projects 1.941–1.979 and encoding
+   1.854–1.918. Their largest parts remain. Coalesce
+   transfers or overlap adjacent tiles before revisiting
+   individual CPU loops. Interleaving two tiles with
+   one product table prices at 1.641–1.671 on the
+   observed handoffs, or 1.188–1.235 with a 25% late
+   work surcharge and 20 ms more per overlapped tile.
+3. Eliding contractions projects 0.483–0.835, rounding
+   proofs 0.643–0.647, row folds 0.428–0.429, GEMV
+   0.394–0.415, activation folds 0.254–0.288. Test the
+   allocator separately with exact live and wipe counts.
+   Include publication, shutdown and sync in every score.
+
+### 2026-12-17 · L2 device check halted, job 3872
+
+[First device suite](../../../docs/measurements/llama31-8b-h100-indexed-l2-failed-3872.json)
+at 4f7db56 passed 226 negative controls. One of 29
+forward tests failed. At width 4,096, four of the
+five standalone upper bounds differed from the fused
+kernel, maximum absolute difference 2.84217e−14.
+The run stopped before generation. No speed result.
+
+**Reflection.** Matching the integer lower bound alone
+does not reproduce the upward tree. The fused operator
+uses the original 256 threads. Preserve this parity
+without changing the test.
+
+### 2026-12-17 · Constrain the L2 change to widths over 4,096
+
+Keep the exact fused/standalone comparison. The only
+eligible calls in this generator are now 32 down
+projections at width 14,336, half of 64 calls and
+77.78% of terms. Applying a 50–77.78% cost share to
+0.857273 ms per step and the original forecast gives
+0.077–0.221 s over 511 steps for five replies.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Predict 18–50% less self time overall in the 64
+calls, 0.07–0.22 s less decode, at most 0.10 s process
+regression. Compare on the same captured generation
+gates with the full 29 tests on both builds first.
+
+### 2026-12-17 · Differential replay of the full stripe schedule
+
+[A local CPU check](../../../docs/measurements/llama31-8b-indexed-synthetic-schedule-3687.json)
+at 5251a5c used the first 512 tokens of each 2955 arm 2
+request. The deterministic synthetic model generated
+all subsequent tokens. Compare a serial reference
+using uncached attention to eight four-layer stripes
+using head-major K/V history. All 5,115 positions,
+1,150,875 ordered projection calls, 6,390,067,200 input
+words and 656,029,440 logits matched. Check the entire
+cache after each group, including the final short group.
+All 160 group digests matched across the proving build
+and two clean verifier-only builds.
+
+**Scope.** This exercises the control flow and cache
+under LayerSchedule. Scalar local operators are shared
+and matrices are synthetic. No GPU, checkpoint, receipt
+or security result from this check.
+
+### 2026-12-17 · Reuse the complete retained GEMV allocation, job 3882
+
+[One instrumented H100 session](../../../docs/measurements/llama31-8b-h100-indexed-3882.json)
+at 52f2a09 compared counts to 494a7f8 in 3510. Setup
+168.84 s, then 3.070 generation, 11.000 issuance
+(10.157 lanes and 0.843 shutdown), 0.158 durability
+and 0.032 other per reply. CO-9 **14.260 GPU-s/reply**.
+Independent verification took 321.81 s. All 5,115
+positions, 163,680 blocks and 53,760 frames matched.
+The receiver accepted all 336 fresh salted openings.
+All 14 controls rejected, 234 negative tests passed.
+**Diagnostic only, unverified.** No milestone.
+
+| Proof calls across 66 ranges | 3882 | 3510 |
+| --- | ---: | ---: |
+| Allocation and free pairs | 2,338 | 8,066 |
+| Allocated decimal GB, cumulative | 1,852.570 | 1,989.331 |
+| Summed host seconds in both calls | 29.265 | 40.279 |
+| Confirmed wipe synchronizations | 4,836 | 4,836 |
+
+**Reflection.** Allocation pairs fell 71.01%, more than
+the 28–42% expectation. The larger slab also served
+other kernels. Summed host time fell 27.34%, within
+20–40%. The highest sample was 63,842 MiB. The
+two sessions were unpaired. Release was 0.436 slower
+per reply and the earlier receiver took 304.58 s.
+No case for carrying the extra reservation forward
+on these numbers.
+
+### 2026-12-17 · Long decode row L2, job 3947
+
+[Eight timed generations](../../../docs/measurements/llama31-8b-h100-indexed-l2-3947.json)
+compared e4cd728 to e8250f8. Use 1,024 threads for
+at most eight rows wider than 4,096. The change retains
+the original upward order at 4,096 and the strict
+comparison that stopped 3872. Both builds passed 29
+device forward tests. The 226 negative controls passed.
+Two warmups, eight timed runs and two profiles matched
+all five frozen requests, full logits, grids, captures
+and final K/V hashes. No CPU attention fallback.
+
+| Five replies | Wide | Control |
+| --- | ---: | ---: |
+| Median prefill s | 2.849 | 2.860 |
+| Median decode and finalize s | 5.606 | 5.854 |
+| Median process s | 17.392 | 17.482 |
+| Step 700, 64 L2 calls, self ms | 0.401147 | 0.852308 |
+
+**Reflection.** Self time fell 52.93%, above 18–50%.
+Decode fell 0.248 s, above 0.07–0.22, with all four
+pairs saving 0.154–0.335 s. Process time fell only
+0.089 s and the fourth pair lost 0.370. Peak tensor
+allocation unchanged. Carry this into a paired full
+session. No CO-9 claim or milestone from generation.
+
+### 2026-12-17 · Reuse the first 15 registration contexts
+
+**Before prototyping.** The first pair in 3960 timed
+at 69.39 s for each five-reply release.
+Early context startup reduced lane time from 46.761 to
+45.031 s but stretched generation from 14.61 to 15.90.
+The first prefill chunk alone increased from 1.61 to
+2.76 s. The last 511 steps moved from 6.97 to 6.99 s.
+Recovering all the generation difference would save
+0.258 GPU-s/reply. Removing all 15 first-wave opens
+from the control handoff model is worth 0.253 per
+reply. The model overprices the control lanes by
+0.984 s. These two limits overlap. They are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Pass the existing registration backend to issuance
+only for the first 15 active ranges at 16 lanes.
+Require zero live, reserved and unconfirmed device
+bytes from registration. Keep the four waiting
+owners, 23 stride units and release barriers of the
+preparation trial. No extra device work before the
+clock. A waiting worker gets neither the request
+pin nor access to the capture. A cancellation must
+still release its backend and report any failure.
+
+Compare the same queue with and without reuse.
+Predict 0.75–1.40 s less first prefill latency,
+0.12–0.32 GPU-s/reply less overall, setup within
+5% and independent verification within 5%. Reject
+any registration payload carried across the boundary
+on device, nonzero cleanup accounting, loss of a
+retained frame or mismatch. Check all 66 choices,
+abort, resource errors and the original proof gates.
+Reprice after the intervening pipeline measurements.
+
+### 2026-12-17 · Reprice listed BF16 rows for the retained path
+
+Before porting 97160e0 onto the queued 2201b88 pipeline,
+the four 3960 traces show 6.168 and 6.061 s prefill
+with early context startup, 4.865 and 4.723 without.
+The median gap on the first chunk alone is 1.177 s.
+The other three chunks cost 3.403 and 3.299 s or 3.253
+and 3.161 s. Removing the full median control prefill
+could save only 0.959 GPU-s/reply. Removing all
+decode and finalize could save 1.395. The 3235 generator
+trial saved 0.782 s prefill without a decode change.
+These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Keep the first 15 contexts in both arms. Port only
+the directed binary64 interval check for listed dot
+products with exact bins on every ambiguous result.
+Expect 0.55–0.90 s less prefill, 0.08–0.20 GPU-s/reply
+overall and within 5% for both decode and independent
+verification. Reprice at the first timed handoff of
+the integrated pipeline. Require all listed-row tests,
+capture bits, pins and release gates including the
+proof over those exact captures.
+
+### 2026-12-17 · Prepare CUDA before pin release, job 3960
+
+[Four sessions](../../../docs/measurements/llama31-8b-h100-indexed-3960.json)
+compared 1275b84, 2ab09f2, 2ab09f2, 1275b84. Both use
+nine ranks and fresh frames. All preparation time after
+registration is included in CO-9.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1275b84 | 3.171 | 10.181 | 0.431 | 0.032 | 13.815 | 209.425 |
+| 2ab09f2 | 2.904 | 10.604 | 0.378 | 0.030 | 13.916 | 208.825 |
+
+Early startup tied at 13.878 then won 0.202 in the
+reverse order. The median saved 0.101 GPU-s/reply
+(0.73%). Setup through release increased from 235.58
+to 237.62 s. Independent verification rose 0.29%.
+All four passed with 5,115 exact positions, 163,680
+block results and 53,760 pinned retained claim frames.
+Four honest accepts, 56 control rejections, 940 passing
+negative tests, 1,344 distinct salted openings.
+Time ratio 10.66×, **unverified**. No milestone.
+
+**Reflection.** Lane time improved by 0.515 GPU-s/reply
+as modeled, but generation increased by 1.335 s per
+session, beyond 0.55 s. Overall savings missed 0.25–0.65.
+Most interference occurs in the first chunk. Keep this
+schedule as a control for the same-context trial. Check
+final writeback next, independently in both orders.
+
+### 2026-12-17 · Reprice final sync after startup overlap
+
+Before measuring bf76a12 against 1275b84, the two 3960
+early-open arms spent 8.292 and 8.431 seconds in writeback
+shutdown plus closed-file sync. The median allows up to
+1.672 GPU-s/reply before other work becomes limiting.
+A 25–55% cut at this price saves 0.418–0.920. Keep
+the original 0.12–0.40 overall forecast. The storage
+load varied between jobs and the last 24 sessions
+before 3687 had a median of only 4.089 s.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Require every active write to join, all 161 closed files
+to sync after trailers, all directory and parent syncs,
+the same pinned claims, exact capture hashes, fresh
+opening checks, unchanged negative suite and verifier
+within 5%. Compare in both orders on the same board.
+
+### 2026-12-17 · Reprice certified RMS on the integrated generator
+
+Before integrating 3703848 over 35d7f2b, the first 4135
+arm took 7.042 s for 511 decode steps plus finalization.
+The same interval in 3960 was 6.975–7.022 s. Removing
+all decode would save 1.408 GPU-s/reply. Removing all
+65 calls at the measured step-700 price of 2.294 ms
+from 3360 would save 0.234. The measured interval kernel
+at 1.271 ms suggests a 0.105 reduction over 511 steps.
+These estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Test one change on identical weights, directed dot
+resolution, queue and archives. Bound the exact ordered sum
+in parallel and force sequential accumulation on ambiguous
+rows. Require the constructed opposite-order results for
+both signs, exact capture hashes, all pinned claims and
+the usual release gates. Predict 0.45–0.63 s less decode,
+0.06–0.16 GPU-s/reply lower CO-9 and independent verification
+within 5%. Compare again with the then-current parent
+before measuring. This change only affects generation.
+
+### 2026-12-17 · Reprice KV hashing before integrating the ordered copy
+
+The four 3960 traces leave 2.057, 2.058, 2.055 and
+2.049 s (rounded) outside prefill and decode in the
+generator. The first 4135 arm leaves 2.06 s. Removing
+all of that would save just over 0.41 GPU-s/reply,
+compared with 1.4 for decode and over 8 for issuance.
+Job 3437 saved 1.531 s of that residual by keeping the
+same SHA-512 input and doing one larger ordered copy
+per request. These estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Port only 2da8902 on top of 1d75788. Compare all
+five KV checksums and verify every capture pin against
+the earlier unbatched output. Predict a 1.2–1.65 s
+residual reduction, 0.20–0.36 GPU-s/reply lower CO-9
+and verification within 5%. Reprice against the measured
+parent before the H100 comparison.
+
+### 2026-12-17 · Reprice capture writes and the final drain
+
+The first three 4135 runs spend 5.920–5.969 s on
+prefill and 2.612–2.700 s on just the first chunk.
+Removing all prefill could save 1.184–1.194 GPU-s/reply.
+In job 3457 the prefill enqueue wait fell from 1.046
+to 0.001 s and the final drain gave 0.469 s back.
+That suggests at most 0.21 from eliminating that wait,
+or 0.115 after the extra reads. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+On 153576e, integrate the completed-extent hashing
+change from 20b9246 and the mock fix a50ee04. Release
+each slot only after finishing its write. Charge a
+complete second read of all 28.17 GB of captures and
+join the hash thread before issuing. Fail on any read,
+write, digest or thread error. Expect 0.7–1.25 s
+less prefill, a 0.25–0.75 s larger residual and a
+0.05–0.16 GPU-s/reply lower CO-9 with the receiver
+within 5%. Compare with the measured parent before
+the H100 trial.
+
+### 2026-12-17 · Reprice directed attention in the retained generator
+
+The first three 4135 runs spend 6.996–7.042 s decoding
+and finalizing. Removing this entire part would save
+about 1.4 GPU-s/reply. At 2.834 ms per step in 3450,
+eliminating attention alone over 511 steps would save
+0.290 GPU-s/reply. Its measured isolated reduction of
+0.698 ms suggests 0.071.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Bring 04f383c onto ac4aa53. Keep separate outward
+bounds for the dot products, exact retry on uncertainty,
+the signed-zero rule and all 53,760 original claim bytes
+per ordered digest. Expect 0.25–0.50 s less decode,
+0.04–0.13 less CO-9 and independent verification within
+5%. Check both orders and reprice against the measured
+parent before the full trial.
+
+### 2026-12-17 · Parallel final file sync, job 4135
+
+[Matched release comparison](../../../docs/measurements/llama31-8b-h100-indexed-4135.json)
+on one H100. Both orders improved, by 0.314 and 0.344
+GPU-s/reply. The 0.329 median saving (2.39%) was in
+the 0.12–0.40 forecast. Setup through release took
+231.755 versus 233.660 s. Verification rose 0.27%.
+
+| Median per reply | Generation | Issue | Durability | Other | CO-9 | Verify per session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bf76a12 | 3.134 | 8.583 | 1.707 | 0.028 | 13.452 | 209.010 |
+| 1275b84 | 3.142 | 9.736 | 0.873 | 0.030 | 13.781 | 208.450 |
+
+Four honest accepts and 56 verifier rejections, 940
+passing negative tests, 1,344 distinct salted openings.
+Each run matched all 5,115 positions, 163,680 block results
+and 53,760 pinned retained claim frames. Timing ratio
+10.95×. Security **unverified**. No milestone.
+
+**Reflection.** Shutdown plus closed-file sync rose
+2.49% instead of falling 25–55%. The shorter lane times
+predate shutdown and coincide with less exposed append
+time. Keep bf76a12 as the next matched control. Do not
+attribute the observed win to faster durable storage.
+
+### 2026-12-17 · Fresh profile after the rank, startup and release trials
+
+The two candidate arms in 4135 took 43.208 and 42.446 s
+from first release to last report. Replaying all measured
+services in the 23-unit queue with four pending ranges
+gives 43.172 and 42.387. The table removes one named
+charge at a time, keeping other durations fixed. Effects
+overlap. All projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Removed work | Ceiling in GPU-s/reply, arms 0 and 3 |
+| --- | ---: |
+| Entire generation | 3.142, 3.126 |
+| Entire tail after the product table | 3.159, 3.371 |
+| Recursive opening | 1.992, 2.170 |
+| Claim encoding | 1.910, 1.878 |
+| Shutdown and final file sync | 1.742, 1.703 |
+| Rounding proof | 0.683, 0.746 |
+| Contractions | 0.590, 0.623 |
+| Weight GEMV | 0.367, 0.466 |
+| Row fold | 0.430, 0.420 |
+| Activation fold | 0.306, 0.302 |
+| Exposed publication | 0.075, 0.078 |
+
+1. Overlap the next tile with the end of the last one.
+   A second active product would breach the reservation.
+   Two tiles sharing one permit project 1.686 and 1.809
+   saved, or 1.241 and 1.321 with a 25% slower tail.
+   The observed throughput is likely contention limited.
+   Retain the 0.40–1.10 forecast and check both orders.
+2. Remove repeated opening products under an existing
+   authenticated equality. Then reuse idle contexts
+   and test the independently measured generation changes.
+3. Reconsider how claims are released. Even perfect overlap
+   of generation with current issuance leaves over ten
+   seconds per reply. At 53.44 GB in 7.3625 s the format
+   would need over 7.25 GB/s sustained even with compute
+   entirely hidden. Profile the actual bytes and service
+   overlap before changing representation. Any change to
+   the authenticated stream requires a new argument and
+   RFC. Skip more isolated fsync concurrency changes.
+### 2026-12-17 · Two tiles after closing the product table, fresh buffers
+
+Before porting 4592726, replay the 3687 candidate handoffs.
+Arms 0 and 3 measured 45.745 and 46.363 s from first
+release to last report. Removing the entire modeled tail
+after releasing product memory saves 3.331 and 3.191
+GPU-s/reply. With two tiles per activation member this
+shrinks to 1.641 and 1.671. Slowing the overlapping tail
+by 25% gives 1.235 and 1.188. Use the same slot shapes
+and queue as the original forecast. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 60–67 s window of arm 3 had no sampled GPU activity
+and up to 8.07 GB of dirty pages. Keep the 0.40–1.10
+forecast and check end-to-end including release.
+
+Prepare on bf76a12 with no reused frame storage. Share
+only a product permit. Keep one activation member and
+one product table live until its checked last round and
+wipe. Keep the original fallback serialized. Rerank
+after the matched release comparisons. No throughput
+claim from the port or a host test.
+
+### 2026-12-17 · Reprice the indexed terminal after rank packing
+
+Before porting 1c79511 and 1a162e5 alongside the permit,
+the 3687 candidate arms leave 44.697 and 45.134 summed
+seconds outside the same five opening parts. Removing
+all of this time from the 16/23 queue is worth 0.648
+and 0.495 GPU-s/reply, halving it 0.353 and 0.260.
+Digit lanes overlap other intervals. Subtracting them
+again gives negative time for at least one worker.
+Do not use that smaller residual to attribute costs.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Both changes affect the end of the product proof. The
+first drops its device storage before starting the next
+tile. The second keeps the value already checked and
+absorbed, then enforces consistency on real source
+polynomials. Check both late-error tests, both storage
+modes, opening bytes under equal test salts and all
+rejection cases on the integrated branch. Keep 0.10–0.35
+as the end-to-end forecast and reprice after interleaving.
+
+### 2026-12-17 · Post-trial replay on the final tiled run
+
+After the four official arms, replay a hard-linked copy
+of the last public archive. Keep the original verifier
+and clocks intact. Check native output equality and
+observe the SHA-512 calls on the copy. Rebuild all
+336 tiles independently, including membership paths,
+the 160 ordered frames per tile, exact output words
+and all terminal equalities. Keep the extra observer
+and its wall outside CO-9 and the receiver time. A
+sampled replay cannot establish the remaining theorem
+about every possible accepting execution.
+
+### 2026-12-17 · Fresh baseline on the H100 NVL
+
+A full-node reservation on h100-sxm-1 runs through
+2026-12-19 08:00 UTC. Slurm 4233 never started
+(CANCELLED, elapsed zero). No result or gate came
+from that job. Try h100-nvl-vm-2 with its own baseline
+before the tiled comparison. Keep one Hopper, 16 CPUs,
+15 measured, no MPS and four active device processes
+at most. Do not mix the two boards in a speed ratio.
+Use the exact frozen workload, controls, independent
+receiver and durability rules of job 4135.
+
+Use bf76a12 with four lanes. Its retained registration
+pool has four active backends. Each closes before the
+worker waits on its pipe. Graph preparation starts
+after registration. Generation exits before the first
+issuer starts in four-lane mode. Use the existing
+33-range partition. No generation overlap at this
+lane count. Sample the actual available GPU counters.
+Measure the 51.14 GB of claims and the archive release
+including syncs. Preserve one accepted public archive
+for the separate CPU audit. Check toolchain, hardware
+parity and shared memory first. No SXM prediction
+transfers to this hardware.
+
+### 2026-12-17 · Reprice mapped capture reads
+
+The first 4135 arm took 15.023 s inside the generator
+for all five requests, of which about 2.06 s followed
+prefill and decode. Removing that delay entirely
+could save 0.41 GPU-s/reply there. On the pipeline
+with completed writes and ordered KV copies the
+3482 parent had only 1.346 s residual. That gives a
+0.269 ceiling. A 0.823 s reduction there corresponds
+to 0.165. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Apply e8250f8 to 0acb1a1, retaining the read-only
+mapping for only the lifetime of a complete extent
+in the generator's own private file. Never map a
+mutable untrusted archive. Require all output words,
+tokens, vocabulary hashes, digests, membership checks
+and controls. Expect 0.5–1.0 s less residual, CO-9
+0.10–0.28 lower and unchanged verification within 5%
+on SXM. Reprice the change from a fresh measurement
+on any other hardware.
+
+### 2026-12-17 · Reprice longer reduction for the down projection
+
+With the mapped generator in 3947 the control spent
+5.854 s across 511 decode steps plus finalization.
+If all 64 long L2 calls still cost 0.852308 ms per
+step, deletion saves 0.436 s for five replies or
+0.087 GPU-s/reply before overlap. At 0.401147 ms
+this gives a 0.046 saving. These projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Apply 4f7db56 plus e4cd728 to 124772e. Widen only
+for at most eight rows with K above 4096. Keep the
+4,096 norm and the strict test that caught 3872.
+Expect a 0.15–0.32 s decode reduction in the session
+and a 0.01–0.07 CO-9 saving on SXM. Keep the
+verifier within 5%, exact captures, pins and every
+previous rejection. Reprice the combined generator
+against a fresh control on NVL before submission.
+The small isolated effect alone is unlikely to
+resolve above release jitter.
+
+### 2026-12-17 · Resolve the capture layout once per slot
+
+In the two 4135 candidate arms, capture reads charged
+27.052 and 27.155 summed worker seconds. An unchanged
+16-worker, 23-unit queue with four prepared ranges
+replays 43.172 and 42.387 seconds. Cutting those reads
+in half projects savings of 0.178 and 0.182 GPU-s/reply.
+Deleting them gives 0.352 and 0.365. These are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+A frozen session reads 225 × 5,115 records. Each read
+recomputes the shape of the full 225-slot stride plus
+every preceding slot in a fixed order. Price that loop
+alone on a warm deterministic file. Test computing
+layout once per slot and reusing only an exact-read
+byte buffer. Continue reading every requested record
+in full, including duplicate inputs. Require identical
+little-endian words, fresh reads across streams and
+errors for invalid slots, overflow and short files.
+
+Use f3a783f as the parent. Predict 35–70% less CPU
+surrogate time on a 32-position scan and 0.05–0.20
+CO-9 savings on SXM, verification within 5%. The
+host test excludes group contexts, device work,
+network storage and release. A separate NVL prediction
+requires the baseline. This is a small follow-up to
+the interleaved product trial.
+
+### 2026-12-17 · Separate layout cost and seek cost
+
+An initial A/A check of the previous reader over all
+225 slots and 32 positions on this Mac gave medians
+62.191 and 62.276 ms. Resolving each slot once and
+reusing the exact-read buffer gave 47.806 versus
+62.958 ms. That is 24.07% lower, short of the 35–70%
+forecast. The remaining reads, allocation and word
+conversion still matter. These are warm-file CPU
+diagnostics, `evidence_class: "cpu_host_surrogate"`.
+All 88,121,344 decoded words matched the generating
+function. No GPU score or new security claim.
+
+Try one positional exact read on Unix to remove
+7,200 seeks from this scan without dropping the
+non-Unix fallback. Require another 5% off the new
+scan in a direct comparison. The first Amdahl
+ceiling is unchanged and the two effects overlap.
+Use the shorter portable implementation if the
+extra change cannot clear this screen.
+
+### 2026-12-17 · Resolve capture layout once, 8d56bb9
+
+[Local reader comparison](../../../docs/measurements/llama31-8b-capture-slot-reader-host-4135.json)
+on an Apple M4 Max. These are warm-file diagnostics,
+`evidence_class: "cpu_host_surrogate"`. The file has
+32 positions, 225 slots per position and 176,242,688 bytes.
+
+| Control and candidate | Control ms | Candidate ms | Faster pairs |
+| --- | ---: | ---: | ---: |
+| Parent and parent | 62.191 | 62.276 | 5/8 |
+| Parent and hoisted layout | 62.958 | 47.806 | 8/8 |
+| Hoisted layout with seek and positional read | 44.580 | 40.217 | 16/16 |
+| f3a783f and 8d56bb9 | 57.250 | 38.350 | 24/24 |
+
+The 33.01% reduction fell just short of 35–70%.
+The positional read alone cleared 5% in both runs.
+A separate replay during the Lean rebuild saved 28.99%
+against the parent and 9.83% against seek, all eight
+pairs each. Every comparison checked 88,121,344 words.
+The release example, verifier-only and negative suites
+passed 11, 93 and 237 tests. Fast and full CI passed
+in 321 and 538 seconds. No session result or milestone.
+
+Keep the Unix positional read with exact reads on
+other hosts. The trace ceiling on SXM was below
+0.37 GPU-s/reply even for free reads. Return to the
+product and generator schedules before tuning this
+loop further.
+
+### 2026-12-17 · Price the information inside the claims before a new format
+
+Use all 800 archived public frames from job 2955 arm 2,
+759,915,347 bytes for 116,540,160 outputs. Measure
+ranks, mask words, block headers and actual signed
+sums on the five tiles separately. At the session
+scale 4135 had 51,139,964,587 bytes of claims.
+Even 25% off those bytes would leave about 40.65 GB
+including the other parts. At the target clock this
+would still require about 5.52 GB/s. The observed
+encoding deletion ceiling was 1.878–1.910 GPU-s/reply,
+and final file sync plus shutdown cost 1.703–1.742.
+These effects overlap. Each cost projection is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Before designing a replacement, ask how many bits
+could disappear just by coding the same integers.
+Give the decoder every ZigZag length free and omit
+the leading one. This optimistic expense only prices
+that family of codes, with no universal entropy claim.
+Then test two *reversible* transformations per group.
+Factor out common powers of two. Separately split
+adjacent sums into base-128 remainders and signed
+carries and check inverse reconstruction. Price a
+literal fixed-width representation per column with
+the old bytes available at a one-bit selection cost.
+Keep every rank and mask in both estimates. Discarding
+the carries would lose authenticated information.
+
+Predict under 20% off even with free lengths, under
+5% with either reversible fixed-width choice and
+under 10% of all bytes for ranks and masks. Require
+all signed sums and raw frame digests to match the
+recorded files. Check ragged blocks and negative
+values explicitly. This is a local size diagnostic.
+Do not change the protocol, issue a new format, alter
+a pin or infer measured throughput from these counts.
+
+### 2026-12-17 · Same sums, different widths
+
+[All five 2955 tiles](../../../docs/measurements/llama31-8b-indexed-claim-widths-2955.json)
+gave 116,540,160 rows and 293,258,012 signed sums.
+Rust reconstructed and re-encoded each column exactly.
+An independent C++ decoder matched every signed entry,
+including 173,614,597 negatives. All 800 frame SHA-512
+pins matched before both runs. Local counts only,
+`evidence_class: "cpu_host_surrogate"`.
+
+| Sample | Bytes | Projected saving |
+| --- | ---: | ---: |
+| Original | 759,915,347 | |
+| Free ZigZag lengths, leading bit implicit | 666,512,210 | 12.2913% |
+| Common shift with fallback | 759,962,986 | −0.0063% |
+| Remainder and signed carry with fallback | 759,980,800 | −0.0086% |
+
+All three estimates are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The choice bit is per signed column in each 256-row block.
+Both reversible transforms were checked on every value.
+The last tile shrank by 42,812 and 17,660 bytes. The
+whole sample grew. Ranks and masks took 1.55% of
+the original bytes, below 10%.
+
+**Reflection.** All three savings were below forecast
+ceilings. 176,267,944 of 176,717,852 internal carries
+were nonzero. Omitting them would no longer recover
+the claim. Reject both changes. The free-length model
+prices one family of codes only. Investigate how many
+separate integers the verifier has to authenticate
+before spending more on their coding. No format
+change, GPU score or security promotion.
+
+### 2026-12-17 · Price fewer exact signed statements first
+
+The 4135 profile gives a 1.878–1.910 GPU-s/reply ceiling
+for deleting the entire claim encoder. A narrower coding
+of the same integers missed. Test the actual bound on
+each integer. Use the existing five public 2955 tiles,
+their pinned activations and OBNX plane norms. Keep the
+same cut, omitted prefix radius and rounded result. Count
+the smallest number of exact sums obtainable by joining
+whole existing groups, even if they are nonadjacent.
+Also screen two signed integer sums L and U with a public
+stride T, so the exact center relative to the cut is
+L + T U. Include a lower bound before any search.
+
+Recompute every original bound in integers. Require both
+the absolute bound and its sum with the absolute reported
+value to fit HALF_M31 after any transformation. Predict
+under 1% fewer signed values by joining groups, under
+10% from the two-sum screen. A saving below 10% of the
+293,258,012 values before pricing metadata would not justify
+changing the format on its own. This is a local arithmetic
+diagnostic. No new accepted statement, wire change, timing
+claim or security promotion.
+
+### 2026-12-17 · Same cuts, fewer signed values
+
+[Local counts on the five pinned tiles](../../../docs/measurements/llama31-8b-indexed-claim-counts-2955.json).
+All 116,540,160 BF16 endpoints matched. Recomputed the
+plane bounds and both spans from the paired inputs.
+`evidence_class: "cpu_host_surrogate"`. The proposed counts
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Metadata is free in the model.
+
+| Choice | Signed values saved out of 293,258,012 | Fraction |
+| --- | ---: | ---: |
+| Join any disjoint subsets | 0 | 0% |
+| Two sums, nearest multipliers | 1,412,548 | 0.4817% |
+| Two sums, any integral multipliers | 2,081,288 | 0.7097% |
+
+**Reflection.** Both savings were below forecast ceilings.
+80.32% of the second search's savings came from the
+vocabulary tile alone. Keep the current sums. A new
+format with the same cuts and bounds would pay for
+more schedules with little room to save. Changing
+the bounds or deleting the per-row claims themselves
+could still matter. No change to a verifier or a gate.
+
+### 2026-12-17 · Re-rank after both size trials
+
+Rebuilt both candidate queues from 4135 using the handoff
+records, four pending ranges and 15 prepared workers.
+The measured file intervals were 43.2055 and 42.4426 s.
+Replays gave 43.1715 and 42.3874. The table gives
+overlapping savings in GPU-s/reply at fixed other service
+times. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Change | First | Last |
+| --- | ---: | ---: |
+| Remove all work after product release | 3.159 | 3.371 |
+| Remove recursive checks at issuance | 1.992 | 2.170 |
+| Remove all claim encoding | 1.910 | 1.878 |
+| Two workers sharing a product permit | 1.686 | 1.809 |
+| Same with a 25% slower tail and 20 ms per tile | 1.241 | 1.321 |
+| Remove all reads of captured words | 0.352 | 0.365 |
+
+1. Keep the paired two-worker trial first, using a fresh
+   four-lane baseline on NVL. No occupancy prediction
+   transfers across the boards.
+2. Measure the combined exact generation changes and
+   the indexed terminal. Preserve independent replay.
+3. For a structural change, removing whole per-row proofs
+   or changing how operands are shared has more potential
+   than rearranging their values. More than a faster packer
+   is needed. The 15.63–15.71 s observed generation alone
+   exceeds the 7.3625 s session target. In parallel check
+   the remaining parser obligations, starting with Rice.
+
+### 2026-12-18 · Compare the compiled frame model to the receiver
+
+[Local verifier-only check](../../../docs/measurements/llama31-8b-indexed-column-decode-2955.json) on all
+800 archived frames from the selected 2955 tiles.
+`evidence_class: "cpu_host_surrogate"`.
+
+| Comparison | Matched |
+| --- | ---: |
+| Positions × tiles | 25,575 |
+| Row ranks and offsets | 116,540,160 |
+| Group masks | 80,105 |
+| Signed values | 293,258,012 |
+| BF16 output files against their SHA-512 pins | 5 |
+
+The independent Lean program read each original frame
+and consumed the whole Rust record. It rejected 45
+changes to frames or position counts and detected 20
+changes to comparison data. Both readers rejected
+3,375 malformed columns. The canonical mode check
+in Rust additionally rejects a Rice encoding of zero
+that the structural model reads as zero.
+
+**Reflection.** The relevant direction is acceptance by
+the receiver implying the same parse. Requiring the
+converse would give the wrong test. Ordered block
+assembly and the Rice and PFOR paths now have separate
+machine-checked implications from successful operations.
+Execution of those operations on every accepted path
+remains open. No protocol change, GPU score or milestone.
+
+### 2026-12-18 · Replay the two ordered visitor passes
+
+[Local cross-check on five archived tiles](../../../docs/measurements/llama31-8b-indexed-visit-replay-2955.json).
+Rust exported the same 1,406,432,788 bytes including length
+prefixes. Compiled Lean looked up all 15 possible starts on each
+of 116,540,160 rows. It matched 293,258,012 signed entries and
+returned zero at the other 1,454,844,388 addresses. It caught
+250 extra changes to the records, covering duplicated and
+exchanged rows, changed sums, truncation and trailing data.
+`evidence_class: "cpu_host_surrogate"`.
+
+**Reflection.** Reading the same well-framed bytes with the
+same dimensions fixes every member and signed value under
+the accepted-trace premises. The structural reader need not
+know the budget used for the second pass. Next connect the
+records to the weighted row folds. Sample agreement does
+not establish executable correspondence, or a new score.
+
+### 2026-12-18 · Compare the weighted rows, rank by rank
+
+[Local verifier-only replay](../../../docs/measurements/llama31-8b-indexed-visitor-folds-2955.json)
+on the five archived tiles. With the row weights from the
+independently replayed public transcript, an i128 direct
+sum gave the same 80,105 maxima and 237,561 folded values
+as Rust. All 3,800,976 field limbs matched. The test read
+all 293,258,012 signed entries. The counts give 849,521
+blocks in the signed i64 loop, including 38,327 ranks that
+needed more than one. The largest needed 283. No timing
+claim. `evidence_class: "cpu_host_surrogate"`.
+
+**Reflection.** One accumulator per rank without the chunk
+limit would discard a required bound. The checked trace
+now gives the receiver's middle coefficient and the
+constructed schedule relation using the prefix, grid
+scans, masks and ordered worker partitions. The relation
+to all compiled calls, including schedule interning and
+challenge extraction, remains open. No security promotion.
+
+### 2026-12-18 · Replay schedule indices after worker merge
+
+[CPU comparison](../../../docs/measurements/llama31-8b-indexed-schedule-replay-2955.json) on five public
+tiles from 2955. One worker and four workers reproduced every
+one of 116,540,160 ranks and 80,105 schedule IDs per run. Both
+verified the openings and recovered the original BF16 output
+digests. `evidence_class: "cpu_host_surrogate"`.
+
+| Receiver workers | Worker entries | ID changes | Final entries |
+| ---: | ---: | ---: | ---: |
+| 1 | 190 | 0 | 190 |
+| 4 | 617 | 426 | 190 |
+
+**Reflection.** In the five tiles, 54 masks occur at more than
+one width, counting masks separately per tile. The comparison
+caught a same-mask substitution at the wrong width on each
+tile, and a skipped remap on every four-worker tile. A shared
+index keyed only by mask would lose information. The proofs
+now resolve a row to the decoded schedule under ordinary map
+laws and ordered worker inputs. The challenge stream and the
+connection to compiled execution remain open. No GPU score or
+milestone.
+
+### 2026-12-18 · Price the digit representation before changing a format
+
+The full raw tensors containing all five archived 2955 tiles
+are available locally. Their SHA-512 digests match the pinned
+registry. This allows a new CPU surrogate. Previous count
+and width checks kept the original diagonals. Recompute the
+integer products of the raw operands before projecting costs.
+
+Use the same radix 128, digit counts, per-tile norm rule,
+endpoint test, signed span cap, 256-row codec and rank order.
+Compare the original signed magnitudes with centered lower
+digits, keeping the original magnitude split on a carry out.
+Also try moving the binary unit down within the unused top
+bits. Separately price per-row norms, charging for the extra
+catalog and identifying the extra receiver work. Count exact
+bytes from the current packer without sending a new proof.
+Require byte identity on the original 800 frames, exact
+integer reconstruction for the alternatives and the five
+pinned BF16 digests.
+
+**Prediction.** Centering may save 5–12% on the selected
+759,915,347 frame bytes by shrinking both the omitted tail
+and the signed sums. Predict under 5% from per-row norms.
+Job 4135 gives a 1.878–1.910 GPU-s/reply ceiling on exposed
+claim encoding alone. Even if its service scaled with size,
+a 10% cut would only suggest about 0.19 GPU-s/reply there.
+Disk savings depend on overlap. Do not extrapolate these five
+tiles into a session or change the registered digits without
+a new RFC, hardware parity, receiver and security analysis.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Isolate the weight and activation changes
+
+All original frames matched the pins. Centering both operands
+gave 677,590,817 bytes, down 10.83%. Using spare high bits
+on both as well gave 651,752,649, down 14.23%. Moving the
+unit alone increased the cost. Per-row norms alone saved
+6.28% before catalog costs but needed over nine masks at
+943 positions. These are selected CPU inputs.
+
+Now hold one operand fixed at a time. Predict that activation
+centering with the original weight grid saves 3–8% and that
+adding the activation shift alone is insufficient to reach
+the two-sided saving. Complete all 16 combinations. Recheck
+the original integers, outputs and the exact sizes from the
+unmodified packer. This diagnostic can identify a cheaper
+registration path. No inference or proof format changes.
+
+### 2026-12-18 · Recompute all selected diagonals from the checkpoint
+
+[CPU size comparison](../../../docs/measurements/llama31-8b-indexed-digit-choices-2955.json) on all five
+archived projections, `evidence_class: "cpu_host_surrogate"`.
+Reconstructed the complete 800 original frames byte for byte.
+A separate loop over the raw dyadics checked 584,617,820,160
+products without digit decomposition. All 17 treatments gave
+the same 116,540,160 exact dots after adjusting the integer
+unit. All 85 output hashes and every packer round trip matched.
+
+| Weights / inputs | Frame bytes | Saved | Positions over nine masks |
+| --- | ---: | ---: | ---: |
+| Original | 759,915,347 | — | 0 |
+| Original / centered | 726,302,693 | 4.42% | 0 |
+| Original / centered and shifted | 712,916,772 | 6.18% | 0 |
+| Centered / centered | 677,590,817 | 10.83% | 0 |
+| Shifted / shifted | 797,473,155 | −4.94% | 0 |
+| Centered and shifted / centered | 654,844,839 | 13.83% | 0 |
+| Centered and shifted / centered and shifted | 651,752,649 | 14.23% | 0 |
+| Original with row norms | 712,230,579 | 6.28% | 943 |
+
+**Reflection.** Centering and the one-sided test both landed
+in range. The row estimate missed. Saving 6.28% before the
+extra 1,303,785 catalog bytes requires more bound evaluations
+and hit up to 12 masks. Centering and using spare bits together
+saved the most without changing the plane counts. This would
+change the authenticated data and needs its own review. No
+score, new proof, or security promotion.
+
+### 2026-12-18 · Test transfer to the full projection inventory
+
+Repeat the digit comparison locally across all 336 tiles.
+Take the fixed token streams as known inputs and independently
+check every feedback edge, full logit digest, block trace,
+state digest, raw capture, original claims digest and
+projection shape. This is replay of the public CPU workload,
+not a timed generation run. Stop the size comparison on any
+mismatch. Keep only the original, activation-only, and both
+centered and shifted choices for this pass.
+
+**Prediction.** The two-sided candidate should save 9–16%
+across the original 51,139,964,587 claim bytes. The one-sided
+candidate should save 3–8%. Check every mask count before
+estimating actual device fit. Even deleting all claim encoding
+only buys up to 1.910 GPU-s/reply in the 4135 fixed-service
+model. This test is about whether to pursue a wire change.
+Any candidate byte totals are analytical for a proposed
+layout. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · From bytes to the field challenge parser
+
+The H100 NVL baseline is pending. While the full byte count runs,
+check the byte boundary of the indexed replay argument. The
+existing field parser consumes a list of typed 512-bit answers.
+Relate it to 64-byte blocks, four-byte little-endian reads, the
+masked rejection loop, exact stopping point and event framing
+in the public Ext16 branches of `Transcript512`. Test with the
+archived observer preimages, including forced retries and
+sequence overflow at the edge, without changing production code.
+
+**Prediction.** Each accepted draw uses exactly the same prefix,
+challenge, chain and counter in both models. No throughput change.
+This can remove a correspondence assumption in the model. It
+cannot certify that every execution enters it. Keep FO-QROM-1
+and FO-PCS-3 open.
+
+### 2026-12-18 · Replay the byte sampler for field challenges
+
+[Public CPU checkpoints](../../../docs/measurements/llama31-8b-indexed-field-sampler-2955.json),
+`evidence_class: "cpu_host_surrogate"`. The two independent
+observer exports of the five 2955 tiles gave identical chains.
+Rust, compiled Lean and Python agreed on all 42,784 actual
+draws. Every one used one block. The 57 synthetic successes
+and 2,211 rejections used a separate fixed oracle to test
+retries, event identity, unused tails and the last counter.
+The actual Rust event also rejected overflow without a state
+change. The local archive replayed from a clean export.
+
+**Reflection.** The byte loop consumed exactly the predicted
+prefix. Four Lean modules connect byte answers to the existing
+`ProductGrammar.Round` and recorded first-block argument. The
+test supplies the tape. Connecting every accepted release to
+the oracle experiment remains open. No change to inference,
+security status or measured time.
+
+### 2026-12-18 · Price the indexed terminal's local rank sums
+
+Both the independent receiver and issuer still sum one Ext16
+weight per rank entry when they check the terminal relation.
+This touches 7,695,578,880 entries per session on each side.
+In 4135 the opening time outside the five tracked subphases
+was 47.499 and 45.996 summed worker seconds on arms 0 and 3.
+Removing that entire remainder in the existing queue buys at
+most 0.521 and 0.671 GPU-s/reply. Restricting to the terminal
+shape work apart from activation folding, using 3363's tile
+breakdown, gives 31.481 worker seconds and 0.296 and 0.492
+per reply. This still includes other operations. The two
+bounds overlap and are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction.** First time the unchanged final rank sum on
+the five 2955 tiles. Compare it to delaying reduction of
+sixteen independent limb sums until all rows have been
+assigned. At most `u32::MAX` rows of canonical M31 limbs
+fit even in a signed 64-bit total. Expect 15–45% less local
+time for the rank calculation. Test cancellation, limbs near
+the modulus and a wrong terminal with separately bound ranks.
+Keep the complete factor equality and recursive opening.
+Require exact agreement in every element and every order.
+No session timing or GPU credit from a local comparison.
+
+### 2026-12-18 · Delay reduction of terminal row weights
+
+On the Apple M4 Max the local median saving was **16.40%**
+over 120 paired comparisons. Both fresh exports won all 60
+pairs. The median for all five tiles fell from 442.18 to
+363.34 ms and from 442.89 to 375.53 ms. Each test included
+25,575 answers and 116,540,160 row assignments. The new
+receiver at `7841e7d` accepted all five openings. All operands,
+terminal answers and checked output hashes matched the
+reference byte for byte. [Machine record](../../../docs/measurements/llama31-8b-indexed-rank-sums-2955.json).
+
+The new `nc32_27` transfers opposite cross products between
+two ranks, leaves the claimed sum unchanged and uses a valid
+opening of the unchanged second factor. Both versions rejected
+at the terminal relation. All 238 release negative controls,
+93 verifier library tests and 11 issuer tests passed.
+
+**Reflection.** The first export saved 17.84% and the second
+14.95%, on the lower edge of the 15–45% forecast. These are
+CPU measurements. Even eliminating the entire terminal shape
+after activation folding has a small queue effect. Keep this
+separate from the two-worker trial. The latter can hide other
+work as well. No new board timing or PQ milestone.
+
+### 2026-12-18 · Check the byte boundary for PCS sampling
+
+While the NVL baseline queues and the independent full dot
+check runs, continue the receiver proof. The field parser is
+now connected to the recorded answers. For the four public
+column samplers, relate the one-use root event, the 16-byte
+parameter frame and each eight-word expansion to
+`QueryFrames.Blocks`. Preserve the exact count before
+deduplication and use the final complete digest for the next
+link, including four unused words at level zero.
+
+**Prediction.** On five pinned chains from job 2955 expect
+20 query seeds, 2,815 expansion events and 22,500 raw
+draws. Check every consumed word, counter, terminal digest
+and distinct sorted plan against a native replay. Require
+changed labels, levels, lengths and counters to fail, and
+force wraparound at the counter boundary. This checks an
+implementation premise. It does not change the measured
+queue, the verifier, the budget or the open PQ status.
+
+### 2026-12-18 · Twenty recorded PCS samplers
+
+The five 2955 chains matched the prediction of 20 seeds, 2,815
+blocks and 22,500 raw choices. Repeats accounted for 4,352 of
+those choices. Python, the compiled byte reader and the Rust
+transcript matched all 18,148 distinct choices across the
+20 calls, every raw choice, counter and final digest, including
+the replay from a fresh archive. Checked 21 successful synthetic
+runs and 3,051 invalid tapes. [Record](../../../docs/measurements/llama31-8b-indexed-query-words-2955.json).
+
+The three byte modules rebuilt with the other 162 modules.
+Fresh replay and both export checkers passed. A successful
+read supplies the root, parameter frame, individual masked
+word reads and ordered set required by the four query plans.
+
+**Reflection.** Matching a plan loses evidence about the
+number of draws and the final link. Five synthetic changes
+to an unused final word kept all choices while changing the
+next link. Keep that whole digest bound. The prior chain,
+table agreement and compiled correspondence remain premises.
+No change to the GPU queue or PQ status.
+
+### 2026-12-18 · Qualify a second device for the reservation window
+
+Job 4349 is pending. The scheduler still reserves SXM through
+December 19. NVL has a reservation starting at 08:00 UTC.
+If neither H100 is available after completing the pending
+work, try a single B300 with 16 CPUs and at most four GPU
+processes. Run only one allocation at a time. This is a
+separate engineering control. Preserve the H100 scoreboard.
+
+**Prediction.** Changing only the compilation target saves
+zero on the H100 queue. The portability check should admit
+`sm_103a` with major 10, minor 3, exercise the existing warp
+MMA path and pass all 59 entry checks for stack, local
+storage and spills. Require the exact architecture on every
+entry and the existing device/host equality checks. Stop
+before generation on any mismatch. The current toolchain
+does not emit the target. Isolate the
+[12.9 toolchain](https://docs.nvidia.com/cuda/archive/12.9.2/cuda-features-archive/index.html)
+and the [cu129 runtime](https://pytorch.org/get-started/previous-versions/)
+from the Hopper environment.
+
+Only after device qualification test an explicit generator
+runtime tuple. Retain all original logit digests, captures,
+receipts and controls. A different board needs its own
+measured control before performance comparisons.
+
+### 2026-12-18 · Connect delayed reduction to the checked terminal
+
+The measurements on the five 2955 tiles justify checking the
+word arithmetic of `7841e7d`. The cost model is unchanged.
+Eliminating the entire non-activation terminal work in both
+4135 schedules buys at most 0.296 and 0.492 GPU-s/reply
+under the earlier replay assumptions. The following check has
+zero predicted effect on that queue.
+
+**Prediction.** Prove that the scatter into 64-bit rank
+totals never wraps for up to 8,192 canonical rows and that
+the reconstructed 16-limb result supplies the same final
+factor to the indexed opening check. In a separate finite
+test, compare all 1,281,680 wide totals and their reductions
+on the five recorded tiles with the candidate. Exercise the
+row cap and a rank permutation. Keep the receiver's challenge,
+ordering and table premises explicit. No claim about observed
+GPU time or a change to the security gate.
+
+### 2026-12-18 · Terminal checks using local UInt64 sums
+
+The five openings gave the expected 1,281,680 wide totals
+and exactly as many reduced words. All matched in compiled
+Lean and Rust, including a rebuild from the archived probe.
+The largest observed sum was 8,657,210,064,529. A synthetic
+8,192-row rank reached the integer bound. A reassignment
+preserved the aggregate and changed the separate totals as
+intended. Ten invalid traces were rejected.
+[Record](../../../docs/measurements/llama31-8b-indexed-rank-words-2955.json).
+
+**Reflection.** `ReceiverTerminal.checked` connects the recorded
+rank writes and remapped IDs to the final factor. Bounds from
+the decoded position suffice for each update. No change to
+proof bytes or the measured critical path. The arithmetic
+argument still needs the session trace, ordered subdivision
+and challenges to agree with the executable receiver. The
+concrete PQ gate stays open.
+
+### 2026-12-18 · Cross-check the two full replays
+
+When both independent replays finish, compare the authenticated
+inputs and outputs in the NVL receiver replay against the
+teacher-forced CPU reconstruction directly from the raw
+checkpoint. Check all 160 ordered frame digests for every tile
+as well. Both sources already have independent pins. This adds
+a finer test of which input or output a particular position
+actually used.
+
+**Prediction.** Expect 225 distinct slot locations, 336 tile
+input streams including shared inputs, 336 outputs and 53,760
+matching frame digests. Require all five whole-capture hashes
+before using the split stream pins. Change a single input,
+output and frame digest separately and reject each comparison.
+This runs after the two measured paths, with no possible CO-9
+gain. No new proof or PQ claim.
+
+### 2026-12-18 · Supply both product checks from the same panels
+
+The 168 modules rebuilt, both kernel exports and the fresh
+replays passed, and the complete local CI run passed. The
+middle of a received polynomial now has a checked connection
+to the visit sequence. Its final factor has a separate checked
+connection to the stored ranks. The archive model still takes
+a completed `ProductBytes` as input.
+
+**Prediction.** Construct that input from the actual two
+comparisons over the same records, the same source and the
+same opening prefix. Derive the point draw from its byte
+reader, then supply the receipt to the existing log argument.
+Require no separate rank map, middle field, terminal factor
+or decoded tile hypothesis. Keep the remaining oracle log,
+ordering and suffix assumptions visible. This does not
+change any operation on the measured queue. A conditional
+receiver theorem cannot award a hardware milestone.
+
+### 2026-12-18 · Full digit inventory result
+
+[Two local replays](../../../docs/measurements/llama31-8b-indexed-inventory-4135.json)
+of the fixed histories recovered all 5,115 full-vocabulary
+digests, all 2,560 feedback choices, all 163,680 block states
+and traces and the five original capture and width pins. They
+reproduced the exact SHA-512 pin of the 53,760 original frames.
+The second pass checked every one of the 7,695,578,880 unrounded
+dots against a separate raw integer calculation, covering
+38,386,327,879,680 BF16 products. Both price files matched.
+All 63 negative replay cases rejected.
+
+| Proposed split | Claim bytes | Savings | Smaller tiles | Max masks |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 51,139,964,587 | 0 | 0 | 9 |
+| Activation only | 47,817,207,469 | 6.50% | 318 | 9 |
+| Both | 43,803,247,160 | 14.35% | 336 | 7 |
+
+Both predictions held. Gate and up projections account for
+4,275,068,424 of the 7,336,717,427 bytes saved. The down
+projection saves bytes despite encoding more sums. Charging
+the measured 4135 encoding ceiling in proportion to bytes
+suggests only 0.27 GPU-s/reply for the two-sided choice.
+Prioritize shared-device scheduling over a format change.
+The timing estimate is a derived roofline only. No production
+change, GPU timing or milestone. A new interpretation would
+need a separate format, RFC and security review.
+
+### 2026-12-18 · H100 NVL four-worker control and next comparison
+
+[4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json)
+ran the unmodified bf76a12 on h100-nvl-vm-2 with 16 CPUs,
+15 in the measured task set. This is the fresh reference
+for that board. Model registration took 195.98 s and was
+excluded. CO-9 was 28.050 GPU-s/reply, including 3.414
+generation, 24.560 issuance, 0.020 durability and 0.056
+other. The independent receiver accepted in 230.60 s and
+all 14 controls rejected. All 235 negative and 24 forward
+tests passed. The original 53,760-frame pin and all 336
+fresh salted openings checked. Concrete PQ remains open.
+
+Slurm recorded FAILED after the official result. The
+additional CPU replay produced identical receiver output
+and evaluated all 336 tiles before a leaf-count assertion
+in its summary failed. Preserve the release and reconcile
+the independent post-processing separately. Use the two
+additional A runs as the timing controls for the comparison.
+
+This baseline tested whether the four-worker schedule fit.
+All 41 issuance samples were below 40 GiB. Three-second
+samples miss peaks. Average GPU utilization was 46.5%
+and mean CPU demand was 5.51 cores there. Replaying all 33
+range durations gives 122.731 s versus 122.785 observed
+from first dispatch to last exit. Reordering longest first
+alone gives 123.127 s. Deleting all backend startup gives
+only 0.456 GPU-s/reply. Keep the existing order.
+
+| Phase removed from the replay | Worker s | Ceiling in GPU-s/reply |
+| --- | ---: | ---: |
+| Claim encoding | 105.45 | 5.523 |
+| Ligerito | 102.50 | 5.451 |
+| Contractions | 49.32 | 2.771 |
+| Row folding | 39.07 | 2.130 |
+| Capture reads | 23.66 | 1.270 |
+| All work after the product release | overlaps | 8.978 |
+
+**Prediction for this node.** Compare A bf76a12, B e622304
+and C 7841e7d in A B C C B A order. Each revision has two
+complete sessions. Use the same board, storage, four active
+device processes, frozen corpus and checks. The price model
+holds range costs fixed, scales the tile split to each
+measured range and replays the dispatch queue. B admits two
+workers per shared-input group while retaining a single live
+product per owner. The model saves 5.189 GPU-s/reply or 2.990
+with a 50% penalty on the tail and 20 ms more per tile.
+Allowing for shared CPU, GPU and IO contention, expect B to
+save 1.5–4.2 GPU-s/reply against A.
+
+C keeps that limit and tests the combined generator, capture
+reader, terminal and rank changes. Expect 2–5 seconds saved
+in generation across five replies and 0.4–1.5 GPU-s/reply
+overall against B, including any loss of overlap. Keep the
+CPU receiver clock separate and check both orders. The
+grouped comparison cannot assign causality to one change.
+The 16-lane prewarm stays off. All projected timing gains
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Received opening from the two comparisons
+
+[ReceiverProduct](../../../formal/ReceiverProduct.lean)
+constructs the log input from the middle and terminal
+comparisons over one checked session. It uses the decoded
+opening prefix, the point reader on the byte tape and the
+collected schedule, and returns the exact combined bytes,
+the checked anchor and a verified tile under the existing
+log hypotheses. The predicted independent rank, factor
+and middle premises are gone.
+
+All 169 modules rebuilt with warnings as errors. Fresh kernel
+replay, the paranoid checker, Nanoda on the export of 21,366
+declarations and the finite checks passed. The log still
+takes an ordered assignment of the mixing rounds, polynomial
+event records and suffix checks. No change to native code
+or measurement. The concrete PQ obligations remain open.
+
+### 2026-12-18 · Repeat the auxiliary ledger and read the complete challenge prefix
+
+Reprocessing the records of 4349 reproduced the original
+final assertion. There are exactly 5,115 additional leaves
+and 86,955 internal nodes on the independent embedding
+paths. Recomputing each of the 5,115 paths from its USTAR
+record reached the registered root. The full four-way hash
+count and payload size also matched when including graph
+traces and both rounds of row hashing. Keep the failed job
+status. Repeat on the same release with a new verifier
+process and match the corrected report against every
+original per-tile record. No use of the timed queue.
+
+**Prediction.** Recording only the public tag, label and
+data of each transcript event should suffice to recover
+all 3,199,630 ordered SHA-512 events and query draws.
+Recreate addresses with their exact predecessor digest
+and counter. Verify each chain against the old tile pins.
+Use the same data in Lean to check the whole ordered
+assignment from the first row coordinate through the last
+group draw, with the original suffix left available.
+Expect 336 successes, rejection of changed tags, order,
+counter, values and geometry, and agreement under high
+bits and retry blocks. Replace the supplied mixing record
+in the conditional receiver argument. No hardware gain,
+change to a receipt or claim of unconditional soundness.
+
+### 2026-12-18 · Ordered mixing assignment from the byte tape
+
+[Five public tiles](../../../docs/measurements/llama31-8b-indexed-assignment-2955.json)
+replayed 47,624 events, 25,700 assigned field values,
+22,500 raw queries and 18,148 distinct columns within
+the 20 ordered plans. All endpoints, counters and the
+unconsumed polynomial suffixes matched the independent
+calculation. A second build from the archive agreed.
+All 60 synthetic successes and 250 rejections passed.
+
+`MixStream` checks the entire list against the byte sampler.
+`MixReplay` proves that this gives exactly the mixing history
+used by `ReceiverProduct.receive`. The latter no longer
+takes `MixGrammar.Sent` as a premise. The 171-module rebuild,
+finite checks, fresh kernel replays, paranoid checker and
+Nanoda passed. The exports had 910, 9,130 and 21,398
+declarations. The native run on all 336 tiles still needs
+the new event files. This is a local check only. No timing
+or PQ milestone.
+
+### 2026-12-18 · Price independent activation groups inside one owner
+
+Two four-lane controls on this board gave 122.785 and
+124.330 seconds from first dispatch to last exit. Replaying
+the 33 measured worker reports gives 122.731 and 124.243.
+The second observation is the first A of 4656. Its official
+checks are still running. No paired speed claim yet.
+
+Keep the four device processes. Within a retained whole layer,
+allow two separate groups to execute together. A group owns
+its activation schedule, its two tile workers and its single
+product permit. Never put two members of a shared activation
+into different groups. Keep the head alone. With four lanes
+this gives at most eight live product tables and sixteen
+4,096-row stride units. Retain the same budget checks, wiping,
+SHA-512 bindings, release barriers and synchronous error
+reporting. Test with two unequal input vectors having exactly
+the same dot products, frame and rounded outputs. Swapping the
+two openings must fail in both directions.
+
+**Prediction before building.** In the two fixed-range models,
+overlapping only separate whole groups saves at most 9.40 and
+9.45 GPU-s/reply from A. Keeping the two-worker tail overlap
+gives ceilings of 11.95 and 12.14 against A, allowing a 10%
+tail premium and 10 ms per tile. Giving back half the new
+overlap for the shared driver reduces the ceilings to 8.44
+and 8.57. The incremental saving at that point is about
+3.7 over the modeled tail overlap alone. Backends and launch
+calls serialize within an owner. Expect 1–3 GPU-s/reply
+against 7841e7d on NVL. Reject a wall-clock win that shifts
+the workload into the receiver. Test with alternating pairs.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 4656 timings must be evaluated before scheduling that test.
+
+### 2026-12-18 · Tie both ends of each product round to one byte tape
+
+While 4656 runs, take the proof past the mixing assignment.
+The receiver theorem still assumes the polynomial and
+terminal preimages and the typed product history. Plan to
+derive these from a single byte scan of the opening prefix.
+Check all 29 polynomial words, then the point, both data
+absorptions before each coordinate, and the final data
+absorption. Include the previous hash, framing, incremented
+counter, rejected words and untouched suffix. Test the
+compiled reader against an independent reconstruction from
+the five 2955 tiles. Recheck all 336 when the archive retry
+finishes.
+
+**Prediction before building.** One point and 23–26
+coordinate draws per tile, with at least three records
+per coordinate and three more records per tile before
+the folding suffix. Expect identical final hashes and
+counters, including injected retry blocks. A changed
+coefficient, coordinate, tag, digest link or counter
+must fail. This removes proof premises only. The upper
+bound on a timed saving is zero. Keep issuance overlap
+first in the device queue.
+
+### 2026-12-18 · Product prefix through terminal absorption
+
+[Compiled replay of the five 2955 tiles](../../../docs/measurements/llama31-8b-indexed-product-tape-2955.json)
+under `cpu_host_surrogate`. From the same 47,624 observed
+events, the reader consumed all 25,700 mixing challenges and
+390 product events. Each tile used 23–26 rounds as
+predicted. The five runs had 125 coordinate draws, five
+points and 400 absorbed words. The archived prefixes cover
+25,680 bytes including the five original headers. No real draw retried.
+The first recursive root was left untouched in every run.
+All 30 synthetic successes and 1,372 expected rejections
+passed twice from independent builds.
+
+The typed product event history and the polynomial and
+terminal preimages now follow from one contiguous byte tape
+in `ReceiverProduct.receive`. All 174 modules compiled,
+with fresh kernel replays, finite checks, the paranoid
+checker and Nanoda passing. The four exports covered
+910, 8,938, 8,974 and 21,449 declarations. Next, connect
+the row challenges in the compact suffix. There is no timed
+change. The native execution obligation remains open.
+
+### 2026-12-18 · One chronological reader for the compact PCS suffix
+
+The product scan now stops at the first recursive root.
+The standalone query reader checks each expansion. Connect
+them through every intervening event. On each nonterminal
+level check the symbol digest, the ordered weights for
+distinct sorted columns, all four row triples, and one
+field draw per triple. The last level must stop at the
+last expansion, without another symbol or field draw.
+
+**Prediction before building.** From the five prior
+2955 reports, expect exactly 19,884 suffix events after
+the product. The components are 20 root barriers, 20
+seeds, 2,815 index blocks, 15 symbol digests, 16,894
+batch fields and 60 pairs of row events. Expect all
+terminal counters to match the original chain and
+no spare events. Require rejected retry, reorder,
+counter, root and column alterations. Apply the same
+reader to 4349 once its replay logs are available.
+This targets the correspondence obligation only.
+Deleting this test would save zero GPU-s per reply.
+
+### 2026-12-18 · Four-lane owner checks before scheduling
+
+[7421ec4](https://github.com/AbdelStark/oboro/commit/7421ec4ad8dd7d23fbd7d7541af771df394fb7e1)
+runs two independent activation groups inside each
+whole-layer owner at four lanes. The head keeps one.
+A group has its own product lock. Other schedules
+keep one group, including the 16-lane SXM configuration.
+
+The driver first failed to request the second group
+and released work after a changed lane count. The Rust
+retry test also accepted invalid worker counts. The
+driver now requests both groups and rejects a lane
+change before release. Invalid counts fail before any
+tile publication.
+The two concurrent openings in `nc32_28` give identical
+raw products, outputs and frame bytes on distinct
+activation words. Both cross-checks fail at the middle
+coefficient. The ordinary controls both pass.
+
+The final candidate passed all 14 driver tests, the
+11 release issuer tests, 93 verifier-only tests and 239
+negative controls. Local fast CI took 383 s and full
+CI 666 s. Checked 1,187 files in the staged source
+archive. No hardware observation yet.
+
+### 2026-12-18 · One tape through all four recursive levels
+
+[Public replay on five original tiles](../../../docs/measurements/llama31-8b-indexed-fold-tape-2955.json)
+under `cpu_host_surrogate`. The connected scan from
+counter 330 reproduced all 19,884 predicted suffix events,
+20 sorted plans from 22,500 raw queries, 16,894 batching
+weights and 60 row challenges. The 18,148 distinct
+selections count a column once per level and tile. All
+26 additional accepted cases and 352 rejections passed
+twice. The refactored product reader also
+matched the prior 1,407 results byte for byte. No real field draw retried. The altered traces
+include matching preimages up to and past counter wrap.
+
+The receiver no longer takes the recursive event history
+or `LinkedSuffix.Checked` as a premise. It builds the
+latter from the remaining byte tape, the same decoded
+parcel, original hash records, opened-column reads and
+arithmetic checks. The final counter counts every hash
+from 330 to the last expansion. The finite checks, all
+178 modules, fresh kernel replays, paranoid checker and
+Nanoda passed. Native execution and the construction of
+the recorded inputs remain open. No timing change.
+
+### 2026-12-18 · Start at the domain separator
+
+The connected opening reader still takes the first 330
+framed calls and initialization as a typed history. Check
+those as byte addresses too. Include the fixed header and
+arithmetic selector, the enrollment and norm fields, five
+reply barriers, and each ordered context and claims pair.
+The first challenge must take the returned digest and the
+unused suffix. Keep the existing links from digest records
+to the actual preimages.
+
+**Prediction before building.** On five 2955 tiles, recover
+five initialization addresses and 1,650 additional records,
+800 panels and 25,575 total panel positions. Preserve all
+previous plans, counters and digests. A malformed header,
+field size, event order or counter must fail. A different
+64-byte digest of the right shape still needs the separate
+preimage check. The timing ceiling of this verification
+work is zero. Keep the first device trial unchanged.
+
+### 2026-12-18 · One recorded tape from initialization to the last draw
+
+The [compiled receiver check](../../../docs/measurements/llama31-8b-indexed-full-tape-2955.json)
+matched the prediction on all five tiles. It read five domain
+addresses, 1,650 additional frames and 800 panels covering
+25,575 positions. All 47,624 framed addresses, 22,500 raw
+indices and 18,148 distinct columns retained their pins or
+plans. A second build reproduced all 1,477 outputs, including
+nine accepted variants and 1,463 rejections. Seven correctly
+sized replacement digests with rebuilt chains passed this
+framing check as expected. Input authentication is separate.
+
+All 181 modules built cleanly. The four affected modules
+passed fresh kernel replay, leanchecker-paranoid and Nanoda.
+The receiver now derives the initial history from bytes
+and carries the same remainder and counter through the
+opening. Native equivalence and the full implementation
+gate remain open. No timing credit or milestone.
+
+### 2026-12-18 · Bind the prefix to its recorded hash inputs
+
+Seven changed 64-byte fields passed the prefix-only check.
+Rebuild the registered anchor, reply group, context and
+row addresses from the actual inputs. Bind each pair to
+the chronological prefix and each claim digest to the
+entire OBIC member. Tie the root and norm operations to
+the enrolled values. Start with logged answers to these
+byte strings, and keep the pinned external request and
+registration as explicit trust assumptions.
+
+**Prediction before building.** On five 2955 tiles, recover
+all 800 context and claims pairs and all 25,575 input rows.
+Reject the seven substitutions even after rebuilding the
+transcript chains when the registered values, raw inputs,
+and original oracle answers are held fixed. Also check
+mismatched slot, offset, grid and group order. No change
+to the timed work or cost credit. This closes a receiver
+premise only, with no change to the security ledger.
+
+### 2026-12-18 · Bind the prior seven substitutions to the public inputs
+
+The [independent readers](../../../docs/measurements/llama31-8b-indexed-panel-inputs-2955.json)
+matched 27,980 recorded operands and 1,076,372,912 bytes on
+the five 2955 tiles. This includes 800 contexts, 800 whole
+OBIC frames, and all 25,575 BF16 input rows. The compiled
+framing reader accepted all seven correctly sized digest
+substitutions. The enrollment and panel checks rejected all
+seven with the original answers held fixed. They also
+rejected 115 changes to the underlying metadata, answers
+or operands. A clean extraction and rebuild matched.
+
+All 185 modules built from source. Fresh replay and both
+export checkers passed on the five affected modules.
+The receiver now derives its session from the per-panel reads
+and hash records. Enrollment, the actual logged answers and
+native equivalence are still separate obligations. Timing
+impact zero as expected. Keep this diagnostic unverified.
+
+### 2026-12-18 · Derive the archive's caller and panel bindings
+
+The opening now uses checked panel bytes. Linking the
+336 openings to a single public session still takes
+the per-group caller and location matches as premises.
+Derive those matches for every tile using the fixed
+index, the enrolled slot and offset, the external request
+pins and the very same hash records. Require the absorbed
+norm pin to agree with the enrolled catalog.
+
+**Prediction before building.** Rerun the frozen 4135 CPU
+replay and retain only the grid words and SHA-512 digests
+of 225 × 5,115 input vectors. Check each whole input stream
+against the independent capture split. With the caller
+and registry from 4349, predict 336 descriptor matches,
+53,760 context and claim pairs, and 1,718,640 row uses.
+Keep the original failed post-processing log and require
+a clean repeated observer before claiming agreement across
+the entire archive. This is outside the CO-9 clock. Zero
+timing credit or security promotion.
+
+### 2026-12-18 · Four NVL lanes in both orders, job 4656
+
+[Six sessions](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) ran
+A B C C B A on h100-nvl-vm-2. The means of each pair
+are also their medians. Setup and CPU verify are seconds
+per session. The other columns are GPU-s/reply.
+
+| Arm | Setup | Generation | Issue | Durability | Other | CO-9 | CPU verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A bf76a12 | 192.820 | 3.407 | 24.760 | 0.016 | 0.056 | 28.239 | 230.235 |
+| B e622304 | 190.025 | 3.283 | 20.489 | 0.026 | 0.055 | 23.853 | 231.285 |
+| C 7841e7d | 193.665 | 2.523 | 20.582 | 0.017 | 0.056 | 23.178 | 233.670 |
+
+B saved 4.386 over A, 0.186 more than the upper forecast.
+Issuance alone saved 4.271. The contingency for shared
+resources was conservative. C saved 0.675 over B, within
+the forecast. Its 3.80 seconds of generation savings per
+batch carried the gain. Issuance rose by 0.465 seconds.
+The independent verifier rose by 2.385 seconds in the same
+comparison, with an increase in both orders. Adding its
+time to proof creation leaves 0.990 seconds saved per
+batch. Keep the receiver increase open. No individual
+speed credit within C.
+
+All six sessions matched the reference and ordered claims
+pin. All 2,016 openings were fresh. The receiver accepted
+each original and rejected all 84 changes. The six full
+negative suites passed 1,418 checks. The public checks
+leave the concrete noninteractive PQ requirement open.
+No milestone.
+
+#### New profile and decision
+
+[Replay of all 198 worker ranges](../../../docs/measurements/llama31-8b-indexed-lane-price-4656.json).
+The largest dispatch-interval miss was 87 ms across six
+sessions. A queue replay shortens each range by one
+timer at a time and schedules the next range on the first
+free lane. These are overlapping upper estimates, in
+GPU-s/reply, at C's measured costs. They cannot be added.
+
+| Timer | Free | 25% less |
+| --- | ---: | ---: |
+| Claims encoding | 7.075 | 1.775 |
+| Ligerito opening | 5.813 | 1.461 |
+| Appending frames | 4.723 | 1.134 |
+| Contractions | 2.970 | 0.736 |
+| Rounding | 2.326 | 0.573 |
+| Row fold | 2.123 | 0.533 |
+| Exposed publication wait | 0.243 | 0.035 |
+
+1. Test the planned two independent groups per process in
+   D C C D order. Four device processes remain active at
+   most. C averaged only 6.05 CPU cores during issuance.
+   Perfectly balancing the same total work saves at most
+   1.235. The bet is on overlapping waits inside a range.
+2. Price the path from packed device output to frame
+   ownership. The old tile split fitted to C puts 4.217
+   on the pack call and 2.309 on unpacking. The 51.14 GB
+   of claim bytes also feed hashing and durable writes.
+   A new representation needs a separate RFC and receiver
+   comparison before changing any bytes.
+3. Defer retaining successor columns. Deleting all
+   non-base opening reads together models only 0.840.
+
+Even deleting issuance leaves generation at 2.523 versus
+a 1.4725 target. Reaching it requires changing generation
+as well as the volume and schedule of proof creation.
+All queue scenarios are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Archive construction from the checked panel index
+
+[PanelArchive](../../../formal/PanelArchive.lean)
+constructs a full `ArchiveTape.Session` from the receipt
+field equalities returned by the opening reader, the
+successful panel checks and logged inputs, enrolled
+metadata, independently pinned catalog and five decoded
+requests. The location is checked against the registered
+tile. A request at quotient `j/32` applies to the group
+at `j%32`. The current packet alone fixes its context.
+The proof also exposes the enrolled root and norm pin
+in positions 3 and 4 of the receipt prefix.
+
+Clean build of 186 modules, fresh kernel replay, finite
+checks and both export checkers passed. The second checker
+replayed 19,888 declarations. SHA-256 of the seven-entry
+export is
+`8a3877de417af188f0a31386129ea1bf6aff9529561467e950e44620ec5985e7`.
+
+**Reflection.** This derives the repeated group links.
+It still needs the actual registered metadata and hash
+records. It says nothing about whether the implementation
+produced such a history. The 336-tile test remains a
+separate empirical question. No security or time credit.
+
+### 2026-12-18 · Reuse the authenticated activation words
+
+The previous NVL comparison saved 3.375 s of prover
+time per batch at C versus B, but the independent
+receiver took 2.385 s longer. Correct that separately
+before assigning any net win. The model already derives
+grids and four-way SHA-512 row hashes for 129 immutable
+activation members in the second pass. Indexed openings
+currently receive just the words and compute them again.
+
+The checked stream split covers 336 tiles but only
+129 different inputs. In each of 32 layers they
+serve three QKV tiles, one output tile, four Gate and
+Up tiles and two Down tiles. The vocabulary uses 16.
+The payload hashed at every tile is 20,783,431,680 B.
+Once per member is 8,757,534,720 B. Excluding the entry
+tile, 20,741,529,600 B can be removed from the receiver's
+repeated hashing on top of its existing shared pass.
+At 0.5–1.5 GB/s per core this represents 13.8–41.5 CPU-s,
+or 0.92–2.77 wall seconds if perfectly spread over 15
+busy cores. Removing the whole receiver saves zero CO-9.
+
+**Prediction before building.** On the exact same public
+receipt, expect 1–5 s lower median receiver wall, less CPU
+work, and matching verified bytes. Keep all release checks.
+Use the private, immutable activation owner, verify every
+cohort and location as before, rebuild the context for each
+new tile and group, and preserve both distinct frame hashes
+and their rereads. Cover misordered cohorts and signed zero.
+
+Separately, share only the input digests inside each
+prover group. The two tile workers must never mix slots,
+offsets, caller or frame hashes. On the full retained path
+the repeated 12,025,896,960 B are 16.72% of the combined
+input and frame bytes. At identical per-byte cost and
+with hashing on the critical path throughout the entire
+claims timer, scaling the 7.075 zero-cost ceiling gives
+1.183 GPU-s/reply. Packing and unpacking overlap hashing,
+so expect only 0–0.4. Check the original 53,760-frame pin,
+fresh salts, receiver output, all external mutations and
+the full negative suite. No credit from CPU-only tests.
+All estimates are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Download compact claims into final frames
+
+The first H100 NVL pair of group schedules has started.
+The four-session request 4744 was still pending at
+06:42 UTC. Its 78 minutes no longer fit before 08:00,
+so I cancelled it with no allocation and queued 4774
+for two full sessions in D C order. A sub-10% change
+requires a repeat on that board.
+
+There is a separate opportunity in both schedules.
+On 7841e7d the 4656 replay put the zero-cost ceiling
+for claims at 7.075 GPU-s/reply. Allocating those clocks
+using the older 3363 profile gives 4.217 for the pack
+call and 2.309 for unpack. Removing one quarter of
+the former is worth 1.047 in the model. The observed
+3447 host shares were 16–22% for scratch growth and
+56–58% for copying frames at 4,096 and 8,192 rows.
+Job 3461 showed most of the latter came from first
+touch. Job 3547 lost when it tried to recycle pages.
+The final allocation remains necessary.
+
+**Prediction before building.** Keep the compact device
+buffer. Read the directory first. Check every length
+and retry sentinel, then download each frame directly
+into its final bounded body behind the same 16-byte
+header. Delete the worst-pitch host scratch from the
+issuer path and its 51,139,104,427 B of body copies.
+Extra synchronizations, first touch and device contention
+could outweigh that saving. At one extra 10 μs per frame
+the total across all workers would be 0.538 s/session.
+Predict 0.2–0.9 GPU-s/reply saved on a four-lane control,
+no receiver change. Compare against the same revision
+with just this change removed and on the same board.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Require an unequal cohort split, zero and oversized
+lengths in the same panel, short reads, a changed
+boundary at fixed total length and a last-byte change
+after transfer. Preserve error and cleanup paths,
+the nine-mask retry and the exact nonresident path.
+Check every raw frame, full sessions and all controls
+before counting any gain.
+
+### 2026-12-18 · Stage both byte changes on the two-group schedule
+
+The first 4774 arm wrote all 33 owner reports. Its
+first dispatch to last report measured 76.135 s.
+The 4656 four-lane replay code, unchanged, predicts
+76.043 from its handoffs. The other arm and verification
+are still pending. This is a profile, not a result.
+
+Within this schedule the claims zero-cost ceiling is
+9.525 GPU-s/reply, followed by Ligerito at 7.872.
+The older per-shape ratios put pack calls at 5.728
+and a quarter reduction at 1.464. These are optimistic
+as multiple workers run inside a single process.
+Perfect final balance alone can save at most 0.852.
+Generation already used 11.752 s. Reaching 7.3625 s
+requires changing both generation and proof construction.
+
+**Prediction before integrating.** For one available H100
+window stage a paired comparison against 7421ec4. Keep
+the same two groups and process counts. Apply the checked
+row hashes to the receiver and issuer, and download
+each body straight into its own frame. The work overlaps
+within the same claims timer. Predict 0.1–0.9 GPU-s/reply
+saved, 1–5 s lower verification, and unchanged bytes.
+A single pair under 10% remains pending replication.
+Use a device parity job if two sessions cannot fit.
+Isolate the changes again when the next board permits
+a longer run after its own control. This budget is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Isolate the panel transfer on five real captures
+
+The first 4774 arm occupied almost 19 minutes of the
+allocation including all controls. The last changed
+opening alone extends through the final vocabulary tile.
+Two more complete arms are unlikely to fit before the
+NVL reservation. Keep every rejection test in the
+current comparison and use a shorter device comparison
+after it if needed.
+
+**Prediction before building the probe.** Run the same
+five 2955 inputs against their exact weight rows in
+D E E D order using fresh processes. D copies each
+body from its staging buffer. E reads the directory
+and then the final bodies. Six measured repacks after
+one warmup per shape in every process. Expect 5–25%
+less median pack time on at least three shapes, with
+no more than a 10% regression through the terminal.
+The 4774 modeled zero-cost ceiling of 5.728 relates to
+the enclosing pack call on D. The diagnostic has no
+receiver, complete issuance timer or CO-9 credit.
+Require 160 identical frames per tile against the
+frozen CPU and observer digests plus equal directory,
+rank, sumcheck and terminal outputs. The two revisions
+must each pass CUDA parity, spill and negative checks.
+No claim of a hardware gain before this runs.
+
+### 2026-12-18 · Local checks for input reuse and direct transfer
+
+[Host results](../../../docs/measurements/llama31-8b-indexed-transfer-checks.json) for the
+four candidate revisions. All passed fast and full CI.
+
+| Change | Revision | Negative controls | CO-9 |
+| --- | --- | ---: | --- |
+| Read immutable receiver input digests | efada8b | 238 | unverified |
+| Share one activation's prover digests | 37a2f87 | 239 | unverified |
+| Transfer packed bytes to final frames | d9b0c19 | 240 | unverified |
+| Combine transfer with D's two groups | a084f40 | 241 | unverified |
+
+The first tests failed at the missing receiver accessor,
+issuer cache and panel reader. They now pass. The host
+transfer test passed 512 panels and 5,632 expected errors
+under ASan and UBSan. Both group layouts included every
+batch length from 1 to 256. The device-only tests still
+need CUDA. The timing predictions remain open.
+
+### 2026-12-18 · Two independent groups on each of four NVL processes
+
+[Job 4774](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) ran D then C
+on h100-nvl-vm-2. The reservation left room for one pair
+after the four-arm request was cancelled while pending.
+Setup and receiver are seconds per five replies. Remaining
+columns are charged GPU-s/reply.
+
+| Arm | Setup | Generation | Issue | Durability | Other | CO-9 | CPU verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| D 7421ec4 | 190.64 | 2.536 | 15.230 | 0.020 | 0.054 | 17.840 | 233.37 |
+| C 7841e7d | 189.02 | 2.586 | 20.200 | 0.022 | 0.054 | 22.862 | 233.92 |
+
+D saved 5.022 GPU-s/reply (21.97%), including 4.970 in
+issuance. The forecast of 1–3 allowed too much for driver
+serialization. Average CPU use in issuance rose from 6.23
+to 7.45 cores while total CPU time per reply fell from
+141.32 to 129.28 seconds. The 0.55 s verifier difference
+has a single observation per arm. No verifier speed claim.
+
+All five requests in each arm matched every output, capture
+and claims pin. Each receipt passed independent verification
+with 336 fresh salted openings. The two arms rejected all
+28 external mutations and passed all 477 negative controls.
+The concrete noninteractive PQ gate remains unverified.
+No milestone.
+
+#### New profile and decision
+
+[Replaying 66 worker reports](../../../docs/measurements/llama31-8b-indexed-lane-price-4774.json)
+reproduced both dispatch intervals within 92 ms. At D the
+following savings in GPU-s/reply are overlapping estimates,
+holding all other costs fixed. A timer includes waits in
+that phase. Sharing a device changes both the waits and the
+work on the critical path. Never add these estimates.
+
+| Timer | Free | 25% less |
+| --- | ---: | ---: |
+| Claims encoding | 9.525 | 2.380 |
+| Ligerito opening | 7.872 | 1.970 |
+| Appending frames | 6.239 | 1.549 |
+| Rounding | 4.375 | 1.088 |
+| Contractions | 3.419 | 0.858 |
+| Row fold | 2.397 | 0.606 |
+| Exposed publication wait | 0.354 | 0.086 |
+
+1. Time final-frame transfers directly. A split inferred
+   from job 3363 puts a 5.728 ceiling on the pack call
+   and 3.203 on unpacking. Generation and receiver do
+   not enter that diagnostic.
+2. Price transfers into the opening path and its
+   successor commits, with ceilings of 7.872 for the
+   entire opening and 2.035 for successor commits.
+3. Reconsider the 51.14 GB claim stream itself. Every
+   saved byte affects more than one overlapping timer.
+   A new encoding needs its own statement, RFC, proof
+   and negative controls. Pure load balancing would
+   save at most 0.852. Even free issuance would leave
+   generation alone at 2.536 against 1.4725.
+
+All scenarios use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Price the third activation group
+
+[Eight dispatch models](../../../docs/measurements/llama31-8b-indexed-group-price-4774.json)
+use 3363 for within-layer proportions and 4774 for
+range times. Keeping the original Q, O, Gate, Down
+order and increasing one concurrent group to two
+would save 7.740–7.997 GPU-s/reply without contention.
+The matched comparison saved 4.970 in issuance. About
+63% of the projected saving survived.
+
+On the faster arm, the best change to two-group order
+among all 24 permutations saves only 0.191–0.414.
+Three groups in original order save up to 2.459–2.612.
+A fourth adds at most 0.207. Try three. At 4 processes,
+3 groups and 2 workers per group there are at most 12
+live product tables. Query, attention output and Down
+each fit one stride unit and Gate with Up needs two.
+Any three groups fit four units per process. The head
+keeps one group. No changes to the registration queue,
+product permits, scratch limits, budget checks, wiping,
+absorptions or receipts.
+
+**Prediction before building.** On the four-process
+schedule, expect 0.6–1.5 GPU-s/reply below the two-group
+control on NVL. For the next board use a fresh paired
+control and predict a 3–9% reduction in issuance. Count
+any receiver regression separately. Require all three
+simultaneously issued openings to verify only against
+their own inputs even when the frame and the rounded
+values are identical. Check the exact upper worker limit
+before any publication. Timings remain unverified.
+This is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Reconstruct the public column paths from the compact openings
+
+The fold parser currently takes a Q44 walk and an ordered
+list of distinct openings as premises. Turn both into
+checked computations. Start with the successful index draws,
+sort and deduplicate them, retain the two different child
+orders, and require every sibling, digest and terminal root
+to be consumed exactly once at its assigned position. Keep
+the fixed SHA-512 parent preimage and use the original
+source-specific salted leaf layout.
+
+**Prediction before building.** From 4349, expect 1,344
+checked walks, 1,219,069 distinct projection leaves across
+levels, 7,267,086 parents and 6,049,361 supplied siblings.
+Use the retained public OBIO transport and the repeated
+observer, with the smaller independent 2955 samples as a
+cross-check. Reject reordered leaves, a one-byte child
+substitution, missing and trailing siblings, a different
+root, invalid padding and noncanonical cells. No need to
+export a model or the original per-token activations.
+This work addresses verifier correspondence. Cost on
+the timed proving path is zero. No rung or QROM promotion.
+
+### 2026-12-18 · Three-group host checks
+
+| Run | Candidate | Evidence | CO-9 | Status |
+| --- | --- | --- | --- | --- |
+| [Local](../../../docs/measurements/llama31-8b-indexed-three-groups-host.json) | `c059e7f` from `7421ec4` | 240 release controls. Fast 10/10 and full 11/11 | — | unverified |
+| 4789 | two groups with direct panel transfer | cancelled while pending on NVL | — | no allocation |
+
+The two-group limit failed the three-group retry test.
+The new guard permits three and refuses four. Distinct
+inputs with equal products and frames passed all three
+honest pairings and failed all six crossed openings.
+The four-process timing prediction remains untested.
+
+NVL lost the available interval to other scheduled work.
+The last estimated start left 37 seconds before the
+reservation. A replacement board needs qualification and
+a fresh control. Keep the two-group transfer test separate
+from the three-group scheduler so the effects can be distinguished.
+
+### 2026-12-18 · Specialize the two-rank case in the retained issuer
+
+The five 2955 samples include 455,235 full blocks of
+256 ranks. The independent 3483 decoder recovered the
+same metadata and all 116,540,160 ranks. 308,862 blocks
+(67.85%) used only ranks zero and one, including 8,066
+all-zero blocks. These blocks currently pay for a
+generic signed decode, re-encoding to unsigned ranks,
+and a histogram of every row. The 4774 model gives
+3.203 GPU-s/reply as the ceiling for eliminating all
+unpacking. This is a smaller piece. An even cost split
+by blocks and a free binary path would save at most
+2.173 in that model. Backpressure, checks, the remaining
+blocks and nonuniform per-block cost all matter.
+
+**Prediction before building.** On the same five real
+tiles, keep the exact OBIC representation and specialize
+the binary prefix case for the retained issuer. Expect
+a 20–45% drop in isolated aggregate rank decode time,
+no more than a 10% loss on any shape, and a possible
+0.1–0.5 GPU-s/reply on the NVL schedule. Require the
+same decoded ranks, exact consumption and canonical
+mode rejection as the general decoder. Test both sides
+of the raw versus sparse tie and cover truncation,
+sparse indices, all rank widths, tails and padding.
+Retain the independent general decoder on receipt input.
+No new commitment, hashing order or format.
+
+These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A CPU comparison cannot establish a CO-9 gain.
+
+### 2026-12-18 · Repeat the failed post-session audit
+
+| Run | Evidence | CO-9 | Status |
+| --- | --- | --- | --- |
+| [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) | H100 NVL, timed public checks passed | 28.050 | Slurm failed during the later audit |
+| [4807](../../../docs/measurements/llama31-8b-indexed-full-replay-4349.json) | mi355-1, 16 CPUs allocated, 15 used, zero GPUs, 766 s | — | CPU replay passed, security unverified |
+
+The original projection-only counter failed again on its
+own saved records. It omitted 5,115 embedding leaves and
+86,955 embedding parents. Rebuilding the observer and
+replaying the same 161 parts gave the same 336 reports,
+the original 50,836,677-byte verifier output and the same
+instrumented counters. The corrected aggregate matched
+the independently recovered one exactly.
+
+The replay checked 19,831,674,307 grouped values,
+7,695,578,880 BF16 output words, 3,199,630 events and
+all 53,760 frame pins. Independent SHA-512 covered
+15,244,847 observations. Four compiled readers reproduced
+the recorded event checks from a fresh extraction. This
+improves the evidence for the verifier correspondence
+work. It does not change 4349, its clock or the PQ gate.
+
+The private observer replay bundle has SHA-256
+`0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd`. It excludes the raw model,
+full 53.44 GB release and temporary SHA-512 call tapes.
+
+### 2026-12-18 · Replay the 1,344 compact paths
+
+| Run | Evidence | CO-9 | Status |
+| --- | --- | --- | --- |
+| [4349 and 4807](../../../docs/measurements/llama31-8b-indexed-path-replay-4349.json) | 336 OBIO payloads, Python SHA-512 and compiled Lean | — | counts matched, PQ unverified |
+| 2955 | five independent expanded samples | — | all 20 levels matched |
+
+The predicted totals matched exactly. From 1,512,000
+draws the reader obtained 1,219,069 distinct column
+locations across the 1,344 walks, 7,267,086 parents
+and 6,049,361 siblings. It decoded 447,407,352 transmitted
+M31 cells and restored 116,219,784 omitted zeroes. The
+opening directory covered 2,202,817,473 bytes. All 271
+changed synthetic cases and 31 changes to a recorded
+walk were rejected on each set.
+
+The 190-module build and all four independent term checks
+passed. [CellReplay](../../../formal/CellReplay.lean)
+now derives the accepted compact cells and paths from
+successful byte checks, the given segment split, shape,
+source, root, draws and logged oracle membership. The
+next useful step is to supply these conclusions to the
+fold reader at the segment boundaries. Agreement on
+these executions does not prove equivalence of the
+implementation on arbitrary receipts.
+
+The private path bundle has SHA-256
+`e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556`. A clean build reproduced
+the ordered digests on both corpora.
+
+### 2026-12-18 · Blackwell compiler gate before the first receipt
+
+4812 stopped before compilation. Checking the base target
+list for an architecture-specific suffix was too restrictive.
+4813 compiled smoke kernels for both targets and reached the
+real ptxas gate. In the 59-entry image the packer used 64
+registers per thread, 42,468 shared bytes and a 16-byte stack
+with 16 bytes each of spill stores and loads. Rejected.
+There is no timing credit or generation attempt.
+
+**Prediction.** Give the 256-thread packer a minimum of three
+blocks per multiprocessor for SM 10.3 alone. This gives
+ptxas room above 64 registers. Expect all 59 to pass with no
+stack, spill or local-memory warning, no change to the launch,
+arithmetic or layout and zero H100 speedup. If this fails,
+inspect register pressure before running device tests. Keep
+the original compiler and runtime checks.
+
+### 2026-12-18 · Job 4811, verify the same 4349 release four times
+
+[CPU receiver record](../../../docs/measurements/llama31-8b-indexed-receiver-price-4811.json) ·
+`7841e7d` → `efada8b` · mi355-1 with 16 CPUs allocated,
+15 allowed and no accelerator. Each reading covers the same
+five replies, both registration pins and 161 retained parts.
+
+| Order | Revision | Wall s | Native s | Verdict |
+|---:|:---|---:|---:|:---|
+| 1 | 7841e7d | 189.87 | 182.07 | accept |
+| 2 | efada8b | 183.82 | 179.42 | accept |
+| 3 | efada8b | 184.88 | 180.58 | accept |
+| 4 | 7841e7d | 186.22 | 182.01 | accept |
+
+Median wall fell from 188.045 to 184.350 s (1.96%).
+The paired savings were 6.05 s and 1.34 s. Median native
+time fell 2.04 s, CPU time fell 28.12 s and maximum child
+RSS rose 47,050 KiB at the median. Four honest output
+streams matched exactly. The new build rejected every one
+of 14 changed inputs. Both sets of 238 controls passed.
+The archived reader rejected 60 changed reports, extra
+diagnostics and 54 timing edits. Its fresh reanalysis
+matched the record.
+
+The predicted 1–5 s median saving held on this shared host.
+Keep both orders visible. The observed spread is large.
+This run only measured the receiver. CO-9 remains
+unverified, with no ranking or milestone change.
+
+### 2026-12-18 · Binary ranks on 800 frames from job 2955
+
+[Three CPU builds](../../../docs/measurements/llama31-8b-indexed-binary-ranks-2955.json) ·
+`a084f40` → `356b7a1`. Every one of 116,540,160 ranks
+matched the separate C++ reader. All 800 frame hashes
+matched the corresponding positions in the 4349 stream.
+A single Apple M4 Max thread decoded the same 11,595,213
+prefix bytes. Warm each shape once, then alternate order.
+
+| Build | General ms | Binary shortcut ms | Reduction | Paired wins |
+|:---|---:|---:|---:|---:|
+| First | 395.775 | 150.477 | 61.98% | 8/8 |
+| Fresh input archives | 381.105 | 146.629 | 61.53% | 8/8 |
+| Fresh trial archive | 366.808 | 137.837 | 62.42% | 8/8 |
+
+All five shapes improved on every pair. The 20–45%
+prediction understated the benefit on this CPU. Each
+binary block also skips the general histogram and mode
+selection. The receiver still uses the general reader.
+NC32.32 rejects an overlong sparse block encoding the
+same five ranks at both entry points. All 242 negative
+controls, 11 examples and 94 verifier library tests
+passed. Local fast CI took 440 s, full CI 1,036 s.
+
+No GPU trial, whole-issuer estimate from these timings,
+or milestone. The proposed end-to-end benefit is still
+untested.
+
+### 2026-12-18 · Job 4816 and the next five-reply control
+
+Job 4816 on b300-cc-1 passed the 59-entry gate, native
+device parity, ten resident tests, seven carry tests,
+235 controls, one streamed successor, five prover tests
+and all 24 forward tests. The SM 10.3 schedule now uses
+80 registers with no stack or spill. The original launch
+bounds still apply elsewhere. CUDA 12.9.1 and the isolated
+cu129 runtime both ran on the allocated device.
+
+**Before building.** Admit exactly one additional generator
+tuple with Torch 2.8.0+cu129, NumPy 2.1.3, one visible
+device and capability (10, 3). Keep the existing Hopper
+tuple and reject swapped versions. Leave all standalone
+oracles alone. Expect zero change on Hopper, and exact
+agreement on all 5,115 captured positions, 2,560 greedy
+outputs and 53,760 claim hashes here. Stop on any mismatch.
+Check every fresh opening, the changed model and all
+other receipt mutations. No additional inference tolerance.
+
+**Rerank.** The 4774 measurement puts 15.23 of 17.84
+seconds in issuance. Its two-group saving of 5.02 seconds
+there outweighs the entire 2.536-second generation stage.
+Even free issuance misses 1.4725. First measure a fresh
+B300 control based on `bf76a12`, then compare the group
+schedule with that control on the same board. Expect
+15–40% lower total for two groups plus the retained
+overlap and mask changes. Price transfers separately on
+five shapes before testing the combined path. Check three
+groups independently. Require paired runs, a new local
+baseline per device and the same exact verifier checks.
+Do not compare this board's speed with the H100 target.
+The host rank and receiver results earn no proving time.
+All forecasts are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the opening boundaries from the query lists
+
+The last replay was conditional on the four externally
+supplied segment splits for each OBIO opening. Derive
+the sibling and leaf counts from the ordered raw draws
+alone. A pair of present children consumes no sibling.
+An unpaired child consumes exactly one. Prove that the
+result matches any successful walk, including repeated
+draws. Use the existing exact 31-bit reader and its zero
+padding check. Tie the three 64-byte roots, the messages
+and final vector back to the fixed suffix layout.
+
+**Prediction before building.** On the 336 public
+openings of job 4349, expect 1,219,069 leaf salts and
+6,049,361 siblings from 1,512,000 queries, with
+7,267,086 parent calls. The 1,733,703,489 packed bytes
+give 2,198,883,009 bytes in variable segments. The
+fixed suffix overhead is 336 × 103 × 64 = 2,214,912 B.
+This leaves 1,719,552 B for headers and initial algebra
+out of 2,202,817,473 B. Check the exact partition of
+every file and reject shifted edges, truncations, changes
+to queries or path material and leftover data. Keep
+the opening inputs, oracle membership and compiled
+implementation correspondence explicit. Predicted
+CO-9 saving is zero. This addresses a proof obligation
+without changing the protocol.
+
+### 2026-12-18 · B300 compiler and device qualification
+
+[Measurements and rejection logs](../../../docs/measurements/llama31-8b-b300-qualification-4816.json)
+on b300-cc-1 using one GPU and a 15-CPU task set.
+
+| Job | Revision | Result | Register count | Stack / store / load B |
+|---:|:---|:---|---:|---:|
+| 4812 | `63fa6ca` | target-list check stopped | — | — |
+| 4813 | `63fa6ca` | compiler rejected packer | 64 | 16 / 16 / 16 |
+| 4816 | `2e8ec94` | 59 entries passed | 80 | 0 / 0 / 0 |
+
+All 24 numerical forward tests, 235 controls, seven
+carry cases, ten resident tests, five prover tests and
+both device parity and streamed successor passed.
+The subsequent generator guard in `3195eb6` passed two
+matched tuples and rejected all ten mismatched inputs.
+Fast CI took 496 s and full CI 901 s. All steps passed.
+A clean recheck reproduced the outcomes of all three
+jobs and rejected each of five altered image reports.
+The register prediction held. This qualification
+supplies no session time and no security milestone.
+
+### 2026-12-18 · B300 control, job 4822
+
+Arm A matched all frozen positions and claims, passed
+235 controls, verified 336 fresh openings in 235.83 s
+and rejected all 14 changes. The single session cost
+63.754 GPU-s/reply on b300-cc-1. Both the exact-output
+prediction and the fresh-opening check held. Concrete
+post-quantum soundness remains unverified.
+
+**Rerank.** Even eliminating issuance leaves 23.636 s
+of generation on this board. Decode and finalization
+alone cost 20.130 s per reply. During issuance, replaying
+the 66 owner timestamps puts the independent ceilings
+for the Ligerito timer, work outside the inner worker and
+backend lifetimes at 11.700, 8.298 and 7.909 s/reply.
+Never add them. Perfect lane balance buys at most 1.091 s
+at fixed service. Measure D A A D next on identical
+hardware, then isolate the group, transfer and retained
+rank work. Profile repeated process setup and decode
+before tuning lane order. Keep the H100 scoreboard separate.
+[Queue assumptions](../../../docs/measurements/llama31-8b-b300-lane-price-4822.json).
+
+### 2026-12-18 · Deriving the four compact path lengths
+
+[Opening replay](../../../docs/measurements/llama31-8b-indexed-opening-splits-4349.json)
+matched all predicted counts. Given the raw draws the
+compiled reader consumed all 2,202,817,473 bytes from 336
+complete files without a segment table. A clean rebuild
+from the archive reproduced every vector. Five new Lean
+modules passed fresh kernel replay and two independent
+export checkers. All 195 modules compiled with warnings
+as errors. No wire or clock change.
+
+**Reflection.** The proof now derives the four path
+splits, three successor roots and typed payloads together.
+Forty of 44 changes failed. Reordering draws within the
+same plan and three canonical field changes deliberately
+survive the syntax check. Connect the exact draw order and
+verified field answers next. The concrete post-quantum gate
+remains open.
+
+### 2026-12-18 · Panel transfers on B300, job 4851
+
+[Four processes](../../../docs/measurements/llama31-8b-b300-panel-trial-4851.json)
+ran D E E D with the same five real tiles after job
+4849 stopped at directory creation. Across 140 executions,
+all 22,400 frame hashes matched. The directory, fold,
+sumcheck and terminal pins agreed. Both builds had 59
+spill-free kernels and passed 239 and 241 controls.
+This probe omits full sessions. No CO-9 credit.
+
+| Tile | Staged pack ms | Direct pack ms | Pack saved | Through terminal saved |
+| --- | ---: | ---: | ---: | ---: |
+| 006-000000 | 177.946 | 188.905 | -6.16% | 6.14% |
+| 008-000000 | 41.108 | 75.060 | -82.59% | -12.02% |
+| 082-008192 | 248.850 | 232.917 | 6.40% | 0.78% |
+| 193-000000 | 344.003 | 337.611 | 1.86% | -0.15% |
+| 224-122880 | 227.586 | 237.853 | -4.51% | -2.40% |
+
+**Reflection.** Only one shape met the 5–25% pack
+prediction. Neither order saved 5% on that shape
+consistently. The 1,024-row shape exceeded the 10%
+total regression limit and lost in both orders. Saving
+a host copy did not cover the extra transfer on this
+board. Keep staging, finish D against A and compare
+three groups with D. Price rank decoding independently
+of this transport before combining changes.
+
+### 2026-12-18 · Four contiguous owners on four lanes
+
+In 4822 the 33 backend opens and closes account for
+170.253 summed seconds. The 4774 D arm has the same
+33 handoffs, including a separate 16-tile head. Use one
+retained owner per lane on the four-lane indexed path.
+Cut before slots 60, 119 and 179, keeping Query/Key/Value
+and Gate/Up together. Assign the last owner the head too.
+Keep request barriers, two groups per range and one
+permit per group. No retained live device at generation,
+no extra context during proving and no change to any
+larger lane count. Require exact range coverage and
+rejection of sources or answers crossed between layers.
+
+**Prediction before building.** Remove each old backend
+interval from its handoff less pin wait. Split a layer's
+remainder between the four attention and three MLP slots
+using fractions 0.25, 0.40 and 0.55 for attention. Add
+one mean open and close per owner. The new maximum
+implies 7.824–8.334 seconds saved per reply on 4822 A
+and 1.216–1.538 on 4774 D. This includes changes in
+balance. All other costs stay fixed in this model.
+Expect a 5–15% reduction in total CO-9 against D on the
+B300. Collect RSS and registration, capture, backend
+and durability times. Recheck all positions, ordered
+claim frames, independent CPU wall and every rejection.
+The longer ranges keep more captures alive together,
+so validate the memory cost before extrapolating.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Join ordered draws to the opening reader
+
+The geometry pass accepts any reordering with the same
+distinct addresses. The fold reader retains only the
+sorted plan. Connect the two readers at the exact
+ordered draws obtained from the logged barriers and
+index expansions. Keep the existing mix, product, fold
+and byte decoders. Use the bound base and successor
+parcels to derive the column inputs expected by each
+level. The typed arithmetic and log membership remain
+explicit premises.
+
+**Prediction before building.** On the 336 complete
+openings expect 1,512,000 ordered draws, 1,219,069
+distinct leaf reads and all four plans per tile to
+match. A permuted list with the same sorted plan must
+disagree with its exact ordered record. Changes to
+the barrier, counter, raw expansion or opening path
+must fail. Rebuild from the 4349 checkpoint and the
+five-tile sample. This is a local public replay, with
+zero predicted CO-9 effect. It cannot certify the
+implementation or the concrete post-quantum gate.
+
+### 2026-12-18 · Five-way decode on SM 10.3
+
+The first 4822 profile spent 100.648 of 318.77 seconds in
+decode and finalization. In the source the full five-way
+FP64 MMA path is guarded by `__CUDA_ARCH__ == 900` at
+both the definition and the call. The B300 therefore uses
+the general row decoder. NVIDIA's [PTX ISA 8.8](https://docs.nvidia.com/cuda/archive/12.9.1/parallel-thread-execution/index.html#warp-level-matrix-instructions-mma)
+lists the FP64 m16n8k16 form from SM 9.0 with FP64 fused
+multiply-add precision. This permits testing its existing
+enclosure for SM 10.3. It says nothing about throughput.
+
+**Prediction before building.** On D only, admit 1030 at
+the same two sites. Keep the 256-aligned inner length,
+five rows, upward norms, explicit round-to-nearest sum,
+exact lattice fallback and the general path for all tails.
+Test the full-length midpoint and sticky controls at both
+4,096 and 14,336, verify no spills in either instantiation
+and compare D X X D from fresh model loads. Expect a
+10–40% reduction in decode and finalization, with no change
+to any token, logit, grid, KV or capture pin. At 4822 rates
+25% would save 5.032 GPU-s/reply before interactions.
+Recheck on a full issued session before crediting any
+benefit. No H100 change or cross-board estimate.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · From the four ordered plans to column reads
+
+[Joined replay](../../../docs/measurements/llama31-8b-indexed-draws-openings-4349.json)
+matched all predicted counts. Both Python parsers and
+the compiled Lean reader agreed on 1,512,000 ordered
+draws and 1,219,069 distinct leaf reads. The reader
+consumed all 336 whole openings without supplied plans
+or lengths. A clean archive rebuild reproduced both
+runs. All 199 modules compiled with warnings as errors.
+The four new exports passed fresh kernel replay and two
+independent checkers. This has zero CO-9 effect.
+
+**Reflection.** Thirty-nine of 40 sample changes failed,
+including a same-plan swap at each depth. One canonical
+terminal change still passes this layer. Derive and check
+the terminal preimage next. The log, equations, product
+handoff and concrete post-quantum gate remain open.
+
+### 2026-12-18 · Rebuild recursive state from raw inputs
+
+The last compact replay intentionally accepted a changed
+canonical terminal coefficient. Close that test on the
+arithmetic path. Start with the same 5,115 positions,
+the pinned grid for each slot, the original OBIO, the
+registry and the chronological events. Preserve the 129
+distinct activation inputs during one more inventory
+replay. Rebuild the first coordinates from the product
+point and those inputs. Derive all later states from the
+checked columns, ordered challenges and fold messages.
+Compare the three transition and symbol preimages and the
+terminal to their recorded SHA-512 digests. Check the
+terminal dot and every requested code symbol separately.
+
+**Prediction before building.** On five small tiles expect
+20 barriers and 15 symbol digests to match. Reject the
+canonical changed coefficient even with a recomputed final
+digest by testing the dot and the requested code symbols.
+On all 336 tiles expect 1,344 barriers, 1,008 symbol digests
+and 4,032 interlevel rounds. Independent local CPU work,
+no change to protocol, CO-9 time or milestone status.
+
+### 2026-12-18 · Reconstructing the 336 public callers
+
+[All input records](../../../docs/measurements/llama31-8b-indexed-archive-inputs-4349.json)
+matched in two complete CPU runs, including an archive
+rebuild with the restored fixture. One intermediate run
+stopped at projection 133 when the temporary shards were
+no longer present. The completed rerun started from zero.
+All 225 files matched byte for byte. All 336 input/output
+streams, 53,760 original frames, full logit digests and
+feedback choices also matched.
+
+The panel replay matched 336 descriptors, 53,760 groups,
+53,760 contexts and 1,718,640 row uses. It rejected 2,352
+substitutions with rehashed histories and 7,056 other
+changes. A separate raw check matched 25,575 sample rows.
+The repeated 4807 observer supplies the full logs.
+The original 4349 allocation remains failed.
+
+**Reflection.** This derives the external caller inputs
+on the recorded traces. The short reader uses row and frame
+pins. Its assumptions still need a general argument linking
+the implementation to those inputs. No CO-9 credit.
+
+### 2026-12-18 · Tie recursive hash inputs to typed states
+
+The five small openings matched all 20 barriers and 15
+symbol digests from separately evaluated states. The older
+typed reduction leaves the row and weight lists in each
+hash preimage as inputs. Use the actual padded high-row
+coefficients, the four equality factors at each later
+level, the evolving weight vector and the checked symbols.
+Build the seven SHA-512 preimages per tile from these
+fields, and connect their logged answers to the ordered
+fold scan. Keep the arithmetic interpretation of raw words,
+the registry and oracle history explicit.
+
+**Prediction before building.** Expect the compiled byte
+writer to match each of the 35 small preimages and all
+2,352 full preimages. Changes to lengths, level, source,
+old or new root, states and coefficients must disagree.
+Recheck all Lean modules and fresh exports. Local proof
+and byte checks only, zero expected CO-9 effect.
+
+### 2026-12-18 · Combine activation reuse and binary ranks on staged panels
+
+The first two-group arm of 4858 used 22.138 seconds per
+reply to generate and 32.692 to issue, plus 0.012
+for durability. Under fixed service, making
+the entire claims timer free saves at most 16.853 per
+reply. In the corresponding 4774 NVL arm, the estimated
+unpack timer alone priced at 3.203 of 17.840 per reply.
+Binary ranks saved 61.5–62.4% on the scalar rank loop,
+only a fraction of unpacking. The paired CPU receiver test
+saved 1.96% wall with shared inputs. Reuse those two changes
+and the immutable issuer cache. Keep the staged download
+after the loss in 4851.
+
+**Prediction before building.** On D with two groups,
+expect 1–5% off issuance, with 0–3% off receiver time,
+using the same output format and no changed ordering. Use
+opposite orders and record every backend interval. Add a
+negative test that presents a valid frame, then a binary
+rank block with nonzero unused bits under the very same
+cached activation. It must fail before a fold can consume
+it. Also require independent verifier rejection. Combine
+with a faster range schedule only after measuring it.
+No cross-device credit or security change.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Recursive hash inputs on five raw tiles
+
+[Five-tile replay](../../../docs/measurements/llama31-8b-indexed-barrier-inputs-2955.json)
+matched all 35 original answers, 90,869,712 preimage bytes,
+60 interlevel rounds and 1,254 queried terminal symbols.
+Changing the low bit of the first coefficient changed the
+terminal digest and failed both the dot and every queried
+symbol on all five inputs. All 105 changes of individual
+hash inputs changed their answers. A fresh archive build
+reproduced the sample and 20 writer controls.
+
+All 203 Lean modules compiled with warnings as errors.
+The four new modules passed fresh kernel replay and two
+independent export checkers. This adds no CO-9 credit.
+
+**Reflection.** The state hashes now use the weights of
+the same recursive states and row factors from the prior
+round. The words of those fields and the log membership
+are still premises. Continue the independent 336-tile
+run and join the existing product and opening theorems
+at the exact same digest and event number.
+
+### 2026-12-18 · One opening, one caller directory, one event sequence
+
+The reader consumed 3,199,630 events and 2,202,817,473
+opening bytes. The arithmetic comparison on the small
+archive also showed why parsing alone cannot attest the
+last coefficient. The typed results currently expose
+different interfaces for the preceding product, the
+recursive checks and the archived receipt. Join them
+on one checked byte array, one tile of the enrolled
+image and one event counter. Keep field equalities,
+registered contents and actual logged hash answers
+explicit at that boundary.
+
+**Prediction before building.** On each of the 336
+openings the previous product output and counter must
+be the exact inputs of the fold scan. A changed initial
+digest or counter at this join must fail, as must a
+truncated suffix or a leftover event. Expect a clean
+Lean rebuild and both independent export checks. This
+is a proof and replay diagnostic, zero CO-9 effect.
+
+### 2026-12-18 · Reconstruct the public product from the archived streams
+
+The joined reader agrees on 336 byte strings and 3,199,630
+events. The recursive arithmetic starts from the terminal
+value and activation fold. The disconnected check is the
+middle coefficient, the product rounds and the first
+recursive state on the whole archive. The independent
+checker already handles this on the small sample.
+
+**Prediction before building.** Regenerate the 53,760
+original OBIC frames a tile at a time from the model and
+checked inputs. Use only frames whose SHA-512 digests
+match the archive. Rebuild the 5,115 row outputs per tile
+from the actual rank and grouped sum payloads. Expect
+all 336 output pins, middle coefficients, product
+identities and initial recursive preimages to match.
+On a real tile change a canonical middle coefficient,
+round, terminal and first state word in turn. Each must
+fail at its corresponding check. This is a CPU replay
+on pinned public material, with no CO-9 effect. Retain
+only reports and replay tools.
+
+### 2026-12-18 · Public archive receipt composition
+
+[Receipt replay](../../../docs/measurements/llama31-8b-indexed-receipt-stream-4349.json)
+preserved every opening and the original vector digest
+across 336 tiles. Each scan rejected a changed product
+digest, either adjacent counter, a missing event and an
+extra event. All 1,680 changes failed, as did 25 on the
+smaller sample. A fresh archive build reproduced both.
+
+All 204 Lean modules compiled. Fresh kernel replay and
+both independent export checks passed for the new
+theorem, covering 28,206 declarations in the export.
+The proof gives the original receipt bytes, caller and
+registry links, exact event count under the history
+conditions, and the verified tile on a consistent
+retained database. This earns no CO-9 credit.
+
+**Reflection.** The product result now supplies the
+digest, counter and remaining tape of the fold scan.
+The typed arithmetic remains an input. Tie the independent
+rank decoder and terminal factor to that same first
+barrier across all 14 geometries.
+
+### 2026-12-18 · Isolate decode and prefill on B300
+
+The first 4858 pair spent 94.596 and about 94 seconds
+inside decode and finalization, over four fifths of
+generation. The four-arm generator comparison will run
+first with profiling disabled. After that, use two
+separate model loads, X and D, with the existing graph
+profiler at each prefill and at decode position 700.
+Require the same 5,115 positions, captures and final KV
+as all four timed runs. Exclude both additional runs
+from every timing average.
+
+**Prediction before building.** Expect the decode
+projection kernels to dominate the device trace on D.
+Look for lower kernel time there on X, and no systematic
+change to prefill. If the device profiler provides no
+kernel samples, record that explicitly and keep the
+measured whole-stage clocks separate. At most the
+observed 21–22 seconds of generation per reply can be
+removed. No CO-9 effect from the diagnostic itself.
+
+### 2026-12-18 · Compare every real slot with the compiled claim reader
+
+A second full product run can check the receiver while the
+original frames are still in memory or temporary files.
+The earlier five-tile replay compared 116,540,160 ranks.
+The 4349 archive covers 7,695,578,880 live output rows.
+The staged transfer experiment also changes the issuer's
+retention of binary ranks. Use the independent verifier-only
+reader in `129c5a6` and the compiled Lean decoder on exactly
+the reconstructed payloads, pinned by SHA-512 before use.
+
+**Prediction before building.** Expect all 53,760 frames,
+19,831,674,307 signed sums and 115,433,683,200 selected or
+absent starts to agree. Check row indices, within-rank
+offsets and every served word. Re-emit the logged panel
+inputs with real row and frame bytes. Exercise duplicate
+and reordered row, bad sum, truncated and extended visitor
+records and substitutions of raw input and frame data.
+Apply changes on unmodified samples first. The replay is
+a CPU consistency check and contributes zero CO-9 time.
+
+#### Before retrying the generator comparison · 18 December
+
+Job 4880 stopped in setup on D. The 29-test suite reached
+the decode case with 1,024 keys for request index 2. One
+of 4,096 words disagreed. Adding the 4,096-wide projection
+case changed the subsequent deterministic inputs. Keep the
+new inputs. The reported difference is consistent with the
+wide path's unresolved sentinel. Predict a set fallback
+flag, a matching host context on all 4,096 flash outputs
+and equality on every resolved wide word. Check all seven
+key counts against the independent CPU KV oracle, including
+the intermediate rotations and append positions. Require
+the same fully resolved flash result and all existing
+controls. No kernel changes or effect on the score from
+this test change. No timings from 4880.
+
+#### Job 4858 · B300 two-group sessions
+
+The [D A A D comparison](../../../docs/measurements/llama31-8b-b300-indexed-4858.json)
+on b300-cc-1 measured 55.267 versus 63.851 GPU-s/reply,
+13.44% less overall. D won by 13.86% and 13.03% in the
+two orders. That missed the 15–40% prediction. D includes
+all changes between the ports of `bf76a12` and `7421ec4`.
+Generation cost 22.564 versus 21.748 and issuance 32.644
+versus 42.042. Decode plus finalization barely moved,
+despite the shorter generator on H100 NVL. CPU verification
+rose in both orders, averaging 238.29 versus 235.71 s per
+session. The 1,344 openings were fresh. All frozen checks,
+948 controls and 56 changed inputs passed their expected
+outcomes. Concrete PQ assurance remains open. Unverified,
+no milestone.
+
+[Service estimates](../../../docs/measurements/llama31-8b-b300-lane-price-4858.json) put
+the ceiling for removing all backend lifetimes on D at
+8.459 s/reply, against 0.882 from perfect balancing with
+fixed lifetimes. Next measure the generation trace, the
+three-group schedule and four longer-lived owners. Keep
+the unchanged panel staging after job 4851.
+
+#### Generator preflight after 4888
+
+4887 failed creating its work directory before building.
+4888 on a fresh allocation passed D's 29 tests. At 1,024
+keys, request 2, the wide path requested fallback on word
+2,131. All flash outputs, all probabilities and all
+resolved wide results matched the host bit for bit.
+
+My compiler check incorrectly required a zero stack on X.
+The scatter and SwiGLU paths have the same 160-byte stack
+on both builds, including the out-of-line exact dot path.
+Both report zero bytes of spill loads and stores. Pin the
+160 bytes on both builds, verify both spill counters on
+both, and reject each changed value before measuring.
+Predict 80 registers on D and 78 on X. Retain the same
+source, schedule, performance forecast and arithmetic
+checks. There are no timings from 4887 or 4888.
+
+### 2026-12-18 · Borrow the streamed successor coefficients
+
+In [4774 D](../../../docs/measurements/llama31-8b-indexed-lane-price-4774.json),
+the Ligerito timer contributes 149.31 overlapping worker
+seconds. Removing it in isolation is worth at most 7.872
+GPU-s/reply in the lane replay. Transferring the fine
+split from 3363 puts 2.035 on successor commitment and
+1.170 on non-base reads. Those estimates include encoding,
+hashing and transfers. They are ceilings for the whole
+timers. The issuer already has canonical M31 coefficients.
+It makes and wipes an extra u32 copy on each of commitment
+and selection. For 336 tiles with two streamed successors
+of 16 rows by 16 limbs at widths 16,384 and 1,024 that is
+11,978,932,224 host bytes copied and wiped per five replies.
+
+**Prediction before building.** Remove exactly those
+staging allocations using a read-only borrow at the CUDA
+support boundary. Keep the existing raw-word API, range
+checks, transfer shapes, synchronous copy, scratch limits,
+salts and all causal checks. Expect zero host copies at
+these two sites and 0–2% less issuance on B300. There is
+no reduction in host-to-device bytes. Test aliasing,
+offset slices, canonical boundaries, sparse queries and
+tampered selected columns. Check real full proofs on a
+device. Do not retain the evaluated codewords.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the panel grid from the hashed bytes
+
+The checked receipt reader still expects a row witness
+whose bit string and grid match each authenticated input.
+The archived reader can hash a raw row and a supplied
+descriptor without deriving that descriptor. A wrong
+exponent can preserve the length and the ordered frames.
+
+**Prediction before building.** Derive both from the
+little-endian input. Require the exact width and an
+attained minimal eight-plane-or-smaller scan for each row.
+Prove agreement with `GridScan.scan`, the bit order and
+the `ReceiverPanel` grid obligation. Run the compiled
+reader over the regenerated activation streams and the
+all-zero, subnormal, nonfinite, over-width and malformed
+cases. Expect 5,115 descriptors per original slot, with
+identical digests where the same projection input is
+shared. This checks the existing decoder and does not
+change any proof bytes, counted timings or security claim.
+
+#### Row scan engineering check
+
+In the compiled reader, the two-byte call to
+`BitWindow.little` goes through `ByteArray.data`. The C
+output materializes the byte array in the middle of
+every word load. Scanning 81,920 words in shorter rows
+took far fewer CPU cycles in a busy-host diagnostic.
+Use two checked byte accesses directly. Require a Lean
+proof of identical loads including the incomplete final
+word and identical scan results for every input length.
+Expect linear work in row width. Check the original and
+revised readers against each other on all 65,536
+singletons, mixed boundary cases and a 5,115-row stream.
+No performance score from the diagnostic.
+
+### 2026-12-18 · Five-row decoding on B300, job 4891
+
+[Generation only](../../../docs/measurements/llama31-8b-b300-generator-trial-4891.json) on
+one B300 with 15 of 16 CPUs. Both libraries passed the same
+29 device tests. Issuer checks passed with 239 negatives.
+Another directory setup failed in 4890 before launch.
+The archive recheck covers that job and the three previous
+setup failures.
+
+| Build | Generation s per five | Decode and finish s | Prefill s |
+| --- | ---: | ---: | ---: |
+| D · 530948f | 111.924 | 94.517 | 13.881 |
+| X · b65a7cd | 117.954 | 103.688 | 12.137 |
+
+The uninstrumented D X X D pairs lost 4.12% and 6.70%.
+Both additional instrumented generations and all four
+timed runs matched all 5,115 positions, 2,560 decisions,
+KV and capture pins per run. CUPTI failed to initialize
+on both builds. There are no device kernel times. No
+receipt or verifier timing here. Unverified, no CO-9.
+
+The forecast of 10–40% lower generation time failed.
+Six FP64 MMA instructions appeared in each target and
+neither spilled, but decode grew 9.70%. The unchanged
+prefill varied enough to hide part of that loss. Keep D.
+Next use full sessions to price the worker lifetime and
+concurrency separately from decode on this node. Keep
+the Hopper implementation for the H100 comparison.
+
+### 2026-12-18 · Derive the signed visitor range from successful byte reads
+
+The panel theorem still takes a separate array of native
+signed 32-bit words for every visit. The block trace
+already records the decoded column and exact stores. An
+extra premise here would hide a missing high-word or
+escape check between that decoder and the fold.
+
+**Prediction before building.** Derive the full range
+−2³¹ through 2³¹−1 from successful fixed, exception list,
+bitmap and Rice reads, including escapes. Carry the range
+through the strided block stores and reconstruct the
+native arrays. Remove that premise from the grid and
+receipt path. Check signed limits, maximum high parts,
+duplicate exceptions, overflow, absent data and a short
+last block with the compiled reader. Leave the existing
+wire grammar, rejection rules and arithmetic unchanged.
+This is a proof and decoder check with no time credit.
+
+### 2026-12-18 · Recursive state and terminal checks across the full session
+
+[Complete replay](../../../docs/measurements/llama31-8b-indexed-terminal-join-4349.json). Preserving the
+129 shared streams required 8,757,534,720 bytes. All 225
+slot pins matched. Two writers agreed on 6,104,498,304
+bytes and all 2,352 recorded SHA-512 answers.
+
+| Tiles | Barriers | Symbol digests | Interlevel rounds | Final symbols |
+| ---: | ---: | ---: | ---: | ---: |
+| 336 | 1,344 | 1,008 | 4,032 | 84,303 |
+
+All 7,056 individual preimage changes produced different
+answers. Flipping bit zero of the first terminal word
+changed all 336 final digests. Even allowing a new digest,
+the dot disagreed on every tile and all 84,303 terminal
+symbol checks disagreed. A second build from the private
+archives reproduced the full summary byte for byte.
+
+**Reflection.** The five-tile prediction held on every
+tile. A successful byte scan alone allows this canonical
+change. The terminal arithmetic checks catch it. The
+next check derives the supplied point and value from the
+actual product transcript. No CO-9 result or milestone.
+
+### 2026-12-18 · Deriving the activation grid from the hashed input
+
+[Grid check](../../../docs/measurements/llama31-8b-indexed-grid-bytes-4349.json) on job 4349 inputs.
+
+| Inputs | Rows | BF16 input bytes |
+| --- | ---: | ---: |
+| 129 distinct | 659,835 | 8,757,534,720 |
+| 225 slots | 1,150,875 | 12,780,134,400 |
+| 336 tiles | 1,718,640 | 20,783,431,680 |
+
+The derived descriptor and SHA-512 row pin agreed in
+every case. All 1,548 changes failed. Both compiled
+readers matched 83,177 little-endian test cases and
+each other on 20,951,040 real words. A fresh extraction
+reproduced the entire descriptor report byte for byte.
+
+All 206 Lean modules built with warnings as errors.
+The three exports passed fresh kernel replay, the
+independent checkers and the finite suite. No change
+to the prover, CO-9 timing or security status.
+
+**Reflection.** Reading the authenticated bytes directly
+removed a supplied grid and bit correspondence premise
+from the receipt path. The observed three to seven
+planes are inside the existing eight-plane limit. Keep
+the general bound and derive the signed column range next.
+
+### 2026-12-18 · Separate decode graph and capture transfer time
+
+Job 4891 priced D at 111.924 s per five generations,
+with 94.517 s for decode and finalization. Even deleting
+that entire interval saves at most 18.903 GPU-s/reply
+on this B300. The device profiler collected no kernel
+times. The first 4902 arm still spent 21.844 GPU-s/reply
+generating and 31.386 issuing. The transfer and graph
+execute on different streams. Their costs can overlap.
+
+**Prediction before building.** On D, place timed
+[CUDA events](https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html)
+outside graph capture on the existing streams. Log host
+timestamps around the same work. Record every step
+including the first two graph builds and any retries,
+then compare steps 514–1022 separately. Read elapsed
+times after both streams drain. Expect graph replay
+to occupy a median over 100 ms per step, with the
+capture copy under 40 ms. A longer copy or large gap
+outside both would redirect the next experiment.
+
+Compare two instrumented and two stock generations in
+opposite orders with identical controls and full capture,
+vocabulary, feedback and final KV pins. Require the
+instrumented median to be within 5% of stock before
+transferring any component fraction to stock. Events
+measure stream intervals including possible idle time.
+No sum of overlapping intervals, no per-kernel claim,
+no change to the issuer or receipt, no CO-9 credit.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the visit trace from the frame
+
+The receipt theorem takes a structural record of each
+rank, mask, membership list and signed column. Close
+that gap with an executable pass over the already
+hashed OBIC bytes. Use the existing column decoder
+and strided stores, a bounded rank scan and masks
+checked against the actual row digit count. Check
+the declared bytes, short groups, exact final cursor
+and order of every frame. The production reader still
+has separate canonical mode and arithmetic checks.
+
+**Prediction before building.** On successful reads
+derive the whole structural trace rather than require
+it from the caller. Compare the compiled output to
+independent Rust visitor records on the five 2955 tiles.
+Expect the same 800 frames, 116,540,160 signed-output
+positions and the same ordered member and sum bytes.
+Run mutated envelopes, over-wide masks, malformed
+ranks, reordered rows and truncated or extended inputs.
+If the sample agrees, repeat on the full regenerated
+session using the archived 4349 pins. No change to proof
+bytes, verifier policy, soundness status or CO-9 time.
+
+### 2026-12-18 · Signed visitor words from the byte decoder
+
+[Range proof and CPU cases](../../../docs/measurements/llama31-8b-indexed-visit-range-host.json).
+The fixed, index, bitmap and Rice branches all imply
+a 32-bit bound. After ZigZag inversion and the strided
+block stores, conversion to signed native words and back
+is the identity. The grid path now constructs the array
+previously supplied to the receipt theorem.
+
+| Test inputs | Count | Result |
+| --- | ---: | --- |
+| Canonical Rust matrices | 54 | All words match |
+| Every structural tag | 129 | All words match, 91 canonical |
+| Malformed columns | 20 | Both decoders reject |
+
+The Rust reader also rejected all 38 alternative encodings
+with the same structural meaning. The full matrices and
+tag tests cover 341,953 signed values. A fresh extraction
+reproduced the output digest. The 209-module build, finite
+checks, five fresh replays and independent exports passed.
+
+**Reflection.** No extra runtime check was required in
+the wire decoder. The list-order and bitmap invariants
+keep later exceptions untouched. Ordinary Rice additions
+leave all escaped positions untouched too. The next
+experiment follows the actual visit order. This removes
+one proof premise, with no CO-9 or milestone credit.

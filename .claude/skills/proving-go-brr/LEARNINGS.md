@@ -1361,3 +1361,3241 @@ The two samples per arm cannot resolve a difference that small.
 The scratch arena belongs to the CUDA handle. Small calls on
 that handle can use it throughout issuance. A reduced packing
 clock alone cannot attribute the proof saving to one kernel.
+
+### 2026-12-16 · A fresh complete session on h100-sxm-1
+
+[Job 2769](../../../docs/measurements/llama31-8b-h100-obpc-2769.json)
+reproduced the speed of ten-lane OBPC v3 on 6499482 at
+21.224 GPU-s/reply. Ceph writes do not appear in the job's
+block-device counters. Measure the parts and time their
+actual sync. Shutdown took 10.83 s and durability 14.37 s
+for the whole batch. Disk throughput cannot be inferred
+from the zero block counter. Local Clippy on Rust 1.95 and
+1.99 diagnoses unrelated pre-existing code. Match green CI
+run 49770069054 with 1.100.1 for local checks. The measured
+Linux build still uses 1.95.0.
+
+### 2026-12-16 · Separate the grouping work and the proof obligation
+
+A single 32-position group selects the scalar tail of
+`frame_digests`. With four genuine groups, the four-stream
+compressor sees each short prefix in full blocks and handles
+each remaining suffix separately. In the
+[host diagnostic](../../../docs/measurements/llama31-8b-indexed-host-2776.json)
+the modal rank covers 85.94% of 192,577,536 output rows.
+The group count histogram covers 43,008 tile positions. This
+sample has no ninth rank. A complete run still needs the
+fallback. Keep data from the short run out of full-session
+claims.
+
+Replaying the exact rational ledger of the enrolled 336 tiles
+gives 386 whole interactive bits. Each level charges
+`max(N-e-1,N-D+e)^q / N^q + 2*log_rows*(e+1)/p^16`,
+`D=N-C`, `e=(D-1)//3`. Add interlevel and enclosing
+degrees in the same field. The first level takes 1,500
+draws, the other three take 1,000 each. The transcript
+uses eight indices per 512-bit event. That gives 188, 125,
+125 and 125 chained events per tile. The joint sampling
+term is not a single event's conditional bound.
+[Chiesa, Manohar and Spooner, §§8.2–8.5](https://eprint.iacr.org/2019/834.pdf#page=42)
+require a round-by-round state argument for the specified
+hash chain. The arithmetic alone supplies neither that
+argument nor a concrete adaptive QROM constant for this code.
+
+### 2026-12-16 · Pin the first run in a fresh directory
+
+[Job 2252](../../../docs/measurements/llama31-8b-h100-indexed-2252.json)
+already carries both OBPC v3 and OBIC v1 pins. All 13 runs
+from 2252, 2492 and 2769 agree within their formats. Earlier
+runners without an explicit expected digest could use their
+first run as their own reference. The current runner pins
+both formats as well as OBRY v2, even before writing the
+cross-arm reference. Keep passing the explicit pin when
+including earlier revisions. A comparison cannot override the
+frozen reference through its command line.
+
+Updated the tracked skill because its offline-era hardware note
+predated the H100 reruns and older reports used `gates_pass`
+for the public checks alone.
+
+### 2026-12-16 · Check the reduction before applying a concrete constant
+
+The [per-block check](../../../docs/spec/03-pq-qrom-security-accounting.md#41-why-a-concrete-bcs-bound-needs-another-argument-here)
+rules out a direct identification of SHA-512 index events
+with [Cslib's BCS rounds](https://www.cslib.io/cslib-frontier/CslibFrontier/Crypto/Quantum/QROM/BcsQrom.html).
+Four level-zero blocks encode 608 bits of index history.
+Only the previous 512-bit digest varies in the next query.
+The sampling-only experiment also admits a miss probability
+above 23% at every full block even when the 1,500-draw
+probability is below 2^-394. Keep FO-QROM-1 open. Neither
+calculation is a forgery or a proof of insecurity.
+
+### 2026-12-16 · Keep the signed matrix through the last consumer
+
+[Job 2776](../../../docs/measurements/llama31-8b-h100-indexed-2776.json)
+measured 138.57 against 210.90 s for five indexed replies.
+Sampled CPU time fell from 503.68 to 275.50 CPU-s per reply.
+The highest three-second memory sample rose from 48,354 to
+63,529 MiB. Do not extrapolate directly to 12 concurrent lanes.
+An 8,192-row stride at 5,115 live positions reserves
+8,045,199,552 bytes if the upload fits the shorter tables.
+[The full allocation](../../../docs/rfcs/RFC-0024-indexed-public-sessions.md)
+can reach 12,884,902,080 bytes. Processes do not share an arena.
+
+Slot ranges starting at 7, 77 and 189 each retried one tile.
+Each encoded 1,599 of 1,600 frames on the device. Require the
+wipe before retry and wait until the entire tile fits before
+publishing any of it. The retry changes traffic but preserves
+the all-frame pin.
+
+### 2026-12-16 · Separate the Circle scratch lifetime from the product lifetime
+
+The indexed issuer holds signed products until expansion.
+The Circle source uses different buffers. Both
+[`SourceLeaves` and `SourceColumns`](../../../crates/oboro-cuda-sys/src/driver.c)
+call `source_fft`. On success each call wipes scratch before
+returning. On wipe failure the driver quarantines memory
+and propagates the error. Count two encodings on the streamed
+path. Do not charge a full codeword as a persistent allocation
+alongside the quadratic tables. The corrected API comments match
+[`Bf16ResidentSource`](../../../crates/oboro-prover/src/native_projection/source.rs).
+
+### 2026-12-16 · Price activation work by distinct input and by tile
+
+The [graph](../../../crates/oboro/src/public_bf16_model/layout.rs)
+assigns the query, key and value projections a common input.
+Gate and up also share one. Several projections each span
+multiple registered tiles. For 128 positions the [host probe](../../../docs/measurements/llama31-8b-indexed-encoding-host-2776.json)
+saw 1,162,166,272 bytes of biased input lanes across tiles
+and 510,550,016 on first use of each input. A lane width
+uses padded K. An activation norm and an integer bound use
+actual K. None of these counts include output rows.
+
+### 2026-12-16 · Check the strict radius separately from the Fiat-Shamir lift
+
+[Policy3.lean](../../../formal/Policy3.lean) checks a single
+far-to-near row fold under code separation and two-point
+interpolation, the repeated-draw count, the near-case distance
+and a counterexample at $3e=D$. Both Lean 4.33.1 and 4.37.0
+passed with warnings as errors. The theorem dependencies
+contain only `propext`, `Quot.sound` and `Classical.choice`.
+Keep the [paper argument for recursive replay](../../../formal/public-row-fold.md)
+separate. No numerical credit, implementation equivalence or
+QROM statement follows from these lemmas alone.
+
+### 2026-12-16 · Size each indexed worker by its widest live tile
+
+The [registered shapes](../../../docs/measurements/llama31-8b-h100-indexed-2776.json)
+have at most seven weight planes. The
+[resident issuer](../../../crates/oboro-cuda-sys/src/resident_quad/indexed.rs)
+accepts at most eight input planes. With N = 5,115 positions,
+row count R and dyadic stride H, its upload uses at most
+`4 + 16(H + 14) + 131N + 15RN` words. The last term covers
+one rank and at most 14 diagonals per row. Across the six
+registered sizes the minimum slack under `16HN` is 4,551,083
+words at R = H = 1,024. HN is divisible by 128.
+
+The [reservation](../../../crates/oboro-cuda-sys/src/resident_quad.h)
+is therefore `192(1 + HN)` bytes for those resident tables.
+The vocabulary head, gate and up projections reach H = 8,192.
+The others reach at most 4,096. Six wide and six narrower
+workers use at most 72,406,796,544 bytes for these tables,
+576 bytes more than nine wide workers. Twelve wide workers
+would use 96,542,394,624 bytes. These are size calculations.
+Context memory, other kernels, scratch and fallback allocations
+are separate. The driver still enforces the actual allocation.
+
+### 2026-12-16 · Price the retained groups by their effect on the entire queue
+
+[Job 2810](../../../docs/measurements/llama31-8b-h100-indexed-2810.json)
+reduced row folding from 191.56 to 39.68 CPU-s across workers.
+Encoding rose from 87.73 to 123.99 CPU-s. Sampling showed 7.54
+logical CPUs busy during the new issuance interval. In 25 of
+32 three-second samples the device held under 40 GiB, yet both
+runs reached 74,137 MiB at least once. Never infer the number
+of simultaneous large tiles from the median.
+
+NC32.13 uses a legal mixed-width claim of 1,026. Changing it
+to 1,027 exceeds the bound. Changing it to 1,025 rounds to the
+same BF16 word within the range. With a fresh Fiat-Shamir
+transcript and valid PCS opening the second forgery fails the
+polynomial check. Preserve both receiver checks.
+
+### 2026-12-16 · The public Circle distance is tight at all four sizes
+
+[CircleDistance.lean](../../../formal/CircleDistance.lean)
+derives injectivity, the distance lower bound and the $e+1$
+exceptional challenges for one jointly far pair of stacked rows.
+It assumes a field and distinct, regular parameters supporting
+the paired twiddles. Lean 4.33.1 and 4.37.0 both checked
+`distance` and `column_fold` with warnings as errors. Each used
+only `propext`, `Quot.sound` and `Classical.choice`.
+
+The [geometry test](../../../crates/oboro-pcs/tests/circle_geometry.rs)
+checks those domain hypotheses and an FFT word with exactly
+$C$ zeros at each of the public session sizes. Use $D=N-C$.
+The [scope](../../../formal/public-row-fold.md#distance-for-the-recursive-circle-basis)
+excludes end-to-end equivalence and QROM security. No ledger,
+wire, runtime or milestone change.
+
+### 2026-12-16 · Reduce only the live biased digits
+
+For a BF16 signed digit `d` in [−127, 127], the biased byte
+`b = 128 + d` fits in [1, 255]. Hence `b.abs_diff(128)`
+gives exactly its magnitude. Reduce the maximum, sum and sum
+of squares over **K** bytes of each plane of this position.
+The next plane starts at **padded K**. Exclude the final unit
+lane. All squares together fit a u32 in a plane since
+`16,384 × 127² = 264,257,536`. Build the lanes internally
+from checked words. Only immutable equality of the original
+BF16 rows permits sharing, even for signed zeros with equal
+digit representations.
+
+The [host probe](../../../docs/measurements/llama31-8b-indexed-activation-host-2776.json)
+replayed the four groups and compared all 43,008 positions
+across tiles. The reduction saved 42.33% of the shared
+preparation median. The measurement does not include any
+device work or waiting for it.
+
+### 2026-12-16 · Count good seeds before reasoning about their selection
+
+For a fixed column set and public sampling schedule, expose the
+`indices` tables backwards. The surviving inputs to each new
+table are independent trials conditional on the later tables.
+The [bound](../../../formal/index-sampling.md) applies to all
+mismatch sets at once. With an **independent** uniform seed the
+sum of the sampling terms over 336 tiles is below $2^{-386}$.
+[Lean](../../../formal/IndexSampling.lean) 4.33.1 and 4.37.0
+checked the single-table counting lemmas. The [finite check](../../../formal/finite_checks/index_sampling.py)
+verifies the thresholds and enumerates 65,536 pairs of tiny
+tables. This leaves adaptive quantum choice of commitments
+and the rest of FO-QROM-1 open. No change to a gate or ledger.
+
+### 2026-12-16 · Trace missing Merkle paths as unavailable columns
+
+For a fixed public tile, a known column has a complete path
+to a bound root. Charge every other column as an error even
+if its value might later be supplied. With $h$ unavailable
+columns the known part has distance at least $D-h$ at radius
+$e-h$. The [partial fold](../../../formal/CircleDistance.lean)
+counts the exceptional slopes. Record a near witness as a
+positive event. Recording absence of a witness would let
+deletion of entries create a mark.
+
+The [candidate reduction](../../../formal/indexed-qrom.md)
+separates the initial field block from retries and counts
+all preimages of a seed expansion endpoint. Its [dependency
+lemma](../../../formal/HashDependencies.lean) bounds delayed
+links even if the missing answer completes a whole path.
+Lean 4.33.1 and 4.37.0 both checked these parts. The
+[one-tile replay](../../../docs/measurements/llama31-8b-indexed-transcript-host-2861.json)
+found all 35,856 ordinary records through those pointers.
+Treat the arithmetic as conditional pending review of the
+database predicate and verifier correspondence. No gate
+change.
+
+### 2026-12-16 · Separate the quantum transfer from its hypotheses
+
+The [optional transfer check](../../../formal/indexed-qrom.md#optional-quantum-transfer-check)
+works with one additive oracle on 512-bit strings. For an
+insertion cap $C(q)$ and $m$ retained classical queries, the
+bound is $6q^2 C(q)/2^{512} + 2m/2^{512}$. Clearing the cell
+first handles coherent replacement as well as insertion.
+If it stays marked, monotonicity handles every answer. Otherwise
+use the linked-record bound. Two independent kernel checks
+accepted the exported conditional statements at the public
+parameters with only the three standard axioms enabled.
+The pinned toolchain's separate Lean4Lean binary could not
+read its own version of the object files. Use the declaration
+export with Nanoda as documented.
+
+The argument still needs a proof of the game representation
+and of the positive certificate and final-answer hypotheses
+for every verifier trace, plus the expansion-table estimates.
+These hypotheses concern adaptive inputs, including partial
+Merkle paths. Testing complete honest traces alone cannot
+settle them. FO-QROM-1 and FO-PCS-3 remain open.
+
+### 2026-12-16 · Scheduling by row stride raises CPU cost
+
+[Job 2861](../../../docs/measurements/llama31-8b-h100-indexed-2861.json)
+cut median prove time by 12.76 seconds over five replies,
+while measured cgroup CPU per reply increased from 161.13
+to 173.00 seconds. The 66 worker times added to a median
+909.31 s against 790.52 s over 33 workers. Charging the
+old per-worker rates to the new queue overstates its gain.
+
+With the measured twelve-worker times, a queue replay with
+18 units, two for each wide range and one otherwise, finishes
+in 79.255 and 80.425 seconds. Actual issuance took 82.72 and
+85.36 seconds. Setting encoding time to zero in isolation
+reduces this replay by 4.030 and 3.996 GPU-s/reply.
+Use `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`
+for the queue model. Publication and encoding both slowed at
+the higher concurrency. Retain the full-session controls.
+
+### 2026-12-16 · Count full index maps and rejected limbs
+
+[The backward count](../../../formal/index-sampling.md) now
+has a Lean proof for independent full function tables. Taking
+the allowed integer count from the preceding step in reverse
+order gives small enough thresholds for all four schedules.
+The seed count can be bounded without assuming that each seed
+gets distinct intermediate states. The Lean kernel and Nanoda
+checked the four selected results with 4,066 declarations.
+
+[The quantum transfer](../../../formal/indexed-qrom.md) now
+derives the answer-count bound from a single cover of field
+targets and seeds for each database and address. The accepted
+limbs in the first block form a prefix of any final field
+value. Even with arbitrary retries there are at most 2^32
+first blocks per target. The two checkers accepted the updated
+export with 22,406 declarations and only the three standard
+axioms. The proof still assumes that this cover exists for
+all supporting subgraphs together and that every false
+acceptance supplies a certificate. No gate changed.
+
+### 2026-12-16 · Indexed mixing and polynomial escapes
+
+[IndexedClaims.lean](../../../formal/IndexedClaims.lean) checks
+the tensor basis with both fixed-one selectors, the first
+prefix killing all completions, the bound on integer aliases,
+the degree-14 matching coefficient and the 28- and two-root
+bounds. A separate export of `distinct`, `cell_weight`,
+`faithful`, `first_loss`, `point`, `coordinate` and `terminal`
+with dependencies passed Lean and Nanoda (9,834 declarations).
+The [assumptions](../../../formal/indexed-qrom.md#algebraic-reduction)
+still include the field, physical layout and transcript
+correspondence. No security gate changes.
+
+### 2026-12-16 · Indexed terminal and recursive local covers
+
+[IndexedSteps.lean](../../../formal/IndexedSteps.lean) checks
+both interpolation formulas, the padded diagonal and terminal
+dot identities, and local bounds across partial authenticated
+tables for seeds, mixing and quadratic row folds. A separate
+export of 11 statements with 10,103 declarations passed Lean
+and Nanoda. The trace-to-table mapping, field and code
+instantiation and global certificate extraction remain open.
+
+### 2026-12-16 · Count one parsed state per reachable tile
+
+For a fixed challenge address, taking every connected record
+from an unmarked database suffices for a deterministic
+preimage parser followed by a positive test. The union over
+all possible supporting lists costs no extra factor.
+[Reachable.lean](../../../formal/Reachable.lean) checks that
+reduction, including cyclic inputs, in Lean 4.33.1 and 4.37.0.
+The [transfer check](../../../formal/indexed-qrom.md#optional-quantum-transfer-check)
+now takes a bound per parsed checkpoint. The two checkers
+accepted its 22,468 declarations. The game, Oboro parser,
+local bounds on actual states and success implication still
+need proofs. No gate changed.
+
+### 2026-12-16 · A bound for the whole partial Circle coordinate
+
+[CircleSteps.lean](../../../formal/CircleSteps.lean) instantiates
+the row-cover theorem with the recursive dyadic coefficient
+basis. A proof-only marker is one on each missing column,
+zero on every codeword. Both halves agree on that marker at
+every slope. This keeps the full domain and gives at most
+$\max(2,e+1)$ exceptional coordinates, including when a
+partial table omits more than $e$ columns. The arithmetic
+covers the complete low-bit-first coefficient vector.
+Two checkers accepted the seven theorem exports with 10,759
+declarations. The assumed domain conditions and implementation
+correspondence remain separate. No runtime or wire change.
+
+## Merkle paths in the positive database predicate
+
+[ReachableColumns.lean](../../../formal/ReachableColumns.lean)
+counts the candidate digest windows, treats left and right
+children separately and recovers a known column along an
+authenticated path. Sibling preimages need not be present.
+It covers the 128-byte VZP leaf header with the salt and
+assumes a deterministic cell decoder. Both independent checkers
+accepted the export with 1,163 declarations and fresh kernel
+replay passed. Mapping the deduplicated branch representation
+and canonical cells to these paths still needs proof. This
+changes no measured code or security status.
+
+## Local challenge counts now reduce to replay
+
+[CheckpointCovers.lean](../../../formal/CheckpointCovers.lean)
+constructs positive tests for mixing, the degree-28 check,
+the two kinds of product round and the sampled columns.
+A deterministic decoder supplies one maximal partial table
+for every choice of supported columns. Monotonicity then
+allows counting on that table, even when the mark has a
+smaller support. The seed bound assumes the simultaneous
+sampling estimate.
+
+[RecordedOracle.lean](../../../formal/RecordedOracle.lean)
+now derives the earlier last-answer hypothesis from replay
+of reachable prefixes. Complete replays must supply a mark
+or a collision on a successful false log. Both independent
+checkers accepted the combined export with 24,443 declarations
+and fresh kernel replay passed. Building those replays for the
+actual verifier and embedding the game remain open. No change
+to the security gate or wire.
+
+## Event history from ordinary chain links
+
+[TranscriptHistory.lean](../../../formal/TranscriptHistory.lean)
+checks injective byte-length framing with little-endian counters,
+a backward walk bounded by the sequence counter and uniqueness
+of the chronological log when the database is functional and
+collision-free. Gaps for expanded index calls are allowed.
+The code leaves the grammar continuation and initialization
+predicate explicit. Lean 4.33.1 and 4.37.0 passed. The two
+independent checkers accepted the nine exported results with
+2,081 declarations and fresh replay passed. These checks cover
+a piece of prefix recovery only.
+
+## Size the whole queue, including retries
+
+The registry of 2955 arm 0 has 14 distinct (rows, K, weight digits) shapes and at most
+seven weight digits. With eight activation digits, every
+upload still fits the live prefix S. Charge up to 96 positions
+per tile for three complete fallback frames, with one distinct
+mask per row in each. The largest legacy upload is 96.04%
+of 16S words. For the smaller pair in c2dbb56, a Down tile
+of 2,048 rows with padded K of 16,384 can exceed the 80S
+byte staging limit at eight activation digits. Its 192S
+byte pair still fits a narrow 4,096 × 5,115 × 144 byte unit.
+
+In the 15 sampled tiles from 2955 arm 2, a ninth rank at
+one position required a retry in each of 008-000000,
+082-008192 and 193-000000. Two have stride 8,192. At 23
+units, allowing both wide workers the full 192S allocation
+at once and 16 control blocks would take 70,012 MiB rounded
+up. The narrower retry fits a single unit. Starting with
+81,079 MiB free leaves about 692 MiB per process for other
+memory. At 24 units the allowance drops to 512 MiB. This
+models quadratic buffers only. Allocator behavior, contexts
+and other phases must still be measured. Use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+## Replay rules for the two uses of mixing
+
+[CheckpointReplay.lean](../../../formal/CheckpointReplay.lean)
+starts from any wrong padded cell. It propagates the discrepancy
+through every recorded prefix of mixing, the point evaluation,
+a product round and the terminal factor. Sampled constraints
+can share a column when indices repeat. A generator row must
+evaluate the encoding at that index. Recursive mixing and row
+folds then propagate the invariant to the next seed. A final
+accepted equation with all requested equalities closes the
+replay. Mapped column readers preserve visibility from an
+earlier event. The two checkers accepted the 17 exported
+results with 11,317 declarations. Fresh replay passed. These
+are rules for composing recorded steps. A concrete witness
+that every possible accepting false execution follows those
+steps is still needed.
+
+## Field construction for the indexed arithmetic
+
+[M31Tower.lean](../../../formal/M31Tower.lean) checks the
+Lucas–Lehmer certificate for 31, the nonsquare tests and
+the tower construction. It proves characteristic 2,147,483,647,
+cardinality $(2^{31}-1)^{16}$ and the quartic multiplication
+rule after interleaving even and odd coefficients. Both
+independent checkers accepted the 12 results with 16,875
+declarations. Fresh kernel replay passed. This is the field
+model. It does not certify intermediate bounds or any CPU
+or device implementation.
+
+## Worker savings versus complete session savings
+
+[Job 2955](../../../docs/measurements/llama31-8b-h100-indexed-2955.json)
+measured 84.505 CPU-s for encoding plus digit preparation on
+12317ab, down from 174.330. Count them together because
+preparation now includes input norms. The worker intervals for
+encoding plus contraction shrank from 307.70 to 196.60 s,
+but openings grew from 324.50 to 363.87 s and publication
+from 105.86 to 141.17 s. Worker totals after pin waits fell
+from 909.28 to 883.96 s (2.78%). Prove CPU-s per reply
+went from 171.41 to 161.82. The whole clock fell 1.26%.
+Replaying measured worker rates gave 80.16 versus 77.57 s
+for the queue, while issuance took 83.64 versus 82.36 s.
+A single-worker saving cannot fix the rates of competing
+workers or the order in which the queue drains.
+
+## Measure contention at process startup and inside terminal preparation
+
+[3107](../../../docs/measurements/llama31-8b-h100-indexed-diagnostics-3107.json)
+kept 32-position wire boundaries. Increasing the resident call
+to 256 positions reduced 160 submissions to 20 across all five
+replies. 512 was best for Key alone. For Query and its doubled
+copy it lost to 256. The older nonresident sweep cannot predict
+this result. A session must still pay per-frame SHA-512 and
+append costs.
+
+The terminal split GEMV transmits 69–419 MB of signed digits
+per tile. Scalar expansion and converting the existing biased
+bytes took 68–71% of candidate time. Test consuming biased
+lanes on the device before adding another host copy at high
+concurrency.
+
+The two preparations held 15,009,316,864 weight bytes and
+66,571,993,088 plane bytes. The summed RSS was about 78.3 GiB.
+Setup rose from 6.53–6.59 to 10.37–10.40 s when 66 low-priority
+workers started immediately. CPU priority does not isolate
+memory bandwidth. In a separate instrumented run, loading
+the checkpoint took 6.55 of 6.68 s through pin verification.
+The four prefill profiles spent 1,774 of 2,542 self CUDA ms
+in `resolve_listed_bounded`. At step 700 the two projection
+entries used 6.142 of 12.954 self CUDA ms. Do not sum parent
+operations and their kernels or extrapolate a single step
+into an end-to-end clock.
+
+## Check delayed interpolation independently of the packing order
+
+[ExtProduct](../../../formal/ExtProduct.lean) checks both the
+product and the arbitrary finite sum after decoding 63
+bilinear coordinates. In particular this covers a dot product
+using a single Toom interpolation at the end. The export of
+four statements with their dependencies passed the Lean and
+Nanoda kernels, 16,889 declarations. It uses only field
+operations on the [degree-16 tower](../../../formal/M31Tower.lean).
+A machine proof still needs the range of every accumulator,
+the padding lane and the actual optimized reductions.
+
+## Measure the real scratch trade-off
+
+In [3109](../../../docs/measurements/llama31-8b-h100-indexed-storage-3109.json)
+a 5,115-position Query needed 2,877.188 MiB in the arena at
+144 B/cell and 3,836.250 MiB at 192. Two such widths can
+now save 1,918.125 MiB. The extra stripe launches and two
+sparse binds together with all remaining rounds cost 1.26 ms
+extra on Query and 2.02 ms extra at double width. The measured
+arena increments do not include context overhead or concurrent
+dense retries. Keep both in the queue limit.
+
+## Check narrow, wide, padded and ninth-rank openings independently
+
+[Five projections](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json)
+from 2955 arm 2 reproduced the captured output digests using
+both stripped Rust configurations and a separate scalar
+calculation. Rebuilding the supporting hash database needs
+the salted leaves and all internal nodes as well as messages
+from the serial hash observer. The 198,339 reachable records
+are counted per tile. The three rare ninth masks occurred
+once each at slots 8, 82 and 193, in tiles of 1,024, 6,144
+and 8,192 rows. These whole-tile retries span one narrow
+and two wide tasks.
+
+The session removes generation captures before the honest
+receiver runs. Use a fresh replay only after matching all
+five full digest pins. The cheap pairing check distinguishes
+a supplied projection input from an input independently
+derived through the entire computation.
+
+## Combine the table restriction and raw collision costs in one game
+
+[Expose](../../../formal/Expose.lean) checks a one-for-one
+quantum simulation for a fixed subset of oracle addresses.
+A controlled exchange with an independent uniform register
+allows coherent calls to the remaining random oracle.
+For a fixed table, replace the exposed entries of the log by
+copies of an ordinary retained setup record. The simulation
+preserves the law of the measured output, including any
+private registers. The expectation over the two tables
+recovers the original marginal by a permutation.
+
+`joint512` applies the recorded-query results before and
+after this change. Its exceptional-table and concrete replay
+hypotheses remain to be instantiated. It also assumes a
+bounded quantum algorithm with an authentic classical log.
+Its export passed the Lean and Nanoda kernels with 22,830
+declarations. There is no change in security status.
+
+## Average over a single uniform table by resampling one entry
+
+[Expansion](../../../formal/Expansion.lean) connects the
+independent-table counts to the same oracle space used by
+the quantum simulation. Disjointness is needed inside one
+expansion. Reusing an address between schedules needs no
+independence claim. Union over the schedules instead.
+
+The theorem derives the exceptional probability from the
+cutoffs, cardinality bounds and injective address maps. Its
+export passed the Lean and Nanoda kernels with 23,162
+declarations. Mapping all concrete verifier traces to
+successful replays remains open. No security gate changes.
+
+## Check the column masks in the same model as the oracle
+
+The [four shapes](../../../formal/ExpansionMasks.lean) use
+nonoverlapping low bits of little-endian 64-bit words. Exchange
+those bits with a separate vector of indices to count the
+digest preimages of any allowed set. The largest set suffices
+by inclusion. The scheduled columns determine the level from
+the domain alone. This is profile-specific. Do not apply it to
+an arbitrary sequence of equal-sized domains without proving
+that each seed has a unique interpretation.
+
+The check now covers the exact sampling hypothesis of the
+seed probe, all endpoint fibers and the exceptional event
+averaged in the joint theorem. Both exported proof checkers
+accepted 23,976 declarations. The concrete verifier reduction
+and trusted setup correspondence still remain open.
+
+### The M31 coset attains the distance used in the public ledger
+
+[PublicCircle](../../../formal/PublicCircle.lean) checks the fixed
+generator order, paired regular parameters and actual strict radii
+over the degree-16 field. For every dyadic width between 2 and half
+the domain size up to $N=2^{30}$, the recurrence has exact distance
+$N-C$. The proof constructs the last-basis witness used by the
+[Rust test](../../../crates/oboro-pcs/tests/circle_geometry.rs).
+The Lean and Nanoda export checks passed for 17,313 declarations.
+This closes domain hypotheses in the mathematical row-fold lemma.
+The verifier implementation, adaptive multi-session reduction and
+binding of every interlevel opening still need their own arguments.
+No probability term or benchmark status changes.
+
+### The cleared numerators have codimension one
+
+[CircleSpace](../../../formal/CircleSpace.lean) reuses the degree
+derivation for the distance proof. It checks both coefficient-order
+round trips, the injective linear map to polynomials of degree at most
+$C$ and quotient dimension one. Two export checks passed for 21,951
+declarations. The result requires $2≤C<N≤2^{30}$ and dyadic sizes.
+Rate 3/4 and the authenticated verifier implementation stay outside
+this lemma. FO-PCS-3 stays open.
+
+### Ext16 challenges consume the final retry block in full
+
+[FieldDraw](../../../formal/FieldDraw.lean) connects the ordinary
+sumcheck and two PCS interlevel contexts to the first-block bound.
+The canonical 64-byte encoding round trips. Valid retries leave
+each earlier block short of sixteen accepted words and take their
+last words from the first sufficient block. Unused words do not
+carry over. Both export checks passed for 8,484 declarations, as
+did fresh replay of the proof and a clean build of all 22 modules.
+
+The [Rust fixture](../../../crates/oboro-core/src/transcript.rs)
+`ext16_rejects_p_and_discards_the_unused_retry_words` uses SHA-512
+itself. The fixed eight-byte label has event 3 starting in
+`9ca9c91dffffff7f`. Word two equals $p$. Event 4 supplies limb 16.
+The next challenge starts at event 5. Independent little-endian
+hashing matched. Five disposable mutations changing the boundary,
+byte order, mask, attempt number or reusing the digest all failed
+the new test. No production transcript, grind or probability
+changes. A valid probe location in the verifier is still required.
+
+### Q44 sharing preserves every individual path
+
+[Q44Paths](../../../formal/Q44Paths.lean) checks ordered indices,
+paired and missing children, the sibling order, parent counts
+through a four-way batch and the single root at the expected
+depth. Every queried index, including a duplicate, has an
+ordinary path in the recorded database. A missing sibling needs
+only its digest. Both independent export checks accepted 2,415
+declarations. Fresh replay and the Lean 4.33.1 and 4.37.0 checks
+passed. This assumes canonical leaves and authentic parent calls.
+It makes no cost or noninteractive soundness claim.
+
+### Successor columns are canonical in a linked Q44 snapshot
+
+[ColumnCells](../../../formal/ColumnCells.lean) connects a complete
+sibling walk, salted leaf records and the exact Ext16 row layout to
+`known` and `symbol`. A linked root gives the same column at the
+earlier challenge's slice of the final database. No sibling
+preimage is needed. The parser accepts exactly the canonical
+sequence. Both independent checks accepted 8,263 declarations.
+Fresh replay and a clean build of all 24 modules passed.
+
+The [Rust comparison](../../../crates/oboro-pcs/src/merkle_q44/bundle.rs)
+checks all 255 nonempty subsets of eight leaves in descending
+order with a repeat, with two Ext16 rows per leaf. It reconstructs
+the sibling list from individual paths. Each of the 734 single
+sibling mutations across the subsets gave a root mismatch in
+both builds. This tests the correspondence on a small tree.
+It does not establish a verifier reduction.
+
+### Circle folding and prefix transpose agree on the coefficient order
+
+[CircleGenerator](../../../formal/CircleGenerator.lean) checks
+the low-bit generator, row equality, tensor evaluation and
+odd-exponent mask in `reduced_weights`.
+[CircleTranspose](../../../formal/CircleTranspose.lean) checks
+the reverse-order mirror pairs, butterflies, prefix grouping
+and bit reversal on the public cosets. Both export checks
+passed for 17,422 and 17,191 declarations respectively, plus
+fresh replay and a clean build. These checks cover mathematical
+operations. SIMD, parallel execution and the correspondence of
+sparse indices to the initial scatter remain separate.
+
+In an isolated export of 3629e9a, scalar generator expansion,
+the optimized verifier and the prover transpose followed by four
+row bindings agreed at the three public transitions. A fourth
+test split the terminal 64 coefficients artificially into 16
+rows. The test included repeated indices, cancellation and
+zero weights in both Rust builds. It caught changing the number
+of doublings, exponent mask, odd shift, binding order, initial
+beta or row equality order. The earlier real-session comparison
+is in the [five-tile replay](../../../docs/measurements/llama31-8b-indexed-transcript-host-2955.json).
+
+### Row replay reaches the next seed using the actual weight update
+
+[RowBindings](../../../formal/RowBindings.lean) checks that the
+even and odd split of an authenticated column is invertible.
+The same address permutation splits the coefficient and weight
+arrays. Reading every row challenge gives the scalar symbol at
+the equality weights, with the low bit first. The proof carries
+an incorrect combined claim through the sequence and restarts
+the invariant at the next level with the reduced transpose.
+On the final level it consumes the inner product and each
+sampled equality. It needs recorded probes, supplied columns
+and a collision-free functional database. It cannot certify
+an arbitrary verifier execution by itself. Independent export
+checks covered 18,111 declarations, fresh replay passed and
+all 27 modules rebuilt in a clean directory.
+
+### The index draw and the deduplicated verification plan play different roles
+
+[OpeningReplay](../../../formal/OpeningReplay.lean) connects a false
+terminal product to a contradiction through the four actual public
+levels, conditional on the recorded checks. Sampling uses all
+1,500 or 1,000 draws. The verifier takes one symbol and mixing
+scalar per *distinct* position, in ascending order. Every draw
+has a plan entry, including repeats. Replacing the list in the
+probability bound with independent distinct draws would describe
+a different experiment.
+
+The proof instantiates the public E16 field and the four Policy 3
+radii. It uses a known folded word at registration, then authenticated
+column readers with four equality factors in each successor.
+The caller still owes the recorded probes and verified symbols
+for every accepted encoding. This does not close FO-QROM-1.
+The opening export passed both independent kernel checks with
+19,253 declarations, fresh replay passed and all 28 modules
+compiled from source with warnings treated as errors.
+
+### Product rounds use adjacent pairs before separating rows and positions
+
+[ProductReplay](../../../formal/ProductReplay.lean) checks that the
+transmitted pair at zero and two, with the value at one recovered
+from the incoming total, suffices for the authenticated quadratic
+reduction. The terminal public rank factor and the registered
+dot product use different position weights. The first includes
+the position mixing scalar. The second uses the equality weight
+alone. Multiplying both by the mixing scalar would change the
+checked equation.
+
+This is a logical statement about padded tables given a wrong
+initial value and recorded round probes. No physical buffer
+correspondence or PQ claim follows by itself. Independent export
+checks covered 10,356 declarations, fresh replay passed and all
+29 optional modules rebuilt from source.
+
+### Group and position zero are genuine coordinates
+
+[GroupedPoint](../../../formal/GroupedPoint.lean) connects the
+ranked middle-coefficient check to the logical product tables.
+There are three cases for a diagonal. It can be absent, in a
+group that starts at zero, or in one starting later. The first
+case has no weight. The second uses mixing weight one together
+with the appropriate power of 128. Likewise, a single live
+position has weight one before padding. Unused positions
+contribute zero without drawing fictitious challenges.
+
+The combined replay takes a wrong group and recorded probes
+through the polynomial comparison and all product rounds. It
+ends at the opening's input predicate. The proof still assumes
+the supplied schedules, assignments, pads and table contents,
+including the integer spans. The two independent checkers
+accepted 11,100 exported declarations. Fresh replay and a
+clean build of all 30 optional modules passed.
+
+### The indexed QROM initialization precedes every possible framed event
+
+[OracleAddress](../../../formal/OracleAddress.lean) encodes every
+valid transcript frame into the same finite bit-string address
+space of lengths below 2^128. The indexed start is 552 bits,
+versus at least 768 for a framed event. Recorded initialization
+therefore supplies a retained ordinary call. A seed uses one
+ordinary record while the sequence counter advances through
+the public expansion too.
+
+The instantiated reduction includes the backward walk and its
+counter budget. A grammar for the rest of the history and its
+two obligations on partial and accepting traces still have to be
+provided. The joint result stays conditional. The 24,006-declaration
+export, fresh replay and clean build of all 31 modules passed.
+
+### 2026-12-17 · Writing while opening, H100 job 3114
+
+* The two overlap arms spent 132.07 and 162.74 summed
+  seconds appending frames. Only 18.98 and 33.24 seconds
+  of publication remained on the worker path. The controls
+  exposed 143.38 and 128.30. Time the join separately.
+  Counting an overlapped append as an extra phase would
+  double-count most of its cost.
+* For the same 51,139,964,587-byte payload in each run,
+  median encoding rose 24.10 worker-s while rounding proof
+  fell 23.65 and row folds fell 10.65. On-CPU claims encoding
+  moved only 1.46. Avoid inferring faster device kernels
+  from these mixed service times. The wall saving was
+  9.895 s per five replies and the CPU saving was 1.68
+  CPU-s/reply. Independent verification moved 0.010 s.
+* Observed 48,882 and 53,912 MiB peaks with overlap and
+  70,020 and 70,054 without at identical allocation sizes.
+  Three-second sampling misses short peaks. Use worst-case
+  live ranges and charged context space for admission.
+
+### 2026-12-17 · Terminal conversion and contention, H100 job 3232
+
+* At 5,115 positions, Down transfers 419,217,408 B in
+  25,587 digit rows of stride 16,384. The chip can remove
+  the bias during transpose. Doing the same conversion
+  on the host took 156.21 ms in a 223.61 ms operation.
+  Direct input took 51.44 ms total. Keep the final unit
+  row out of the signed GEMV. Padding bytes in the digit
+  matrix are 128 and become signed zero. Challenge indices
+  use position then digit. The mask factor alone gets the
+  additional mixing weight.
+* In four delayed preparation runs the workers started
+  7.52 s after process launch and needed 12.54 s median.
+  All finished before generation. Delaying until pins were
+  verified still cost 4.03 s/session, compared with 4.56
+  in 3107 when starting immediately. Having enough wall
+  time does not imply enough CPU or memory bandwidth.
+
+### 2026-12-17 · Separate pin verification from device loading
+
+Job 3235 narrowed the setup diagnosis in 3107. Measured from
+hash-pool setup, the last of five pin checks finished by
+3.601 and 3.604 s in the two profiler runs. The last of
+four consecutive uploads finished at 6.538 and 6.314 s.
+A timestamp recorded on joining the hash workers after the
+uploads cannot tell which was slower. Retain all pin checks.
+
+For listed rows the outward binary64 endpoints route only
+ambiguous results to exact bins. Total prefill self CUDA time
+fell from 2.549 to 1.547 s, while uninstrumented prefill wall
+fell by 0.782 s. Step 700 used 13.016 and 13.014 self ms.
+The remaining decode time belongs to different kernels.
+
+### 2026-12-17 · Model graph before prompt handoff
+
+In 3236, model pin checks, graph creation and device sync
+could overlap catalog registration. On 15 CPUs, adding the
+7.473 s graph cost 0.101 s median in the enrollment window.
+Sequential catalog plus generation was 7.466 s slower. The
+overlap is possible here because the norm catalog is an
+independent model-only computation. These five trials used
+a known registration, so measure fresh commitment, issuer
+and final durability too before projecting to CO-9.
+
+### 2026-12-17 · Indexed product transcript
+
+A product round absorbs two separate 177-byte preimages,
+each with a 64-byte canonical field at byte 113. Only the
+first field block after **both** can carry the round probe.
+Retry blocks advance the ordinary chain even though they
+cannot select another probe. The optional
+[parser](../../../formal/ProductGrammar.lean) checks that
+rule on incomplete input and derives the recorded probes
+on complete runs. The clean 32-module build, finite checks,
+fresh Lean replay, leanchecker-paranoid and nanoda passed
+(18,112 declarations, export SHA-256
+`60297f5d6e30d1417a03e6cb944c2ab99cb6e14f456e6771ba30fc96a58b6ca4`).
+This covers a segment entered with fixed product tables
+and a false initial sum. The whole Rust-to-game link is open.
+
+### 2026-12-17 · Indexed mixing order
+
+A 5,115-position tile with `r` row bits draws exactly
+`r + 5,114 + 14` elements before the polynomial. Low row
+bits come first. The first position is global, with no reset
+per request. The [grammar](../../../formal/MixGrammar.lean)
+starts from one incorrect bound cell. Every pending field
+address has a precondition proved using only the preceding
+answers. A complete stream supplies the next parser with
+the correct residual, chain and suffix. The clean 33-module
+build, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (18,005 declarations, SHA-256
+`c2a8d096a2d128c9634fac0b7cc01c94c69074286e05bdaa7b8583f4fd85e31e`).
+The cell binding and full-game obligations remain open.
+
+### 2026-12-17 · Reject a bad first opening before graph replay
+
+[Job 3237](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3237.json)
+confirms that the first Query inputs can be derived directly
+from the authenticated embeddings and first RMSNorm. The
+opening still checks both frame reads. Replay compares the
+pinned inputs to the graph and consumes only the verified
+immutable bytes. The rejection reason for a bad final output
+can now reflect the earlier context check. Require an actual
+protocol rejection and record the reason. Keep the final
+opening corruption, which cannot use that early exit.
+
+### 2026-12-17 · Connect mixing to product rounds
+
+[PointGrammar](../../../formal/PointGrammar.lean) reads the
+29 canonical coefficients at byte 118, checks the middle
+coefficient before the evaluation challenge and carries
+a nonzero cell discrepancy to the terminal opening
+obligation. The same parser proves preconditions on incomplete
+input. The clean 34-module rebuild, finite checks, fresh
+replay, leanchecker-paranoid and nanoda passed (18,557
+declarations, export SHA-256
+`b47f7dcc22e6a47d6869cda7dcbebaa7e56f27af1f3baed2fa8c6016cb852c02`).
+It assumes a bound table and a parser at the segment's entry
+point. This is not a complete recorded-game reduction.
+
+### 2026-12-17 · Fix the indexed parser before drawing challenges
+
+[TableShape](../../../formal/TableShape.lean) proves that the
+indexed segment parser depends on the lengths of its three
+coordinate lists. For fixed public data the initial parser
+can use zero placeholders for every subsequent coordinate.
+The clean 35-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (17,964 declarations,
+export SHA-256
+`7c7e35a57b5dbe036d380058e6f1dd9356ed92fde20ee4d20b7d8f64d0c0bb89`).
+Attaching that data to authenticated inputs in the recorded
+oracle is a separate obligation.
+
+### 2026-12-17 · Resolve the joint context from transcript records
+
+[JointInputs](../../../formal/JointInputs.lean) retrieves
+ordered row, anchor and frame preimages in the reachable log.
+The largest row pointer in a 32-position cohort starts at
+byte 2,503. Duplicate rows remain in order. The proof gives
+a necessary and sufficient condition for a successful read,
+and shows that a collision-free functional extension cannot
+change these bytes. The clean 36-module rebuild, finite
+checks, fresh replay, leanchecker-paranoid and nanoda passed
+(5,188 declarations, export SHA-256
+`98581eaa0125627c16609a605883dfa923742e678fae67717d3f6c7f0523bf6d`).
+It leaves the typed decoding of the returned bytes open.
+
+### 2026-12-17 · Derive the prefix condition on all algebraic probes
+
+[JointPrefix](../../../formal/JointPrefix.lean) checks 330
+events after initialization. For any deterministic decoder
+of authenticated bytes into a disputed table or failure,
+the algebraic scanner now derives its replay preconditions
+from that chain. The earlier placeholder assumption of
+installation at unrelated addresses is stronger than needed.
+Use reachable histories, as proved by the chain at every draw.
+The clean 37-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,666 declarations,
+export SHA-256
+`c5ca9cdbd344f8b092bfc004e36e781a8bc1f368091c17caef1069a06b0b526b`).
+A decoder that always fails also meets this prefix condition.
+A complete win implication and PCS parser are still required.
+
+### 2026-12-17 · Price the contention at the new worker count
+
+[Job 3249](../../../docs/measurements/llama31-8b-h100-indexed-3249.json)
+raised the concurrent limit from 12/18 to 16/23 together
+with the quarter-table layout. Summed worker wall time
+rose from 758.06 to 896.58 s. Encoding rose 34.37 s on
+only 1.36 s more CPU time inside claims encoding. Ligerito
+rose 28.32 s and row folding 19.57 s. The queue replay
+at 16/23 took 54.02 s with the old timings and 62.83 s
+with the actual new timings. The 12/18 control replay
+took 66.06 s. The faster schedule in one pair was slower
+in the other. Do not extrapolate fixed-time service to
+a busier GPU. Removing all model reads and reconstruction
+from the actual 16/23 traces would save 2.45 and 2.51
+GPU-s/reply, holding everything else fixed.
+
+### 2026-12-17 · The terminal input is a signed GEMV
+
+Use position equality coefficients times the digit powers.
+The position mixing coefficient belongs to the selector.
+The initial augmented contraction has a final unit lane,
+but the terminal fold must omit it and undo the byte bias.
+In the [CPU replay](../../../docs/measurements/llama31-8b-indexed-terminal-host-2955.json)
+all 106,016 digit rows across five tiles gave exactly the
+recorded predecessor columns. The largest single reduction
+was 29,036 against the 65,793 signed limit. These counts
+are from actual inputs, not worst-case limits. The CPU
+verifier still derives the vector from the BF16 words.
+
+### 2026-12-17 · Separate the indexed and PCS challenge parsers
+
+[IndexedRoute](../../../formal/IndexedRoute.lean) checks that
+every algebraic probe returns only at a valid main sumcheck
+field address. Both interlevel field contexts and every
+query announcement are disjoint. The same 336 tile parsers
+can cover both branches. The choice of reader always
+depends on the queried address alone. The 38-module rebuild,
+finite checks, fresh replay, leanchecker-paranoid and nanoda
+passed (18,696 declarations, export SHA-256
+`020a0f26d415fc1948544fa57fab6af8771591507063457c698e0996c20b1be8`).
+The recursive branch still has its own replay obligation.
+
+### 2026-12-17 · Indexed terminal boundary on the recorded prefix
+
+The verified decoder in `formal/TerminalGrammar.lean` recovers the
+mix assignment, point, coordinates, terminal value and suffix using
+the sizes and the previous digest. It does not need row or input
+data to cut the history. Those data are necessary to establish the
+discrepancy and factor. The terminal check yields a false inner
+product on the no-escape path even when the factor is zero. The
+39-module rebuild, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (18,813 declarations, SHA-256
+`b19a2812f3bc4977f715a7e36776000ab8c3c2d630c8711c17317f21c00d3d85`).
+The end-to-end verifier correspondence remains open.
+
+### 2026-12-17 · Two links from a recorded root barrier
+
+The interlevel state and successor roots start at byte offsets
+81 and 145. The last root is at 51. The state digest starts at
+118 in an interlevel barrier or symbol event and 111 in a
+terminal barrier. `formal/PcsFrames.lean` checks these offsets,
+derives visibility of both Merkle readers, and advances the
+chain through an authorized query and its expansion. The
+40-module rebuild, finite checks, fresh replay, leanchecker-paranoid
+and nanoda passed (9,503 exported declarations, SHA-256
+`aa063717fcfa58e8957c76979e3e1d5072f9056eac547445caa3c9737f2de759`).
+The result is a replay component and does not settle the PQ gate.
+
+### 2026-12-17 · Mixing probes use a prefix of unique columns
+
+`formal/PcsMix.lean` checks the sorted distinct-column traversal
+and each little-endian eight-byte field label. Rejected limbs
+consume additional addresses without advancing the index.
+Only already assigned coordinates can affect a probe. A full
+traversal yields the draws required by the recursive transition.
+This assumes a correctly installed segment and authenticated
+symbols. The 41-module clean build, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,511 declarations,
+SHA-256 `11961284113d497ea81f2fc0c54ca005a734fb816a6b57325214514ef3749b20`).
+The concrete PQ obligation remains open.
+
+### 2026-12-17 · Separate model setup from request work on both clocks
+
+[Job 3308](../../../docs/measurements/llama31-8b-h100-indexed-3308.json)
+measured 14.665 versus 22.240 s generation for the same
+five requests. Loading the pinned weights, building the
+batch-five CUDA graph and checking model pins took 7.533
+and 7.594 s inside the model catalog interval. The whole
+registration grew by 1.425 s. Median registration through
+release still fell by 6.225 s. Keep the extra clock and
+exclude all prompt reads, caches, captures and generation
+from model-only work. Sorted by potential queue reduction,
+encoding costs up to 2.31–3.13 GPU-s/reply, duplicated
+model work 2.32–2.39, recursion 1.47–1.60 and row folding
+1.01–1.31. These are isolated deletions replayed on the
+two preload arms. They cannot be added.
+
+### 2026-12-17 · Bind all three row evaluations before reducing
+
+`formal/PcsRows.lean` checks the byte-120 payload, the two
+Boolean endpoint sum, the current round index and all field
+retries. Folding now exposes its dependency on the count of
+remaining row bits. A full stream gives the same dependent
+sequence of challenges, updated readers and claims used by
+`RowBindings.Checks`. A partial stream supplies its incoming
+condition given the installed reader and the inherited
+discrepancy. The 42-module clean build, finite checks, fresh
+replay, leanchecker-paranoid and nanoda passed (18,446
+declarations, SHA-256 `07ac1460b480dc7579a991469cfcc67d3bcbb0a9f007e183cb967885885b2adf`).
+These conditional results leave the PQ gate open.
+
+### 2026-12-17 · Rounding can depend on summation order in RMSNorm
+
+The 4,096-term binary64 sum loses tiny squares after large
+ones. Set one BF16 input to ±7/8, its scale to 37/32, 2,048
+inputs to one, and the remaining 2,047 to 2^-22. With the
+test epsilon the two orders give BF16 magnitudes 0x3f82
+and 0x3f81. Enclose the sequential sum and retry the
+ordered pass whenever an endpoint could round differently.
+
+In [3360](../../../docs/measurements/llama31-8b-h100-indexed-rms-3360.json)
+the 65 calls at step 700 took 1.271 versus 2.294 ms.
+The separate 64 L2 reductions stayed at 0.857 ms. The
+first kernel still costs over half of the ordered version.
+The measured timing includes fallback. It supplies no
+per-row hardware retry count. On the host, all four
+constructed halfway cases required retry and 50 ordinary
+test rows took the fast path.
+
+### 2026-12-17 · Resolve the symbol digest and every required column
+
+`formal/PcsSymbols.lean` checks the exact 14-byte prefix, the
+encoded list and its raw preimage link. A later mixing or row
+probe uses the supplied symbols only after reading every distinct
+sampled value. Folded readers preserve visibility along the same
+links. The 43-module rebuild, finite checks, fresh replay,
+leanchecker-paranoid and nanoda passed (18,198 declarations,
+SHA-256 `9d7b1c9a1b1e9f2ecb00d995b1d394a7c25f23d6d323933634c7d76052b7fd73`).
+Installing this decoder at every transition is a separate step.
+
+### 2026-12-17 · Where a retained indexed issuer spends time
+
+[3363](../../../docs/measurements/llama31-8b-h100-indexed-3363.json)
+records 336 per-tile spans, each with elapsed microseconds,
+coordinator CPU microseconds and Linux process CPU ticks. The
+last clock includes any active helper or writer and is coarse.
+Total worker time excluding request waits was 655.279 s,
+versus 52.358 s of queue wall. The simple greedy 16/23 replay
+of the observed worker durations gives 45.329 s. Account for
+the difference when estimating returns.
+
+* Of 150.28 worker s encoding, 92.55 were pack calls and
+  49.70 copying and validating results. Binding plus draws
+  consumed 52.92 of 85.01 row-fold seconds.
+* Product rounds cost 61.80 of 67.18 s for the polynomial
+  proof. The 55.19 s terminal construction includes 23.71 s
+  for activation folding. The dot before the PCS cost 5.57 s.
+* Of 145.39 s in the PCS, successor commitment took 37.62,
+  draws 13.80, predecessor opening 57.30 including 36.27
+  selecting L0, symbols 2.67 and reduction 32.13.
+* Overlapped append spans sum to 167.32 s. Exposed publication
+  in workers was 22.30 s. Charging both double counts time.
+  The timings are diagnostic and depend on concurrent work.
+  Removing all packing, unpacking or L0 selection separately
+  is worth at most 1.228, 0.870 or 0.450 GPU-s/reply in the
+  fixed-duration queue replay. Those are derived projections.
+
+### 2026-12-17 · Archived payload and directory parity
+
+A mask offset above the declared position extent produces
+`VerifyError::MalformedPayload` with reason
+`invalid resident mask directory`. The external debug form
+redacts that reason. Check the variant in tests. With
+[archived panels](../../../docs/measurements/llama31-8b-indexed-panels-host-2955.json)
+three of 800 real cohorts each contained a single ninth-rank
+position. Require fallback of the full retained session there.
+Omitting those cohorts only in the positive CPU differential
+leaves 25,479 positions at each of the 32 and 256 limits.
+
+### 2026-12-17 · Opening replay at the recorded transcript boundary
+
+[The four-level parser](../../../formal/PcsReplay.lean) now
+connects the three successor barriers and the terminal barrier
+to the algebraic opening replay, with both partial and complete
+message traces. The terminal coefficient vector starts after
+115 header bytes and 81 field elements. The query probe depends
+on its key and the earlier root. It does not depend on the
+answer it tests. Each successor reader uses the raw digest
+at byte 145.
+
+A fresh build of all 47 modules, the finite checks, fresh
+kernel replay and the exported proofs of the four new modules
+passed. This removes the per-probe recording premise from the
+opening trace result. A typed trace and a good expansion table
+are still premises. No claim about all Rust receipts, no PQ
+promotion and no benchmark change.
+
+### 2026-12-17 · Indexed parser and conditional message game
+
+[IndexedParser.conditional](../../../formal/IndexedParser.lean)
+now derives the $2^{-179}$ bound from an explicit success
+interpretation, initialized authentic log and normalized
+finite quantum algorithm. This removes the earlier hypotheses
+about all adversarial prefixes and a recorded mark at each
+successful outcome. The local successor map, source numbers
+and the decoder from attached earlier bytes must be fixed
+consistently.
+
+The new export passed the Lean and Nanoda checks with 30,802
+declarations. The three fresh kernel replays, the 50-module
+build and the finite checks passed. The experiment reduction
+and the derivation of the typed false trace from actual
+accepted verifier bytes remain open, including the decoder
+and authenticated public model inputs. This is separate
+from World B or a security certificate for the implementation.
+
+### 2026-12-17 · The indexed digest boundary is per cohort
+
+Job 2955 supplies an independent oracle for both SHA-512 digests.
+Read the ordered `joint-context` and `joint-claims` messages
+from the verifier transcript and check the hash query multiset
+before replay. Combining four neighboring frames across replies
+for SHA-512 preserved all 797 eligible pairs at both 32 and 256
+positions per panel. Cohorts rejected for nine ranks were tested
+as whole-session retries separately. The test only omits them
+when exercising the positive digest path. For a late bad location
+the issuer now returns an error during packing, before any draw.
+
+### 2026-12-17 · Connect a wrong BF16 output to the field discrepancy
+
+[DecodedProjection.conditional](../../../formal/DecodedProjection.lean)
+starts at a checked BF16 row. The two-digit cap and norm bounds
+give an integer enclosure. Equal endpoint encodings imply the
+same result throughout the interval, including subnormal ties
+and signed zero. The checked half-span excludes a field alias.
+Only the dimensions, ranks, integer values and digit pairs
+of the decoded tile are needed to define the disputed model.
+
+The 55-module build, finite checks, five fresh kernel replays
+and five exports passed. The combined export checked 31,231
+declarations. The [temporary Rust differential](../../../formal/check-bf16.sh)
+matched 589,824 digit-pair cases and 266,175 rounding cases.
+Changing one result in either file failed the comparison.
+The reduction still needs the actual byte decoder, authenticated
+sources, graph semantics and concrete oracle experiment. No PQ
+promotion or timing claim.
+
+### 2026-12-17 · Restrict the quantum event to saved hash calls
+
+[LoggedOracle](../../../formal/LoggedOracle.lean) proves
+authenticity and initialization on every supported output of
+a fixed schedule of saved reads and arbitrary unsaved quantum
+queries. [QueryFrames](../../../formal/QueryFrames.lean)
+derives all four distinct column plans from the individual
+expansion records. The log event in `QueryFrames.bound`
+has a checked bound below 2⁻¹⁷⁹ for a fixed prefix decoder
+and public source IDs. This statement concerns a false
+decoded row with the required message records. It makes no
+claim about an unmodeled receiver success.
+
+The clean 57-module build, finite checks, two independent
+exports and two fresh kernel replays passed. The larger
+export checked 31,407 declarations. Still need the faithful
+decoder, registration and execution trace, query count and
+implementation correspondence. No change to the security
+floor or public benchmark status.
+
+### 2026-12-17 · Derive the first-error step for the indexed session
+
+[BaseColumns.first](../../../formal/BaseColumns.lean) ties
+a public M31 codeword opened through Q44 to the first folded
+symbol of the product claim. The registered and subset paths
+share a source, padded geometry and root. The full word must
+have been registered correctly. The compact wire must actually
+supply the checked M31 cells.
+
+[CausalEvaluation.bound](../../../formal/CausalEvaluation.lean)
+bounds the wrong release event below 2⁻¹⁷⁹ for a fixed oracle
+program, decoder and source list. Given a graph whose next
+dot may depend on every earlier word, the first incorrect
+answer supplies the false-row event. There is no independence
+assumption across adaptive graph edges. This is a theorem for
+the modeled receipt relation, which includes checking the
+operands and opening. It still needs the implementation
+correspondence and the concrete schedule.
+
+The 59-module build, finite checks, two fresh kernel replays,
+both independent exports and both Nanoda checks passed.
+The release theorem export checked 31,380 declarations.
+No speed or milestone claim.
+
+### 2026-12-17 · Price the memory retained across registration
+
+[3368](../../../docs/measurements/llama31-8b-h100-indexed-3368.json)
+eliminated the second read and setup of 336 registered
+tiles. At 16/23, issuing took 56.82 versus 67.74 s, while
+durability rose 0.745 s and generation fell 0.095 s. This
+saved 2.052 GPU-s/reply at 107.5 GiB logical host cost.
+Across 66 sleeping owners, RSS sums overcount shared pages.
+Measure both. Do not mix this with retaining a complete L0
+codeword. The second transform and salted openings remain.
+No state carried between sessions. All arms shared the same
+380 GiB Slurm reservation and ran serially.
+
+### 2026-12-17 · Repeated endpoint tests are a poor proxy for packing time
+
+[3405](../../../docs/measurements/llama31-8b-h100-indexed-cut-3405.json)
+saved 0.88–1.83% of isolated packing and 0.05–1.40% of
+contraction through release. One Key pair lost on both.
+The old and new implementations agreed on the three device
+fixtures even after 8,123,392 signed boundary checks on the
+CPU. Coverage of the narrow path in 2955 and cheap local
+comparisons did not establish its share of elapsed time.
+Keep dfa1846 as an isolated experiment.
+
+### 2026-12-17 · Select recorded calls adaptively and protect the integers
+
+[LoggedOracle](../../../formal/LoggedOracle.lean) uses one
+query per step whether or not a work-controlled exchange
+records it. The same control survives until the inverse
+exchange. An ordinary quantum query is untouched by either.
+A blank slot gets the first answer on readout, which also
+handles a real zero digest at that address. The finite check
+covered all 8,192 combinations of two-bit tables, queries,
+initial responses and branch choices.
+
+[CausalEvaluation.bound](../../../formal/CausalEvaluation.lean)
+now covers the union of a wrong released result and any
+incorrect checked grouped integer, including correct output
+bits for the wrong integer. A single event inside the saved
+records suffices. All 59 modules built from source, a fresh
+kernel replay passed and independent exports passed Lean and
+Nanoda, with 31,388 declarations for the last export.
+The bound below 2⁻¹⁷⁹ applies to the logged program. This
+still needs a correspondence argument for the implementation.
+No status change to the PQ gate.
+
+### 2026-12-17 · Decode the attached public panels before checking the graph
+
+[The Lean decoder](../../../formal/FrozenDecoder.lean) fixes
+the source table before any queries. Each other operand and
+group comes from the ordered context, input and claim preimages.
+A reserved empty rank handles padded rows. The receiver's
+two endpoint tests and the local span checks now feed the
+edge relation on this particular decoding. Additional
+canonical mode and size checks still belong to Rust.
+
+[Five archived tiles](../../../docs/measurements/llama31-8b-indexed-packing-host-2955.json)
+gave the same 1,639,192,688 output bytes in Rust and Lean,
+including all active signed sums. The five-mode fixture
+test matched 26 cases and rejected 130 malformed cases.
+Both fresh kernel replays, the 61-module clean build and
+finite checks passed. Independent exports of the packing
+and decoder theorems passed Lean and Nanoda with 1,672
+and 18,988 declarations. This still leaves the correspondence
+for all Rust acceptances and the PQ gate open.
+
+### Signed terminal fold and the storage tail
+
+In [3406](../../../docs/measurements/llama31-8b-h100-indexed-3406.json)
+the activation fold medians fell from 67.868 to 22.287
+summed worker s, with coordinator CPU falling from 63.586
+to 10.719 s. Openings fell from 401.201 to 360.028 worker s.
+Publication rose from 26.877 to 47.268 and encoding from
+202.034 to 208.231. The end-to-end change was +0.039
+GPU-s/reply. Changing a scheduling dependency can expose
+more file wait. Count only the exposed publication counter.
+The separate append counter overlaps proof work. Report the
+observed offset without assigning causality from two pairs.
+
+### Product message bytes and the compact opening
+
+[OpeningWire.lean](../../../formal/OpeningWire.lean) checks
+the header, payload partition and canonical field reader
+in both directions. Its event theorem uses the actual
+sumcheck pairs and the final reported word. All 62 modules
+compiled from source. Fresh kernel replay took 5m47s. Lean
+and Nanoda replayed the exported theorems with 17,838
+declarations. The five 2955 samples start their PCS bodies
+at offsets 5,008, 4,880, 5,264, 5,264 and 5,264. An independent
+layout check rejected 6,480 single header-byte or noncanonical
+limb substitutions. This local reader check supplements the
+earlier receiver mutations. The proof still needs the middle
+and terminal equalities and a successful PCS check on the
+suffix. No change to the PQ gate.
+
+### Preserve the original KV stream while batching device copies
+
+[3437](../../../docs/measurements/llama31-8b-h100-indexed-kv-3437.json)
+copied one contiguous 134,086,656-byte payload per reply.
+The input to SHA-512 stays layer, position, key then value,
+head and lane, with all original little-endian BF16 words.
+One ordered hash per reply gave the same five digests in
+all ten generations. The residual after decode includes
+capture joins. It fell 1.531 s for five replies. The peak
+live tensor count stayed at 43,278,376,960 bytes. This
+does not measure host RSS.
+
+### Rank sums and authenticated reads
+
+[RankedFactors.lean](../../../formal/RankedFactors.lean)
+links the live rank reductions to both equalities in the
+opening reader. Different local rank orders and cancelling
+row weights are allowed. The directory needs to agree at
+used rows. [AuthenticatedGraph.lean](../../../formal/AuthenticatedGraph.lean)
+includes inconsistent path reads, conflicting input bytes,
+a mismatch against the registered base tree and raw
+collisions in the same event as false graph and grouped
+integer claims. The conditional bound stays below 2^-179
+for the logged program. All 64 modules compiled from
+source. Fresh kernel replay took 5m19s and 5m10s. Lean
+and Nanoda checked exports with 17,425 and 31,491 declarations.
+A successful Rust verification must still yield the required
+records, weights, schedules and checks under trusted
+registration. The concrete PQ gate remains unverified.
+
+### Parallel graph replay at an unchanged proof boundary
+
+[3438](../../../docs/measurements/llama31-8b-h100-indexed-receiver-3438.json)
+kept each layer's KV history in chronological order across
+groups. Each worker received the entire preceding prefix
+at its layers before using it. Three groups per reply
+reduced the adapter median by 91.37 s on one fixed receipt.
+Budget roughly 2.94 GiB more peak memory and 410.73
+additional CPU seconds per session in this measurement.
+These are real receiver costs. The 15-core allocation and
+the two passes stayed the same. Late failures still need
+the full causal replay and almost all openings.
+
+### Compact Q44 suffix and recorded column checks
+
+[CompactCells.lean](../../../formal/CompactCells.lean)
+and [CompactPaths.lean](../../../formal/CompactPaths.lean)
+connect segment decoding, the recorded salted leaf calls
+and the sibling walk to both kinds of bundle. Only the
+end of the cell stream can have padding. Restoring zeros
+and decoding 16-limb extension words both precede the
+corresponding leaf hash. Lean and Nanoda accepted the
+exports with 8,086 and 17,628 declarations. All 66 modules
+compiled from source and fresh kernel replay took 4m56s
+and 5m16s. The five 2955 tile openings gave 20 segments. The independent Python check
+matched every 32-bit leaf cell and all siblings and salts,
+rejected a reserved field value on each segment and caught
+every high-padding mutation in the 14 unaligned cases
+of 1–16 cells. The transcript still needs to supply these
+plans and messages in order. This does not close the PQ gate.
+
+### Trace output can dominate the measured call
+
+[3443](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3443.json)
+printed three records per 256-position panel directly to
+the job log. A 160-frame packing call exceeded 2.5 seconds
+at all three widths. The same run's controls needed only
+30–226 ms. Time the entire unmodified call on the same node
+before assigning costs from instrumented code.
+
+### Attribute packing time after buffering the trace
+
+[3447](../../../docs/measurements/llama31-8b-h100-indexed-pack-trace-3447.json)
+repeated 3443 with the output copied to the shared log
+after each process exited. The same 4,096-row probe then
+needed 117.627 ms. Frame construction took a median
+65.405 ms, scratch sizing and zero fill 19.176, the
+packing kernel 5.843. On the synthetic 8,192-row shape
+these were 130.926, 50.776 and 10.259 ms respectively.
+The host phase includes first writes to newly allocated
+pages. Test reuse separately from the cost of the copies.
+
+### Read all four compact walks from the opening
+
+[SuffixWire.lean](../../../formal/SuffixWire.lean) and
+[LinkedSuffix.lean](../../../formal/LinkedSuffix.lean)
+supply the opening premise from the compact walks, the
+recorded queries and the scalar and row checks. All 68
+modules compiled from source. Fresh kernel replay took
+5m48s and 5m56s. Lean and Nanoda checked 17,694 and 18,750
+declarations. The first read now starts directly from
+the product coordinates on an honest or erroneous tile.
+The caller still supplies the registration, successful
+walks and checks in this log. No PQ gate change.
+
+### Use outward sums for both exact attention products
+
+[3450](../../../docs/measurements/llama31-8b-h100-indexed-attention-3450.json)
+saved 0.332–0.415 s of decode per paired session. Keep the
+exact lattice fallback when the two directed binary64 sums
+straddle a BF16 rounding cell. An exactly cancelling dot
+returns positive zero. A negative nonzero result can still
+underflow to negative zero. Preserve the special single-key
+copy and check for nonfinite operands even at zero weight.
+This is isolated generator evidence.
+
+### 2026-12-17 · Same chronological graph across stripes
+
+`formal/GroupReplay.lean` proves that successful stripe
+computations with the same operations, starting state and
+history links yield a chronological replay for every row of
+every group. This includes short final groups. Given the
+prompt and the feedback check, a wrong result or final
+history implies the existing log failure event. No extra
+query bound or union bound over worker interleavings is
+needed. The theorem assumes the actual history and comparison
+checks. There is no claim of termination, Rust refinement or
+discharge of FO-QROM-1 or FO-PCS-3. All 69 indexed modules
+compiled from source, the finite checks passed and fresh
+Lean replay, Lean export and Nanoda passed for the new
+module (18,410 exported declarations).
+
+### 2026-12-17 · Capture queues and finalization
+
+In 3457 a50ee04 took 1.066 s off prefill but returned
+0.469 s after decode. Hashing completed private extents
+let the only borrower release a pinned slot after a
+successful write. It required another read of 28.17 GB
+per generation. The median whole-process saving was
+0.519 s over all five requests. Include the drain and
+a byte-for-byte independent readback when changing the
+queue. A short read, failed write or failed hash must
+invalidate the whole capture before issuing.
+
+### 2026-12-17 · Retain public frame capacity, job 3461
+
+The allocator did not give back hot pages for the 160
+cohort buffers. Rewriting them in place took 19.976 ms
+instead of 64.918 ms at 4,096 rows. Other packing work
+stayed near 50 ms. The GPU tensors were the same and
+there were no major faults. Retaining device download
+scratch in addition does not explain that gain. In the
+session each lane starts cold, some tile heights grow
+and compressed lengths change. Only empty storage from
+the same lane is reusable. Recompute lengths, headers,
+bytes, rank layouts, validation and digests before each
+opening.
+
+### 2026-12-17 · Pin, embedding, feedback and winner checks
+
+`EmbeddingPaths` links the salted depth-17 paths and
+raw pin checks to the same charged event as the opening.
+`ReplyFeedback.release` derives the chronological greedy
+result from those ordered reads, successful stripe steps
+and per-position feedback comparisons. `LowestWinner`
+gives the least maximizing index, including opposite
+zero signs, for finite widened BF16 logits. All 72 indexed
+modules and the finite checks passed. Fresh Lean replay
+and both independent export checks passed for all three
+modules (7,840, 18,523 and 3,126 declarations). The log
+model still needs implementation correspondence, authenticated
+registration and the actual arithmetic and checks. No change
+to the status of FO-PCS-3 or FO-QROM-1.
+
+[Job 2861 release replay](../../../docs/measurements/llama31-8b-indexed-release-host-2861.json)
+authenticated 5,115 embeddings. For each of 1,352 distinct
+tokens it computed the first normalization independently
+and checked the one-ULP enclosure by integer squaring.
+Every normalized word matched the archived inputs and
+the aggregate digest matched the 3461 fixture. All 2,560
+feedback checks passed on saved winners. The local replay
+rejected 960 path, 15 feedback and two pin mutations and
+repeated the 15 earlier transcript controls from a clean
+extraction. These checks do not regenerate the logits.
+
+### Raw call membership for the public indexed receipt
+
+`OrdinaryCalls` checks separation for all four key labels
+of the exposed table (122, 123 or 124 bytes). Only the
+123/124-byte pair occurs in these indexed openings. The
+minimum frame bound needs just the header and rank tags,
+140 B for 31 positions of 1,024 rows. The context, anchor,
+BF16 input rows, sampled vectors, raw tree calls and
+non-index transcript events survive trimming, including
+arbitrary-length rejection sampling. The full tape still
+supplies the index draws.
+
+`ReceiptLog` starts with all call-membership checks on a
+single recorded list. It ties the frame parser and compact
+suffix to the same product payload, enforces both rank
+reductions and derives the probability bound for raw
+aliases, nonfunctional logs and any false checked grouped
+integer or word. It still requires a proof of correspondence
+to each Rust acceptance path. Leave FO-QROM-1 and FO-PCS-3
+open.
+
+The 74-module rebuild, finite suite and both fresh kernel
+replays passed. The two exports checked with both the Lean
+kernel and Nanoda (19,197 and 32,615 declarations), SHA-256
+`9791b60dca30c98a768b09e78402e5a7a34d8c679de2e55f662f00ff32f5d7f9`
+and `ed1b819b0ab73e2318558067c3d10abbff40b9fee810ba247c8ab0ca5f9a6c71`.
+
+### The wider panel moves work across timers
+
+[Job 3463](../../../docs/measurements/llama31-8b-h100-indexed-3463.json)
+reduced aggregate encoding from 204.840 to 144.237
+summed worker s. Encoding coordinator CPU fell from
+59.646 to 57.466. Openings rose from 364.540 to
+388.994 and exposed publication from 20.349 to
+30.736 s. Appends overlap openings. End-to-end
+timing was mixed even though issue improved twice.
+Keep both tests and separate issue from durability.
+
+The 66 intervals from dispatch marker to result
+timestamp exceeded worker time by 80.44, 91.21,
+82.61 and 78.14 summed s. Adding the per-range gaps
+to the lane simulation gives 50.05, 54.07, 54.81
+and 53.84 s against 50.07, 54.09, 51.76 and 53.86 s
+on the measured clock. The mismatch on arm 2 shows
+the sensitivity to admission order. Instrument the
+boundary directly. Last finisher was range 193 in
+all four sessions.
+
+### Last offset of a nine-mask directory
+
+The [2955 replay](../../../docs/measurements/llama31-8b-indexed-rank-nine-host-2955.json)
+checked all 25,575 position directories per capacity.
+Corrupt the last offset even when it should be zero.
+Check both actual ninth ranks and unused ones. CUDA
+host harnesses copy `.cu` and `.cuh` headers by suffix.
+Use the same kernel header in C and CUDA, and explicitly
+include it in harnesses that copy a fixed list.
+
+### An earlier prefill finish exposes capture work
+
+[3470](../../../docs/measurements/llama31-8b-h100-indexed-precopy-3470.json) saved 0.85 s of
+prefill and lost 0.91 s after decode. The two instrumented
+warmups spent 10.04 and 9.93 summed s reading capture
+extents and 36.13 and 35.35 hashing them across five
+request threads. Writer totals were 13.90 and 13.45 s.
+All three overlap with generation. Diagnose final
+completion and first-result latency separately.
+
+### Derive the minimum OBIC size from the successful decoder
+
+[The machine-checked cursor proof](../../../formal/PackingCost.lean)
+counts the 128-bit header and every rank block tag.
+The rank loop never exits early on success. All five
+column branches including escape reads can only advance
+the cursor. The minimum at 31 positions and 1,024 rows
+is 140 bytes. This separates these frames from the
+122–124 byte query keys independently of sample sizes.
+All 75 modules rebuilt together. Fresh kernel replay
+and both independent export checks passed for the new
+theorem (3,000 declarations). Rust and Lean matched on
+26 matrices and rejected all 130 malformed fixtures.
+This local parsing result does not close the PQ gate.
+
+### 2026-12-17 · Derive the panel bounds from the decoder
+
+[CanonicalPanels](../../../formal/CanonicalPanels.lean) connects
+the successful prefix and cohort parses to the 160 panels,
+5,115 input lengths, canonical 198-byte anchors and the same
+source sequence in the suffix. The anchor stores 16-bit query
+counts. The recursive transcript uses 32 bits. Every reconstructed
+anchor and all 25,575 input preimages matched the five archived
+tiles from 2955. All 76 modules compiled from clean sources.
+The new module passed fresh kernel replay and two independent
+export checks over 19,451 declarations. The log still needs
+a correspondence proof with the executable verifier.
+
+### 2026-12-17 · Connect the joint receipt to the ordered release
+
+[FrozenRelease](../../../formal/FrozenRelease.lean) checks a single
+error event on the original list of calls, including a false grouped
+integer, incorrect BF16 word, inconsistent pin or wrong greedy
+release. It covers the 512 winners and terminal histories of a
+checked 1,023-row graph. The logged quantum bound applies once,
+with no union factor per token. This remains conditional on the
+graph and the supplied checks. The executable verifier still needs
+a correspondence proof. All 77 modules built from clean sources.
+The generalized receipt transfer and the new theorem passed fresh
+replay plus both independent kernels (32,616 and 32,746 declarations).
+
+### 2026-12-17 · Connect request pins to every context field
+
+[JointFields](../../../formal/JointFields.lean) derives the
+little-endian context and activation values read by the frozen
+decoder. [RequestBindings](../../../formal/RequestBindings.lean)
+proves both directions of the full OBRQ parser and ties the
+174-byte group preimage to the joint digest. A clean release
+log precludes a switch of model, group, request, slot, offset,
+frame, anchor or ordered inputs on the same pair of joint
+messages. Theorem scope still assumes actual membership and
+the location check. No PQ promotion.
+
+In the 2955 host replay, all 25,575 input grids agreed with
+independent minimum and maximum occupied bits. Instrumenting
+Rust before it created the contexts recorded 165 request and
+160 group SHA-512 calls. Python reconstructed every one. Lean
+and Rust agreed on 5,120 token words and 160 group messages
+and each rejected 110 malformed inputs. Rust also rejected
+five wrong pins and five out-of-range groups. The local
+request supplement reproduced those results from an isolated
+export. All 79 modules compiled together. Both additions passed
+fresh replay and two independent export checks over 8,443 and
+19,501 declarations respectively.
+
+### Concurrent validation and the cost of opening an issuer
+
+[Job 3471](../../../docs/measurements/llama31-8b-h100-indexed-3471.json)
+cut median summed encoding from 142.556 to 122.056
+worker seconds. Coordinator CPU for claims encoding
+fell from 57.091 to 24.218 s, excluding the new helper.
+Cgroup CPU increased from 109.44 to 110.63 s per reply.
+Openings took 389.998 vs 386.328 summed s. Exposed
+publication took 45.719 vs 37.283. Summed worker
+service fell 1.25%, while full elapsed time rose 1.46%.
+Separate the coordinator's clock from the CPU bill.
+
+| Arm | Summed outside worker s | Open | Close | Registry | Open + close share | Queue replay s | Measured lanes s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 81.386 | 53.565 | 22.236 | 0.575 | 93.14% | 50.482 | 50.507 |
+| 1 | 76.847 | 51.270 | 20.834 | 0.578 | 93.83% | 49.838 | 49.864 |
+| 2 | 75.067 | 49.050 | 21.024 | 0.603 | 93.35% | 49.308 | 49.336 |
+| 3 | 84.960 | 55.283 | 24.517 | 0.610 | 93.93% | 48.807 | 48.864 |
+
+The parent times dispatch through worker exit. CUDA
+open and close exceed the 50% prediction in every run.
+Catalog and registry checks stay below 1% in every run.
+The remainder includes dispatch, host teardown and
+reaping. A replay with 15 warm owners and four extra
+queued preparations predicts 0.675, 0.602, 0.533 and
+0.447 GPU-s/reply saved. These are queue estimates.
+Charge all setup, allocation and shutdown to CO-9.
+
+### Map completed extents only while hashing and reading logits
+
+[Job 3482](../../../docs/measurements/llama31-8b-h100-indexed-mapread-3482.json)
+cut warmup file reads from 10.243 summed request seconds
+to 0.323 in mapping calls. The cost of first access
+moves to the readers. Summed SHA-512 time rose from
+35.394 to 37.211 and logits handling from 2.478 to 3.570.
+Writing fell from 13.502 to 11.465. The concurrent
+threads' totals overlap. Process wall fell 1.454 s.
+The input here is a private open append-only file.
+Map a completely written range for one iteration, then
+drop all views before close. A mutable path that could
+be truncated during verification would require a
+different lifetime guarantee.
+
+### Replay a ragged product with two different reduction lengths
+
+[3483](../../../docs/measurements/llama31-8b-h100-indexed-rank-nine-3483.json)
+passed the real ninth-rank cases and the synthetic tenth
+rank retry. The earlier diagnostic 3479 stopped at the
+first down projection. The probe passed live K to
+`resident_indexed` after packing activations with a
+dyadic stride. Match the production caller. Pass padded
+K (16,384) to contraction, zero-pad the packed weights
+row by row and use live K (14,336) for integer bounds.
+Only the probe changed. A width of 4,096 would have
+hidden this error. The largest allocation was
+6,033,899,712 bytes. Capacity 32 and 256 produced
+identical digests through the final fold.
+
+### 2026-12-17 · Derive the ordinal used by the projection receipt
+
+[PositionOrder](../../../formal/PositionOrder.lean)
+derives the exact 160 frame widths and 5,115 offsets
+from the transcript prefix. The map from request, group
+and local row to a live assignment is total, covers
+every assignment and is injective, including the first
+and last. Successful decoding links the selected raw
+claim, descriptor and authenticated activation to that
+assignment. The receipt lemma takes the original BF16
+words with implicit zero padding. Caller-supplied request,
+location and enrollment checks remain hypotheses.
+All 80 modules compiled, the finite suite passed, and
+fresh replay and both export checks passed for the new
+proof, with 20,338 declarations. No PQ promotion.
+
+### 2026-12-17 · Two BF16 digit layouts can encode identical planes
+
+[GridScan](../../../formal/GridScan.lean) proves tightness
+of the two scans including signed zeros and the threshold
+shortcut. [DigitSupport](../../../formal/DigitSupport.lean)
+and [ScannedRows](../../../formal/ScannedRows.lean) show
+why stripping all trailing bits and retaining a low zero
+lead to the same signed planes. Compare planes, not the
+offsets. Require the eight-plane limit separately.
+
+For the five archived tiles from job 2955 the Rust
+`pack_lanes` and scalar `digits` encoders matched on every
+live word. Padding and unit lanes also passed. Executing
+the Lean scan and both decoders on the same little-endian
+inputs reproduced all 25,575 descriptors and 1,257,062,400
+signed plane values across 157,132,800 words. An additional
+four synthetic rows for each 16-bit pattern produced
+260,864 successful scans and 1,280 nonfinite rejections on
+both sides. Eligible synthetic rows checked 782,336 words
+in all eight planes. These are host observations. Neither
+finite replay nor a successful scan establishes membership
+in a logged receipt.
+
+The Rust supplement used 5f837bc. Two host runs produced
+identical streams. All 83 Lean modules compiled together.
+Fresh replay and two independent export checks passed for
+13,112, 13,747 and 15,915 declarations respectively in
+DigitSupport, GridScan and ScannedRows. The concrete
+execution and PQ gates remain open.
+
+### 2026-12-17 · Two independent model pins
+
+[TileMap](../../../formal/TileMap.lean) gives an explicit
+bijection between the 336 global indices and all role and
+tile pairs in the weight layout with three digit bits.
+[ModelImage](../../../formal/ModelImage.lean) separates
+the unsalted raw inventory digest from the registry digest
+that fixes the salts' roots. With a clean recorded tape
+a repeated joint message checked under the relevant pins
+cannot be moved to another registry, request or tile.
+The actual construction of a source remains the trusted
+registrar's responsibility.
+
+A three-way host replay used the registry from job
+2955 arm 2 and all four registries from 3471. Rust
+5e1d748, Lean and an independent Python reader agreed on
+1,331,200 norm words and 1,680 ordered anchor payloads.
+The Lean replay supplied Rust's 65 row digests to
+`manifest`. Python recomputed them and hashed the full
+18,669-byte inventory. The same pinned inventory covered
+all five registrations and all 1,685 salted roots were
+distinct. In each registry, 77 projections took five
+digits, 143 took six and five took seven. In one file
+1,078 edits against the registered pin failed, as did
+14 malformed or inventory-changing files tested with
+recomputed file digests.
+
+Both offline Rust exports matched. The comparison passed
+again after unpacking the local supplement. All 85 modules
+compiled from a clean directory, with fresh replay and two
+independent export checks on 1,810 and 8,639 declarations
+for these additions. No hardware or concrete PQ claim.
+
+### 2026-12-17 · Derive the row envelope from enrollment
+
+[CatalogNorm](../../../formal/CatalogNorm.lean) proves
+the six consistency inequalities and width bounds even
+when different rows attain the maxima. The zero tail of
+a down projection matters. Its authenticated bound uses
+14,336 live coordinates inside a padded 16,384.
+[CatalogWire](../../../formal/CatalogWire.lean) and
+[CatalogRows](../../../formal/CatalogRows.lean) connect
+an independently computed catalog to the actual bound
+required by `PositionOrder.receipt`. This still requires
+trusted registration, the checked row and the logged
+receipt. It does not derive trust from validation.
+
+For the 2955 arm 2 and 3484 arm 0 archives, the Rust
+verifier and executable Lean reader agreed on all
+1,947 nine-byte records in each 17,603-byte catalog.
+The comparison included the tile index, projection
+slot, first row, plane number and live K. Both readers
+rejected the same 31 malformed or mismatched files.
+Rust also rejected a separate one-byte change in
+each record under the original pin and rejected
+lower byte and source allowances. These finite checks
+cover the observed layouts.
+
+The two exports of Rust 5e1d748 agreed byte for byte.
+The local supplement passed after archive extraction.
+All 88 modules compiled from scratch. Fresh replay and
+both export checkers accepted the additions over 5,321,
+3,184 and 20,565 declarations respectively. No change
+to the public interactive ledger or the PQ gate.
+
+### Concurrent hashes move work between phases
+
+[Job 3484](../../../docs/measurements/llama31-8b-h100-indexed-3484.json)
+cut median summed row-fold time from 82.984 to 35.653 s.
+Coordinator CPU fell from 42.465 to 26.443 s. That clock
+omits the worker hashing the immutable panel. Total
+cgroup CPU was 109.72 vs 110.14 s per reply.
+
+| Summed seconds | Hash helper | Validation only |
+| --- | ---: | ---: |
+| Encoding | 156.187 | 122.731 |
+| Contractions | 58.566 | 58.581 |
+| Rounding proof | 51.824 | 64.377 |
+| Ligerito | 152.681 | 153.424 |
+| Opening including folds | 340.200 | 402.880 |
+| Exposed publication | 17.676 | 17.325 |
+| Worker excluding request wait | 602.560 | 632.894 |
+
+The faster arm took 48.987 and 47.656 s in the lane
+queue, versus 50.512 and 52.606. Shutdown plus durability
+still took 5.32 and 6.65 s. The two parts varied sharply
+between runs. Count both before attributing a speedup
+to publication. Check product memory on the device.
+Peaks reached 74,596 MiB even with 16/23 admission.
+
+### 2026-12-17 · Connect a checked projection to the raw tensor
+
+[WeightRows](../../../formal/WeightRows.lean) pins the full
+file for each of the 225 roles. It derives the digit identity
+for a tile at any offset and the two zero tails required
+by the independent catalog. No equality of salted roots
+is needed for two honest enrollments of the same inventory
+to agree on every BF16 word. Correct registration of the
+actual weight table is still a premise.
+
+All 89 modules compiled from scratch. Fresh replay and
+both export checkers accepted the new theorems over
+25,340 declarations. The finite suite passed. No change
+to the security gate or to measured timing.
+
+### A quicker last prefill does not end the clock
+
+[Job 3502](../../../docs/measurements/llama31-8b-h100-indexed-copymap-3502.json)
+tested overlapping prefill copies on the faster mapped
+reader. Batch total fell 0.322 s, but process wall rose
+0.048 s. The median time after decode inside generation
+rose 0.452 s. The instrumented warmups still spent
+37.204 and 37.054 summed seconds in extent hashes. Every
+timed pair saved at least 0.727 s in prefill. No pair
+saved even 0.007 s in process time. The earlier conclusion
+from 3470 survives a change in capture I/O.
+
+### Raw BF16 occupancy and catalog reproduction
+
+[Job 3504](../../../docs/measurements/llama31-8b-checkpoint-bounds-3504.json)
+reproduced both catalogs from the physical checkpoint.
+Compute the lowest occupied bit over the **entire**
+projection, then scan each tile independently at that
+scale. The independent CPU check found 13,491,686,985
+nonzero base-128 digits. An average live word has
+1.798 nonzero digits. Only 5 of 1,947 tile planes
+were all zero. Omitting full planes on sparsity alone
+would miss most of the available bytes.
+
+Synthetic tests included every BF16 bit pattern and
+the partial last tile. The local archive reproduced the
+measurement from the recorded CPU output and rejected
+four changed inputs. A fresh raw pass needs checkpoint
+4699cc75. Neither the finite check nor the density
+calculation discharges the registration assumption on
+the actual PCS codewords.
+
+### 2026-12-17 · Derive the replay on restricted histories
+
+[ArchiveTape](../../../formal/ArchiveTape.lean) connects
+the original tape for all 336 tiles to one caller and
+registry context per group. Immutability binds every
+position in the group. [ArchiveReplay](../../../formal/ArchiveReplay.lean)
+constructs the ordered stripe graph. Its interpreter
+consumes the original answer list once and records the
+edges chosen in response. No witness for a hypothetical
+restricted verifier database is needed. The restriction
+theorem derives that replay from the original observations.
+
+[ArchiveSession](../../../formal/ArchiveSession.lean)
+applies this to all five requests with the same program
+and fresh initial history. The bound below 2^-179 covers
+the union of the logged events under the original quantum
+oracle assumptions. Concrete Rust control flow, checked
+operator implementations and enrollment are still premises.
+No PQ promotion.
+
+All 92 modules compiled in a new directory. Fresh replay
+and both independent export checkers passed for all three
+additions, over 25,492, 25,449 and 33,508 declarations
+respectively. The finite suite passed.
+
+### Count all the driver calls during issuance
+
+[Job 3510](../../../docs/measurements/llama31-8b-h100-indexed-3510.json)
+ran with one diagnostic process for each of the 66
+retained ranges. Separate registration and issue through
+the two closed CUDA contexts. All tracked buffers closed
+with balanced counts and capacities. The third column sums
+host time at the call sites, including earlier queued work.
+
+| Call or phase | Decimal GB | Host seconds |
+| --- | ---: | ---: |
+| Input upload | 46.207 | 8.268 |
+| Contraction weight planes | 46.232 | 8.688 |
+| GEMV uploads | 113.218 | 24.345 |
+| Source-column uploads | 67.279 | 13.495 |
+| Bounds upload | 0.124 | 29.206 |
+| Length download | 0.007 | 53.887 |
+| Claim body download | 51.139 | 8.745 |
+| Rank fold download | 11.120 | 6.100 |
+| Quadratic readbacks | 0.001 | 52.664 |
+| Allocate, 8,066 calls | 1,989.331 | 18.644 |
+| Free, 8,066 calls | 1,989.331 | 21.634 |
+
+Small calls waited for the preceding kernels. Never
+divide these byte counts by the waits for a bandwidth.
+There were 4,836 explicit wipe barriers at 19.769
+summed seconds. Keep them. A replay of the 16/23 queue
+using the measured file times takes 46.407 s versus
+46.425 s observed from first trigger to final report.
+Deleting all GEMV uploads projects 0.359 GPU-s/reply,
+source uploads 0.147, contraction weight uploads 0.090
+and all three together 0.615. Deleting all allocator
+calls projects 0.592. These are dependent estimates
+under `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A compact transfer on just the first contraction can
+recover only a fraction of that 0.090.
+
+Job 3505 stopped before generation. The resident nine-rank
+test in 3483 passed, but the separate one-shot device test
+still required fallback at nine. Update it too. Rerun at
+eight, nine, ten and with an invalid product. The frozen
+release used the device for all 53,760 frames in 3510.
+
+### 2026-12-17 · Resolve the four-layer grouping and direct rounding
+
+[FourLayers](../../../formal/FourLayers.lean) connects a
+successful eight-stripe audit to the original 32-layer
+serial program, including the per-layer final histories.
+[DirectBF16](../../../formal/DirectBF16.lean) derives
+direct nearest-even conversion for exactly represented
+magnitudes on the product grid. Below the first BF16 normal
+the provisional binary32 conversion can carry into the next
+BF16 cell. The floor correction restores the correct cell.
+Preserve the product sign separately, including signed zero.
+
+Two isolated exports of the verifier arithmetic from
+5e1d748 agreed byte for byte. The Rust and integer Lean
+comparisons covered 195,840 boundary inputs, the immediate
+binary64 neighbors and exact midpoint for both signs at
+each of 32,640 cuts including overflow. All 3,790,336
+product and addition pairs also matched. Every finite BF16
+pattern occurred as a left operand. The extracted archive
+passed its comparisons. This is finite implementation
+evidence. The conversion proof assumes the stated IEEE
+format and its operation semantics.
+
+All 94 modules compiled from scratch. Fresh replay and
+both export checkers accepted the two additions over
+25,587 and 3,552 declarations. The finite suite passed.
+The PQ gate is still open.
+
+### 2026-12-17 · Residual addition including double rounding
+
+[ResidualAdd](../../../formal/ResidualAdd.lean) connects
+the intermediate binary64 rounding of two finite BF16
+operands to the direct nearest-even result on their exact
+sum. An exponent gap through 44 is covered by exact
+representability. For wider gaps neither the small addend
+nor the intermediate error can cross the closer of the two
+rounding boundaries. Signed zero survives only for two
+negative zero inputs. Nonzero overflow still fails.
+
+Added the actual binary64 intermediate bits of both
+addition and multiplication to the independent integer
+comparison of 3,790,336 operand pairs. Two clean exported
+trees and the extracted reproduction archive agreed.
+All 195,840 boundary cases also agreed. These finite
+checks complement the proof under IEEE arithmetic.
+All 95 modules compiled cleanly. Fresh replay, both
+independent export checks on 13,272 declarations and the
+finite suite passed. No change to PQ gate status.
+
+### 2026-12-17 · Scaled attention scores
+
+[ScaledScore](../../../formal/ScaledScore.lean) connects
+the midpoint search to the exact real quotient of a finite
+score by the square root of the width. The raw comparison
+fits binary64 for widths 1–16,384. Start at the score
+magnitude, halve the interval at most 15 times and restore
+the sign after looking up the 128-wide entry.
+
+Two independent source exports of 5251a5c and the extracted
+reproduction bundle matched for every finite BF16 pattern
+at 16 selected widths, including 1, 128 and 16,384. Lean
+checked 1,044,480 signed answers, 1,280 signed midpoint
+ties, 522,240 squares and 522,224 thresholds. The Rust probe
+called the production score lookup and repeated the
+intermediate arithmetic separately. CPU evidence only.
+
+All 96 modules rebuilt. Fresh replay, both export checks
+on 12,340 declarations and the finite suite passed. This
+starts from a rounded dot and leaves the enclosure for an
+optimized attention dot separate. No PQ gate change.
+
+### 2026-12-17 · Enclose a binary64 sum before accepting a BF16 result
+
+[RoundedTree](../../../formal/RoundedTree.lean) bounds the
+accumulated error of the signed sum and the absolute mass
+for binary addition trees of height at most the term count.
+Four times binary64 epsilon times the count is exactly
+the count times 2⁻⁵⁰. Bound the rounding of the margin and
+of both endpoints on the resulting 2⁻³¹⁶ grid.
+[CertifiedWord](../../../formal/CertifiedWord.lean) shows
+that matching finite endpoint encodings imply the exact
+single-rounded dot. Only zero mass permits bypassing the
+test with positive zero. Exact cancellation of nonzero
+products goes to the integer fallback.
+
+Two independent source exports and the extracted replay
+bundle agreed over 14,912 cases and 2,678,680 products.
+Covered 18 lengths, scalar and four-lane trees and all four
+outputs of the grouped score kernel. Recomputed all 74,560
+binary64 values including both endpoints. All 370 retries,
+273 overflows and 31 nonzero-mass cancellations matched.
+An offline comparison also checked the Rust integer dot.
+Finite CPU evidence only. The proof still assumes IEEE
+operations in the specified order and the exact fallback.
+
+All 98 modules rebuilt. Fresh replays and both export
+checkers accepted 4,001 and 4,169 declarations. The finite
+suite passed. No change to concrete PQ status.
+
+### The exact dot retry fits in 586 magnitude bits
+
+[DotWindow](../../../formal/DotWindow.lean) connects the
+binary64 test to the signed 32-bit window on product
+exponents and to an exact sum if the endpoints disagree.
+Across a row of at most 16,384 terms the retained head
+and both tail charges fit below 2^62 in absolute value.
+On the exact accumulator grid the magnitude bound is
+2^586, including all terms with the same sign.
+
+Two fresh offline exports at 5251a5c matched byte for
+byte. A Lean replay of 22,016 dots checked 2,699,992
+products, the anchor, cutoff, head, each charge, endpoint
+words, ties and final output. It covered all 507 possible
+exponent gaps, 2,931 retries, 1,065 exact midpoints and
+2,811 typed overflows. Finite CPU evidence only. The
+word theorem is separate from limb code and profiling.
+
+All 99 modules rebuilt. Fresh and exported replays
+passed, with 4,441 declarations checked on export.
+The finite suite passed. No change to concrete PQ status.
+
+### Reusing a lane's frame storage misses under load
+
+[Job 3547](../../../docs/measurements/llama31-8b-h100-indexed-3547.json)
+used the public buffer only after the last reader was
+done. Job 3461 isolated page writes. It did not capture
+the lifetime of a buffer shared with the publisher, the
+other CPU workers or the final drain on the full schedule.
+
+| Median summed seconds | Reuse | Fresh |
+| --- | ---: | ---: |
+| Encoding | 160.266 | 149.491 |
+| Encoding coordinator CPU | 25.687 | 23.848 |
+| Ligerito | 150.799 | 152.692 |
+| Opening including folds | 343.369 | 342.562 |
+| Overlapping append | 191.334 | 214.665 |
+| Exposed publication | 63.881 | 75.859 |
+| Worker excluding request wait | 655.660 | 655.395 |
+
+Lane wall improved in both orders. Shutdown plus durability
+was 6.24 and 5.58 s for reuse vs 2.88 and 3.61 for fresh.
+Attributing only the 0.402 GPU-s/reply decrease in issue
+to this change would reverse the full result. Leave
+recycling out of the preferred implementation.
+
+### Word carries, subtraction and final BF16 bits
+
+[MagnitudeWords](../../../formal/MagnitudeWords.lean)
+and [MagnitudeRound](../../../formal/MagnitudeRound.lean)
+cover the two sign buckets, carry and borrow, comparison,
+guard and sticky decision. The BF16 product-grid fallback
+now has a word-level model in the composed dot theorem.
+It still assumes the specified binary64 tree and operations.
+No performance or PQ gate changes.
+
+Two fresh exports of 5251a5c matched. The local Rust
+probe and Lean replay compared all twenty words and the
+signed result at each of 80,620 steps. All 22 out-of-range
+additions preserved state. The trace included 2,032
+reported midpoints, 69,849 rounded overflows, 901 negative
+zeros and 2,087 positive zeros. These are CPU stress cases,
+not a workload frequency estimate.
+
+Fresh replays passed for both modules. Independent exports
+checked 4,145 and 5,211 declarations respectively. All
+101 modules rebuilt and the finite suite passed.
+
+### Derive the projection schedule from the registered tensors
+
+[TensorRows](../../../formal/TensorRows.lean) lowers a live
+logical row to a padded edge. [ProjectionBlock](../../../formal/ProjectionBlock.lean)
+counts the seven matrix calls in a layer, using exactly
+two normalized inputs shared by Q/K/V and gate/up.
+The same input word string appears on the checked edge.
+Residual arithmetic uses signed zero. An exact dot with
+sum zero uses positive zero.
+[LayerSchedule](../../../formal/LayerSchedule.lean)
+expands the actual eight groups of four, including the
+head only in the final group. Every accepted modeled
+run outside the logged error event returns the original
+file computation and has 1,023 stored pairs in each of
+32 histories, independently for every request.
+
+The three exports checked 19,566, 19,580 and 33,668
+declarations. Fresh kernel replay and the clean 104-module
+build passed. Keep the concrete gate open. Normalization,
+SiLU, rotation and attention are still parameters of this
+theorem. The event also assumes the immutable registry and
+the accepted-trace mapping in the [game](../../../formal/indexed-qrom.md).
+
+### Account for the previous binade when dividing softmax terms
+
+[SoftmaxSum](../../../formal/SoftmaxSum.lean) and
+[SoftmaxRatio](../../../formal/SoftmaxRatio.lean)
+cover the two-word denominator and the rounded division.
+A truncated high denominator can overshoot an integer.
+At a binade boundary the midpoint just below the provisional
+significand is only a quarter of the current significand
+unit away. Use the strict quarter-unit bound and compare
+the next midpoint with both words. Treat zero separately.
+
+The 106-module rebuild, fresh replay, independent exports
+(3,277 and 4,147 declarations) and finite suite passed.
+CPU replay at 5251a5c matched Rust, exact midpoint search
+and Lean for 828,937 terms in 2,699 rows. There were 1,530
+low-sum carries, 525,850 exponent increments, 27,078
+nonzero subnormals and 256 midpoint ties evenly split
+by lower parity. Eight invalid rows failed without
+partial writes. The local replay bundle has SHA-256
+`93225da234647787a17a63a04819b269a8baee65eaf5c2e667dc3715fc1135b5`.
+This covers normalization of representatives. It leaves
+the exponential table and concrete PQ obligations open.
+
+### Remove host retries and distinguish their time from publication
+
+[Job 3687](../../../docs/measurements/llama31-8b-h100-indexed-3687.json)
+raised the local cap uniformly. The controls packed 53,757
+of 53,760 frames on device. A retry in one cohort makes
+its entire 160-frame tile ineligible for the retained path.
+All 480 missing resident frames returned with the ninth
+rank. The archives stayed byte-identical for claims.
+
+| Median summed seconds | Nine | Eight |
+| --- | ---: | ---: |
+| Contractions | 55.818 | 60.085 |
+| Encoding | 150.193 | 157.005 |
+| CPU on encoding caller | 24.458 | 26.346 |
+| Row fold | 32.785 | 35.531 |
+| CPU on row fold caller | 23.331 | 26.206 |
+| Full opening | 345.853 | 345.748 |
+| Overlapping append | 143.898 | 189.006 |
+| Exposed publication | 18.565 | 52.923 |
+| Worker excluding request wait | 600.606 | 646.136 |
+
+The contribution of proof work is smaller than the apparent
+lane change. The two nine-rank arms used 45.745 and 46.383
+seconds for the lane schedule versus 47.832 and 52.652.
+Exposed publication varied from 14.189 to 76.366 worker
+seconds. Isolate that separately and include all final
+syncs in the score. Do not time by the gap between
+sampled stage markers. That includes post-issuance checks.
+
+### Fewer mask insertions did little for pack latency
+
+[Job 3850](../../../docs/measurements/llama31-8b-h100-indexed-warp-3850.json)
+combined equal keys within a warp on five recorded tiles.
+The static count falls from 116,540,160 to 7,041,770
+mask updates. At panel 256 the measured pack changes in
+paired order were +0.465%, −0.086%, +0.174% and +0.419%
+where positive means faster. The entire pack wait includes
+other kernels and synchronization. Profile those directly
+before spending more on counting masks.
+
+### Count overlap at the level being changed
+
+[Job 3866](../../../docs/measurements/llama31-8b-h100-indexed-fan-3866.json)
+favored larger work units when eight or more issuers
+simultaneously evaluated and folded interlevel rows.
+Sixteen concurrent CUDA owners do not imply sixteen
+concurrent CPU reductions. Model each range in 3687
+from its go timestamp plus context setup. Distribute
+non-publication work across its tiles using 3363
+durations with Ligerito and the remainder rescaled
+separately. Place each tile's aggregate row polynomial
+and fold interval at the start, middle or end of its
+Ligerito time. Over all four arms these alternatives
+put 2.23–7.02% of the affected time at concurrency
+four or above, none at eight. Other work can still
+contend for cores. This replay is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Do not select a global grain from a crowded microbenchmark.
+
+### Measure the final SHA-512 digest with the tails included
+
+[Job 3868](../../../docs/measurements/llama31-8b-h100-indexed-eight-3868.json)
+covered 98.50% of bytes with shared full blocks across
+four messages and 97.83% across eight. Independent
+message lengths still require exact padding and tails.
+The private eight-stream prototype took 338.054 ms
+versus 326.272 ms for two four-stream calls over each
+consecutive group of eight. Doubling vector width on
+this Xeon did not justify adding a production backend.
+This comparison uses synthetic contents of the exact
+archived lengths and one timing thread.
+
+### Keep the shared RMS and L2 reduction order at 4,096
+
+[Job 3872](../../../docs/measurements/llama31-8b-h100-indexed-l2-failed-3872.json)
+changed the grouping of positive upward sums and
+failed the fused parity test. The complete finite
+grid enclosure and the bitwise equality to fused
+normalization are separate checks. Run both before
+benchmarking a revised bound.
+
+### Match rotary and stable softmax inputs before checking ratios
+
+[RotaryWords](../../../formal/RotaryWords.lean) treats the
+table as little-endian pairs of bytes. Toggle the second
+input's sign before its product in the lower lane and
+round each product before the add. In
+[StableTerms](../../../formal/StableTerms.lean) use a
+numerical maximum, handle ties including signed zero
+before lookup, and clamp shifts at or below −128 before
+rounding them to BF16. Every maximum supplies the unit
+term required by the normalization proof.
+
+The 108-module rebuild, finite suite, fresh replay and
+both independent exports (4,040 and 13,771 declarations)
+passed. The table contents and correspondence of the
+executing verifier remain separate. No security promotion.
+
+### Use the accumulation order of each attention branch
+
+[AttentionDot](../../../formal/AttentionDot.lean)
+checks a four-accumulator score tree and the serial
+zero-skipping value tree against the product list.
+The first has depth 34 for a 128-word dot. The second
+has depth at most the visible row count. The first
+position still requires the key dot to succeed even
+though the value head is copied bitwise.
+[CausalHeads](../../../formal/CausalHeads.lean)
+connects the group and lane offsets to the heads in
+order and preserves 1,024-word history rows on a
+successful block.
+
+The 110-module rebuild, finite suite, fresh replay
+and both exports (13,199 and 5,408 declarations)
+passed. Exact input widening, execution correspondence,
+table identity and the external security gate remain
+separate.
+
+### Replay the same dimensions without a second 8B checkpoint
+
+The [stripe comparison](../../../docs/measurements/llama31-8b-indexed-synthetic-schedule-3687.json)
+uses a single signed unit at one column of each synthetic
+matrix row. This makes the exact answer one bit change
+apart from mathematical zero. Check all requested words
+before handing the result to the next stripe. A full
+160-group sweep visits 335,216,640 new K/V words and
+checks 5,536,153,600 including prior prefixes. The
+group logs bind winners, logits and block hashes across
+feature sets. The local bundle has SHA-256
+`feeaca823d0abe2724b238091f6b41a1487f9589732a188db877136c8b546e82`.
+
+### Measure remaining allocations by bytes and latency
+
+[Job 3882](../../../docs/measurements/llama31-8b-h100-indexed-3882.json)
+retained a 272.125 MiB arena in each issued range.
+Cumulative allocated bytes fell only 6.87% despite
+5,728 fewer allocation/free pairs. Transfers across
+the 336 tiles still totaled 289.557 GB up, 73.356
+GB down. Added capacity cannot eliminate copies.
+Even with all ranges on device, the lane schedule
+was 50.782 s versus 46.425 s in 3510. Worker time
+is influenced by simultaneous archive publication.
+Keep the 32 MiB starting point for the paired tests.
+
+### Read unary runs on all finite inputs
+
+[UnaryRuns](../../../formal/UnaryRuns.lean) connects the
+signed seven-byte progressions, sentinels, directory
+offsets and full coverage to lookup. Use group 4 or 5
+and the lower endpoint for SiLU. Retain the sign at zero.
+The 111-module build, finite suite, fresh replay and
+both kernel checks of 2,600 exported declarations passed.
+
+Against 5251a5c the Lean reader and Rust agreed on 768
+nonfinite cases, 15,566 empty sets, 179,862 singletons
+and 412 pairs over the three operators. Both accepted
+one short fixture and rejected the same 16 malformed
+byte strings. Regenerated unary and 1,024-position
+rotary tables matched both embedded images bytewise.
+The local replay bundle has SHA-256
+`5a20392e8b2ebae618085ed66927d3f523b5a67c4c5221273162e01212397095`.
+This finite comparison does not certify the directed
+interval generators.
+
+### Limit the wider L2 reduction by row width
+
+[Job 3947](../../../docs/measurements/llama31-8b-h100-indexed-l2-3947.json)
+kept 4,096 unchanged and widened only down projections
+in this replay. The 0.451161 ms difference in self
+time across all 64 calls at step 700 corresponds to
+0.231 s over 511 steps if held constant, close to the
+observed 0.248 s decode saving for the five replies.
+Process wall moved less. Count all five streams and
+the last capture drain in CO-9. A forward test cannot
+replace a paired session or its security gate.
+
+### Scaled comparisons for the RMS fallback
+
+[The three RMS lemmas](../../../formal/indexed-qrom.md#exact-rms-denominator-and-served-value-rule)
+work with integer sums in units of `2^-266` and an
+extra shift of 50 on storage. Even the lower endpoint
+of the comparison range, at offset -456, is preserved.
+The 114-module build, finite suite and three fresh
+replays passed. The two export checkers accepted 2,448,
+3,714 and 12,412 declarations respectively.
+
+Two clean exports of 5251a5c matched the same Python
+integer calculation and the Lean definitions on all
+77,257 rows. There were 67,964 accepts, 9,293 rejects,
+671,040 signed comparisons and ten equality cases.
+The exact ten positive limbs and empty negative
+buckets agreed. Include finite subnormals, maximum
+width and both signs of zero when changing either path.
+The local replay bundle has SHA-256
+`e0998ed781b6234e37240bc43d4b130730f1f4be63bc7c32d75cefe0db477e24`.
+This covers the exact fallback. It leaves the floating
+shortcut and the choice of candidate separate.
+
+### Check both branches of public RMS verification
+
+[The interval guard](../../../formal/indexed-qrom.md#rms-interval-guard)
+uses a different sum from candidate generation. A left
+fold starting at the exact D times epsilon has relative
+error at most `2^-38`. With the two outward margins of
+`2^-36`, even the rounded division on each side still
+brackets the exact ratio. Individual roundings only need
+relative error at most `2^-53` at zero and in the proved
+range of magnitudes. Min and max must follow the signed
+product. The guard or fallback has exactly the served
+word's one-ULP verdict.
+
+The 117-module build, finite suite and three fresh replays
+passed. Both export checkers accepted 8,993, 12,704 and
+12,857 declarations, respectively. The argument assumes
+the indicated rounding operations in the given order.
+
+### Pick the public RMS candidate before applying the tolerance
+
+[The fixed operator](../../../formal/indexed-qrom.md#deterministic-rms-candidate)
+sums from zero before dividing and adding epsilon.
+The quotient grid is `2^-512`. It covers a finite
+tiny product divided by a large root without changing
+the first BF16 midpoint or the product's sign. The
+fast accept or exact test cannot substitute another
+permitted output. The 121-module build, finite suite
+and four fresh replays passed. The two checkers accepted
+3,313, 4,321, 4,493 and 13,081 exported declarations.
+
+Two exports of 5251a5c matched 649,708 intermediate
+binary64 values and 336,808 BF16 candidates over
+78,225 rows. These include all finite gain codes at
+input 1 and epsilon 3, 772 BF16 midpoint ties,
+90,587 negative zero candidates and nine maximum
+width rows. Of the 140 rows containing a magnitude
+above the finite BF16 limit, 16 passed and 124 failed.
+The independent check and Rust also rejected nine
+malformed inputs. The local bundle has SHA-256
+`3bf4d6e977ee03d8735a3588b01520ff0527948e3b8d3676982b611590215b30`.
+These tests do not establish the remaining receipt or
+machine correspondence obligations.
+
+### An ordinary quantum prover and classical queries after measurement
+
+[The transfer](../../../formal/indexed-qrom.md#measuring-the-prover-before-classical-replay)
+now covers arbitrary finite Cslib workspace and normalized
+initial state. A classical verifier picks addresses from
+the measured output and its own earlier calls. Exactly two
+extra oracle calls suffice. Keeping the last address in
+the second slot used for bookkeeping gives an injective
+encoding of outcomes even when all other registers agree.
+No clean address, nonzero digest, distinct-call or basis
+initialization assumption is needed.
+
+Lean and Nanoda checked 30,898 declarations for the query
+slices, 29,514 for the embedding, 29,552 for the ordinary
+probability transfer and 40,037 for its application to
+the five-reply rule. The 124-module clean build and finite
+checks passed. The strict conditional bound remains below
+2⁻¹⁷⁹ for this experiment. This step does not put a
+registration oracle in the initial state, simulate prior
+sessions or prove the correspondence of actual acceptance
+to the formal session. Keep the concrete PQ gate open.
+
+### Starting CUDA with generation delays the first prefill
+
+[Job 3960](../../../docs/measurements/llama31-8b-h100-indexed-3960.json)
+started 15 contexts inside the generation clock and later
+allowed four idle workers to prepare. The first generation
+chunk took 2.765 and 2.763 s versus 1.612 and 1.562.
+All prefill took 6.168 and 6.061 versus 4.865 and 4.723.
+Decode plus finalize took 6.990 and 7.022 versus 6.975
+and 6.976. Median lane time fell to 44.693 s from
+47.267. The overlap did not make individual work cheaper.
+
+| Summed worker seconds, median | Early | Ordinary |
+| --- | ---: | ---: |
+| Waiting for request release | 328.782 | 0.015 |
+| Worker excluding that wait | 628.514 | 610.934 |
+| Encoding | 147.765 | 146.388 |
+| Row fold | 31.991 | 31.509 |
+| Recursive opening | 165.410 | 161.547 |
+| Whole opening | 363.855 | 352.197 |
+| Overlapping append | 174.343 | 146.394 |
+| Exposed publication | 28.323 | 26.223 |
+
+The queue replay with four early opens puts the two
+early arms at 44.951 and 44.246 s, within 0.11 s of
+their measured lane times. Treat a waiting owner's
+request wait as overlapping. Begin service only when
+the release file exists and the backend is ready.
+Count pending owners against process capacity, active
+strides against the 23-unit budget. A comparison with
+idle registration contexts can isolate interference.
+
+### Restrict the session proof to actual receiver calls
+
+[HistorySupport](../../../formal/HistorySupport.lean) proves
+that an inconsistent path, broken replay, conflicting receipt
+or bad release on a subhistory implies a loss on the full
+records. Keep the two kinds of records separate. Intersect
+the ordinary database with the receiver's history and keep
+the untrimmed calls for the index expansion. This also
+covers reordered log entries and repeated calls while the
+fixed digest chain still orders each transcript.
+
+[PublicReceiver.actual](../../../formal/PublicReceiver.lean)
+no longer requires a classical release to contain either
+bookkeeping call or any quantum-call slot. The single bound
+covers every stopping time within the allowance and every
+list of actual records available then. The clean build
+covered 125 modules. The new exports passed Lean and
+Nanoda, 18,525 declarations for restriction and 40,061
+for the specialized receiver. The implementation and
+interleaved-session correspondence still need separate
+checks. No change to a runtime gate.
+
+### Allow a history-controlled schedule in the public query game
+
+[Interleaved](../../../formal/Interleaved.lean) keeps quantum
+work across a classical call, including at a session boundary.
+The address measurement is a projection followed by a reset.
+Unnormalized branch weights already include the probability
+of taking that branch. A reversible decision bit lets the
+history control the next call without guessing a schedule.
+[AdaptiveVerification](../../../formal/AdaptiveVerification.lean)
+therefore covers setup and repeated checks in the same budget,
+with the same strict conditional error below $2^{-179}$.
+A decision based on an unrecorded private measurement is
+outside this game. The remaining work includes matching
+actual inputs, calls, arithmetic and accepted traces.
+
+All 128 modules compiled cleanly. The changed log, bit,
+schedule and bound exports passed Lean and Nanoda with
+30,902, 19,732, 19,841 and 33,956 declarations respectively
+and each passed fresh replay. No production change or gate
+promotion.
+
+### Allow a private binary readout before a query
+
+[MeasurementBit](../../../formal/MeasurementBit.lean) reserves
+a fresh bit for each decision. Copying a predicate into that
+slot is reversible. [Interleaved](../../../formal/Interleaved.lean)
+now proves the projection formula and normalization for
+separate histories, even when the decision uses an amplitude
+prepared by the preceding work gate. The last call does
+not measure another choice. The old history-only schedule
+is a special case. Deciding when to submit a classical
+request costs no extra oracle call in this model.
+
+The 128-module clean build and finite suite passed. Lean,
+Nanoda and fresh replay checked the changed control,
+conditional state and public bound, with 19,789, 19,893
+and 33,961 declarations in the three exports. The strict
+conditional $2^{-179}$ bound is unchanged. No promotion
+of the concrete runtime gate.
+
+### Measure shutdown and the sync of the closed files together
+
+[Job 4135](../../../docs/measurements/llama31-8b-h100-indexed-4135.json)
+measured all 161 final file syncs after the trailers.
+The candidate stops taking work from the background queue
+on shutdown and waits for every in-flight call. It starts
+eight workers for the final closed files.
+
+| Arm | Lane s | Join s | Closed files s | Combined wait s |
+| --- | ---: | ---: | ---: | ---: |
+| 0 parallel | 43.208 | 0.170 | 8.539 | 8.708 |
+| 1 serial | 46.550 | 0.001 | 6.939 | 6.940 |
+| 2 serial | 42.712 | 8.096 | 1.769 | 9.864 |
+| 3 parallel | 42.446 | 0.001 | 8.513 | 8.514 |
+
+The combined median rose 2.49% from 8.402 to 8.611 s.
+Use the combined clock in future trials. Directory
+syncs took 2–4 ms. Median summed append wall fell from
+167.829 to 113.199 s while append CPU went from 29.008
+to 29.091. Summed publication exposed beyond the openings
+fell from 31.681 to 6.661 s. Before shutdown both arms flush
+the same files. One also checks the stop bit. The wall
+difference predates shutdown, so canceling pending calls
+cannot explain it. Storage service varied across runs.
+
+For the parallel arms, median summed worker seconds were
+151.079 encoding, 57.539 contractions, 362.213 openings
+(including 164.703 recursive) and 27.104 reading captures.
+Do not add overlaps or count waits for pin release twice.
+
+### Four accumulator lanes and the last reduction
+
+[MersenneWords](../../../formal/MersenneWords.lean) and
+[WordDot](../../../formal/WordDot.lean) check the 32-
+and 64-bit reductions, four canonical products per word,
+the permutation of each 16-pair block into four lanes
+and the 2^20-block reduction with a scalar tail. Reuse
+the existing 63-coordinate field identity. Lean and
+Nanoda checked 7,869 and 17,088 declarations, fresh
+replays passed, and the 130-module build and finite
+suite passed. This does not certify compiled loads or
+establish the remaining public verifier obligations.
+
+In three isolated exports of e622304, including one
+from the packed audit tools, Rust gave the same SHA-512.
+Lean and independent integer remainder matched 786,432
+scalar outputs. Python reduced the monomials directly
+using the tower relations. All 32,768 evaluation arrays,
+16,384 products and 1,041 dot products matched, including
+the empty dot and lengths 16,777,215, 16,777,216 and
+16,777,231. Eight-wide Rust results matched their scalar
+profiles. Mac CPU checks only. Local replay bundle
+`word-checks-4135.tar.gz` has SHA-256
+`ac798ece61fc3106bc2d4a007e17cc98bc79fe4bf7abbaa62297913253a0f008`.
+
+### Signed chunks and the tiled activation polynomial
+
+[SignedRows](../../../formal/SignedRows.lean) and
+[TiledInput](../../../formal/TiledInput.lean) check every
+signed prefix, the field reductions across chunks and the
+two activation digits, including zero and shape padding.
+Nanoda checked 16,969 and 17,337 declarations. Both fresh
+replays, the 132-module build and the finite suite passed.
+The remaining execution correspondence includes mapping
+the rank directory to these exact row sequences.
+
+In three isolated exports of e622304, including one from
+the packed tools, Rust gave the same SHA-512. Python
+integer sums matched all 94,800 field coordinates from 525
+matrices, up to 8,192 rows, including i32::MIN. Whole
+sums reached 37,778,931,827,772,789,620,736. Lean checked
+one rotating coordinate per matrix over 158,312 nonempty
+chunks. The independent polynomial evaluation matched all
+1,558,576 signed output coordinates before and after the
+field conversion. Lean checked the final conversions.
+The 1,663,104 BF16 words covered every finite encoding,
+including zero, table and fallback paths. Mac CPU checks
+only. Local replay bundle `fold-signed-4135.tar.gz` has
+SHA-256
+`dd750bf8b7af9908820a2879b09882999a6ccbe05ee1a42171a9c9e952234dce`.
+
+### Original rank order and both directories
+
+[ScheduleDirectory](../../../formal/ScheduleDirectory.lean)
+derives the terminal lookup by interning within each
+chunk and remapping only the entries. Appending later
+chunks preserves earlier IDs. [RankedRows](../../../formal/RankedRows.lean)
+locates each signed value by counting earlier rows in
+its rank, then derives the middle comparison from the
+signed folds and ordered partial sums. The two
+independent kernel checks covered 17,441 and 17,923
+declarations. Both fresh checks, the 134-module build
+and the finite suite passed. These results still assume
+the decoded guards and correspondence of the recorded
+offsets and folded values to the receiver.
+
+Three isolated Rust exports of e622304, including one
+from the packed audit tools, gave identical SHA-512.
+All 65,519 width and mask pairs gave the same range
+assignments in Rust, Lean and Python. The receiver
+accepted 46,060 schedules and rejected 19,459 with
+overlong ranges. Zero and out-of-width masks also
+failed at each width. Python matched all 1,048,304
+coordinates of the mask dot products. The packed
+decoder check included 143 synthetic positions up to
+8,192 distinct ranks, 203,951 rows, 1,579,638 signed
+cells and 1,479,627 implicit zeros. Direct sums over
+the original rows matched both factors, including
+seven zero-weight ranks. Local CPU replay bundle
+`ranked-rows-4135.tar.gz` has SHA-256
+`2aa44dc519a76e573ec35087659c3ab79944e310139d7da9e1741a4183f611f2`.
+
+### Derive the rank offsets and the width sentinel
+
+[RankOffsets](../../../formal/RankOffsets.lean) connects a
+successful frame read to the middle coefficient and the
+terminal lookup in the grouped product proof. The counts
+follow from the earlier ranks and the exact matrix size.
+No stored entry reads the default cell. Empty and uneven
+partitions preserve the two factors, given the physical
+folds, the digit bounds, enough padded rows and the mask
+shift check. [MaskIterator](../../../formal/MaskIterator.lean)
+models the low-bit removal with the width sentinel and
+proves equality to the ascending list of starts.
+
+Fresh and exported kernel checks passed. Nanoda checked
+18,756 and 3,995 declarations. All 136 modules built
+from scratch and the finite checks passed. The separate
+iterator replay on the ranked-rows fixture agreed on
+all 65,519 keys and all 143 positions. Local supplement
+`mask-iterator-4135.tar.gz` has SHA-256
+`ba25d66f794dcfe409069c620c57125c21999a72d5c3df7936886845633fb8b4`.
+This leaves implementation correspondence open, including
+the supplied folds and byte operations. No gate change.
+
+### Match capture reads to the projection loop
+
+Resolve the stride and slot offset once. A reused
+scratch buffer must still be filled completely on
+each call. 8d56bb9 checks offset arithmetic including
+the position 2⁵⁵ that wraps exactly to zero at a
+stride of 5,507,584 bytes. The test changes and
+truncates the input between calls. It checks signed
+zero and rejects invalid slots.
+
+On the M4 Max the combined change saved 33.01% on
+a warm deterministic 32-position scan. Positional
+reads alone saved 9.79% versus a seek with the
+same loop. The Linux shared memory cost remains
+unmeasured. [Reader data](../../../docs/measurements/llama31-8b-capture-slot-reader-host-4135.json)
+includes the paired timings and replay checksum.
+These are CPU diagnostics only.
+
+### Read packed words at their actual bit positions
+
+[BitWindow](../../../formal/BitWindow.lean) characterizes
+all successful little-endian bit reads. [FixedPacking](../../../formal/FixedPacking.lean)
+checks the 64-bit loads for widths through 14 and 28,
+the 39-bit scalar buffer bound and equivalence of the
+union and minimum-width tests. [UnpackTrace](../../../formal/UnpackTrace.lean)
+shows an accepted read trace yields the array in the
+frame model and consumes exactly the declared bytes.
+The trace starts at a byte boundary. Tag choice and
+exception reconstruction are separate.
+
+Fresh and exported kernel checks passed. Nanoda checked
+2,527, 2,678 and 2,690 declarations. The clean build
+of 139 modules and the finite checks passed. Two
+exports of e622304 had the same SHA-512. Rust, Lean
+and Python agreed on all 1,085,568 words, unions and
+end positions at widths 0 to 32 and lengths 1 to 256.
+The raw reader rejected 8,192 truncations and 22,528
+individual padding-bit changes. Local replay bundle
+`unpack-words-4135.tar.gz` has SHA-256
+`1467f4af9ddd9432e5da226b6001a9d94af9d74adc88b0df2f4bb23ead7bbbee`.
+This CPU check leaves the concrete proof gate open.
+
+### How much the signed columns cost
+
+[Five selected public tiles](../../../docs/measurements/llama31-8b-indexed-claim-widths-2955.json)
+carry 748,147,124 bytes of signed sums, of which
+694,766,862 are Rice blocks. The rank and mask bytes
+sum to 11,755,423. There were 1,307,243 sum blocks
+including 237,201 short blocks. Only 33,087 blocks
+had a positive common dyadic shift or were all zero.
+Even a one-bit fallback decision per block costs
+more than the gains in both trials. The 12.29% free
+length estimate is specific to the five tiles and
+one coding model.
+
+Two isolated exports and separate matrix decodes
+matched. Local supplement `claim-widths-2955.tar.gz`
+uses the earlier `public-tile-audit-2955.tar.gz` sample.
+Its SHA-256 is
+`af4ccbc40669bb0262feced553591bddf2e1ffeb74b11a856b01cf4b80e64b28`.
+No measured speed follows from these counts.
+
+### Limits on rearranging whole groups at fixed cuts
+
+[Five public tiles from 2955](../../../docs/measurements/llama31-8b-indexed-claim-counts-2955.json)
+had 58,175,191 rows with at least three groups. Let
+qᵢ be each group's relative power, Bᵢ its norm bound
+and H = HALF_M31. To send two sums with integral
+multipliers lᵢ + T hᵢ = qᵢ, even at zero reported
+values one needs Σ qᵢ Bᵢ ≤ (1+T) H for T ≥ 0.
+Where the first prefix exceeding H ends at j, T ≥ 2 qⱼ
+would force |lᵢ| ≥ qᵢ for that prefix. This pair of
+tests excluded 37,480,822 rows. Every remaining row
+had three groups and T ≤ 255. Actual zero-claim
+bounds excluded another 16,624,723. The signed
+checks left 2,081,288. This does not cover changing
+cuts, splitting a diagonal or tightening norms.
+
+The C++20 scalar search and its ASan/UBSan build
+matched the recorded output pins and each other.
+131,072 brute force checks cover the last coefficient.
+Local replay `claim-counts-2955.tar.gz` uses the
+paired sample in `public-tile-audit-2955.tar.gz`.
+
+### The existing greedy cut and groups minimize the count
+
+For fixed true diagonals, bounds and radix in
+[the device scheduler](../../../crates/oboro-cuda-sys/kernels/obic.cuh),
+raising the cut by one changes the center by −128ʲ Cⱼ
+and increases its radius by 128ʲ Nⱼ. The intervals nest
+since |Cⱼ| ≤ Nⱼ. The scheduler tries every legal cut
+from the highest down. Any competing valid schedule
+therefore starts at or below its chosen cut.
+
+Every subinterval of a valid group is valid. Deleting
+a highest term reduces the bound by at least the possible
+increase in absolute sum. Deleting a lowest term does
+the same, then divides the new span by 128. The length
+cap is hereditary too. Trim a competing schedule at the
+chosen cut and discard empty groups. At each following
+boundary the longest valid prefix reaches at least the
+end of the first remaining group. Trimming again loses
+at least one such group. Induction gives the minimum
+number of contiguous sums for every successful row.
+This argument compares counts only. It fixes the
+original integer diagonals and norm bounds and does
+not minimize bit lengths, rank count or throughput.
+
+### From a packed column to the row-major matrix
+
+[Bit and patch checks](../../../formal/indexed-qrom.md#exact-row-checks-before-the-first-challenge)
+cover the 64-bit Rice reload, the four-byte and scalar
+tails, end padding, stop bit, escapes, both PFOR position
+streams and nonoverlapping high updates. Only consumed
+bits count toward the next byte. OR agrees with addition
+at a row whose word is still below the shift. A second
+update at that row would invalidate this argument.
+[BlockMatrix](../../../formal/BlockMatrix.lean) connects
+the column traces to the signed 256-row block scatter
+including its last short block.
+
+All seven exports passed Lean fresh replay, the default
+kernel and Nanoda. All 146 modules built from clean
+sources and `formal/check.py` passed. The Rust and
+compiled Lean [comparison](../../../docs/measurements/llama31-8b-indexed-column-decode-2955.json)
+repeated after extracting `column-reads-2955.tar.gz`.
+The original sample contained all five column modes,
+including 1,129,544 Rice blocks among the signed sums.
+The comparison covers those five tiles. It leaves the
+full executable correspondence and both public PQ
+obligations open.
+
+- The order of members in an indexed visit matters even when
+  each mask, count and the entire signed payload is unchanged.
+  The rank scan's occurrence index is the address in the
+  incrementally resized member list. Replaying all starts on
+  800 archived frames checked 1,748,102,400 addresses, including
+  1,454,844,388 implicit zeros. `ReceiverFrame.replay` requires
+  equal bytes, tile height and position count, plus successful
+  traces. The allowed grid widths on the two reads can differ.
+  Raw digest binding and the executing visitor still need their
+  own argument. [Measurement](../../../docs/measurements/llama31-8b-indexed-visit-replay-2955.json).
+
+- The indexed visitor uses the largest unsigned magnitude of
+  **all** signed entries in a rank to choose a common chunk
+  size. In five 2955 tiles the maximum was 219,638,628.
+  38,327 of 80,105 visits required multiple chunks under
+  that rule. A separate direct i128 sum checked each folded
+  value, including all limbs before mixing. See the
+  [visitor replay](../../../docs/measurements/llama31-8b-indexed-visitor-folds-2955.json).
+  The signed i32 bound must also cover the minimum value.
+  The replay shares the row weights and cannot check their
+  derivation independently.
+
+### Width and mask both identify a schedule
+
+[2955 schedule replay](../../../docs/measurements/llama31-8b-indexed-schedule-replay-2955.json) used an
+instrumented export of `6610205`. First occurrence in the
+independently decoded position order reproduced both Rust
+directories, even with 426 changed IDs across four workers.
+The final tables have 44, 49, 37, 36 and 24 entries. They
+include 15, 8, 12, 12 and 7 masks respectively used at more
+than one width. The 170 structural record mutations and 15
+wrong ID substitutions all failed the comparison. A new
+lookup must preserve both key components and remap each
+worker's entries. This check covers the selected public
+receipts and establishes no verifier speedup.
+
+### Re-centering lowers sample size, moving the unit alone does not
+
+[Five-tile raw comparison](../../../docs/measurements/llama31-8b-indexed-digit-choices-2955.json). Moving the
+binary unit down while retaining the same count of magnitude
+digits added 4.94%. With centered lower digits on both sides,
+the same shift saved an extra 25,838,168 bytes over centering.
+Summed absolute digits at most 254 and peak absolute digit at
+most 127 also bound the new convolution. The old two-nonzero
+argument would no longer suffice. A direct 128-bit replay from
+raw word pairs matched every unrounded dot. The selected sample
+includes a rare ninth rank. Check the complete workload before
+choosing a basis or announcing a wire saving. No production
+routine changed.
+
+### 2026-12-18 · Count accepted limbs before advancing to the next draw
+
+One 64-byte answer supplied every field in the five recorded
+tiles. Real records alone would never test the retry branch.
+A fully rejected block still advances the digest and counter.
+The last block's unused words disappear, including when the
+next draw repeats the label. Compare both chain and tail as
+well as the Ext16 bytes. A legitimate all-zero field is valid
+in these ordinary draws. These tests exclude nonzero draws
+and grinding. See the [sampler replay](../../../docs/measurements/llama31-8b-indexed-field-sampler-2955.json).
+
+### Indexed rank sums, two CPU exports (2955 arm 2)
+
+A local rank has at most 8,192 weights. Each of sixteen
+independent limb sums is at most 17,592,186,028,032, strictly
+below 2^44. Reduce each sum before multiplying by the
+tile-wide schedule entry. The bound is for additions only.
+The resulting scratch doubles from 64 to 128 bytes per
+local rank. Repeated real-input comparisons saved 14.95–17.84%
+by per-pair median on arm64. The x86 compiler and the GPU
+queue can change both effects. A middle sum by itself does
+not detect the balanced cross-rank shift in `nc32_27`.
+
+### PCS expansion words (2955 arm 2)
+
+The twenty calls requested 1,500, 1,000, 1,000 and 1,000
+draws per tile. The distinct counts summed over tiles were
+7,493, 4,965, 4,436 and 1,254. The expansion after level
+zero's seed consumes 188 blocks, even though only four
+of the final eight words supply choices. The full digest
+carries forward. At the final level the recorded expansion
+ended exactly at the end of the chain. Earlier levels had a
+following event which the byte reader left untouched.
+
+### Terminal limbs from the rank and ID arrays
+
+The joined 16-limb result equals the field sum for each
+local rank. At most 8,192 terms are charged even when the
+padded vector is longer than the array of ranks. A worker
+can renumber its IDs without moving the local accumulator.
+Match the multiplier only through the rewritten table entry.
+A global sum cannot check the assignment to a rank.
+[Replay evidence](../../../docs/measurements/llama31-8b-indexed-rank-words-2955.json).
+
+### 2026-12-18 · Claim bytes and grouped arithmetic can move in opposite directions
+
+The full 4135 CPU reconstruction confirms the small 2955
+sample estimate within 0.12 percentage points for the
+two-sided centered and lowered digit split. Rank bytes grew
+from 711,139,691 to 1,023,740,934 even as claim bytes fell
+14.35%. Down projections grew from 1,992,596,905 grouped
+sums to 2,056,532,336 while shrinking 372,680,620 bytes.
+Track the three counters separately. The observed seven-mask
+maximum is a property of these inputs. It cannot replace
+a general bound or a checked fallback. The original signed
+magnitude split stays on the wire.
+
+### 2026-12-18 · NVL spends most of its time issuing with four workers
+
+4349 has an independent baseline of 28.050 GPU-s/reply.
+About 87.6% came from issuance. The original ordering put
+the wide vocabulary first. Even a perfect forecast of
+observed worker duration did not improve this queue by
+sorting longest first. New work on NVL should test overlap
+inside existing owners. Preserve both the four-process
+limit and the cap on simultaneous allocations. This
+hardware does not extend the SXM series.
+
+### 2026-12-18 · Use the same session for both product comparisons
+
+The final factor obtained from the resident rank maps and
+the middle sum from ordered visits need not use the same
+integer ID numbering. Both reduce to the same padded row
+assignment on the checked panels. This lets the abstract
+directory used in the log keep its IDs without assuming
+that native workers preserve them across a merge.
+
+### 2026-12-18 · A retry consumes a block and keeps the same coordinate
+
+After the 330 prefix events, the assignment uses the padded
+row bits, 5,114 noninitial positions and fourteen noninitial
+group starts. Only the sampler advances on a rejected word.
+The coordinate advances after sixteen valid limbs. Check
+the exact tail and resulting counter as well as the field
+values. All recorded sample draws used one block. Exercise
+longer runs and the last usable counter with fixed answers.
+
+For the indexed product, $n$ pairs cost at least $3n+3$
+transcript events after mixing. Count both transmitted
+fields and one or more challenge blocks per pair. Add the
+polynomial, point and terminal. The byte reader passes the
+remaining tape directly to the next step. A counter-only
+check would miss a changed preimage at the same position.
+The archived tiles needed no retry. A forced retry in the
+last coordinate still has to leave space for the terminal.
+
+Pin the lane count for every retained range. The four-lane
+worker receives its group cap at registration, even when
+no CUDA context is retained. A mismatched count at release
+could violate the intended memory budget. In the equal
+product control, changing the activation rekeys the early
+transcript. Both crossed openings already fail the middle
+coefficient comparison before the terminal check.
+
+For the four indexed levels, count the batch challenges
+over the distinct plans of the first three levels only.
+For the five 2955 samples, 18,148 total selections minus
+1,254 terminal selections gives 16,894 weights. The final
+level has no symbol or row challenge. A length comparison
+alone misses duplicate or reordered plans. Check the
+sorted indices, terminal digest and unused tape together.
+
+- The indexed transcript starts with a domain hash outside
+  the framed counter. A complete tape ending at counter N
+  has N + 1 records. After 330 framed calls consume exactly
+  331 records and start mixing at the last claims digest.
+  Checking all the addresses and rehashing does not bind
+  a replacement 64-byte field to its intended input. On
+  five 2955 tiles seven such replacements passed framing.
+  Keep the raw preimage and registered-state checks.
+
+- The indexed anchor hashes 198 payload bytes. Its four
+  query counts are 16-bit. The recursive headers use
+  32-bit counts. A group hashes 174 bytes, including the
+  registry, the 1,024-token request's digest and the
+  little-endian group index. On 2955, five tiles matched
+  every reconstructed address. Checking a replacement
+  digest against the raw hash record is essential even
+  after replaying every subsequent transcript address.
+
+### 2026-12-18 · H100 NVL worker overlap
+
+On h100-nvl-vm-2, job 4656, two tile workers behind
+one product permit cut issuance from 24.760 to 20.489
+GPU-s/reply in a four-process schedule. A 15.53% CO-9
+reduction persisted in both orders. The next bundle
+saved 3.80 s of generation per session and increased
+the receiver by 2.385 s. Keep both timings. Faster
+generation alone can conceal a slower issuer.
+
+For the four-lane retained schedule, subtract the
+request-pin wait from the worker handoff interval.
+Scheduling all 33 resulting ranges on the first free
+lane followed the observed 100–124 s dispatch interval
+to within 0.087 s in six sessions. After adding workers,
+summing their timers double counts overlap. A 91 s mean
+sum of append clocks on C coexisted with just 5.33 s
+of summed publication waits. Measure work hidden by
+opening before designing a faster sink.
+
+### 2026-12-18 · Equality of one panel and equality across archives
+
+One successfully read packet suffices to identify its
+context by the fixed-width parse and 32-row limit. This
+uses no hash injectivity premise. Comparing a different
+packet from the same history still needs the no-alias
+condition. Keep the five external caller pins and the
+registration and catalog pins explicit.
+
+### 2026-12-18 · Which bytes can be shared
+
+The receiver authenticates activation rows in the graph
+before the indexed transcript uses them. Reuse applies
+only to those immutable rows in their original order.
+The transcript needs the full raw frame digest. The
+four-quarter frame hash that guards rereads cannot
+stand in for it. A changed sign bit on the last zero
+can leave every dot product unchanged.
+
+The issuer can reuse activation digests across sibling
+tiles with matching position boundaries. A different
+cut needs fresh digests. With direct transfer the packed
+state may advance only after every promised body byte
+has reached the caller. A directory can be valid while
+the final panel is still incomplete.
+
+### 2026-12-18 · Four NVL workers with two activation groups each
+
+Job 4774 cut issue time from 101.00 to 76.15 seconds
+per five replies. The gain exceeded the prediction even
+with serialized backend calls. The four GPU workers
+averaged 7.45 CPU cores across issuance. Cgroup CPU time
+per reply including generation fell by 12.04 s. Keep the
+two groups on the four-lane path for further experiments.
+No inference about a 15-lane SXM configuration follows
+from this pair.
+
+Group overlap makes adding thread timers especially
+misleading. The sum for claims encoding alone reached
+178.74 s during 76.15 s of issuance. Replaying all
+33 worker ranges on four lanes gave 76.043 s against
+the 76.135 s interval between first dispatch and last
+report. Only removing the publication wait gives an
+estimated 0.354 GPU-s/reply at this schedule.
+
+### 2026-12-18 · Price concurrency inside one layer
+
+Layer ranges have groups of three QKV tiles, one output
+tile, four Gate and Up tiles, and two Down tiles. From
+the four fixed-service splits fitted to 4774 D, Gate
+with Up represents 39.65–41.29% of the sum of group
+spans after within-group overlap. Moving from one to
+two live groups saved about 63% of the projected
+issuance improvement. Fit further overlap to measured
+D timings. Do not subtract savings from two different
+baselines.
+
+- Three-group host check (`c059e7f`). Equal rounded
+  outputs and equal claim frames can coexist with three
+  different input columns. Keep the six ordered cross-pair
+  rejections alongside the three honest paths. The original
+  guard rejected the third worker. The new bound rejects
+  the fourth before publication. Job 4789 was cancelled
+  pending, without a transfer sample.
+
+- A session observer counts projection and embedding
+  authentication. For 4349 the leaf count is 1,219,069 +
+  5,115. Projection parents contribute 7,267,086 calls
+  and embeddings another 5,115 × 17 in the pair counter.
+  The four-way counter is 10 × 53,760 + 5,115 × 32 +
+  5,100 × (336 + 129). Recheck calls, bytes and maximum
+  width separately. Job 4807 reproduced all 336 tiles
+  with the correction. Keep the 4349 failure visible.
+- Compare native output to the official receiver. Compare
+  instrumentation counters to the observer. The former
+  had empty stderr, the latter 214 bytes. A separate
+  CPU-only Slurm replay on mi355-1 had AVX-512 and could
+  read the retained parts. The b300-cc-1 CPU attempts
+  failed to read the old scratch inputs before building.
+
+- The Q44 sibling count is the parent count plus one
+  minus the distinct leaf count for each nonempty walk.
+  Count one root per walk, including the terminal
+  predecessor. For 4349, 7,267,086 + 1,344 − 1,219,069
+  gives 6,049,361. The observer keeps the four sampled
+  index streams separate. Row padding, zero padding in
+  each salted preimage and trailing packed bits are
+  different checks. The recorded successors restore
+  without padding in the 16 × 16 extension layout.
+
+### 2026-12-18 · Job 4811, repeated input hashes
+
+Borrowing graph-owned SHA-512 row hashes removed
+20,741,529,600 B of repeated hashing per session. The
+five-reply receiver used 28.12 fewer CPU seconds and
+3.695 fewer wall seconds at the median of two orders.
+The input owner checks the exact row slice and cut.
+Keep the pre-absorption frame scan and the post-challenge
+reread. The input hash, the frame digest used by the
+transcript and the four-part reread check serve different
+purposes. Source, timings and controls are in
+[the CPU record](../../../docs/measurements/llama31-8b-indexed-receiver-price-4811.json).
+
+### 2026-12-18 · Decode rank codes directly in the retained issuer
+
+In the [2955 sample](../../../docs/measurements/llama31-8b-indexed-binary-ranks-2955.json)
+308,862 of 455,235 blocks contain only ranks zero and one,
+including 8,066 all-zero blocks. A rank already is the
+ZigZag code. For a nonempty binary block with at least
+one one, raw wins the tie at
+`ones + 2 == ceil(rows/8)`. Retain that rule for short
+tails. Check zero, padding, strictly increasing sparse
+positions and bounds. Fall back to the canonical reader
+on other tags. The isolated 61–62% saving covers only
+rank decoding and does not price the rest of the session.
+
+### 2026-12-18 · Check the assembled target on SM 10.3
+
+In [4813 and 4816](../../../docs/measurements/llama31-8b-b300-qualification-4816.json),
+CUDA 12.9.86 listed `sm_103` and assembled both
+`sm_103` and `sm_103a`. Check the attributed target
+in the real assembler report. With the original
+256-thread packer the compiler spilled at 64 registers.
+The minimum of three blocks on SM 10.3 used 80 registers
+and cleared every zero-stack and zero-spill check.
+Shared memory stayed at 42,468 bytes. This choice is
+specific to that target. The preflight used the existing
+warp MMA path, with Hopper WGMMA unchanged.
+
+### Job 4822 · B300 four-lane control
+
+On b300-cc-1 the clock outside the inner worker matters.
+Removing the request wait and replaying all 33 handoffs
+cost 200.178 seconds against the 200.253-second dispatch
+interval. The outer portions sum to 177.472 worker-seconds.
+Treat them as overlapping service on four lanes. Device
+samples averaged 30.9% during issuance, so spare memory
+alone gives no prediction of throughput. Decode and
+finalization account for 100.648 of the generator's
+114.565 seconds. No host attention fallback was reported.
+
+### Deriving the compact opening boundaries
+
+Across job 4349, 7,267,086 parents and 1,219,069 distinct
+leaves in 1,344 paths imply exactly 6,049,361 siblings.
+Count inputs to each parent, subtract all non-root nodes,
+and sum over levels. Repeated draws contribute no extra
+leaf. This determines all variable lengths before reading
+the payloads. Sorted distinct plans discard order, so the
+transcript checker must still account for every raw draw.
+
+### Job 4851 · Avoid assuming a saved host copy is free
+
+The direct implementation reads a directory before a
+separate body transfer. On B300, packing the 1,024-row
+tile took 75.060 ms against 41.108 ms staged. Each order
+lost at least 53%. Neither a better total on a different
+shape nor a host memory model predicts the device result.
+Use identical transport when comparing rank decoders.
+The earlier NVL probe did not run, so these measurements
+give no H100 speed claim.
+
+### Preserve draws before deduplication
+
+A sorted plan determines the path, but it loses draw
+order and multiplicity. Keep the four ordered lists from
+the same fold scan that checks every expansion. Feed those
+lists directly to the opening check. The checked parcel
+order then recovers the addresses and evaluated columns.
+On 4349 this needs no additional bytes. On 2955 it detects
+four changed expansion responses that preserve all four
+sets. A canonical changed terminal still needs the terminal
+state digest and coefficient tests.
+
+### Carry row grids across a public replay
+
+The 225 projection slots contain 129 distinct inputs.
+For each slot, store 5,115 records of 69 bytes each,
+then the 64-byte whole-input SHA-512 digest. One record
+contains the signed little-endian i32 exponent, one byte
+of digit count and the SHA-512 digest of the little-endian
+BF16 row. Each request has 31 full groups of 32 rows
+and one final group of 31 rows. The group context also
+includes the registry, request, slot, tile offset and
+descriptor. Within a cohort the row number starts at zero.
+This reproduces the 137,879,280 context input bytes with
+no saved capture. Retain the raw inputs separately for
+the first recursive weight vector.
+
+### Registered and recursive descriptors have different counts
+
+Each public recursive transition starts with 81 bytes
+before the two roots. It uses four bytes per level's
+query count. The enrolled descriptor uses two. Both
+encode the same four numerical counts. The terminal
+preimage has 115 header and root bytes, 81 state words
+and 64 coefficients. A canonical changed coefficient
+can preserve the exact opening shape. Keep the final
+state digest, dot product and symbol checks separate.
+
+### 2026-12-18 · Public product boundary
+
+`ReceiptStream.receive` joins the one-tile receipt
+and `PanelArchive.Read` on a shared enrolled source.
+The two raw readers and the typed product use the same
+opening. A complete `DrawStream.check` repeated all
+1,512,000 ordered draws. On 336 tapes both adjacent
+counters failed with the correct digest and the changed
+digest failed with the correct counter. Appending a
+duplicate of the first remaining event was also rejected.
+These checks supply no concrete QROM bound.
+
+### Job 4858 · B300 two groups per process
+
+The combined D revision saved 9.398 s/reply in issuance
+versus A, or 22.35%. Generation grew by 0.816 s/reply.
+Prefill accounts for most of this gap (15.259 versus
+10.877 s per five) and decode plus finalization occupied
+94.703 versus 94.052. Replaying all 33 assignments in
+order predicted 163.159 versus 163.208 s measured for D
+and 210.147 versus 210.194 for A. Four long-lived owners
+can remove repeated setup. Balancing the same short-lived
+owners has little room. The two-group result isolates the
+combined revision only. Keep the receiver's 2.58 s/session
+increase visible.
+
+### 2026-12-18 · Read the fallback flag before comparing wide results
+
+[4891](../../../docs/measurements/llama31-8b-b300-generator-trial-4891.json). At 1,024 keys the legacy
+wide path requested a retry on one word. Use the independent
+host result for all outputs and compare every certified wide
+word too. The retry flag must match the unresolved set.
+Both SM 10.3 five-row builds had 160 bytes of stack per
+thread and zero spill loads and stores. The MMA build lost
+both orders even with 78 registers against 80. Do not rank
+these builds by register count or infer a kernel share
+from a profiler that failed to initialize.
+
+### 2026-12-18 · Check terminal arithmetic after the last hash
+
+[Full replay](../../../docs/measurements/llama31-8b-indexed-terminal-join-4349.json) charges one
+comparison for each distinct column after ordered draws.
+The four levels use 503,262, 333,416, 298,088 and 84,303.
+On every recorded tile the low-bit change to the first
+coefficient remained canonical. The final state dot
+and every direct expansion disagreed even when the
+test permitted a replacement hash. Keep the end checks
+separate from length, canonicality and digest checks.
+
+### 2026-12-18 · Decode BF16 words without rebuilding the byte array
+
+[Job 4349 inputs](../../../docs/measurements/llama31-8b-indexed-grid-bytes-4349.json). Two checked
+byte loads agree with the general bit window, even
+at an incomplete final word. Enforce the exact row
+length separately. Both signs of zero share the unit
+zero grid. A second pass tightens the least occupied
+bit since the smallest magnitude need not supply it.
+Use the distinct stream count for decoder work and
+the tile count for how many rows enter openings.
+Neither gives the size of the full capture files.
+
+### 2026-12-18 · Keep structural and canonical tests separate
+
+[All 129 tags](../../../docs/measurements/llama31-8b-indexed-visit-range-host.json) can decode
+legitimate signed words. In this set 38 tag choices were
+more expensive than the deterministic encoder's choice
+or lost its tie break. The production reader rejects
+them. Representability follows from the width gates,
+strictly increasing exception indices and the untouched
+low bits, independently of the mode-cost test.

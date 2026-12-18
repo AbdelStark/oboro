@@ -37,6 +37,103 @@ impl DiagonalGroups {
     }
 }
 
+/// A public activation and its exact per-plane norms. The norms are derived
+/// from internally packed bytes, never supplied by the issuer.
+pub struct GroupedInput<'a> {
+    words: &'a [u16],
+    grid: Bf16DigitGrid,
+    norms: Vec<PlaneNorm>,
+}
+
+/// Immutable activation data shared by contraction and terminal verification.
+/// The unit lane belongs only to the initial biased contraction.
+pub struct IndexedInputs<'a> {
+    rows: Vec<GroupedInput<'a>>,
+    lanes: Vec<u8>,
+    digits: Vec<usize>,
+}
+
+impl<'a> IndexedInputs<'a> {
+    /// Activations in the same order as the packed lanes.
+    pub fn rows(&self) -> &[GroupedInput<'a>] {
+        &self.rows
+    }
+
+    /// Biased, padded digit planes followed by one unit lane.
+    pub fn lanes(&self) -> &[u8] {
+        &self.lanes
+    }
+
+    /// Live digit counts in position order.
+    pub fn digits(&self) -> &[usize] {
+        &self.digits
+    }
+
+    /// Pack rows in order with dyadic K padding and a final unit lane.
+    pub fn pack(inputs: &[&'a [u16]]) -> Result<Self, NativeFpError> {
+        let k = inputs.first().ok_or(NativeFpError::Shape)?.len();
+        if !(1..=super::MAX_NATIVE_DOT_LEN).contains(&k) || inputs.iter().any(|x| x.len() != k) {
+            return Err(NativeFpError::Shape);
+        }
+        let grids = inputs
+            .iter()
+            .map(|x| Bf16DigitGrid::from_words(x))
+            .collect::<Result<Vec<_>, _>>()?;
+        if grids.iter().any(|g| g.len() > super::MAX_PLANES) {
+            return Err(NativeFpError::Shape);
+        }
+        let stride = k.next_power_of_two();
+        let lanes = Bf16DigitGrid::pack_lanes(inputs, &grids, k)?;
+        let mut blocks = lanes.chunks_exact(stride);
+        let rows = inputs
+            .iter()
+            .zip(grids)
+            .map(|(&words, grid)| {
+                let norms = blocks
+                    .by_ref()
+                    .take(grid.len())
+                    .map(|block| {
+                        // Bias preserves the magnitude as |byte - 128|. Only live K contributes.
+                        let mut norm = PlaneNorm::default();
+                        for &byte in &block[..k] {
+                            norm.add_digit(byte.abs_diff(128));
+                        }
+                        norm
+                    })
+                    .collect();
+                GroupedInput { words, grid, norms }
+            })
+            .collect::<Vec<_>>();
+        let digits = rows.iter().map(|r| r.grid.len()).collect();
+        Ok(Self {
+            rows,
+            lanes,
+            digits,
+        })
+    }
+}
+
+impl GroupedInput<'_> {
+    /// Compare the original words, including the sign of each zero.
+    pub fn matches(&self, words: &[u16]) -> bool {
+        std::ptr::eq(self.words, words) || self.words == words
+    }
+
+    pub fn grid(&self) -> Bf16DigitGrid {
+        self.grid
+    }
+
+    /// The caller authenticates the weight grid and every plane norm of this tile.
+    pub fn plan(
+        &self,
+        weight: Bf16DigitGrid,
+        norms: &[PlaneNorm],
+    ) -> Result<GroupedDiagonals, NativeFpError> {
+        super::check_weight(weight, norms, self.words.len())?;
+        GroupedDiagonals::from_norms(weight, norms, self.words.len(), self.grid, &self.norms)
+    }
+}
+
 /// Verifier-derived bounds at one public position.
 pub struct GroupedDiagonals {
     bounds: Vec<i32>,
@@ -56,9 +153,19 @@ impl GroupedDiagonals {
     ) -> Result<Self, NativeFpError> {
         let x = checked_grid(weight, norms, input)?;
         let activations = PlaneNorm::from_tile(x, input, input.len())?;
+        Self::from_norms(weight, norms, input.len(), x, &activations)
+    }
+
+    fn from_norms(
+        weight: Bf16DigitGrid,
+        norms: &[PlaneNorm],
+        k: usize,
+        x: Bf16DigitGrid,
+        activations: &[PlaneNorm],
+    ) -> Result<Self, NativeFpError> {
         // At most two digit pairs contribute per k and diagonal. Even
         // a difference of two extreme singletons fits the signed span.
-        let cap = 2 * input.len() as i128 * 127 * 127;
+        let cap = 2 * k as i128 * 127 * 127;
         check_integer_span(2 * cap).map_err(|_| NativeFpError::Bound)?;
         let mut bounds = vec![0u128; weight.len() + x.len() - 1];
         for (j, t) in activations.iter().enumerate() {
@@ -290,6 +397,62 @@ impl GroupedDiagonals {
 mod tests {
     use super::*;
     use crate::native_fp::{bf16_dot, Bf16ProjectionContractions};
+
+    #[test]
+    fn biased_norms_match_portable_plans_for_all_finite_words() {
+        let compare = |x: &[u16]| {
+            let zero = vec![0x8000; x.len()];
+            let weight = Bf16DigitGrid::from_words(x).unwrap();
+            let norms = PlaneNorm::from_tile(weight, x, x.len()).unwrap();
+            let packed = IndexedInputs::pack(&[x, &zero]).unwrap();
+            let (rows, bytes) = (packed.rows(), packed.lanes());
+            assert_eq!(packed.digits(), [weight.len(), rows[1].grid().len()]);
+            let stride = x.len().next_power_of_two();
+            let mut planes = bytes.chunks_exact(stride);
+            assert_eq!(rows.len(), 2);
+            for (row, input) in rows.iter().zip([x, &zero]) {
+                assert!(row.matches(input));
+                let g = Bf16DigitGrid::from_words(input).unwrap();
+                assert_eq!(row.grid(), g);
+                assert_eq!(row.norms, PlaneNorm::from_tile(g, input, x.len()).unwrap());
+                assert_eq!(
+                    row.plan(weight, &norms).unwrap().encoding_bounds(),
+                    GroupedDiagonals::new(weight, &norms, input)
+                        .unwrap()
+                        .encoding_bounds()
+                );
+                assert!(row.plan(weight, &[]).is_err());
+                for _ in 0..g.len() {
+                    let block = planes.next().unwrap();
+                    assert!(!block.contains(&0));
+                    assert!(block[x.len()..].iter().all(|&b| b == 128));
+                }
+            }
+            assert!(planes.next().unwrap().iter().all(|&b| b == 1));
+            assert_eq!(planes.count(), 0);
+        };
+        // At most 32 consecutive biased exponents fit comfortably in eight planes.
+        for start in (0u16..0x7f80).step_by(4096) {
+            let words = (start..(start + 4096).min(0x7f80))
+                .flat_map(|x| [x, x | 0x8000])
+                .collect::<Vec<_>>();
+            compare(&words);
+        }
+        compare(&vec![0x3f7f; 16_384]);
+        compare(&vec![0xbf7f; 14_336]);
+        compare(&[0x8000, 0, 1, 0x8001, 127]);
+        for bad in [
+            &[][..],
+            &[0x7f80],
+            &[0x7fc0],
+            &[1, 0x7f7f],
+            &vec![0; 16_385],
+        ] {
+            assert!(IndexedInputs::pack(&[bad]).is_err());
+        }
+        assert!(IndexedInputs::pack(&[]).is_err());
+        assert!(IndexedInputs::pack(&[&[0], &[1, 2]]).is_err());
+    }
 
     fn compare_rows(p: &GroupedDiagonals, diagonals: &[i32]) {
         let d = p.bounds.len();

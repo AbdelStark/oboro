@@ -145,6 +145,21 @@ pub trait GpuKernelBackend {
         })
     }
 
+    /// Same signed GEMV over lanes that store `digit + 128`, excluding the unit lane.
+    fn tensor_core_split_gemv_ext16_biased(
+        &self,
+        x: &[Ext16M31],
+        rows: &[u8],
+        cols: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        check_shape(x.len(), rows.len(), cols)?;
+        let mut signed = Redacted::new(reserved_vec::<i8>(rows.len())?);
+        signed
+            .expose_secret_mut()
+            .extend(rows.iter().map(|&v| (v ^ 128) as i8));
+        self.tensor_core_split_gemv_ext16(x, signed.expose_secret(), cols)
+    }
+
     /// Exact `i32` products of every signed weight row with every unsigned byte
     /// lane, as `[lane][row]`. Both operands hold rows of `k` bytes, and
     /// `k <= MAX_SAFE_INT32_K` keeps every sum inside the accumulator.
@@ -226,6 +241,20 @@ pub trait GpuKernelBackend {
                 })
             })
             .collect()
+    }
+
+    /// Keep a full tile's diagonals for OBIC packing and both opening folds.
+    /// The planes are spaced by next_power_of_two(rows) rows of k bytes.
+    fn resident_indexed(
+        &self,
+        _weights: &[i8],
+        _planes: usize,
+        _rows: usize,
+        _lanes: &[u8],
+        _k: usize,
+        _digits: &[usize],
+    ) -> Result<Option<crate::IndexedSession<'_>>, CudaError> {
+        Ok(None)
     }
 
     /// Pack an OBIC body. Only Ok(None) permits retry with the CPU encoder.
@@ -632,8 +661,8 @@ pub trait GpuKernelBackend {
 
     /// Salted leaf hashes of the Circle codeword of signed digit rows. Each row
     /// of `width` coefficients is zero-extended to `salts.len()` and evaluated on
-    /// the canonical coset. Leaf `j` hashes evaluation `j` of every row. A device
-    /// keeps the codeword in HBM and returns the hashes only.
+    /// the canonical coset. Leaf `j` hashes evaluation `j` of every row. CUDA
+    /// returns only the hashes and wipes its temporary codeword.
     fn circle_source_leaves(
         &self,
         source_id: u32,

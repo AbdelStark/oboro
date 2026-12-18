@@ -172,7 +172,7 @@ class SessionIssue(unittest.TestCase):
                 self.assertEqual(args[-3:], [base / "norms.bin", pin, "shard"])
                 self.assertEqual((env["OBORO_EARLY_GROUPS"], env["OBORO_TILE_WORKERS"]), ("0", "1"))
                 self.assertEqual((base / "go-000").read_text(), "request")
-                driver.record(log, {})
+                driver.record(log, {"slot_range": [0, 7]})
 
             args = (base, base, base, [base / "capture"], ["shard"])
             with self.assertRaises(ValueError):
@@ -181,6 +181,225 @@ class SessionIssue(unittest.TestCase):
             self.assertEqual(lanes.running, [None])
             lanes.finish(["request"], 1)
             self.assertEqual(calls, ["reply-indexed"])
+
+    def test_registered_source_handoff_is_single_use_and_reaps_failures(self):
+        for fault in ("", "range", "issue", "abort", "malformed"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                script = base / "issuer"
+                script.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+_, cmd, reg, token, first, end, fault = sys.argv
+assert (cmd, token, first, end) == ("register-indexed", "128000", "224", "225")
+print("registered", first, "223" if fault == "range" else end, 16, 1048576, 2097152, 4194304, flush=True)
+args = sys.stdin.buffer.read()
+if fault in ("range", "abort"):
+    assert not args
+    sys.exit(0)
+stage, private, capture, pin, go, a, b, catalog, norm = args.decode().split("\\0")
+assert (a, b) == (first, end) and Path(go[1:]).read_text() == "request"
+assert Path(capture).name == "capture" and norm == "ab"*64
+if fault == "issue":
+    sys.exit(1)
+if fault == "malformed":
+    print("truncated")
+    sys.exit(0)
+print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
+""")
+                script.chmod(0o700)
+                held = driver.RegisteredRanges(1)
+                self.addCleanup(held.close)
+                if fault == "range":
+                    with self.assertRaises(ValueError):
+                        held.register(script, base, [fault], (224, 225), base / "reg.log")
+                else:
+                    held.register(script, base, [fault], (224, 225), base / "reg.log")
+                    if fault != "abort":
+                        (base / "enrolled/public").mkdir(parents=True)
+                        (base / "enrolled/public/registry.bin").write_bytes(b"registry")
+                        driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
+                        driver.stage_parts(base, 1)
+                        with patch.object(held, "ranges", [(224, 225)]):
+                            lanes = driver.Lanes(base, base, base, [base / "capture"], ["unused"],
+                                                 indexed_pin="ab" * 64, held=held)
+                            if fault == "issue":
+                                with self.assertRaises(subprocess.CalledProcessError):
+                                    lanes.finish(["request"], 1)
+                            elif fault == "malformed":
+                                with self.assertRaises(ValueError):
+                                    lanes.finish(["request"], 1)
+                                self.assertEqual((base / "tiles-224.json").read_bytes(), b"truncated\n")
+                            else:
+                                rows, _ = lanes.finish(["request"], 1)
+                                self.assertEqual(rows[0]["retained_sources"], 16)
+                                self.assertGreater(rows[0]["handoff_us"], 0)
+                child = held.workers[224, 225]
+                held.close()
+                self.assertEqual(child.poll(), 1 if fault == "issue" else 0)
+
+    def test_four_lane_variants_require_a_matching_registered_schedule(self):
+        for lanes, schedule in [(16, "four-owners"), (9, "three-groups"), (4, "unknown")]:
+            with self.assertRaisesRegex(ValueError, "four-lane schedule"):
+                driver.RegisteredRanges(lanes, schedule)
+
+    def test_only_first_wave_keeps_registration_devices(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OBORO_KEEP_DEVICE": "1"}):
+            log = Path(tmp) / "worker.log"
+            for lanes, schedule, groups in [(1, None, "1"), (4, None, "2"), (4, "three-groups", "3"),
+                                            (4, "four-owners", "2"), (9, None, "1"),
+                                            (12, None, "1"), (16, None, "1")]:
+                held = driver.RegisteredRanges(lanes, schedule)
+                if lanes == 4 and schedule != "four-owners":
+                    self.assertEqual(held.ranges, driver.LANES)
+                for i, pair in enumerate(held.ranges):
+                    keep = lanes == 16 and i < 15
+                    with patch.object(driver.subprocess, "Popen") as start:
+                        proc = start.return_value
+                        proc.stdout.readline.return_value = f"registered {pair[0]} {pair[1]} 1 1 1 1\n".encode()
+                        held.register("issuer", tmp, [], pair, log)
+                        env = start.call_args.kwargs["env"]
+                        self.assertEqual(env["OBORO_KEEP_DEVICE"], str(int(keep)))
+                        self.assertEqual(env["OBORO_TILE_WORKERS"], "1" if pair[0] == 224 else groups)
+                        proc.returncode = 0
+                        proc.stdin.closed = False
+                        proc.communicate.return_value = json.dumps({
+                            "base_source_builds": 0, "retained_sources": 1, "retained_backend": not keep
+                        }).encode(), None
+                        with self.assertRaisesRegex(ValueError, "registration device"):
+                            held.issue(pair, [], Path(tmp) / "issue.json")
+                        log.unlink()
+                        log.with_suffix(".stderr").unlink()
+
+    def test_prepared_contexts_cannot_release_an_unpinned_range(self):
+        for fault in ("generation", "lanes", "groups", "issue", None):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                (base / "enrolled/public").mkdir(parents=True)
+                (base / "enrolled/public/registry.bin").write_bytes(b"registry")
+                driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
+                driver.stage_parts(base, 1)
+                held = driver.RegisteredRanges(4 if fault == "groups" else 16)
+                pool = Mock()
+                opened = {}
+
+                def start(fn, *args):
+                    job = Mock()
+                    if fn == held.issue:
+                        pair, argv, log = args
+                        self.assertEqual(argv[4], f"@{base}/go-{pair[0]:03}")
+                        self.assertNotIn(pair, opened.values())
+                        opened[job] = pair
+                        driver.record(log, {"slot_range": pair})
+                    return job
+
+                pool.submit.side_effect = start
+                with patch.object(driver, "ThreadPoolExecutor", return_value=pool):
+                    lanes = driver.Lanes(base, base, base, [base / "capture"], [],
+                                         indexed_pin="ab" * 64, held=held)
+                self.assertEqual(list(opened.values()), held.warm)
+                self.assertFalse(list(base.glob("go-*")))
+                completed = set()
+
+                def finish_one(active, return_when):
+                    idle = set(opened) - completed - set(active)
+                    self.assertLessEqual(len(idle), 4)
+                    self.assertLessEqual(len(active), 16)
+                    self.assertLessEqual(sum(2 if opened[j][0] == 224 or opened[j][0] % 7 == 4 else 1
+                                             for j in active), 23)
+                    for job in idle:
+                        self.assertFalse(lanes.go(opened[job][0]).exists())
+                    for job in active:
+                        self.assertEqual(lanes.go(opened[job][0]).read_text(), "request")
+                    if not completed:
+                        self.assertEqual(len(idle), 4)
+                    job = next(iter(active))
+                    if fault:
+                        job.result.side_effect = RuntimeError("issuer failed")
+                    completed.add(job)
+                    return {job}, set(active) - {job}
+
+                if fault == "generation":
+                    lanes.stop()
+                elif fault in ("lanes", "groups"):
+                    with patch.object(driver, "wait", side_effect=AssertionError("released a worker")):
+                        with self.assertRaisesRegex(ValueError, "lane count changed"):
+                            lanes.finish(["request"], 9)
+                elif fault:
+                    with patch.object(driver, "wait", finish_one), self.assertRaisesRegex(RuntimeError, "issuer failed"):
+                        lanes.finish(["request"], 16)
+                else:
+                    with patch.object(driver, "wait", finish_one):
+                        rows, _ = lanes.finish(["request"], 16)
+                    self.assertEqual(len(rows), len(held.ranges))
+                self.assertFalse(lanes.waiting_for_pins)
+                pool.shutdown.assert_called_once()
+                pins = [lanes.go(first).read_text() for first, _ in opened.values()]
+                self.assertEqual(pins.count(""), {"generation": 15, "lanes": 15, "groups": 0, "issue": 4, None: 0}[fault])
+
+    def test_indexed_slot_coverage_and_peak_stride_under_out_of_order_completion(self):
+        for limit, fault in [(4, None), (4, "range"), (9, None), (10, None), (12, None), (13, None),
+                             (16, None), (33, None), (12, "worker"), (16, "worker"), (16, "range")]:
+            with self.subTest(limit=limit, fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                (base / "enrolled/public").mkdir(parents=True)
+                (base / "enrolled/public/registry.bin").write_bytes(b"registry")
+                driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
+                driver.stage_parts(base, 5)
+                held = driver.RegisteredRanges(limit, "four-owners") if limit == 4 else None
+                lanes = driver.Lanes(base, base, base, [base / str(i) for i in range(5)], [],
+                                     indexed_pin="ab" * 64, held=held)
+                pins = list("abcde")
+                jobs, peaks = {}, []
+
+                def start(first, end):
+                    self.assertEqual(lanes.go(first).read_text(), ",".join(pins))
+                    future = Mock()
+                    jobs[future] = (first, end)
+                    if fault == "worker" and first == 0:
+                        future.result.side_effect = RuntimeError("issuer failed")
+                    driver.record(base / f"tiles-{first:03}.json", {
+                        "slot_range": [first, end + int(fault == "range" and first == 0)]})
+                    return future
+
+                def finish_one(active, return_when):
+                    self.assertEqual(return_when, driver.FIRST_COMPLETED)
+                    widths = {f: max(2 if s == 224 or s % 7 in (4, 5) else 1
+                                     for s in range(*jobs[f])) for f in active}
+                    self.assertLessEqual(sum(widths.values()), 23 if limit > 12 else 18)
+                    peaks.append(len(active))
+                    # At 23 units, completing a wide job first admits two narrow ones.
+                    select = max if limit > 12 and not fault else min
+                    done = select(widths, key=widths.get)
+                    return {done}, set(active) - {done}
+
+                lanes.start = start
+                self.assertFalse(any(lanes.running))
+                with patch.object(driver, "wait", finish_one):
+                    if fault:
+                        with self.assertRaisesRegex((RuntimeError, ValueError), "issuer failed|slot range"):
+                            lanes.finish(pins, limit)
+                        self.assertTrue(lanes.flushed.is_set())
+                        self.assertFalse((base / "parts").exists())
+                        if fault == "worker":
+                            self.assertEqual(len(jobs), 15 if limit == 16 else 12)
+                        continue
+                    rows, _ = lanes.finish(pins, limit)
+                self.assertEqual(max(peaks), min(limit, 16))
+                self.assertEqual(len(rows), {4: 4, 9: 33}.get(limit, 66))
+                if limit == 4:
+                    self.assertEqual(list(jobs.values()), held.ranges)
+                    self.assertEqual(held.ranges, [(0, 60), (60, 119), (119, 179), (179, 225)])
+                    for first, _ in held.ranges:
+                        self.assertIn(first % 7, (0, 3, 4, 6))
+                self.assertEqual(sorted(s for pair in jobs.values() for s in range(*pair)), list(range(225)))
+                if limit == 9:
+                    self.assertEqual(list(jobs.values()), driver.LANES)
+                if limit == 12:
+                    # Slot 39 needs two units, so slot 41 runs in the first free one.
+                    self.assertEqual(list(jobs.values())[12], (41, 46))
+                if limit >= 16:
+                    self.assertEqual(list(jobs.values())[15:17], [(48, 53), (55, 60)])
 
     def test_explicit_indexed_receiver_requires_matching_catalog_success(self):
         runner = load("oboro_indexed_receiver", "brr/verify-indexed.py")
@@ -234,9 +453,46 @@ class SessionIssue(unittest.TestCase):
 
             tick = Mock()
             tick.wait.side_effect = [False, True]
+            tick.is_set.return_value = False
             with patch.object(os, "fsync", sync):
                 driver.write_back(parts, tick)
             self.assertCountEqual(seen, [p.stat().st_ino for p in parts])
+
+    def test_writeback_joins_started_calls_and_skips_pending_parts_on_stop(self):
+        stop = threading.Event()
+        seen = []
+
+        def sync(part):
+            stop.set()
+            seen.append(part)
+            raise OSError("in-flight sync failed")
+
+        with patch.object(stop, "wait", side_effect=[False, True]), patch.object(driver, "sync_part", sync):
+            with self.assertRaisesRegex(OSError, "in-flight sync failed"):
+                driver.write_back(range(161), stop)
+        self.assertTrue(seen)
+        self.assertLessEqual(len(seen), 8)
+
+    def test_final_sync_waits_for_a_slow_failure_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = driver.stage_parts(Path(tmp), 1)
+            parts = sorted(stage.rglob("*.tar"))
+            release = Path(tmp) / "parts"
+            last = threading.Event()
+
+            def sync(part):
+                if part == parts[0]:
+                    self.assertTrue(last.wait(3), "file syncs ran serially")
+                    raise OSError("final sync failed")
+                if part == parts[-1]:
+                    last.set()
+
+            with patch.object(driver, "sync_part", sync), patch.object(driver, "sync_directory") as folder:
+                with self.assertRaisesRegex(OSError, "final sync failed"):
+                    driver.publish_parts(stage, release, parts)
+                folder.assert_not_called()
+            self.assertTrue(stage.is_dir())
+            self.assertFalse(release.exists())
 
     def test_startup_and_pin_failures_stop_started_lanes(self):
         for fault in ("start", "pin", "stop"):
@@ -370,6 +626,7 @@ class SessionIssue(unittest.TestCase):
             def failed_sync(parts, done):
                 tick = Mock()
                 tick.wait.side_effect = [False, True]
+                tick.is_set.return_value = False
                 last = parts[-1].stat().st_ino
 
                 def fail_last(fd):

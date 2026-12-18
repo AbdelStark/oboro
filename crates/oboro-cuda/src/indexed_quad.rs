@@ -1,5 +1,40 @@
 //! RFC 0023 public inputs for one indexed quadratic fold.
+use crate::{CudaError, QuadSession};
 use oboro_core::Ext16M31 as F;
+
+/// Maximum local mask count in a resident OBIC position.
+pub const INDEXED_RANKS: usize = 9;
+
+/// A device-owned set of signed public products for one indexed tile.
+/// Frames are packed in position order before the first row challenge.
+pub type IndexedSession<'a> = Box<dyn IndexedProducts<'a> + 'a>;
+
+pub trait IndexedProducts<'a> {
+    /// Number of contiguous positions that fit the current pack buffer.
+    fn pack_limit(&self) -> usize {
+        32
+    }
+
+    /// Set each position's byte length and nine relative mask offsets (zero
+    /// when absent). Return None only when the caller must retry the tile.
+    fn pack(
+        &mut self,
+        rows: usize,
+        positions: &[(&[i32], i32)],
+        layout: &mut [[u32; INDEXED_RANKS + 1]],
+    ) -> Result<Option<&[u8]>, CudaError>;
+    /// Per position, nine raw rank folds followed by the grouped claims
+    /// fold by start column. Each vector is padded to the largest width.
+    fn fold(&mut self, alpha: &[F], k: usize) -> Result<Vec<F>, CudaError>;
+    /// Consume the products after the middle coefficient has been checked.
+    fn expand(
+        self: Box<Self>,
+        powers: &[F],
+        scales: &[[F; INDEXED_RANKS]],
+    ) -> Result<Box<dyn QuadSession + 'a>, CudaError>;
+    /// Confirm cleanup before a retry.
+    fn close(self: Box<Self>) -> Result<(), CudaError>;
+}
 
 /// For each row, ranks select local entries and ids select shared multipliers.
 /// The signed products are row-major with a common width within the position.

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "source_node": "h100-sxm-1",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "source_job": 2955,
+  "source_arm": 2,
+  "registry_sha512": "1c440b020657e019f70bf55950b0f7775d864a3f88b98f2ace631e7578743927e3fbfb455f88fa5744f6516dfd931339f54cfa091f810ed7a7c61cb69b3be6d6",
+  "catalog_sha512": "935f0cf49b2d8160414dc5aa93e6ca38a1ebd406a45184f9ac8befce3987aecb671d940db4447fcd7d1373a11934863871174aef11dd197aed2e78ff7c7b6aa6",
+  "candidate": "f737ed846ca0f67c0b04d503e418a72227470331",
+  "purpose": "CPU differential of retained signed terminal input folding against the recorded public columns in the earlier five-tile replay.",
+  "source_audit": "llama31-8b-indexed-transcript-host-2955.json",
+  "processes": 1,
+  "co9_gpu_s_per_reply": null,
+  "procedure": [
+    "Read pinned BF16 words and independently replayed indexed-point and indexed-coordinate field draws from the recorded verifier input.",
+    "Prepare the same biased digit lanes as the contraction. Exclude the last unit lane and compute the signed GEMV using CpuReferenceGpuBackend.",
+    "Compare the folded input to the original BF16 word fold, then every padded column to the exact authenticated predecessor weights reconstructed in the prior replay.",
+    "Independently swap coefficients 3 and 2561, add one to coefficient 1022, or toggle bit 7 in the first digit byte. Require inequality with the original vector in each trial."
+  ],
+  "controls": "Local differential checks. The independent receiver mutation tests are separate.",
+  "tiles": [
+    {
+      "tile": "006-000000",
+      "k": 14336,
+      "positions": 5115,
+      "low_bits": 4,
+      "digits": 25587,
+      "columns_compared": 262144,
+      "controls": 3,
+      "columns_sha512": "ce5d4f5441002d4e92a4764e2b789147a0312c05e985b8ff14ee29fbd37e2d1be15d3eb75ea0e50379a316da41aaec2c8c2950319c0498fa4839dbadf27ad168"
+    },
+    {
+      "tile": "008-000000",
+      "k": 4096,
+      "positions": 5115,
+      "low_bits": 6,
+      "digits": 29036,
+      "columns_compared": 262144,
+      "controls": 3,
+      "columns_sha512": "17e47e507be83ff035f471179f6fa4804c91fff88346ca5120fe84b586d46aefe2b9e049cb189c9981d1b1025225313078d4c9dd546f8f686967a3f9554db6fa"
+    },
+    {
+      "tile": "082-008192",
+      "k": 4096,
+      "positions": 5115,
+      "low_bits": 6,
+      "digits": 17441,
+      "columns_compared": 262144,
+      "controls": 3,
+      "columns_sha512": "c824448bd6e98861461af9c75213787aac39295110048b7e252b0c5d8a92fba10494362fb0b1235b670da0a82b68bbad951f1cffded1acfcd352bb74917c2fb5"
+    },
+    {
+      "tile": "193-000000",
+      "k": 4096,
+      "positions": 5115,
+      "low_bits": 6,
+      "digits": 17125,
+      "columns_compared": 262144,
+      "controls": 3,
+      "columns_sha512": "44dd6e560cd4048ec056b6fe23e41882c4db58d81b641ef0718b2d653ef3929751d5532324c95974aaec5835fb245913e0b36ea88c2f7df7ef99a988202d9e01"
+    },
+    {
+      "tile": "224-122880",
+      "k": 4096,
+      "positions": 5115,
+      "low_bits": 6,
+      "digits": 16827,
+      "columns_compared": 262144,
+      "controls": 3,
+      "columns_sha512": "0188c070ee20fc67fbd5a236156aeb7b935a86ba27b8fa993fbd1a84db865e820547bd41a06fced94b5d392140c7c03601f9f5ef859a09cebb6b28a4ad3c7b8d"
+    }
+  ],
+  "total_columns": 1310720,
+  "total_controls": 15,
+  "columns_match": true,
+  "all_perturbations_detected": true
+}

@@ -470,7 +470,7 @@ int run_quad_round(const uint32_t* eq_comb, const uint32_t* w_batched,
     for (unsigned bx = 0u; bx < blocks_x; ++bx) {
         blockIdx = {bx, 0, 0};
         pool64().run_cta([&]() {
-            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half, nullptr, nullptr, 0);
+            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half, nullptr, nullptr, 0, 0);
         });
     }
     return g_trapped.load() ? -1 : 0;
@@ -481,7 +481,7 @@ int run_quad_round(const uint32_t* eq_comb, const uint32_t* w_batched,
 
 
 def _prepare_headers(src_dir: Path, dst_dir: Path):
-    for name in ("ext16_pcs.cuh", "carry_collapse_sumcheck.cuh"):
+    for name in ("ext16_pcs.cuh", "carry_collapse_sumcheck.cuh", "obic_limits.cuh"):
         txt = (src_dir / name).read_text(encoding="utf-8")
         txt = re.sub(r'asm\s+volatile\s*\(\s*"trap;"\s*\)\s*;', "_oboro_trap();", txt)
         (dst_dir / name).write_text(txt, encoding="utf-8")

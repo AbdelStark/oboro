@@ -1,0 +1,462 @@
+{
+  "schema_version": 1,
+  "evidence_class": "measured_hardware_diagnostic",
+  "job_id": 3850,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpu_count": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "gpu_driver": "580.196.07",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "commit": "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2",
+  "elapsed_seconds": 329,
+  "job_exit": "0:0",
+  "slurm_log_sha256": "d5039bde1d92ddfcd4bbff25214aee78f2866775a1a99e72897b4122b2fc2047",
+  "stage_sha256": {
+    "warp.sh": "98988f82c47c47e73519feaf9f2325c093354c771b3c4784476b05dc928154bf",
+    "warp.rs": "afa01aaca5fe30a74c80138e0cc146a104fb3a93af7bb17c0fceac2fee4fea9d",
+    "warp.py": "ad860a58ecb948ad225f3000884096807f1021b7663ef50fee1bbe748574f9cf"
+  },
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "control": "5251a5c42285c0c521fa1aff2cacf70dc14ba08b",
+  "arm_commits": [
+    "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2",
+    "5251a5c42285c0c521fa1aff2cacf70dc14ba08b",
+    "5251a5c42285c0c521fa1aff2cacf70dc14ba08b",
+    "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2",
+    "5251a5c42285c0c521fa1aff2cacf70dc14ba08b",
+    "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2",
+    "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2",
+    "5251a5c42285c0c521fa1aff2cacf70dc14ba08b"
+  ],
+  "executables_sha256": {
+    "5251a5c42285c0c521fa1aff2cacf70dc14ba08b": "5091c96ff9a579635bfc36f0d7db201c9feaf262fd05f63ae7bf91d7f3ea8926",
+    "0f9c1c16ad10d31c512223727d4e7d0d1c3547e2": "73b26ac98ba6c7ffe13af22bef4eacdb3503ffafd3cb41983a100a38b575baeb"
+  },
+  "prior_diagnostic": "llama31-8b-h100-indexed-rank-nine-3483.json",
+  "prior_sha256": "fb4c4b6afb6b3f8ff057db301cc882b082296be87e269761f4216608bb97e1f4",
+  "tests_per_build": {
+    "cuda_sys": 24,
+    "device_indexed": 3,
+    "ptxas_zero_spill_build_gate": true,
+    "negative_controls": 235,
+    "resident": 5,
+    "device_parity": true
+  },
+  "scope": "Two device builds on the same GPU. No receipt issued. No CO-9 time, verifier speed or security claim.",
+  "source_job": 2955,
+  "source_arm": 2,
+  "source_claims": "llama31-8b-indexed-rank-nine-host-2955.json",
+  "source_sha256": "e1410643d14c9524acec0d0de5ac336b8e5bd83362197cdf50bf270068db7ab0",
+  "input_trace": "llama31-8b-indexed-transcript-host-2955.json",
+  "trace_sha256": "5f590fe5eb1cc24915458923ce0c5075fca5bdd8ea625ab09404697f14b4d34e",
+  "case_manifest_sha256": "6c332758110071f61e60bbed7dcd29d0088f8e39ed1133a476fab27396107d31",
+  "model_shards_sha256": {
+    "model-00001-of-00004.safetensors": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+    "model-00002-of-00004.safetensors": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+    "model-00003-of-00004.safetensors": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+    "model-00004-of-00004.safetensors": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b"
+  },
+  "method": [
+    "Check the hash of each registered checkpoint shard before extracting sliced BF16 words. Recheck the archived activation inputs. Decode archived layouts and per-row ranks separately on the host.",
+    "For both capacities on each tile, contract, pack, fold and expand with fixed diagnostic SHA-512-derived challenges through every degree-two round. Check every frame digest, directory word, inactive fold entry, mask width, grouped sum and terminal identity.",
+    "Recompute the left terminal from independent ranks and CPU equality coefficients. Pin all raw and grouped folds, round pairs and right terminal together. Verify the declared live bytes and full arena release.",
+    "Eight arms in alternating orders. Every tile is a fresh process. Tile order reverses in arms 2 through 5. Trials in each process use 256, 32, 256 positions per panel. Pack time sums the synchronous host calls only. Outer time spans contraction through terminal readout, excluding input setup and subsequent cross-checks.",
+    "Sum five tiles per arm and trial before comparing medians. The primary panel-256 statistic averages first and last trials within each arm. Adjacent pairs are reported separately."
+  ],
+  "synthetic_device_cases": [
+    "Nine distinct ranks with equal frequencies. Check both folds and every round independently.",
+    "Ten ranks require checked fallback",
+    "Thirty-two equal masks outrank a singleton in a different warp. Invalid masks take precedence over a rank-capacity retry."
+  ],
+  "tiles": [
+    {
+      "tile": "006-000000",
+      "tensor": "model.layers.0.mlp.down_proj.weight",
+      "weight_sha512": "994d8c89789263d7b623b7afd73e3a11e315d8f4e9c525f5720fae0a5595b3850fecb2e625b367e466ab43abbc656d0ed66229bc401eb2cf9054e49cf6d08967",
+      "input_sha512": "7698f21aa94ddce768ca1d9288e514489339f2dc49c4e6b42091b6665331f8904a1e32c3db0c3623ee50b3c8768ef912a23b8dfd824f4ff8412e62a59e26d4e4",
+      "rows": 2048,
+      "k": 14336,
+      "stride": 2048,
+      "width": 12,
+      "depth": 24,
+      "expected_live_bytes": 1508475072,
+      "live_bytes_released": true,
+      "claims_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "frame_bytes": 81227391,
+      "rank_bytes": 10475520,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [],
+      "fold_values": 613800,
+      "folds_rounds_terminal_sha512": "3d705b734cebfa871cf093e1aa188afce59408f059e1daade6c17a81e66cd50d47e920dffa36136f5bc829ecc1dc065f0736fe3e624410ab0283674b05d8a025",
+      "samples": {
+        "columns": [
+          "trial",
+          "panel",
+          "calls",
+          "us",
+          "pack_ns"
+        ],
+        "values": [
+          [0, 256, 20, 238396, 65101053],
+          [1, 32, 160, 262929, 102606725],
+          [2, 256, 20, 218788, 64618632],
+          [0, 256, 20, 235563, 65482387],
+          [1, 32, 160, 258023, 102996640],
+          [2, 256, 20, 222121, 65016405],
+          [0, 256, 20, 238276, 65513545],
+          [1, 32, 160, 283605, 104071599],
+          [2, 256, 20, 222470, 65299188],
+          [0, 256, 20, 237701, 65322401],
+          [1, 32, 160, 261884, 103212474],
+          [2, 256, 20, 222030, 64969466],
+          [0, 256, 20, 234039, 65013095],
+          [1, 32, 160, 258271, 103366046],
+          [2, 256, 20, 217580, 64892373],
+          [0, 256, 20, 235049, 64965790],
+          [1, 32, 160, 257967, 101005891],
+          [2, 256, 20, 222774, 64683982],
+          [0, 256, 20, 238056, 64779440],
+          [1, 32, 160, 257270, 102698060],
+          [2, 256, 20, 246124, 64938463],
+          [0, 256, 20, 234151, 64881492],
+          [1, 32, 160, 259604, 102583022],
+          [2, 256, 20, 222877, 65096087]
+        ]
+      }
+    },
+    {
+      "tile": "008-000000",
+      "tensor": "model.layers.1.self_attn.k_proj.weight",
+      "weight_sha512": "0b042048f9826374e489d372d810b6d28b9aa0b76367e08617110cdce518c0c55d2feca6e43f2b6a6e8ad760a1f5af6a8e0ef5fde2904368ad278b4f5818d662",
+      "input_sha512": "f6d9010356decb07bdf61672ded57ba844cba245e12f5662235b68371ec7f5172d1c5454401d6d3d942b63cf3535c717a64ee73d4bc1fce7cc18d82ebb8bd0c6",
+      "rows": 1024,
+      "k": 4096,
+      "stride": 1024,
+      "width": 12,
+      "depth": 23,
+      "expected_live_bytes": 754237632,
+      "live_bytes_released": true,
+      "claims_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "frame_bytes": 34775453,
+      "rank_bytes": 5237760,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [3951],
+      "fold_values": 613800,
+      "folds_rounds_terminal_sha512": "d43be8c6c436fddbc580f6d36d05d4377ed1e088feb5e8f5141fef98c86de0755bee273cd70820b16ff61c601fd7b6cee06b69267e491044e244b068be89c716",
+      "samples": {
+        "columns": [
+          "trial",
+          "panel",
+          "calls",
+          "us",
+          "pack_ns"
+        ],
+        "values": [
+          [0, 256, 20, 99144, 16620490],
+          [1, 32, 160, 120589, 43348767],
+          [2, 256, 20, 93806, 17364093],
+          [0, 256, 20, 99738, 16744342],
+          [1, 32, 160, 124653, 44711034],
+          [2, 256, 20, 93670, 17297862],
+          [0, 256, 20, 99476, 16693975],
+          [1, 32, 160, 121522, 43098493],
+          [2, 256, 20, 94645, 16709278],
+          [0, 256, 20, 100629, 16656678],
+          [1, 32, 160, 124125, 44478571],
+          [2, 256, 20, 127591, 17721602],
+          [0, 256, 20, 98777, 16479639],
+          [1, 32, 160, 118921, 42516419],
+          [2, 256, 20, 91934, 16366952],
+          [0, 256, 20, 99174, 16508680],
+          [1, 32, 160, 122234, 42756116],
+          [2, 256, 20, 95990, 16395647],
+          [0, 256, 20, 99132, 16481460],
+          [1, 32, 160, 124610, 44182991],
+          [2, 256, 20, 98471, 17414796],
+          [0, 256, 20, 152635, 16553289],
+          [1, 32, 160, 123606, 44054987],
+          [2, 256, 20, 98143, 17686905]
+        ]
+      }
+    },
+    {
+      "tile": "082-008192",
+      "tensor": "model.layers.11.mlp.up_proj.weight",
+      "weight_sha512": "234cbfec4a2a57e686247bcf88e091c39f4386a5df47e26d0d95c5d2b561f74dd17ecbdbad35fe8ff7787b89204c47e20b63145341a15ebf55b4e59b921c290d",
+      "input_sha512": "76b99d5359bae1d8a03a9f4121092c861b036c64060c78d373b35bc0118613f715eab402ee47603cd605d391d2bd402bc295e8ed63781cf744e4a20a12307cc3",
+      "rows": 6144,
+      "k": 4096,
+      "stride": 8192,
+      "width": 10,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "frame_bytes": 196313778,
+      "rank_bytes": 31426560,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [4582],
+      "fold_values": 511500,
+      "folds_rounds_terminal_sha512": "78236c16a2be1196fcda2f46828f054230b7caf242b88afc15e58b7361b74545eba293476249ad99323f710fa89e1bd5b40a143396ec301eb0b6bc47618dd29f",
+      "samples": {
+        "columns": [
+          "trial",
+          "panel",
+          "calls",
+          "us",
+          "pack_ns"
+        ],
+        "values": [
+          [0, 256, 20, 278017, 57006954],
+          [1, 32, 160, 321876, 109640811],
+          [2, 256, 20, 266897, 56313451],
+          [0, 256, 20, 280284, 58227920],
+          [1, 32, 160, 330886, 117828141],
+          [2, 256, 20, 268283, 56783829],
+          [0, 256, 20, 281802, 58467379],
+          [1, 32, 160, 325340, 111028238],
+          [2, 256, 20, 272166, 57734924],
+          [0, 256, 20, 281364, 57929233],
+          [1, 32, 160, 325924, 111107161],
+          [2, 256, 20, 270151, 57499634],
+          [0, 256, 20, 276078, 56999290],
+          [1, 32, 160, 321851, 111283181],
+          [2, 256, 20, 264284, 55674880],
+          [0, 256, 20, 399266, 57308710],
+          [1, 32, 160, 326306, 111284260],
+          [2, 256, 20, 268772, 56593573],
+          [0, 256, 20, 278731, 57630376],
+          [1, 32, 160, 328961, 111469329],
+          [2, 256, 20, 278698, 57579469],
+          [0, 256, 20, 279319, 58730369],
+          [1, 32, 160, 333093, 118806470],
+          [2, 256, 20, 272494, 57622696]
+        ]
+      }
+    },
+    {
+      "tile": "193-000000",
+      "tensor": "model.layers.27.mlp.gate_proj.weight",
+      "weight_sha512": "d8e924791dea4cb9f6e706ccc5de94eeb609942ebd2fb4f44e7e19264d5aaa3f449ad80baafe2e73c5ba7bf563f455e5ee4839b0c6b3fdb9cf9c24d21099c321",
+      "input_sha512": "1595ffaf20771e65a648fde31cefcc4d526193df708e23ac1a909d2342cf4de54c5d76548faeddceba6027fe7a36083a7df481992e6df75b37f956c7d0f875e7",
+      "rows": 8192,
+      "k": 4096,
+      "stride": 8192,
+      "width": 11,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "frame_bytes": 265209759,
+      "rank_bytes": 41902080,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [4046],
+      "fold_values": 562650,
+      "folds_rounds_terminal_sha512": "7efff4049331f482db140fada5f8e6f559728766156adad362ca40c91d0ec95ddbe7952b1354d89458d69933b06d8fa34cb749779ec209958dd0c96ab87eb0fa",
+      "samples": {
+        "columns": [
+          "trial",
+          "panel",
+          "calls",
+          "us",
+          "pack_ns"
+        ],
+        "values": [
+          [0, 256, 20, 364785, 79435056],
+          [1, 32, 160, 409112, 142875682],
+          [2, 256, 20, 342768, 77669143],
+          [0, 256, 20, 363336, 79086254],
+          [1, 32, 160, 412100, 142948269],
+          [2, 256, 20, 345518, 78456956],
+          [0, 256, 20, 363743, 79037549],
+          [1, 32, 160, 410064, 142702009],
+          [2, 256, 20, 343342, 77446253],
+          [0, 256, 20, 365535, 78720644],
+          [1, 32, 160, 409271, 142219939],
+          [2, 256, 20, 341091, 77762661],
+          [0, 256, 20, 365092, 79840285],
+          [1, 32, 160, 409078, 143123493],
+          [2, 256, 20, 342353, 77800927],
+          [0, 256, 20, 419676, 79775545],
+          [1, 32, 160, 410780, 141089200],
+          [2, 256, 20, 343053, 77090106],
+          [0, 256, 20, 357555, 77221207],
+          [1, 32, 160, 415940, 142937035],
+          [2, 256, 20, 360298, 79701287],
+          [0, 256, 20, 361612, 78933671],
+          [1, 32, 160, 410830, 142643906],
+          [2, 256, 20, 345843, 78710436]
+        ]
+      }
+    },
+    {
+      "tile": "224-122880",
+      "tensor": "lm_head.weight",
+      "weight_sha512": "ce02f68aff0f8a9a107f7fe980683a778bac809a64c12825073b54b5dfd0faa4c63a2d071da55de0ea837f6c6b3c6bb2124626a36acf8b54fef231db03bf09c4",
+      "input_sha512": "ba70850cdefeee915d28b758ccb7a4517ecd0b81d71a23fb4733c3ac631fffe785448791fc22fbfb06abc4cf39bd610c053f13dad4b2d7f09bcea346282e3642",
+      "rows": 5376,
+      "k": 4096,
+      "stride": 8192,
+      "width": 9,
+      "depth": 26,
+      "expected_live_bytes": 6033899712,
+      "live_bytes_released": true,
+      "claims_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "frame_bytes": 182388966,
+      "rank_bytes": 27498240,
+      "directory_words": 51150,
+      "zero_based_ninth_positions": [],
+      "fold_values": 460350,
+      "folds_rounds_terminal_sha512": "e054056033005422f42684024cbcfabee1a63208dd3fe840104870da3d796682aad83b173ba6d3cbd510635623e22d00d952a318d656643963d57bd35390259c",
+      "samples": {
+        "columns": [
+          "trial",
+          "panel",
+          "calls",
+          "us",
+          "pack_ns"
+        ],
+        "values": [
+          [0, 256, 20, 253388, 46494819],
+          [1, 32, 160, 297392, 98112888],
+          [2, 256, 20, 244375, 46913519],
+          [0, 256, 20, 254661, 46513767],
+          [1, 32, 160, 295580, 96727051],
+          [2, 256, 20, 243825, 46394613],
+          [0, 256, 20, 251404, 46020842],
+          [1, 32, 160, 343765, 98487176],
+          [2, 256, 20, 244089, 46606775],
+          [0, 256, 20, 253139, 46523223],
+          [1, 32, 160, 298099, 99070310],
+          [2, 256, 20, 247540, 46877690],
+          [0, 256, 20, 254282, 46393654],
+          [1, 32, 160, 302345, 98381113],
+          [2, 256, 20, 244956, 46865006],
+          [0, 256, 20, 257163, 46070288],
+          [1, 32, 160, 303482, 103246945],
+          [2, 256, 20, 248884, 46017865],
+          [0, 256, 20, 253053, 46322796],
+          [1, 32, 160, 298642, 97654501],
+          [2, 256, 20, 246865, 46277225],
+          [0, 256, 20, 250927, 46338204],
+          [1, 32, 160, 296123, 97379099],
+          [2, 256, 20, 243931, 46014121]
+        ]
+      }
+    }
+  ],
+  "per_trial_set": {
+    "positions": 25575,
+    "panels": 800,
+    "total_claim_bytes": 759915347,
+    "directory_words": 255750,
+    "ranks": 116540160,
+    "fold_values": 2762100,
+    "ninth_positions": 3,
+    "sumcheck_rounds": 125
+  },
+  "panel256": {
+    "pack_ns": {
+      "observed": [263768605, 265002167.5, 264764854, 264991616, 263163050.5, 262705093, 264173259.5, 265283635],
+      "median_control": 264883510.75,
+      "median_candidate": 263970932.25,
+      "reduction_percent": 0.345,
+      "pair_reductions_percent": [
+        0.465,
+        -0.086,
+        0.174,
+        0.419
+      ]
+    },
+    "us": {
+      "observed": [1200182, 1203499.5, 1205706.5, 1223385.5, 1194687.5, 1294900.5, 1228491.5, 1230966],
+      "median_control": 1204603.0,
+      "median_candidate": 1225938.5,
+      "reduction_percent": -1.771,
+      "pair_reductions_percent": [
+        0.276,
+        -1.466,
+        -8.388,
+        0.201
+      ]
+    }
+  },
+  "panel32": {
+    "pack_ns": {
+      "observed": [496584873, 505211135, 499387515, 500088455, 498670252, 499382412, 498941916, 505467484],
+      "median_control": 502299325.0,
+      "median_candidate": 499162164.0,
+      "reduction_percent": 0.625,
+      "pair_reductions_percent": [
+        1.707,
+        -0.14,
+        -0.143,
+        1.291
+      ]
+    },
+    "us": {
+      "observed": [1411898, 1421242, 1484296, 1419303, 1410466, 1420769, 1425423, 1423256],
+      "median_control": 1422249.0,
+      "median_candidate": 1420036.0,
+      "reduction_percent": 0.156,
+      "pair_reductions_percent": [
+        0.657,
+        4.379,
+        -0.73,
+        -0.152
+      ]
+    }
+  },
+  "first256": {
+    "pack_ns": {
+      "observed": [264658372, 266054670, 265733290, 265152179, 264725963, 264629013, 262435279, 265437025],
+      "median_control": 265585157.5,
+      "median_candidate": 264643692.5,
+      "reduction_percent": 0.354,
+      "pair_reductions_percent": [0.525, 0.219, 0.037, 1.131]
+    },
+    "us": {
+      "observed": [1233730, 1233582, 1234701, 1238368, 1228268, 1410328, 1226527, 1278644],
+      "median_control": 1234141.5,
+      "median_candidate": 1236049.0,
+      "reduction_percent": -0.155,
+      "pair_reductions_percent": [
+        -0.012,
+        -0.297,
+        -14.822,
+        4.076
+      ]
+    }
+  },
+  "last256": {
+    "pack_ns": {
+      "observed": [262878838, 263949665, 263796418, 264831053, 261600138, 260781173, 265911240, 265130245],
+      "median_control": 263873041.5,
+      "median_candidate": 263854945.5,
+      "reduction_percent": 0.007,
+      "pair_reductions_percent": [
+        0.406,
+        -0.392,
+        0.313,
+        -0.295
+      ]
+    },
+    "us": {
+      "observed": [1166634, 1173417, 1176712, 1208403, 1161107, 1179473, 1230456, 1183288],
+      "median_control": 1175064.5,
+      "median_candidate": 1193938.0,
+      "reduction_percent": -1.606,
+      "pair_reductions_percent": [
+        0.578,
+        -2.693,
+        -1.582,
+        -3.986
+      ]
+    }
+  }
+}

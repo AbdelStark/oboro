@@ -79,6 +79,25 @@ C4 requires `grind_bits == 0` for `Sumcheck`, `Rlc`, `Sz` and `Mask`. The curren
 
 Use SHA-512 for the Fiat-Shamir transcript, Merkle leaves and internal nodes. The design budgets a collision term with bit margin $w-3\log_2 Q_{\text{RO}}-4$. At width 512 and $Q_{\text{RO}}=2^{100}$ this gives 208 bits for that term. It is only one part of the end-to-end bound. A shorter digest, another permutation or a faster checksum cannot be substituted without changing the protocol and its analysis.
 
+### 4.1 Why a concrete BCS bound needs another argument here
+
+Consider mapping each index block of the [public model](../../crates/oboro/src/public_bf16_model/layout.rs) to a separate Fiat-Shamir round. There are two obstacles to a direct application of the [Cslib BCS theorem](https://www.cslib.io/cslib-frontier/CslibFrontier/Crypto/Quantum/QROM/BcsQrom.html).
+
+1. The [`hfs_inv` hypothesis](https://github.com/cslib-community/cslib-frontier/blob/7c25159ebb6c524deab1ccb0128ec99b9b4c1baf/CslibFrontier/Crypto/Quantum/QROM/BcsQrom.lean#L269-L272) requires a left inverse on every challenge history, even for one fixed statement and list of roots. At level zero, each full block gives eight 19-bit indices. Four blocks have $2^{608}$ possible decoded histories. In the fifth [`Transcript512::event`](../../crates/oboro-core/src/transcript.rs) input the counter, tag, label and level are fixed. Only the 512-bit chain varies. A left inverse for all these histories cannot exist. This is a counting argument, independent of how difficult a hash collision would be to find.
+2. Consider just the sampling test, with a fixed set of 87,382 mismatches among 524,288 columns. At $e=87{,}381$ this is the first distance outside the strict radius. Write $a=436906/524288$. The probability of missing the set in 1,500 independent draws is $a^{1500}<2^{-394}$. At any prefix with only misses, the next full block misses with probability $a^8>0.23$. The last four draws have an even higher miss probability. If every block allowed an escape fraction smaller than $a^8$, at least one all-miss continuation would stay in the rejecting state at every step. That gives a complete all-miss path in that state, contradicting acceptance by this sampling test. Its joint probability cannot serve as that per-block bound.
+
+The [exact checks](../../formal/finite_checks/circle_distance.py) concern this mapping and the sampling test alone. They establish neither a forgery nor a lower bound on security for Oboro. A reduction for the actual hash chain must handle the full challenge distribution, committed messages and adaptive sessions. FO-QROM-1 remains open.
+
+### 4.2 What an independent seed would buy
+
+For a fixed family of expansion tables, count the seeds that miss a set of at least $e+1$ columns. A [backwards counting argument](../../formal/index-sampling.md) gives a simultaneous bound for the four public schedules, outside an exceptional set of tables of probability below $2^{-415}$ in the random-oracle model. With a fresh independent 512-bit seed, the sampling term summed over 336 tiles is below $2^{-386}$. The [finite check](../../formal/finite_checks/index_sampling.py) computes the thresholds and [Lean](../../formal/IndexSampling.lean) checks the full chain of independent tables and the four count thresholds.
+
+The fraction of seeds alone does not bound adaptive quantum selection or give an inverse for the earlier transcript history. FO-QROM-1 remains open.
+
+### 4.3 Candidate argument for the public indexed profile
+
+The [database argument](../../formal/indexed-qrom.md) treats the hash of a field block and the seed for a whole vector of indices separately. It accounts for incomplete Merkle paths by counting each unavailable column against the error radius. It is specific to one honestly registered public model and the five 512+512 requests. The [toy checks](../../formal/finite_checks/indexed_qrom.py) test the arithmetic and small examples. The predicate, single-query analysis and correspondence to the actual verifier require review. The calculation does not establish the World B lift or change a security status.
+
 ## 5. Setup and private randomness
 
 Derive public parameters, domain separators and static tables deterministically. Keep private masks, randomizer tails and leaf salts independent of public setup. Use fresh 64-byte salts on Merkle leaves and an approved randomness source with at least 256 bits of seed entropy for the proposed private construction.

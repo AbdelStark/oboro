@@ -1207,16 +1207,15 @@ __global__ void swiglu_rows(const uint16_t *gate, int ldg, const uint16_t *up, i
 
 // Fused optional residual-add + exact ascending-order RMSNorm + 1..3-slot capture fanout
 // + optional upward-rounded L2 norm of the BF16 normalized output.
-// Preserves exact ascending binary64 sum order of rms_rows / canonical_ops.py::norm.
-// Uses negated `<` on `!(fabs(y) < limit)` so NaN/Inf/saturation all fail closed.
+// Certify the words of the ascending binary64 sum in rms_rows / canonical_ops.py::norm.
+// Fixed launch of 256 threads, with at most 16 BF16 elements per thread.
 __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t *b, int ldb,
                                      uint16_t *res_out, int ldres, const uint16_t *gamma,
                                      uint16_t *out0, int ldo0, uint16_t *out1, int ldo1,
                                      uint16_t *out2, int ldo2, double *l2_out, int h,
                                      double epsilon, uint32_t *errors) {
-    extern __shared__ double squares[];
-    __shared__ uint16_t smem_w[4096];
-    __shared__ double divisor;
+    __shared__ uint16_t smem_w[4096], candidate[4096];
+    __shared__ double parts[8], inv_lo, inv_hi, divisor;
     __shared__ unsigned row_err_flag;
     int p = blockIdx.x;
     const uint16_t *ar = a + size_t(p) * size_t(lda);
@@ -1225,6 +1224,7 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
     if (threadIdx.x == 0) row_err_flag = 0u;
     __syncthreads();
     unsigned local_err = 0u;
+    double sum = 0.0;
     for (int i = threadIdx.x; i < h; i += blockDim.x) {
         uint16_t w = ar[i];
         if (br) {
@@ -1236,38 +1236,73 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
         }
         smem_w[i] = w;
         double f = widen(w);
-        squares[i] = __dmul_rn(f, f);
+        sum = __dadd_rn(sum, __dmul_rn(f, f));
     }
     if (local_err) atomicExch(&row_err_flag, 1u);
+    for (int delta = 16; delta; delta /= 2)
+        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, delta));
+    if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sum;
     __syncthreads();
     if (threadIdx.x == 0) {
-        double sum = 0.0;
-        int i = 0;
-        for (; i + 8 <= h; i += 8) {
-            double s[8];
+        sum = parts[0];
 #pragma unroll
-            for (int u = 0; u < 8; ++u) s[u] = squares[i + u];
-#pragma unroll
-            for (int u = 0; u < 8; ++u) sum = __dadd_rn(sum, s[u]);  // strictly ascending order
-        }
-        for (; i < h; ++i) sum = __dadd_rn(sum, squares[i]);
-        divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+        for (int i = 1; i < 8; ++i) sum = __dadd_rn(sum, parts[i]);
+        // BF16 squares are exact. Positive sums of depth d lie within
+        // factors 1-d*u and 1/(1-d*u) of the real sum (u=2^-53).
+        // Tree depth <= 16+5+7 and sequential depth <= 4096, so
+        // 1 +/- 8192*u brackets the sequential sum relative to this tree.
+        double lo = __dmul_rd(sum, 1.0 - 0x1p-40);
+        double hi = __dmul_ru(sum, 1.0 + 0x1p-40);
+        lo = __dsqrt_rn(__dadd_rn(__ddiv_rn(lo, double(h)), epsilon));
+        hi = __dsqrt_rn(__dadd_rn(__ddiv_rn(hi, double(h)), epsilon));
+        inv_lo = __ddiv_rd(1.0, hi);
+        inv_hi = __ddiv_ru(1.0, lo);
     }
     __syncthreads();
     double limit = widen(0x7f7f);
+    bool retry = !(inv_lo > 0.0 && inv_hi < CUDART_INF && inv_lo <= inv_hi);
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        double n = __dmul_rn(widen(smem_w[i]), widen(gamma[i]));
+        double lo = __dmul_rd(n, n < 0.0 ? inv_hi : inv_lo);
+        double hi = __dmul_ru(n, n < 0.0 ? inv_lo : inv_hi);
+        if (!(lo > -limit && hi < limit)) {
+            retry = true;
+        } else {
+            candidate[i] = round_bf16(lo);
+            if (candidate[i] != round_bf16(hi)) retry = true;
+        }
+    }
+    // A single uncertain lane restores the original order for the row.
+    retry = __syncthreads_or(retry);
+    if (retry) {
+        if (threadIdx.x == 0) {
+            sum = 0.0;
+            for (int i = 0; i < h; ++i) {
+                double f = widen(smem_w[i]);
+                sum = __dadd_rn(sum, __dmul_rn(f, f));
+            }
+            divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+        }
+        __syncthreads();
+    }
     double sq_out = 0.0;
     unsigned pass2_err = 0u;
     uint16_t *o0 = out0 + size_t(p) * size_t(ldo0);
     uint16_t *o1 = out1 ? out1 + size_t(p) * size_t(ldo1) : nullptr;
     uint16_t *o2 = out2 ? out2 + size_t(p) * size_t(ldo2) : nullptr;
     for (int i = threadIdx.x; i < h; i += blockDim.x) {
-        double y = __ddiv_rn(__dmul_rn(widen(smem_w[i]), widen(gamma[i])), divisor);
-        if (!(fabs(y) < limit)) {
-            atomicAdd(errors, 1);
-            pass2_err = 1u;
-            y = 0.0;
+        uint16_t ow;
+        if (retry) {
+            double y = __ddiv_rn(__dmul_rn(widen(smem_w[i]), widen(gamma[i])), divisor);
+            if (!(fabs(y) < limit)) {
+                atomicAdd(errors, 1);
+                pass2_err = 1u;
+                y = 0.0;
+            }
+            ow = round_bf16(y);
+        } else {
+            ow = candidate[i];
         }
-        uint16_t ow = round_bf16(y);
         o0[i] = ow;
         if (o1) o1[i] = ow;
         if (o2) o2[i] = ow;
@@ -1280,7 +1315,6 @@ __global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t 
     if (pass2_err) atomicExch(&row_err_flag, 1u);
     for (int delta = 16; delta; delta /= 2)
         sq_out = __dadd_ru(sq_out, __shfl_down_sync(0xffffffffu, sq_out, delta));
-    __shared__ double parts[32];
     if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq_out;
     __syncthreads();
     if (threadIdx.x != 0) return;
@@ -1344,9 +1378,18 @@ __global__ void row_l2_norms(const uint16_t *x, int ldx, int k, double scale, do
     __shared__ double parts[32];
     if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq;
     __syncthreads();
-    if (threadIdx.x) return;
-    double total = parts[0];
-    for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    double total;
+    if (blockDim.x == 1024) {
+        if (threadIdx.x >= 32) return;
+        total = parts[threadIdx.x];
+        for (int delta = 16; delta; delta /= 2)
+            total = __dadd_ru(total, __shfl_down_sync(0xffffffff, total, delta));
+        if (threadIdx.x) return;
+    } else {
+        if (threadIdx.x) return;
+        total = parts[0];
+        for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    }
     double norm_hi = __dsqrt_ru(total);
     out[blockIdx.x] = scale == 1.0 ? norm_hi : __dmul_ru(scale, norm_hi);
 }
@@ -1905,6 +1948,33 @@ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint
 }
 
 // Bounded exact lattice resolution over pending[1..min(pending[0], pending_cap)].
+// Finite BF16 products are exact in binary64, even at 2^-266. With at most
+// 16384 terms the two directed sums stay in range. A zero sum is +0.
+__device__ __forceinline__ uint16_t resolve_pending_dot(const uint16_t *w, const uint16_t *x,
+                                                        int k, int lane, uint32_t *errors) {
+    double lo = 0, hi = 0;
+    #pragma unroll 4
+    for (int j = lane; j < k; j += 32) {
+        double product = widen(w[j]) * widen(x[j]);
+        lo = __dsub_rd(lo, -product);
+        hi = __dadd_ru(hi, product);
+    }
+    #pragma unroll
+    for (int delta = 16; delta; delta /= 2) {
+        lo = __dsub_rd(lo, -__shfl_xor_sync(0xffffffffu, lo, delta));
+        hi = __dadd_ru(hi, __shfl_xor_sync(0xffffffffu, hi, delta));
+    }
+    unsigned word = unresolved_word;
+    if (lane == 0 && lo > -widen(0x7f7f) && hi < widen(0x7f7f)) {
+        uint16_t a = round_bf16(lo == 0.0 ? 0.0 : lo);
+        uint16_t b = round_bf16(hi == 0.0 ? 0.0 : hi);
+        if (a == b) word = a;
+    }
+    word = __shfl_sync(0xffffffffu, word, 0);
+    if (word == unresolved_word) return warp_lattice_dot_checked(w, x, k, lane, errors);
+    return uint16_t(word);
+}
+
 __global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out,
                                        int ldo, int k, int rows, const int *pending,
                                        int pending_cap, uint32_t *errors) {
@@ -1916,8 +1986,8 @@ __global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int
     }
     for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < count; i += warps) {
         int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
-        uint16_t word = warp_lattice_dot_checked(w + size_t(r) * k, x + size_t(t) * ldx,
-                                                  k, lane, errors);
+        uint16_t word = resolve_pending_dot(w + size_t(r) * k, x + size_t(t) * ldx,
+                                            k, lane, errors);
         if (lane == 0) out[size_t(t) * ldo + r] = word;
     }
 }
@@ -2053,55 +2123,33 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
     dst[head * 128 + j] = word;
 }
 
-// Fail-closed exact-certified attention dot product catching NaN/Inf even when paired with 0.0
-// and using explicit __dadd_rn/__dmul_rn (preventing FMA contraction).
+// Every finite BF16 product is exact in binary64. Enclose each partial
+// sum and each warp merge, including values multiplied by zero probability.
 struct FlashAttentionDot {
-    // Finite product exponents are at most 254 + 254. A larger sentinel
-    // propagates through the same max reduction, including nonfinite * 0.
-    static constexpr int nonfinite = 512;
-    double sum = 0.0;
-    int least = 512, greatest = -1;
+    double lo = 0.0, hi = 0.0;
 
     __device__ void add(uint16_t a, uint16_t b) {
-        if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
-            greatest = nonfinite;
-            return;
-        }
-        if ((a & 0x7fffu) && (b & 0x7fffu)) {
-            int e = max(1, int((a >> 7) & 255u)) + max(1, int((b >> 7) & 255u));
-            least = min(least, e);
-            greatest = max(greatest, e);
-            sum = __dadd_rn(sum, __dmul_rn(widen(a), widen(b)));
-        }
+        double product = __dmul_rn(widen(a), widen(b));
+        lo = __dsub_rd(lo, -product);
+        hi = __dadd_ru(hi, product);
     }
 
     __device__ void merge_down(int step) {
-        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
-        least = min(least, __shfl_down_sync(0xffffffffu, least, step));
-        greatest = max(greatest, __shfl_down_sync(0xffffffffu, greatest, step));
+        lo = __dsub_rd(lo, -__shfl_down_sync(0xffffffffu, lo, step));
+        hi = __dadd_ru(hi, __shfl_down_sync(0xffffffffu, hi, step));
     }
 
     __device__ void reduce_warp() {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-        least = __reduce_min_sync(0xffffffffu, least);
-        greatest = __reduce_max_sync(0xffffffffu, greatest);
-#pragma unroll
-        for (int step = 16; step; step /= 2)
-            sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
-#else
 #pragma unroll
         for (int step = 16; step; step /= 2) merge_down(step);
-#endif
     }
 
     __device__ uint16_t resolved(const uint16_t *x, const uint16_t *w, int stride, int n) const {
-        if (greatest == nonfinite) return 0xffffu;
-        if (greatest < 0) return 0u;
-        int nbits = n > 1 ? (32 - __clz(n - 1)) : 0;
-        if (greatest - least + 16 + nbits <= 53)
-            return round_bf16(sum == 0.0 ? 0.0 : sum);
-        uint16_t word = certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
-        return word == unresolved_word ? lattice::dot(x, w, stride, n) : word;
+        if (!(lo > -CUDART_INF && lo <= hi && hi < CUDART_INF)) return 0xffffu;
+        // Exact cancellation is +0. A nonzero negative underflow still rounds to -0.
+        uint16_t lower = round_bf16(lo == 0.0 ? 0.0 : lo);
+        uint16_t upper = round_bf16(hi == 0.0 ? 0.0 : hi);
+        return lower == upper ? lower : lattice::dot(x, w, stride, n);
     }
 };
 
@@ -2857,7 +2905,7 @@ extern "C" int oboro_bf16_residual_rmsnorm_l2(const uint16_t *a, int lda, const 
         ldo0 < h || (b && ldb < h) || (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) ||
         (out2 && ldo2 < h))
         return cudaErrorInvalidValue;
-    residual_rms_l2_rows<<<positions, 256, h * sizeof(double), stream>>>(
+    residual_rms_l2_rows<<<positions, 256, 0, stream>>>(
         a, lda, b, ldb, res_out, ldres, gamma, out0, ldo0, out1, ldo1, out2, ldo2, l2_out, h,
         epsilon, errors);
     return cudaGetLastError();
@@ -2875,7 +2923,9 @@ extern "C" int oboro_bf16_row_l2(const uint16_t *x, int ldx, int k, int rows, do
                                  double *out, cudaStream_t stream) {
     if (!x || !out || k < 1 || k > 16384 || ldx < k || rows < 1 || !(scale >= 0.0))
         return cudaErrorInvalidValue;
-    row_l2_norms<<<rows, 256, 0, stream>>>(x, ldx, k, scale, out);
+    // Match the fused RMS reduction at 4096. Only widen long decode rows.
+    int threads = rows <= 8 && k > 4096 ? 1024 : 256;
+    row_l2_norms<<<rows, threads, 0, stream>>>(x, ldx, k, scale, out);
     return cudaGetLastError();
 }
 

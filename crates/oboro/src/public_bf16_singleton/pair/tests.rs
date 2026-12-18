@@ -663,3 +663,55 @@ fn cpu_projection_matches_integer_dots_at_ties_cancellation_and_extremes() {
         }
     }
 }
+
+#[test]
+fn replay_stripes_follow_the_same_prefix_across_short_groups() {
+    let shape = SingletonShape { layers: 9, ..SHAPE };
+    let mut serial = CausalSequence::new(&shape, EPS).unwrap();
+    let mut stripes: Vec<_> = (0..shape.layers)
+        .step_by(4)
+        .map(|first| ReplayStripe::new(&shape, EPS, first).unwrap())
+        .collect();
+    let tokens: Vec<_> = (0..35).map(|i| (i % 3) as u32).collect();
+    for (g, group) in tokens.chunks(32).enumerate() {
+        let start = g * 32;
+        let mut partial: Vec<_> = group.iter().map(|_| None).collect();
+        for stripe in &mut stripes {
+            for (p, &token) in group.iter().enumerate() {
+                let prior = &tokens[..start + p];
+                let got = stripe
+                    .advance(prior, token, &mut Source::default(), &mut partial[p])
+                    .unwrap();
+                if stripe.first == 8 {
+                    let want = serial.append(token, &mut Source::default()).unwrap();
+                    let got = got.unwrap();
+                    assert_eq!(got.blocks, want.blocks);
+                    assert_eq!(got.logits, want.logits);
+                    assert_eq!(got.token_id, want.token_id);
+                } else {
+                    assert!(got.is_none());
+                }
+            }
+        }
+        assert!(partial.iter().all(Option::is_none));
+    }
+    let mut bad = tokens.clone();
+    bad.swap(31, 32);
+    let mut row = None;
+    assert!(stripes[0]
+        .advance(&bad, 0, &mut Source::default(), &mut row)
+        .is_err());
+    assert!(stripes[0]
+        .advance(&tokens[1..], 0, &mut Source::default(), &mut row)
+        .is_err());
+    assert!(stripes[1]
+        .advance(&tokens, 0, &mut Source::default(), &mut row)
+        .is_err());
+    assert!(stripes[0]
+        .advance(&tokens, 0, &mut Source::default(), &mut row)
+        .unwrap()
+        .is_none());
+    assert!(stripes[2]
+        .advance(&tokens, 0, &mut Source::default(), &mut row)
+        .is_err());
+}

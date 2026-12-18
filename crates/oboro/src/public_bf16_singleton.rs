@@ -13,7 +13,7 @@ use oboro_ir::{LayerKind, ModelBlueprint};
 pub use pair::project_cpu;
 use pair::Position;
 pub use pair::{execute_first_block, execute_pair, CausalSequence};
-pub(crate) use pair::{ReplaySequence, ReplaySource};
+pub(crate) use pair::{ReplaySequence, ReplaySource, ReplayStripe};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SingletonShape {
@@ -294,68 +294,130 @@ fn execute<S: SingletonSource>(
     position: &mut Position<'_>,
     traces: Option<&mut [Vec<u8>; 4]>,
 ) -> Result<SingletonResult, S::Error> {
-    shape.validate()?;
-    if token as usize >= shape.vocabulary_size {
-        return Err(NativeFpError::Shape.into());
-    }
-    let eps = f32::from_bits(epsilon_bits);
-    if !eps.is_finite() || eps <= 0.0 {
-        return Err(NativeFpError::InvalidEncoding.into());
-    }
-    let mut state = source.embedding(token)?;
-    finite_row(&state, shape.width)?;
-    let mut blocks = Vec::new();
-    if let Some(traces) = traces {
-        // Only the two internal replay sources opt in. Their next projection
-        // depends on the state, never on a block audit. Keep that state chain
-        // sequential and hash only complete, separately framed traces together.
-        let step = Step {
+    let step = Step {
+        shape,
+        token,
+        epsilon: epsilon_bits,
+    };
+    ReplayRow::start(step, source)?
+        .layers(step, shape.layers, source, position, traces)?
+        .finish(step, source)
+}
+
+pub(crate) struct ReplayRow {
+    state: Vec<u16>,
+    blocks: Vec<BlockAudit>,
+    token: u32,
+}
+
+impl ReplayRow {
+    fn start<S: SingletonSource>(
+        Step {
             shape,
             token,
             epsilon: epsilon_bits,
-        };
-        while shape.layers - blocks.len() >= 4 {
-            let first = blocks.len();
-            let mut state_hashes = [[0; 64]; 4];
-            for (i, trace) in traces.iter_mut().enumerate() {
-                trace.clear();
-                (state, state_hashes[i]) =
-                    block_rows(step, first + i, &state, source, position, trace)?;
-            }
-            let digests = oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>(
-                traces.each_ref().map(Vec::as_slice),
-            );
-            for (trace_sha512, state_sha512) in digests.into_iter().zip(state_hashes) {
-                let audit = BlockAudit {
-                    layer: blocks.len(),
-                    trace_sha512,
-                    state_sha512,
-                };
-                source.completed_block(&audit)?;
-                blocks.push(audit);
+        }: Step<'_>,
+        source: &mut S,
+    ) -> Result<Self, S::Error> {
+        shape.validate()?;
+        if token as usize >= shape.vocabulary_size {
+            return Err(NativeFpError::Shape.into());
+        }
+        let eps = f32::from_bits(epsilon_bits);
+        if !eps.is_finite() || eps <= 0.0 {
+            return Err(NativeFpError::InvalidEncoding.into());
+        }
+        let state = source.embedding(token)?;
+        finite_row(&state, shape.width)?;
+        Ok(Self {
+            state,
+            blocks: Vec::new(),
+            token,
+        })
+    }
+
+    fn layers<S: SingletonSource>(
+        self,
+        step: Step<'_>,
+        end: usize,
+        source: &mut S,
+        position: &mut Position<'_>,
+        traces: Option<&mut [Vec<u8>; 4]>,
+    ) -> Result<Self, S::Error> {
+        let Step {
+            shape,
+            token,
+            epsilon: epsilon_bits,
+        } = step;
+        let Self {
+            mut state,
+            mut blocks,
+            ..
+        } = self;
+        if let Some(traces) = traces {
+            // Only the two internal replay sources opt in. Their next projection
+            // depends on the state, never on a block audit. Keep that state chain
+            // sequential and hash only complete, separately framed traces together.
+            while end - blocks.len() >= 4 {
+                let first = blocks.len();
+                let mut state_hashes = [[0; 64]; 4];
+                for (i, trace) in traces.iter_mut().enumerate() {
+                    trace.clear();
+                    (state, state_hashes[i]) =
+                        block_rows(step, first + i, &state, source, position, trace)?;
+                }
+                let digests = oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>(
+                    traces.each_ref().map(Vec::as_slice),
+                );
+                for (trace_sha512, state_sha512) in digests.into_iter().zip(state_hashes) {
+                    let audit = BlockAudit {
+                        layer: blocks.len(),
+                        trace_sha512,
+                        state_sha512,
+                    };
+                    source.completed_block(&audit)?;
+                    blocks.push(audit);
+                }
             }
         }
+        for layer in blocks.len()..end {
+            let (next, audit) = block(shape, token, layer, epsilon_bits, &state, source, position)?;
+            source.completed_block(&audit)?;
+            blocks.push(audit);
+            state = next;
+        }
+        Ok(Self {
+            state,
+            blocks,
+            token,
+        })
     }
-    for layer in blocks.len()..shape.layers {
-        let (next, audit) = block(shape, token, layer, epsilon_bits, &state, source, position)?;
-        source.completed_block(&audit)?;
-        blocks.push(audit);
-        state = next;
+
+    fn finish<S: SingletonSource>(
+        self,
+        Step {
+            shape,
+            epsilon: epsilon_bits,
+            ..
+        }: Step<'_>,
+        source: &mut S,
+    ) -> Result<SingletonResult, S::Error> {
+        let Self { state, blocks, .. } = self;
+        let gamma = source.norm(NormRole::Final)?;
+        let final_state = norm(&state, &gamma, epsilon_bits)?;
+        let logits = project(
+            source,
+            ProjectionRole::Head,
+            &final_state,
+            shape.vocabulary_size,
+        )?;
+        let winner = lowest_argmax(&logits);
+        Ok(SingletonResult {
+            token_id: winner as u32,
+            logits,
+            blocks,
+        })
     }
-    let gamma = source.norm(NormRole::Final)?;
-    let final_state = norm(&state, &gamma, epsilon_bits)?;
-    let logits = project(
-        source,
-        ProjectionRole::Head,
-        &final_state,
-        shape.vocabulary_size,
-    )?;
-    let winner = lowest_argmax(&logits);
-    Ok(SingletonResult {
-        token_id: winner as u32,
-        logits,
-        blocks,
-    })
 }
 
 #[cfg(test)]

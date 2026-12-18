@@ -1,11 +1,12 @@
 // RFC 0023 public claims. One block plans and packs one position.
 #pragma once
 #include "obpc.cuh"
+#include "obic_limits.cuh"
 
 namespace obic {
 using Wide = __int128;
 using Magnitude = unsigned __int128;
-constexpr unsigned LIMIT = 8; // Larger dictionaries use the general host encoder.
+constexpr unsigned LIMIT = OBIC_MASKS; // Larger dictionaries use the general host encoder.
 constexpr unsigned INVALID = 0xffffffffu;
 constexpr int64_t HALF_M31 = (int64_t(1) << 30) - 1;
 
@@ -73,6 +74,7 @@ struct Column {
     const uint16_t *index;
     const unsigned *ranks;
     const int32_t *products;
+    int32_t *grouped;
     unsigned width, begin, end;
     __device__ int32_t operator[](unsigned i) const {
         if (ranks) {
@@ -82,6 +84,8 @@ struct Column {
         const int32_t *row = products + index[i] * width;
         int64_t sum = 0;
         for (unsigned j = end; j > begin; --j) sum = sum * 128 + row[j - 1];
+        // Save the actual input to the bit packer at its group start.
+        if (grouped) grouped[index[i] * width + begin] = int32_t(sum);
         return int32_t(sum);
     }
 };
@@ -114,7 +118,7 @@ __device__ __forceinline__ void select_rows(const uint16_t *labels, unsigned row
 // Stripes of eight consecutive blocks, each in (row block, column) order.
 __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsigned at,
                                            const uint16_t *index, const unsigned *ranks,
-                                           const int32_t *products, unsigned rows,
+                                           const int32_t *products, int32_t *grouped, unsigned rows,
                                            unsigned width, unsigned mask) {
     const unsigned warp = threadIdx.x / 32, lane = threadIdx.x & 31;
     __shared__ unsigned scratch[8][257], lengths[8];
@@ -130,7 +134,7 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
             unsigned begin = obpc::bits(bits & -bits) - 1;
             bits &= bits - 1;
             unsigned end = obpc::bits(bits & -bits) - 1;
-            Column column{index + base, ranks, products, width, begin, end};
+            Column column{index + base, ranks, products, grouped, width, begin, end};
             for (unsigned i = lane; i < 257; i += 32) scratch[warp][i] = 0;
             __syncwarp();
             bytes = obpc::encode(column, min(rows - base, 256u), scratch[warp]);
@@ -155,9 +159,15 @@ __device__ __forceinline__ unsigned encode(uint8_t *dst, unsigned capacity, unsi
 
 // Header per position: first cell, digit count, grid exponent and 15 bounds.
 // A zero length requests the exact CPU retry. INVALID is a fatal error.
-extern "C" __global__ __launch_bounds__(256)
-void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *out,
-                         unsigned rows, unsigned pitch) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1030
+// The 64-register schedule spills on SM 10.3 with CUDA 12.9.
+#define OBORO_OBIC_BOUNDS 256, 3
+#else
+#define OBORO_OBIC_BOUNDS 256
+#endif
+extern "C" __global__ __launch_bounds__(OBORO_OBIC_BOUNDS)
+void oboro_pack_obic_sm90(int32_t *cells, const int32_t *plans, unsigned *out,
+                         unsigned rows, unsigned pitch, int32_t *grouped) {
     using namespace obic;
     const unsigned t = threadIdx.x;
     const int32_t *plan = plans + 18 * blockIdx.x;
@@ -206,22 +216,31 @@ void oboro_pack_obic_sm90(const int32_t *cells, const int32_t *plans, unsigned *
         order[rank] = t;
     }
     __syncthreads();
-    unsigned at = encode(dst, pitch - 4, 0, labels, ranks, products, rows, width, 1);
+    // The resident planner leaves a disjoint rank column before each matrix.
+    if (grouped) {
+        grouped += plan[0];
+        for (unsigned i = t; i < rows; i += 256)
+            cells[plan[0] - rows + i] = ranks[labels[i]];
+    }
+    unsigned at = encode(dst, pitch - 4, 0, labels, ranks, products, nullptr, rows, width, 1);
     for (unsigned r = 0; r < LIMIT && keys[r]; ++r) {
         if (at > pitch - 6) { at = INVALID; break; }
         unsigned slot = order[r], mask = keys[slot];
         if (!t) {
+            if (grouped) out[gridDim.x * (pitch / 4) + blockIdx.x * LIMIT + r] = at;
             dst[at] = uint8_t(mask);
             dst[at + 1] = uint8_t(mask >> 8);
         }
         select_rows(labels, rows, slot, members);
-        at = encode(dst, pitch - 4, at + 2, members, nullptr, products, counts[slot], width, mask);
+        at = encode(dst, pitch - 4, at + 2, members, nullptr, products, grouped,
+                    counts[slot], width, mask);
     }
     if (!t) *length = at;
 }
 
-// The pack launch has consumed every product. Gather into that allocation
-// in position order, keeping the fixed slots intact for oversized payloads.
+#undef OBORO_OBIC_BOUNDS
+
+// Gather in position order. Only the nonresident path recycles the raw products.
 extern "C" __global__ __launch_bounds__(256)
 void oboro_gather_obic_sm90(const unsigned *slots, unsigned pitch, uint8_t *packed,
                             unsigned capacity) {

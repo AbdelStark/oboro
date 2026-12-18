@@ -5,15 +5,18 @@ BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Time one-time registration separately. CO-9 covers device generation of all
 five requests, one opening per tile and durable publication of the archives.
 Complete diagonals overlap prompt issuance with generation. Windowed and
-indexed experiments wait for all requests. The latter also requires an
-independent norm catalog enrolled before generation. Run the independent
+indexed experiments wait for all requests. Indexed setup loads the pinned
+graph concurrently with the independent norm catalog, before any prompt
+is sent to the generator. Run the independent
 receiver, its rejection controls and the corpus digest checks for every
-capture. Print one JSON line.
+capture. Report public checks separately from the open PQ soundness gate.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import runpy
@@ -31,11 +34,16 @@ from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa
 
 
 CORPUS_SHA256 = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
-# All 53,760 output frames, encoded by 9e550b9 directly from the five frozen captures.
-OBRY_V2_SHA512 = (
-    "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
-    "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"
-)
+# All 53,760 frames in frozen slot 1. Job 2252 covers OBPC v3 and OBIC v1.
+# Revision 9e550b9 encoded OBRY v2 directly from the same five captures.
+FROZEN_CLAIMS = {
+    b"OBPC": ("3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6"
+              "f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9"),
+    b"OBIC": ("946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e24846"
+              "12fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9"),
+    b"OBRY": ("ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
+              "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"),
+}
 
 
 def slot_one(path):
@@ -73,18 +81,16 @@ def check_claims(parts, reference, magic, expected=None):
         digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
     if expected is not None and digest.hexdigest() != expected:
         raise ValueError("claims differ from the required SHA-512 baseline")
-    if magic == b"OBRY" and digest.hexdigest() != OBRY_V2_SHA512:
-        raise ValueError("same-format claims differ from the frozen OBRY v2 reference")
+    if digest.hexdigest() != FROZEN_CLAIMS.get(magic):
+        raise ValueError(f"same-format claims differ from the frozen {magic.decode('ascii')} reference")
     pin = reference / f"{magic.decode('ascii')}-claims.sha512"
     if pin.exists():
         if pin.read_bytes() != digest.digest():
             raise ValueError("same-format claims changed across arms")
-        status = "match"
     else:
         with pin.open("xb") as f:
             f.write(digest.digest())
-        status = "reference" if expected is None and magic != b"OBRY" else "match"
-    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
+    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": "match"}
 
 
 def now():
@@ -166,31 +172,82 @@ def payload(path, name):
 GENERATORS = ((0, 1, 2, 3, 4),)
 
 
-def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
-    """Generate the five requests fresh, each by greedy decoding, in concurrent
-    processes working in `scratch`. `gen/NN` receives request NN whichever process
-    produced it."""
+def launch_generator(base, src, work, chunk, chunks, *, batch=None):
+    env = dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+               OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
+               CUBLAS_WORKSPACE_CONFIG=":4096:8", OBORO_PREFILL_CHUNK=str(chunk))
+    if chunks is not None:
+        env["OBORO_PREFILL_SCHEDULE"] = ",".join(str(size) for size in chunks)
+    args = [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
+            base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin"]
+    if batch is not None:
+        return subprocess.Popen([*args, "-", work / "out", "--preload-batch", str(batch)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    with (work / "log").open("xb") as log:
+        return subprocess.Popen([*args, work / "prompts.jsonl", work / "out"], stdout=log, env=env)
+
+
+class PreparedGenerator:
+    """Hold only model state across the indexed enrollment boundary."""
+
+    def __init__(self, base, src, scratch, chunk, chunks):
+        if GENERATORS != ((0, 1, 2, 3, 4),):
+            raise ValueError("model preload requires a single ordered batch")
+        self.base, self.src, self.work = base, src, scratch / "gen-0"
+        self.chunk, self.chunks = chunk, chunks
+        self.process = None
+        self.accepting = False
+
+    def start(self):
+        self.started = time.monotonic_ns()
+        self.work.mkdir()
+        self.process = launch_generator(self.base, self.src, self.work, self.chunk, self.chunks,
+                                        batch=len(GENERATORS[0]))
+
+    def ready(self):
+        before = time.monotonic_ns()
+        line = self.process.stdout.readline(1024)
+        after = time.monotonic_ns()
+        if not line:
+            raise RuntimeError("model preparation failed")
+        state = json.loads(line)
+        if state["prepared"] != len(GENERATORS[0]) or not self.started <= state["ready_ns"] <= after:
+            raise RuntimeError("unexpected prepared model")
+        self.accepting = True
+        return {"graph_seconds": (state["ready_ns"] - self.started) / 1e9,
+                "graph_wait_seconds": (after - before) / 1e9}
+
+    def finish(self, data):
+        if not self.accepting:
+            raise RuntimeError("the prepared generator is not ready")
+        self.accepting = False
+        out, _ = self.process.communicate(input=data)
+        (self.work / "log").write_bytes(out)
+        if self.process.returncode:
+            raise RuntimeError("the prepared generator failed")
+
+    def close(self):
+        if self.process is not None and self.process.returncode is None:
+            self.process.kill()
+            self.process.communicate()
+
+
+def generate(base, src, prompts, gen, scratch, chunk, chunks=None, *, prepared=None):
+    """Generate the five requests fresh. Link each output at its original index."""
     lines = prompts.read_bytes().splitlines()
     if len(lines) != 5:
         raise ValueError("expected five prompts")
-    extra_prefill = {"OBORO_PREFILL_CHUNK": str(chunk)}
-    if chunks is not None:
-        extra_prefill["OBORO_PREFILL_SCHEDULE"] = ",".join(str(size) for size in chunks)
-    running = []
-    for n, requests in enumerate(GENERATORS):
-        work = scratch / f"gen-{n}"
-        work.mkdir()
-        (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
-        with (work / "log").open("xb") as log:
-            running.append(subprocess.Popen(
-                [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
-                 base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
-                 work / "prompts.jsonl", work / "out"], stdout=log,
-                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
-                         OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
-                         CUBLAS_WORKSPACE_CONFIG=":4096:8", **extra_prefill)))
-    if any([process.wait() for process in running]):  # wait for all before failing
-        raise RuntimeError("a generator process failed")
+    if prepared is not None:
+        prepared.finish(b"".join(line + b"\n" for line in lines))
+    else:
+        running = []
+        for n, requests in enumerate(GENERATORS):
+            work = scratch / f"gen-{n}"
+            work.mkdir()
+            (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
+            running.append(launch_generator(base, src, work, chunk, chunks))
+        if any([process.wait() for process in running]):  # wait for all before failing
+            raise RuntimeError("a generator process failed")
     gen.mkdir(exist_ok=True)  # it links to /dev/shm
     for n, requests in enumerate(GENERATORS):  # links, so the lanes' capture paths stay valid
         for j, i in enumerate(requests):
@@ -329,11 +386,13 @@ def main():
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int)
+    p.add_argument("--four-lane-schedule", choices=("two-groups", "three-groups", "four-owners"),
+                   help="indexed comparison on four lanes (default: two-groups)")
     format_group = p.add_mutually_exclusive_group()
     format_group.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     format_group.add_argument("--indexed", action="store_true", help="experimental RFC-0024 public session")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
-    p.add_argument("--expected-claims-sha512", help="require the same-format baseline digest")
+    p.add_argument("--expected-claims-sha512", help="also require this digest in addition to the frozen same-format pin")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     p.add_argument(
         "--prefill-first-chunk",
@@ -352,6 +411,10 @@ def main():
         a.lanes = 1 if a.windowed else 4 if a.indexed else 10
     if not 1 <= a.lanes <= 33:
         p.error("--lanes must be in 1..33")
+    if a.indexed and a.lanes == 4:
+        a.four_lane_schedule = a.four_lane_schedule or "two-groups"
+    elif a.four_lane_schedule:
+        p.error("--four-lane-schedule requires --indexed with four lanes")
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
     # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
@@ -361,6 +424,11 @@ def main():
 
 
 def run(a, base, scratch):
+    with ExitStack() as stack:
+        session_run(a, base, scratch, stack)
+
+
+def session_run(a, base, scratch, stack):
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
     corpus_path = Path(
@@ -400,18 +468,32 @@ def run(a, base, scratch):
     }
     sampler = Sampler(base)
 
-    t = now()
-    driver["setup"](base, session, shards, indexed=a.indexed)
+    prepare = None
+    if a.indexed:
+        prepare = PreparedGenerator(base, src, scratch, a.prefill_chunk, chunks)
+        stack.callback(prepare.close)
+    registration_start = now()
+    held = None
+    if a.indexed:
+        held = driver["RegisteredRanges"](a.lanes, a.four_lane_schedule)
+        if a.four_lane_schedule:
+            out["four_lane_schedule"] = a.four_lane_schedule
+        stack.callback(held.close)
+    driver["setup"](base, session, shards, indexed=a.indexed, prepare=prepare, held=held)
     catalog_pin = None
     if a.indexed:
         norms = json.loads((session / "norms.json").read_bytes())
         catalog_pin = norms["catalog_sha512"]
         out["catalog"] = norms
-    out["commit_s"] = round(now() - t, 2)
+        setup = json.loads((session / "commit-time.json").read_bytes())
+        out["graph_seconds"] = setup["graph_seconds"]
+        out["graph_wait_seconds"] = setup["graph_wait_seconds"]
+        out["retained"] = setup["retained"]
+    out["commit_s"] = round(now() - registration_start, 2)
     pin = json.loads((session / "enroll.json").read_bytes())["registry_sha512"]
-    prompts = [json.loads(x) for x in a.prompts.read_bytes().splitlines()]
 
     t = now()
+    prompts = [json.loads(x) for x in a.prompts.read_bytes().splitlines()]
     gen = base / "gen"
     (scratch / "gen").mkdir(parents=True)
     gen.symlink_to(scratch / "gen")
@@ -432,9 +514,10 @@ def run(a, base, scratch):
         early_batch_groups=early_batch,
         windowed=a.windowed,
         indexed_pin=catalog_pin,
+        held=held,
     )
     try:
-        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
+        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks, prepared=prepare)
         generated = now()
         out["generation_s"] = round(generated - t, 2)
         batch = json.loads((gen / "00" / "batch.json").read_bytes())
@@ -445,6 +528,7 @@ def run(a, base, scratch):
         running.stop()
         raise
     proved = now()
+    out["registration_through_release_s"] = round(proved - registration_start, 2)
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
     out["durability_s"] = round(row["durability_wall_seconds"], 2)
@@ -453,11 +537,17 @@ def run(a, base, scratch):
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
     threads = {}  # thread-seconds by issuer phase, summed over the lanes
     cpu = {}  # on-CPU seconds by opening part, summed over the lanes
-    walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
+    walls = ("worker_us", "early_claims_wall_us", "request_wait_us", "handoff_us")
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
     if a.indexed:
+        if (len(lanes) != out["retained"]["workers"]
+                or sum(x["retained_sources"] for x in lanes) != out["retained"]["tiles"]
+                or any(x["base_source_builds"] or x["weight_read_us"] for x in lanes)):
+            raise ValueError("wrong retained source inventory")
         out["indexed_device_frames"] = sum(x["indexed_device_frames"] for x in lanes)
-        if not 0 <= out["indexed_device_frames"] <= 336 * 160:
+        out["indexed_resident_frames"] = sum(x["indexed_resident_frames"] for x in lanes)
+        if (not 0 <= out["indexed_resident_frames"] <= out["indexed_device_frames"] <= 336 * 160
+                or out["indexed_resident_frames"] % 160):
             raise ValueError("invalid indexed device frame count")
     # Seconds from the lanes' start, with generation, until the last one claimed its prompt groups.
     out["early_claims_done_s"] = round(max(x["early_claims_wall_us"] for x in lanes) / 1e6, 2)
@@ -482,8 +572,7 @@ def run(a, base, scratch):
     for numeric in numerics:
         (numeric / "captures.bf16le").unlink()
     if a.no_verify:
-        out["gates_pass"] = False
-        print(json.dumps(out), flush=True)
+        report(out, verified=False)
         return
 
     gate(base, replies, numerics, refs, shards, pin, out,
@@ -561,12 +650,22 @@ def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, catalog_p
     for label, flip in flips:
         controls["flipped_" + label] = check("flipped-" + label, flip=flip)
     out["controls"] = controls
-    out["gates_pass"] = (out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
-                         and out["session_interactive_soundness_bits"] >= 360
-                         and all(c["verdict"] == "reject" for c in controls.values()))
-    print(json.dumps(out), flush=True)
-    if not out["gates_pass"]:
-        raise RuntimeError("session gate failure")
+    report(out, verified=True)
+
+
+def report(out, *, verified):
+    # The interactive estimate cannot discharge FO-QROM-1 or FO-PCS-3.
+    out["gate_status"] = "unverified"
+    out["milestone_counted"] = False
+    out["public_session_checks_pass"] = (
+        verified and out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
+        and math.isfinite(out["session_interactive_soundness_bits"])
+        and out["session_interactive_soundness_bits"] >= 360
+        and bool(out["controls"]) and all(c["verdict"] == "reject" for c in out["controls"].values())
+    )
+    print(json.dumps(out, allow_nan=False), flush=True)
+    if verified and not out["public_session_checks_pass"]:
+        raise RuntimeError("public session check failure")
 
 
 if __name__ == "__main__":

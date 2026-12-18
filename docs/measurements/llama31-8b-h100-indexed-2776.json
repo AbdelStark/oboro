@@ -1,0 +1,1102 @@
+{
+  "schema_version": 1,
+  "evidence_class": "MeasuredHardware",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "forward_arch": "sm_90",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "workload": {
+    "requests": 5,
+    "prompt_tokens_each": 512,
+    "output_tokens_each": 512,
+    "verified_positions": 5115,
+    "transformer_blocks_replayed": 163680,
+    "tiles": 336,
+    "archives": 161,
+    "groups": 160,
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+    "projection_rows": 7695578880,
+    "tiled_activations": 10391715840
+  },
+  "common_verified_values": {
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "fidelity_all_match": true
+  },
+  "kind": "llama31_8b_h100_indexed_resident_products_session",
+  "date_utc": "2026-12-16",
+  "job_id": 2776,
+  "node": "h100-sxm-1",
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 5679,
+  "slurm_time_limit": "02:30:00",
+  "affinity": "57,58,59,60,61,62,63,64,169,170,171,172,173,174,175",
+  "scope": "Public BF16 slot 1. Registration excluded. The issuer, SHA-512 claims comparison, CPU receiver and mutations run in the same one-GPU allocation. No private, hosted or concrete noninteractive soundness claim.",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "security": "The public interactive bound assumes binding commitments and authenticated registration. It does not discharge the concrete 128-bit PQ noninteractive requirement. See SPEC.md and formal/obligations.json.",
+  "release_storage": "Ceph on /scratch. Per-job /tmp is tmpfs. Release includes packing, part sync and publication.",
+  "captures": "Fresh generation to /dev/shm, checked before removal.",
+  "entry": "scripts/brr/job.sh calling scripts/brr/e2e.sh and scripts/brr/e2e.py from each pinned checkout.",
+  "arm_arguments": [
+    "--indexed --lanes 9 --expected-claims-sha512 946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+    "--indexed --lanes 9 --expected-claims-sha512 946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9"
+  ],
+  "method": {
+    "metric": "CO-9. prove_s times one bound GPU divided by five. Use the centisecond session time before per-reply rounding. CPU, lane and GPU components overlap.",
+    "controls": "Each control also checked in its own adapter output for exit code 1 and a protocol error. No timeout or process crash counts as rejection.",
+    "reference": "Every replies array compared with job 2042 arm 0, including all 163,680 layer traces and states. Compare the ordered claims pin with the earlier run in the same format. Check individual openings and registry pins for reuse within the experiment.",
+    "replies_json_sorted_compact_sha512": "2ee5278b383942610c9115c16e1ce7be153b4376bfe2d472227d4e13806b67ec633a93e62fb4b50897eb2a4845b967c03841f93d5b21727c77ef99aec14fccf5",
+    "claims_pin_sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+    "hardware": "One H100 SXM, 15 CPUs in the measured task set. The sixteenth CPU samples nvidia-smi and a read-only release directory monitor. GPU samples are approximate 3 s observations, not peak guarantees.",
+    "session_implementation": "scripts/brr/e2e.py checks all 5 captures, generated tokens and every full-vocabulary digest against the frozen corpus, then rechecks the verified positions against those results.",
+    "disk_counters": "The cgroup block-device counters do not observe Ceph writes. The release size is the durable part inventory. Dirty-page samples are node-wide.",
+    "checksums": {
+      "env.sh": "aaab0db4f5294fcabb2b1d85e472fefa05abfc033ce92b749531496636fa43e9",
+      "measure.sh": "64627b4535d243dab98e4e547d71d6adbfa6d16024a62a62dd1e90271517160f",
+      "observe.py": "6b6dad2e0f9f57c4ef99aca16b488b41cfc3f4af68de3c1b7c0a72e6e146a9cc"
+    },
+    "log_sha512": "373e9618c6c928f4ae1dc6c88a0fda7306ab89ea0b245a27c0dd88ed40422b455df010ead92d40fde16379841a765f721e1d9ac8d351b7f77f616e6f98241530",
+    "cgroup_cpu": "Sum of generation and issuance cgroup CPU counter differences at one-second sampling, divided by five. Does not cover the separate verification clock."
+  },
+  "observations": [
+    {
+      "commit": "b71690864d489e8523874ca9932f23c9fe4b1867",
+      "prefill_chunk": 128,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "early_group_steps": [],
+      "issuer": "reply-indexed",
+      "lanes": 9,
+      "catalog": {
+        "kind": "llama31_public_slice_catalog",
+        "registry_sha512": "0da21cb5d5f8b05592966b54f897fa3026c30ecad856c3f001b6377573d5c302f310834e8f7f9d8ff70ba47866ccbc9f721edd4a2fed6cb97bbd5b2a950a2351",
+        "catalog_sha512": "bd048aeb6f63933427f8527ed0a0fe074072bacd62ed6e5719c419b65a226124d7cdb0ac5c28a9d4aa5d5ce21eac15d659128fd965d8e02b68e9789bebd64598",
+        "catalog_bytes": 17603
+      },
+      "commit_s": 173.44,
+      "generation_s": 23.09,
+      "generator_s": {
+        "setup": 6.66,
+        "first_prefill_chunk": 1.71,
+        "prefill": 5.12,
+        "decode_and_finalize": 7.0,
+        "total": 20.83
+      },
+      "prove_s": 138.57,
+      "issue_s": 114.9,
+      "durability_s": 0.43,
+      "issue_breakdown_ns": {
+        "lanes": 114901602779,
+        "shutdown": 877003,
+        "trailers": 5488907,
+        "files": 420402351,
+        "directories": 3297524
+      },
+      "proof_bytes": 53437829120,
+      "co9_gpu_s_per_reply": 27.714,
+      "indexed_device_frames": 53757,
+      "indexed_resident_frames": 53280,
+      "early_claims_done_s": 0.0,
+      "issuer_thread_s_per_reply": {
+        "weight_read": 9.4,
+        "capture_read": 4.6,
+        "base_reconstruction": 16.9,
+        "contractions": 15.3,
+        "openings": 97.8,
+        "encoding": 32.9,
+        "publication": 11.5,
+        "rounding_check": 0.0,
+        "claims_hash": 0.0,
+        "activation_fold": 12.1,
+        "row_fold": 51.5,
+        "weight_gemv": 3.7,
+        "ligerito": 17.0,
+        "claims_encode": 32.9,
+        "digit_lanes": 9.9,
+        "device_sums": 3.1,
+        "sums_copy": 0.1,
+        "planes": 6.1,
+        "source_tree": 9.8,
+        "append": 11.4,
+        "witness_commit": 0.0,
+        "rounding_proof": 5.5,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 0.0,
+        "activation_fold": 11.7,
+        "row_fold": 38.3,
+        "weight_gemv": 2.9,
+        "ligerito": 9.9,
+        "claims_encode": 17.6,
+        "digit_lanes": 9.6,
+        "device_sums": 2.7,
+        "sums_copy": 0.1,
+        "planes": 3.0,
+        "source_tree": 7.0,
+        "append": 4.9,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.6,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "generation_node": {
+        "cpu_s": 79.9,
+        "busy_cpus": 3.63,
+        "max_dirty_gb": 0.01
+      },
+      "issuance_node": {
+        "cpu_s": 1297.6,
+        "busy_cpus": 11.38,
+        "max_dirty_gb": 1.84
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 298.87,
+        "wall_s": 307.3,
+        "last": ""
+      },
+      "claims": {
+        "frames": 53760,
+        "sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+        "status": "match"
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "e55198f38b66d5908d70dc97f08ec753ff194781c3ba52242e6dee8bc59f884bfda0761882669388ab7cccc755b579a35046b1bd9f4b35da72cfea8c908ff042",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "1f6211b06a1f0e38fc3542ee0eebf59d0e473b2f7e3ac73ddf1cee970f213e9fe538b3b504064ad44f8eb4162503fa97bcb5741f64cc616f29e3e41b4c66b0bf"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.21,
+          "wall_s": 8.35,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 8.24,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 8.09,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_catalog": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 8.27,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_last_output": {
+          "verdict": "reject",
+          "native_s": 199.06,
+          "wall_s": 207.17,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 8.29,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 200.89,
+          "wall_s": 209.0,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 201.21,
+          "wall_s": 209.34,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_mixed": {
+          "verdict": "reject",
+          "native_s": 198.73,
+          "wall_s": 206.89,
+          "last": "Error: OboroError(\"OBR-WIRE-002\")"
+        },
+        "flipped_coefficient": {
+          "verdict": "reject",
+          "native_s": 201.05,
+          "wall_s": 209.35,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_round": {
+          "verdict": "reject",
+          "native_s": 201.17,
+          "wall_s": 209.41,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_terminal": {
+          "verdict": "reject",
+          "native_s": 200.92,
+          "wall_s": 209.14,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_recursive": {
+          "verdict": "reject",
+          "native_s": 200.93,
+          "wall_s": 209.16,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 292.15,
+          "wall_s": 300.4,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "public_session_checks_pass": true,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 223,
+        "resident": 10,
+        "device_parity": 1,
+        "other_device_tests": 17,
+        "offline": true,
+        "locked": true
+      },
+      "aggregate_worker_s_excluding_request_wait": 945.334,
+      "worker_intervals_us": {
+        "order": [
+          "head",
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "excluding_request_wait": [
+          52142696,
+          30015272,
+          30747597,
+          30460799,
+          28077901,
+          28920371,
+          28293312,
+          28059856,
+          28163312,
+          27246785,
+          27115074,
+          29417998,
+          31986583,
+          29190703,
+          28043300,
+          29332187,
+          29039530,
+          27373661,
+          28126876,
+          28152347,
+          28199930,
+          28378432,
+          27919318,
+          28325804,
+          27965785,
+          28989421,
+          25024318,
+          24769508,
+          27420036,
+          24419805,
+          24219466,
+          24670251,
+          25126255
+        ],
+        "row_fold": [
+          18385845,
+          8085766,
+          8779042,
+          8650207,
+          7905839,
+          7120544,
+          7863589,
+          8059247,
+          8430574,
+          6885564,
+          7426780,
+          8374849,
+          9056164,
+          8097148,
+          8567603,
+          6714762,
+          6573495,
+          7065136,
+          8211639,
+          8370168,
+          8229897,
+          8470214,
+          7864993,
+          6899134,
+          6730253,
+          6702227,
+          6563535,
+          6489239,
+          7322940,
+          5672166,
+          5990871,
+          6262697,
+          5773919
+        ],
+        "encoding": [
+          7863588,
+          5145094,
+          5292313,
+          5288243,
+          4965142,
+          5540045,
+          5176932,
+          5342027,
+          4993732,
+          5037467,
+          5011545,
+          5076531,
+          5922864,
+          5268976,
+          4848236,
+          4742208,
+          4827708,
+          4823966,
+          4740889,
+          4494633,
+          4858001,
+          4601702,
+          4951302,
+          4949262,
+          5013319,
+          5235266,
+          4204011,
+          4318052,
+          5086473,
+          4414225,
+          4359334,
+          3997523,
+          4034844
+        ]
+      },
+      "worker_detail_s": {
+        "worker": 945.5485,
+        "early_claims_wall": 0.0,
+        "request_wait": 0.2141,
+        "weight_read": 46.9396,
+        "capture_read": 22.8021,
+        "base_reconstruction": 84.4916,
+        "contractions": 76.2666,
+        "openings": 488.9201,
+        "encoding": 164.4255,
+        "publication": 57.7281,
+        "opening_parts": {
+          "activation_fold": 60.4469,
+          "row_fold": 257.596,
+          "weight_gemv": 18.2662,
+          "ligerito": 85.1381,
+          "claims_encode": 164.408,
+          "digit_lanes": 49.6964,
+          "device_sums": 15.3183,
+          "sums_copy": 0.4549,
+          "planes": 30.6233,
+          "source_tree": 49.1662,
+          "append": 57.0889,
+          "rounding_proof": 27.33
+        }
+      },
+      "catalog_seconds": 85.4352,
+      "registration_native_s": 173.4429,
+      "gpu_samples": {
+        "interval_s": 3,
+        "count": 46,
+        "max_mib": 63529,
+        "mean_util_pct": 44.7
+      },
+      "cgroup_prove_cpu_s_per_reply": 275.5,
+      "first_slot_of_each_worker_with_retry": [
+        7,
+        77,
+        189
+      ],
+      "sampler_sha512": "ac5d48bf9f59864bab55facea07e049471ac1c18f14813f2f6b0df509bd301c88928c410dc3b6eb13c53484459925193c8f9ed7e5560f4ddfa20788f61acdecc",
+      "breakdown_gpu_s_per_reply": {
+        "generation": 4.618,
+        "issuance": 22.98,
+        "durability": 0.086,
+        "other": 0.03,
+        "issuance_detail": {
+          "lanes": 22.9803,
+          "shutdown": 0.0002
+        }
+      },
+      "arm": 0,
+      "registry_sha512": "0da21cb5d5f8b05592966b54f897fa3026c30ecad856c3f001b6377573d5c302f310834e8f7f9d8ff70ba47866ccbc9f721edd4a2fed6cb97bbd5b2a950a2351",
+      "identical_replies_to_2042": true,
+      "native_report_sha512": "5ceb9ba76df590007d9e7b0d8e8a6db0ff1452ba56fd106c89b5207fde51ca9818560d1f7152b57850b3ea7e0f2a8adb3ca66a3339b2a4f9e731faf9222e4500",
+      "native_report_bytes": 50836677,
+      "opening_directory_sha512": "0fd096ebd8ca1271b1789b7fc9731665458277e545846727cf95b9f753ebecc1b3e40c992e743046b1f4f47fbd196fc9134467d024dac10f725b315340b2daaf",
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_payload_bytes": 2202967759,
+      "claims_read_bytes": 102279929174,
+      "claims_payload_bytes": 51139964587,
+      "generator_peak_tensor_bytes": 43278376960,
+      "attention_host_fallbacks": 0,
+      "source_manifest_sha256": "3fb876f2615a2878189f29527de8246944c19985898a23a3f13c4f0cd0d3e683",
+      "entry_sha256": {
+        "e2e.py": "522ee3d3210e4cb9265f370e0e960851b51bd1fcec2ff214a79effb5fe5488f7",
+        "job.sh": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+        "e2e.sh": "34b7cee2b481de0d703c0fb194db1ed2ffaacb7268c91787d5db12c364e2b3e1"
+      },
+      "gate_status": "unverified",
+      "milestone_counted": false
+    },
+    {
+      "commit": "6499482eb51ca9b721451a50a67c9dc6716822d3",
+      "prefill_chunk": 128,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "early_group_steps": [],
+      "issuer": "reply-indexed",
+      "lanes": 9,
+      "catalog": {
+        "kind": "llama31_public_slice_catalog",
+        "registry_sha512": "3cf0d4111ee85cb3d4a62864fe7c582f521cdbc0c2a8a1cd23837702b8ebf9c5aede97632c7645bc7f73f5997da8cc6abd7ff7f3d51b55ef12e21ac63f87c836",
+        "catalog_sha512": "b4dc4febd3835963146863756b2f9684e6dc7f9fc7bb6ed652c4c376b323281c4c2c0ad9d6f5682b580d5af38f831dca8dbc4b2b72fd9f35a8ccafe41ee9d32c",
+        "catalog_bytes": 17603
+      },
+      "commit_s": 176.25,
+      "generation_s": 22.22,
+      "generator_s": {
+        "setup": 6.49,
+        "first_prefill_chunk": 1.62,
+        "prefill": 4.98,
+        "decode_and_finalize": 7.01,
+        "total": 20.52
+      },
+      "prove_s": 210.9,
+      "issue_s": 188.12,
+      "durability_s": 0.42,
+      "issue_breakdown_ns": {
+        "lanes": 188117341120,
+        "shutdown": 974062,
+        "trailers": 5601305,
+        "files": 408319774,
+        "directories": 2794460
+      },
+      "proof_bytes": 53438023680,
+      "co9_gpu_s_per_reply": 42.18,
+      "indexed_device_frames": 53757,
+      "early_claims_done_s": 0.0,
+      "issuer_thread_s_per_reply": {
+        "weight_read": 9.7,
+        "capture_read": 5.2,
+        "base_reconstruction": 15.5,
+        "contractions": 49.5,
+        "openings": 174.6,
+        "encoding": 55.6,
+        "publication": 5.3,
+        "rounding_check": 0.0,
+        "claims_hash": 0.0,
+        "activation_fold": 13.8,
+        "row_fold": 109.3,
+        "weight_gemv": 3.8,
+        "ligerito": 17.8,
+        "claims_encode": 55.2,
+        "digit_lanes": 9.2,
+        "device_sums": 25.7,
+        "sums_copy": 8.8,
+        "planes": 4.1,
+        "source_tree": 10.3,
+        "append": 5.1,
+        "witness_commit": 0.0,
+        "rounding_proof": 20.9,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 0.0,
+        "activation_fold": 12.7,
+        "row_fold": 77.3,
+        "weight_gemv": 3.1,
+        "ligerito": 10.1,
+        "claims_encode": 37.4,
+        "digit_lanes": 8.7,
+        "device_sums": 20.8,
+        "sums_copy": 7.8,
+        "planes": 0.9,
+        "source_tree": 7.4,
+        "append": 2.5,
+        "witness_commit": 0.0,
+        "rounding_proof": 14.4,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "generation_node": {
+        "cpu_s": 79.7,
+        "busy_cpus": 3.79,
+        "max_dirty_gb": 0.01
+      },
+      "issuance_node": {
+        "cpu_s": 2438.7,
+        "busy_cpus": 13.03,
+        "max_dirty_gb": 1.06
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 298.65,
+        "wall_s": 307.08,
+        "last": ""
+      },
+      "claims": {
+        "frames": 53760,
+        "sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+        "status": "match"
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "f477928908f0ece85545b0598ff338d4a8b82d41a91cb5f2556fa6c0c459517141892bbb58c5ce4d0f3301f068683a442b3f789f2fbc33c28eb679a841631265",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "ada868e1647b64c294aed871e266f8dddd19ad2cc722c54c968a7981af0407805720ee9c24257643582a4ba53e267ea37874db5a4c8d77f973da480b93e2655a"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.19,
+          "wall_s": 8.38,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 8.29,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 8.14,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_catalog": {
+          "verdict": "reject",
+          "native_s": 0.15,
+          "wall_s": 8.39,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_last_output": {
+          "verdict": "reject",
+          "native_s": 199.6,
+          "wall_s": 207.73,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 8.41,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 201.56,
+          "wall_s": 209.81,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 201.66,
+          "wall_s": 209.87,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_mixed": {
+          "verdict": "reject",
+          "native_s": 198.65,
+          "wall_s": 206.79,
+          "last": "Error: OboroError(\"OBR-WIRE-002\")"
+        },
+        "flipped_coefficient": {
+          "verdict": "reject",
+          "native_s": 201.11,
+          "wall_s": 209.51,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_round": {
+          "verdict": "reject",
+          "native_s": 201.09,
+          "wall_s": 209.41,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_terminal": {
+          "verdict": "reject",
+          "native_s": 201.15,
+          "wall_s": 209.47,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_recursive": {
+          "verdict": "reject",
+          "native_s": 201.04,
+          "wall_s": 209.37,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 292.28,
+          "wall_s": 300.65,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "public_session_checks_pass": true,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 222,
+        "resident": 9,
+        "device_parity": 1,
+        "other_device_tests": 17,
+        "offline": true,
+        "locked": true
+      },
+      "aggregate_worker_s_excluding_request_wait": 1580.825,
+      "worker_intervals_us": {
+        "order": [
+          "head",
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31
+        ],
+        "excluding_request_wait": [
+          103141972,
+          51246921,
+          51071397,
+          50732809,
+          46400896,
+          47256862,
+          49489019,
+          50758966,
+          50218702,
+          46391204,
+          47972241,
+          45934892,
+          46863869,
+          48639337,
+          48563358,
+          48541905,
+          47656604,
+          45789365,
+          47455317,
+          46764680,
+          45991935,
+          47164249,
+          46020425,
+          46887619,
+          46846839,
+          46381445,
+          41096026,
+          40453855,
+          40595662,
+          39864012,
+          39448038,
+          39660658,
+          39524376
+        ],
+        "row_fold": [
+          38893847,
+          21253666,
+          20438428,
+          21204742,
+          14523733,
+          15577755,
+          19169752,
+          22766414,
+          18955618,
+          15249170,
+          16960081,
+          12929950,
+          14364878,
+          18365779,
+          17050536,
+          17371813,
+          16412633,
+          14481749,
+          15615699,
+          16430239,
+          14183893,
+          14472295,
+          14456648,
+          15693127,
+          16023046,
+          13705424,
+          12561905,
+          13486859,
+          13132051,
+          13183589,
+          11765995,
+          12485743,
+          13416983
+        ],
+        "encoding": [
+          16835512,
+          8827834,
+          9038263,
+          8876167,
+          8103330,
+          7942790,
+          8095246,
+          7448113,
+          8889138,
+          7615274,
+          8694983,
+          8505350,
+          8073871,
+          8475142,
+          8076326,
+          9065520,
+          9300486,
+          8045496,
+          8171085,
+          8230719,
+          8656371,
+          8140469,
+          8603856,
+          8650988,
+          9080378,
+          9083609,
+          7360591,
+          6989618,
+          7573487,
+          7132857,
+          6927490,
+          6763577,
+          6813166
+        ]
+      },
+      "worker_detail_s": {
+        "worker": 1580.835,
+        "early_claims_wall": 0.0,
+        "request_wait": 0.0096,
+        "weight_read": 48.4116,
+        "capture_read": 25.8251,
+        "base_reconstruction": 77.3385,
+        "contractions": 247.5657,
+        "openings": 873.2435,
+        "encoding": 278.0871,
+        "publication": 26.3158,
+        "opening_parts": {
+          "activation_fold": 68.9649,
+          "row_fold": 546.584,
+          "weight_gemv": 19.0866,
+          "ligerito": 88.8537,
+          "claims_encode": 276.0225,
+          "digit_lanes": 46.1821,
+          "device_sums": 128.5639,
+          "sums_copy": 44.2397,
+          "planes": 20.6529,
+          "source_tree": 51.2706,
+          "append": 25.552,
+          "rounding_proof": 104.4073
+        }
+      },
+      "catalog_seconds": 86.8451,
+      "registration_native_s": 176.2507,
+      "gpu_samples": {
+        "interval_s": 3,
+        "count": 70,
+        "max_mib": 48354,
+        "mean_util_pct": 42.5
+      },
+      "cgroup_prove_cpu_s_per_reply": 503.68,
+      "sampler_sha512": "a413e5de4e0c28f9b57f0a678b9e8feefdc2e78d68078fd2e4df0b9c1a1dae772360e5624574b907b4359d811d08bca24369838f00a55becb502f00a453a9906",
+      "breakdown_gpu_s_per_reply": {
+        "generation": 4.444,
+        "issuance": 37.624,
+        "durability": 0.084,
+        "other": 0.028,
+        "issuance_detail": {
+          "lanes": 37.6235,
+          "shutdown": 0.0002
+        }
+      },
+      "arm": 1,
+      "registry_sha512": "3cf0d4111ee85cb3d4a62864fe7c582f521cdbc0c2a8a1cd23837702b8ebf9c5aede97632c7645bc7f73f5997da8cc6abd7ff7f3d51b55ef12e21ac63f87c836",
+      "identical_replies_to_2042": true,
+      "native_report_sha512": "f29dc26bc88cdc1a8e7db93cad03406351a167aa6a144e61f6f9075242be64553b16bf54d617cca043c5f3905f78a572b4374b8ca31e905301d5963c098fcb61",
+      "native_report_bytes": 50836677,
+      "opening_directory_sha512": "522eb33de97bcba3467b6ad33cbb164e6ac9a4b9b57bb98642cb4b58b30fbab34a63c6026166c90b228f59543f3e53d485d0cf5fbc2ca6fb92f5af4e6ef7096d",
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_payload_bytes": 2203168728,
+      "claims_read_bytes": 102279929174,
+      "claims_payload_bytes": 51139964587,
+      "generator_peak_tensor_bytes": 43278376960,
+      "attention_host_fallbacks": 0,
+      "source_manifest_sha256": "6d022420cfcac693aa314e8b386fe5305cd96e3962e5cf1ae5b88bace98b9969",
+      "entry_sha256": {
+        "e2e.py": "795b7ee61693d91ca22b37a38bb77209b4ce2643e368a7eb61761c3f96bb1736",
+        "job.sh": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+        "e2e.sh": "34b7cee2b481de0d703c0fb194db1ed2ffaacb7268c91787d5db12c364e2b3e1"
+      },
+      "gate_status": "unverified",
+      "milestone_counted": false
+    }
+  ],
+  "interactive_ledger": {
+    "model": "Exact rational evaluation of the implemented conditional interactive ledger on the enrolled OBLR layout. All levels uncertified for costing. No concrete PQ lift.",
+    "extension_degree": 16,
+    "degree_numerators": {
+      "algebraic": 30768,
+      "interlevel": 9072,
+      "proximity": 589432192
+    },
+    "levels": [
+      {
+        "tiles": 64,
+        "log_rows": 9,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 64,
+        "log_rows": 7,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 208,
+        "log_rows": 10,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 14,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 16383
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 10,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 1023
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 6,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 63
+      }
+    ],
+    "integer_interactive_bits_floor": 386,
+    "tiles_by_shape": [
+      {
+        "rows": 1024,
+        "inner": 4096,
+        "digits": 5,
+        "count": 53
+      },
+      {
+        "rows": 1024,
+        "inner": 4096,
+        "digits": 6,
+        "count": 11
+      },
+      {
+        "rows": 2048,
+        "inner": 14336,
+        "digits": 6,
+        "count": 62
+      },
+      {
+        "rows": 2048,
+        "inner": 14336,
+        "digits": 7,
+        "count": 2
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 5,
+        "count": 23
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 6,
+        "count": 40
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 7,
+        "count": 1
+      },
+      {
+        "rows": 5376,
+        "inner": 4096,
+        "digits": 6,
+        "count": 1
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 5,
+        "count": 1
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 6,
+        "count": 60
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 7,
+        "count": 3
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 5,
+        "count": 1
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 6,
+        "count": 75
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 7,
+        "count": 3
+      }
+    ]
+  },
+  "checks_across_runs": {
+    "distinct_openings": 672,
+    "distinct_registrations": 2
+  },
+  "results": {
+    "baseline_gpu_s_per_reply": 147.25,
+    "target_gpu_s_per_reply": 1.4725,
+    "median_by_revision": {
+      "b71690864d489e8523874ca9932f23c9fe4b1867": 27.714,
+      "6499482eb51ca9b721451a50a67c9dc6716822d3": 42.18
+    },
+    "first_revision": "b71690864d489e8523874ca9932f23c9fe4b1867",
+    "second_revision": "6499482eb51ca9b721451a50a67c9dc6716822d3",
+    "relative_prove_time_reduction_first_vs_second_pct": 34.2959,
+    "relative_prove_speedup_first_vs_second": 1.521974,
+    "receiver_wall_s_median_by_revision": {
+      "b71690864d489e8523874ca9932f23c9fe4b1867": 307.3,
+      "6499482eb51ca9b721451a50a67c9dc6716822d3": 307.08
+    },
+    "relative_verifier_time_change_first_vs_second_pct": 0.0716,
+    "requires_repeat_for_under_ten_percent": false
+  }
+}

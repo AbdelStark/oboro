@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_panel_inputs",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "implementation": "Public receiver with test-only observers in a clean export. Independent Python 3.12 and compiled Lean 4.37.0-rc2 byte readers.",
+  "source": {
+    "reference_job": 2955,
+    "arm": 2,
+    "tiles": 5,
+    "sample": "public-tile-audit-2955.tar.gz",
+    "sample_sha256": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+    "local_bundle": "panel-inputs-2955.tar.gz",
+    "bundle_sha256": "fdb2220a049cc3f004b37690c14039d5a5d40a1d539f81b8d161a9ac4e3ac73c",
+    "transcript_bundle": "full-scan-2955.tar.gz",
+    "transcript_bundle_sha256": "e2380be56799c032e158323b16a6057b92fdfc0ec6eb76e6e0de5df012a9af83"
+  },
+  "method": [
+    "Authenticate the two archived inputs. Recompute each whole transcript and require its recorded chain hash. Recover the tile descriptor from the registry and the enrollment metadata. Rebuild all five request pins from the actual 1,024 token IDs per reply.",
+    "In Python reconstruct each BF16 grid from the nonzero significands and the least and greatest occupied bit of all the original words. Check every SHA-512 answer against the context and claims fields. Cover the entire OBIC member including its header.",
+    "In compiled Lean reconstruct the descriptor, group, context, claims and input addresses. Compare all bytes and digest answers against the Python version in order. Change seven actual 64-byte fields, rebuilding the complete remaining prefix each time. Check 23 additional enrollment or panel changes per tile against the same set of recorded operands.",
+    "Repeat from a fresh extraction using the archived checksums. Compare the output streams and the complete result manifest."
+  ],
+  "checks": {
+    "claims": 800,
+    "claims_bytes": 759915347,
+    "context": 800,
+    "context_bytes": 2051775,
+    "descriptor": 5,
+    "descriptor_bytes": 990,
+    "group": 800,
+    "group_bytes": 139200,
+    "raw_changes": 115,
+    "row": 25575,
+    "row_bytes": 314265600,
+    "substitutions": 7,
+    "address_count": 27980,
+    "address_bytes": 1076372912
+  },
+  "transcripts_sha512": "79f1386abd3169a1e0f2f79d80c1fdc84dd94c5cecf2f984e80c230a2e243b8b2a4585b5817eb8b7390edbbb163a36e7ecfbaad434bace27bad2f9afad0eb203",
+  "reader_output_sha512": "23e1e17d44730c4f3ec9f5706cd86293b3b54e0e8c1406dafce24643e45d7cecbc6110f6993a8584c670edd6edc5f0719512991857218d79d8c2a7637b4c322e",
+  "repeat_matched": true,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "scope": "The conditional receiver derives the session from registered state, successful bit and byte reads and the raw log entries. Assumes the external pins, recorded hash answers, worker ordering, authenticated column reads and arithmetic checks. No native equivalence, GPU timing or implementation-level security claim.",
+  "formal_checks": {
+    "modules": [
+      "PanelStream",
+      "PanelMessages",
+      "PanelBindings",
+      "PanelDirectory",
+      "ReceiverProduct"
+    ],
+    "exported_declarations": [
+      888,
+      8516,
+      9455,
+      18253,
+      27542
+    ],
+    "total_modules": 185
+  },
+  "per_tile": {
+    "006-000000": {
+      "events": "a5e24ae7a7b9f20a4b66a0ac253535841c6098ba5091f419e4c539825e5fb7eab63e890f2d0febaf5fc10cc830bbea0fe204b43c836ef24ab05bde6a47f193a7",
+      "output": "cb00aaa8adb9bd0cdd3e48786c6748a16999bba64285de924b194e4738be4e701b98e7093b90b7ee014ce26244d9b0c5323b18a6d77da58872369583581c2095"
+    },
+    "008-000000": {
+      "events": "e4a0ec2b1f7ca5f9ddd4a286a45d5a9faaadeec3dd4963d89c48471015744dce8ca74894597f4b7d058d8644e7c9c47a5a6461e2fe7467f135a2b1b0ea3edf51",
+      "output": "23463549a30842eb2f4e764dcf137c2b15c833ec263ef4ef7ae9cf4c0f99f8a2c0d65b708d4336224659f3d333a5be7a562a630a68bdcc4f2636aaaa2939c588"
+    },
+    "082-008192": {
+      "events": "77ca6666e88a1961f423fcde8e69a8df0d63029dfb723ab3552371c7f74bde2be84f013d9ffc3de27217e6afa72abcb090e1a7bedc5670a903b4aa65da0285c3",
+      "output": "c802ff29d599daaf66f5de7de26c3b7f310664a4f2e3314e4794bf4eee1aa7c25c29be4b52b19e84b2f6f97e133698474de2f163462e0e9403fe010c5ade486d"
+    },
+    "193-000000": {
+      "events": "56954c1460da8c1fe8f9a711db58881d5dfb18ff9ce2b610446cb85770e3df022bf91a08a976715ce11bf59536e044b1e24b29a0b131144f77108c2b3c272cfb",
+      "output": "163d3c56edbbdfe75581bd382b517a8c1bcdd8d7f196b4d4517414d2870c477267fba927312db694f1a6b65c995c87c7778daf79dea1e03bccd9e14ff1c0e6ed"
+    },
+    "224-122880": {
+      "events": "dc8cb6f378c059388d075ed4b8804c3dbf77c1845d2fe9da3daef7276b979117d6123824a9ef0ac742091bcf81bbf6b849dbfbd43d5415eba6af3d5380def83a",
+      "output": "aa9c173d8196a31ee307a1b3b5cf738c3e947be8941297f5540e351f69107f3cdecb9b8aac78adaf5cb9ae0c8e961a2d587813e3cb6c38d922b9af4340063ebe"
+    }
+  }
+}

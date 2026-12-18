@@ -28,7 +28,7 @@ struct session {
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
     CUfunction cc_product_queries, cc_product_join, cc_product_leaf, cc_product_round;
-    CUfunction cc_quad_columns, cc_quad_mix, cc_quad_indexed;
+    CUfunction cc_quad_columns, cc_quad_mix, cc_quad_indexed, cc_quad_rank_fold;
     CUfunction cc_gkr_cubic, cc_gkr_leaf_message, cc_gkr_leaf_fold0, cc_quad_round;
     CUfunction cc_gkr_eq_prefix, cc_gkr_fold;
     __typeof__(&cuInit) init;
@@ -246,6 +246,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->cc_product_leaf, "oboro_cc_product_leaf_sm90")
         && checked_function(s, &s->cc_product_round, "oboro_cc_product_round_sm90")
         && checked_function(s, &s->cc_quad_indexed, "oboro_cc_quad_indexed_sm90")
+        && checked_function(s, &s->cc_quad_rank_fold, "oboro_cc_quad_rank_fold_sm90")
         && checked_function(s, &s->cc_quad_columns, "oboro_cc_quad_columns_sm90")
         && checked_function(s, &s->cc_quad_mix, "oboro_cc_quad_mix_sm90")
         && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;
@@ -531,21 +532,27 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
     return CUDA_SUCCESS;
 }
 
+#include "../kernels/obic_limits.cuh"
+#define OBIC_RESIDENT_POSITIONS 256u
+
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
     case INDEXED_CLAIMS: {
         // x rows, y positions, z bytes per output position. Rust validates
         // every cell extent and integer bound before this synchronous call.
-        if (!x || x > 8192 || !y || y > 32 || z < 8 || z > (1u << 20) || z % 4 ||
-            !sizes[0] || sizes[0] > UINT32_MAX || sizes[2] > UINT32_MAX ||
-            sizes[1] != 18ull * y * 4 || sizes[2] != (uint64_t)y * z)
+        int save = sizes[3] != 0;
+        if (!x || x > 8192 || !y || y > (save ? OBIC_RESIDENT_POSITIONS : 32u) || z < 8 || z > (1u << 20) || z % 4 ||
+            !sizes[0] || sizes[0] > UINT32_MAX || sizes[1] != 18ull * y * 4 ||
+            sizes[2] != (uint64_t)y * (z + (save ? 4u * OBIC_MASKS : 0u)) ||
+            (save && (sizes[3] != (uint64_t)y * z || !b[4] || sizes[4] < sizes[0])))
             return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);
-        void *args[] = { &b[0], &b[1], &b[2], &x, &z };
+        CUdeviceptr grouped = save ? b[4] : 0;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &z, &grouped };
         if (rc == CUDA_SUCCESS) rc = launch(s, s->pack_obic, y, 256, args);
-        uint32_t capacity = (uint32_t)sizes[0];
-        void *gather[] = { &b[2], &z, &b[0], &capacity };
+        uint32_t capacity = (uint32_t)sizes[save ? 3 : 0];
+        void *gather[] = { &b[2], &z, &b[save ? 3 : 0], &capacity };
         return rc == CUDA_SUCCESS ? launch(s, s->gather_obic, y, 256, gather) : rc;
     }
     case PACKED_DIAGONALS:
@@ -615,12 +622,14 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return gemm(s, b[0], b[1], b[2], x, y, z, first_index);
     case GEMV: {
         // first_index bits [0..7] = split_k (0 or 1 => unsplit; 2..=32 => Split-K),
-        // bit 8 = use_packed challenge tiles.
+        // bit 8 = packed challenge tiles, bit 9 = weights encoded as signed digit + 128.
         // Scratch layout in b[4]: [packed_challenge (256B-aligned)] || [split_k partials].
         uint32_t split_k = (uint32_t)(first_index & 0xffu);
         if (split_k == 0u) split_k = 1u;
         if (split_k > 32u) return CUDA_ERROR_INVALID_VALUE;
         const int use_packed = (int)((first_index >> 8) & 1u);
+        if (first_index >> 10) return CUDA_ERROR_INVALID_VALUE;
+        uint32_t biased = (uint32_t)(first_index >> 9);
         const size_t pack_bytes = use_packed
             ? ((((size_t)((x + 31u) / 32u) * 2048u) + 255u) & ~(size_t)255u)
             : 0u;
@@ -647,7 +656,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         const unsigned col_blocks = 1u + (y - 1u) / 64u;
         if (split_k > 1u) {
             CUdeviceptr partials = b[4] + pack_bytes;
-            void *args[] = { &ch_ptr, &b[1], &partials, &x, &y, &z };
+            void *args[] = { &ch_ptr, &b[1], &partials, &x, &y, &z, &biased };
             CUfunction fn = use_packed ? s->gemv_splitk_packed : s->gemv_splitk;
             CUresult rc = s->launch(fn, col_blocks, split_k, 1, 128, 1, 1, 0, NULL, args, NULL);
             if (rc != CUDA_SUCCESS) return rc;
@@ -655,7 +664,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
             void *red[] = { &partials, &b[2], &count, &split_k };
             return launch(s, s->gemv_splitk_reduce, grid((elems + 255ull) / 256ull), 256, red);
         }
-        void *args[] = { &ch_ptr, &b[1], &b[2], &x, &y, &z };
+        void *args[] = { &ch_ptr, &b[1], &b[2], &x, &y, &z, &biased };
         return launch(s, use_packed ? s->gemv_packed : s->gemv, col_blocks, 128, args);
     }
     case DOT: {
@@ -942,7 +951,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         unsigned bx = x < 1024u ? x : 1024u;
         CUdeviceptr no_bind = 0;
         uint32_t pitch = 0;
-        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind, &pitch };
+        void *args[] = { &b[0], &b[1], &b[2], &x, &no_bind, &no_bind, &pitch, &pitch };
         return launch(s, s->cc_quad_round, bx, 64, args);
     }
     default:
@@ -1030,7 +1039,8 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
 // Keep the directory after the host payload so Rust can truncate without a copy.
 static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr packed,
                               size_t capacity, uint32_t count, uint32_t pitch, uint8_t *out) {
-    uint32_t lengths[32];
+    if (!count || count > OBIC_RESIDENT_POSITIONS || pitch < 8) return CUDA_ERROR_INVALID_VALUE;
+    uint32_t lengths[OBIC_RESIDENT_POSITIONS];
     size_t dir = count * sizeof(uint32_t), total = 0;
     CUresult rc = s->d2h(lengths, slots, dir);
     if (rc != CUDA_SUCCESS) return rc;
@@ -1049,6 +1059,8 @@ static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr 
     }
     return CUDA_SUCCESS;
 }
+
+#include "resident_indexed.h"
 
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,

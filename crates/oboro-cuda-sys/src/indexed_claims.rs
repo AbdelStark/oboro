@@ -3,51 +3,65 @@ use super::{check_bytes, CudaDevice, DeviceError};
 use oboro_core::check_integer_span;
 
 const BOUND: i32 = 2 * 16384 * 127 * 127;
-const MASKS: usize = 8;
-const POSITIONS: usize = 32;
-const MAX_WIDTH: usize = 15;
+pub(crate) const MASKS: usize = 9;
+pub(crate) const POSITIONS: usize = 32;
+pub(crate) const PANEL_POSITIONS: usize = 8 * POSITIONS;
+pub(crate) const MAX_WIDTH: usize = 15;
 
-struct Panel {
-    fields: [[i32; 18]; POSITIONS],
-    count: usize,
+pub(crate) struct Panel<const LIMIT: usize = POSITIONS> {
+    pub(crate) fields: [[i32; 18]; LIMIT],
+    pub(crate) count: usize,
     cells: usize,
-    pitch: usize,
+    pub(crate) pitch: usize,
 }
 
 impl Panel {
     fn new(rows: usize, positions: &[(&[i32], i32, &[i32])]) -> Result<Self, DeviceError> {
-        if !(1..=8192).contains(&rows) || !(1..=POSITIONS).contains(&positions.len()) {
+        Self::describe(rows, positions.iter().map(|&(b, e, v)| (b, e, v.len())))
+    }
+}
+
+impl<const LIMIT: usize> Panel<LIMIT> {
+    pub(crate) fn describe<'a>(
+        rows: usize,
+        positions: impl ExactSizeIterator<Item = (&'a [i32], i32, usize)>,
+    ) -> Result<Self, DeviceError> {
+        let count = positions.len();
+        if !(1..=8192).contains(&rows) || !(1..=LIMIT).contains(&count) {
             return Err(DeviceError::Shape);
         }
         check_integer_span(2 * i128::from(BOUND)).map_err(|_| DeviceError::Shape)?;
-        let mut fields = [[0; 18]; POSITIONS];
+        let mut fields = [[0; 18]; LIMIT];
         let mut cells = 0;
         let mut widest = 0;
-        for (desc, &(bounds, exponent, values)) in fields.iter_mut().zip(positions) {
+        for (desc, (bounds, exponent, len)) in fields.iter_mut().zip(positions) {
             let d = bounds.len();
             if !(1..=MAX_WIDTH).contains(&d)
                 || !(-266..=254).contains(&exponent)
                 || bounds.iter().any(|b| !(0..=BOUND).contains(b))
-                || values.len() != d * rows
+                || len != d * rows
             {
                 return Err(DeviceError::Shape);
             }
             desc[..3].copy_from_slice(&[cells as i32, d as i32, exponent]);
             desc[3..3 + d].copy_from_slice(bounds);
-            cells += values.len();
+            cells += len;
             widest = widest.max(d);
         }
+        Ok(Self {
+            fields,
+            count,
+            cells,
+            pitch: Self::pitch(rows, widest),
+        })
+    }
+
+    pub(crate) fn pitch(rows: usize, widest: usize) -> usize {
         // Raw32 always fits. Each rank boundary adds at most one block
         // per column. Include the length word, tags, masks and alignment.
         let blocks = rows.div_ceil(256);
         let tags = blocks + (blocks + MASKS - 1) * widest;
-        let pitch = (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4);
-        Ok(Self {
-            fields,
-            count: positions.len(),
-            cells,
-            pitch,
-        })
+        (4 + 4 * rows * (1 + widest) + 2 * MASKS + tags).next_multiple_of(4)
     }
 
     fn output_size(&self, limit: u64) -> Result<usize, DeviceError> {
@@ -59,6 +73,13 @@ impl Panel {
 
 #[cfg(any(oboro_hopper_image, test))]
 fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceError> {
+    Ok(payload_len(&out, pitch)?.map(|len| {
+        out.truncate(len);
+        out
+    }))
+}
+
+pub(crate) fn payload_len(out: &[u8], pitch: usize) -> Result<Option<usize>, DeviceError> {
     let mut at = 0;
     let mut retry = false;
     let directory = out.len() - 4 * (out.len() / pitch);
@@ -73,14 +94,13 @@ fn compact(mut out: Vec<u8>, pitch: usize) -> Result<Option<Vec<u8>>, DeviceErro
             at += size;
         }
     }
-    out.truncate(at);
-    Ok((!retry).then_some(out))
+    Ok((!retry).then_some(at))
 }
 
 impl CudaDevice {
     /// Encode a public frame body from (diagonal bounds, grid exponent,
     /// row-major products) per position. None requests CPU packing when
-    /// any position needs more than eight distinct masks.
+    /// any position needs more than nine distinct masks.
     pub fn indexed_claims(
         &self,
         rows: usize,
@@ -136,7 +156,7 @@ fn largest_frame_fits_the_indexed_issuer_scratch() {
     .map(|n| super::align256(n).unwrap())
     .into_iter()
     .sum();
-    assert_eq!(bytes, 32_528_640);
+    assert_eq!(bytes, 32_529_152);
     assert!(bytes <= 32 << 20);
 }
 
@@ -182,4 +202,19 @@ fn retry_does_not_hide_an_error_in_another_position() {
     assert_eq!(pair(0, 4).unwrap(), None);
     assert_eq!(pair(0, u32::MAX), Err(DeviceError::Launch));
     assert_eq!(pair(5, 0), Err(DeviceError::Launch));
+}
+
+#[test]
+fn resident_panels_check_every_position_across_frame_boundaries() {
+    let full = [BOUND; MAX_WIDTH];
+    let row = (&full[..], -266, MAX_WIDTH * 8192);
+    let mut inputs = [row; PANEL_POSITIONS + 1];
+    let describe = |n| Panel::<PANEL_POSITIONS>::describe(8192, inputs[..n].iter().copied());
+    assert!(describe(0).is_err() && describe(PANEL_POSITIONS + 1).is_err());
+    let panel = describe(PANEL_POSITIONS).unwrap();
+    assert_eq!(panel.fields[255][0], 255 * MAX_WIDTH as i32 * 8192);
+    assert_eq!(panel.cells, PANEL_POSITIONS * MAX_WIDTH * 8192);
+    assert!(panel.count * (panel.pitch * 2 + 72 + 4 * MASKS) <= 16 * 8192 * 5115);
+    inputs[254].2 -= 1;
+    assert!(Panel::<PANEL_POSITIONS>::describe(8192, inputs[..255].iter().copied()).is_err());
 }

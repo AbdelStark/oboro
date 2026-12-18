@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "rustc": "1.95.0",
+  "python": "3.12.12",
+  "source_node": "h100-sxm-1",
+  "source_gpu_count": 1,
+  "source_gpu": "H100 SXM",
+  "source_cpus": 16,
+  "source_prover_cpus": 15,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "source_job": 2955,
+  "source_arm": 2,
+  "registry_sha512": "1c440b020657e019f70bf55950b0f7775d864a3f88b98f2ace631e7578743927e3fbfb455f88fa5744f6516dfd931339f54cfa091f810ed7a7c61cb69b3be6d6",
+  "catalog_sha512": "935f0cf49b2d8160414dc5aa93e6ca38a1ebd406a45184f9ac8befce3987aecb671d940db4447fcd7d1373a11934863871174aef11dd197aed2e78ff7c7b6aa6",
+  "rust_decoder_commit": "a64261ab7025105ef979a9f3b952796ec49367c2",
+  "purpose": "Differential of the Rust OBIC decoder and the Lean decoder used by FrozenDecoder.",
+  "source_audit": "llama31-8b-indexed-transcript-host-2955.json",
+  "processes": 1,
+  "co9_gpu_s_per_reply": null,
+  "lean": "4.37.0-rc2",
+  "procedure": [
+    "Read 160 frame files per authenticated tile, in order by reply then cohort. Check the SHA-512 of each concatenation against the independent transcript audit.",
+    "Build a temporary Rust test in the packed module and an independent executable with the compiled PackingWire module. Compare the output streams byte for byte.",
+    "For every position visit the output rows in their original order. Emit the rank and group mask as little-endian u16, then all active sums as little-endian signed i32 in increasing start order."
+  ],
+  "scope": "Public frames only. The Lean model permits additional encodings. This checks decoding on these inputs and cannot certify all accepted Rust byte strings or any security claim.",
+  "sha512": {
+    "formal/PackingWire.lean": "6900e13c60e207728c3bb974711ab112aedf8d2ae1b27f0efb418163009c7d84c1900ff4e48bb041cbd0ed66f96333f87359d790c76de61bc28298f390391b42",
+    "formal/check-packing.sh": "7cd83517b23f4e4bb26051e2b8ad324ed0ae5e4ad6a5ef97b5e05fa7139fdb7d59bc56c44174c4fe0593738afa7851e7987fd5b13d25fe10f3aafb9f0c834d6a",
+    "crates/oboro/src/public_bf16_projection/packed.rs": "7d534ae802013e62b246b78f2fc89fce2c23a1258880c6b52e3d5e890ceac7590b3b27729fbaf43abbe9e309ec1d01ae3a0a3b02a37487303540e969b686679d"
+  },
+  "differential_harness_sha512": {
+    "wide.rs": "d1a7222564c7d2fef7a99f4251c9efe578a295fe9711103b657bd1053a37db8a74c603a2437bdac40d907c613384e0e91efc1047a8f2f72e40545fdee5110bb5",
+    "Compare.lean": "5e4aa63b97a5eee2268131d1e20ec0642844e3b924f99450140079ac2f7f8100009ae8edec420405fdf0a60c26cffa044ce4b0368909f273ef55b4985761de99"
+  },
+  "tiles": [
+    {
+      "tile": "008-000000",
+      "frames": 160,
+      "claims_bytes": 34775453,
+      "claims_sha512": "b3e6199f45dfed5ac6086cbbcd504f40f7c2b65d322b6c5e6af5a000c9f0aa69350a82779bdb886d52fd4ecf4b5e91f008abdcfde736f26b36d8967a8573803b",
+      "assignments": 5237760,
+      "active_sums": 12718312,
+      "decoded_bytes": 71824288,
+      "decoded_sha512": "4834eefd6504141ee5db4ca9cb737a80799da953dae128e5204e2fcea8621b040d152c8b25c19da8a5f128d9464ed04b36e526d8e40f658294dd5cd9f32aa59a"
+    },
+    {
+      "tile": "006-000000",
+      "frames": 160,
+      "claims_bytes": 81227391,
+      "claims_sha512": "61435a53fe34d64e5704b90bbe200f4836a187d091db8c1ea7463802cddd1707ba31c47f4fd3053e9a89277001806503fba8f2b08f89292c650640b9b420710f",
+      "assignments": 10475520,
+      "active_sums": 31923389,
+      "decoded_bytes": 169595636,
+      "decoded_sha512": "073d5bca53239f1a0b158bfe3a5891da7a8c088670cbdd22642eb92f7822b09fea04101da706459f6ba039f2238b494e73b7ab8b8541fa7552d650fb50dc2823"
+    },
+    {
+      "tile": "082-008192",
+      "frames": 160,
+      "claims_bytes": 196313778,
+      "claims_sha512": "31a37b4b80838ea7e35583f1de9c9e9f20a7d32b51016d5f1105c7a498e4de5a23e3c9e2fa7f9b885f61556f9352be912a44cccb0602a64e2b74141c1f3a5ff8",
+      "assignments": 31426560,
+      "active_sums": 76914495,
+      "decoded_bytes": 433364220,
+      "decoded_sha512": "74e685edadd6cd8eaf4040dc2eebd433f6524f69428a88b6c23f4ef1406e932fc712fbe03e64138f651356ea8e473d036bc562eaf41d0f16e1aa55c277ece921"
+    },
+    {
+      "tile": "193-000000",
+      "frames": 160,
+      "claims_bytes": 265209759,
+      "claims_sha512": "438eb25a9b7085c6fb11e7de8ba6e542bab245bbd54b8bf2d3ef22a348e085cddd01d57699274883f3ef25487aae127d3753875b08096bc3e5e61824ba3fe200",
+      "assignments": 41902080,
+      "active_sums": 100436870,
+      "decoded_bytes": 569355800,
+      "decoded_sha512": "dc32297fed4389b856ba0d705182c3572f797d5a5f9e83a3161a044ecb45b0a5b3c810686cd534264bf3f6b6dc8376fe8779dc34304b0d22ddcbe3eda083d9af"
+    },
+    {
+      "tile": "224-122880",
+      "frames": 160,
+      "claims_bytes": 182388966,
+      "claims_sha512": "ddba0d2c38d4bad25a216d4d868e41129f28c623293d861a7164ce850ec40db7a8544ac73c189253ca4611aa4b42b830fd5cfcdc9ecca7c54810386c94efb6e7",
+      "assignments": 27498240,
+      "active_sums": 71264946,
+      "decoded_bytes": 395052744,
+      "decoded_sha512": "beff1dd78a3994bab36496389695863be9346c5e138778631ef8b24fbbf0267a70ae67ee7f7c60aa63dcfc4aae76f25318e3d084003969f35a56c26372ecf6a3"
+    }
+  ],
+  "comparison_sha512": "056d69df430795c206151210cf356edce3b9f3684c64393ee4e0ef5dedb832e270f568b9152e609a928f4491254ad3d5b266668ad61e4042d07f973aac74de17",
+  "same": true,
+  "totals": {
+    "frames": 800,
+    "claims_bytes": 759915347,
+    "assignments": 116540160,
+    "active_sums": 293258012,
+    "decoded_bytes": 1639192688
+  },
+  "check_packing_matrices": 26,
+  "check_packing_rejections": 130
+}

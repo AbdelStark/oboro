@@ -96,7 +96,12 @@ enum Order {
     EarlyRound,
     WrongSum,
     WrongTerminal,
+    HiddenProduct,
     NonzeroPadding,
+    FirstFoldAlias,
+    CrossRank,
+    BiasedInput,
+    BiasedPadding,
 }
 
 struct Query {
@@ -123,7 +128,16 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for _ in 2..15 {
         draw(&mut tr, b"group-start");
     }
-    let selected = usize::from(matches!(order, Order::Honest | Order::NonzeroPadding));
+    let selected = usize::from(matches!(
+        order,
+        Order::Honest
+            | Order::HiddenProduct
+            | Order::NonzeroPadding
+            | Order::FirstFoldAlias
+            | Order::CrossRank
+            | Order::BiasedInput
+            | Order::BiasedPadding
+    ));
     let mut q = [F::ZERO; 29];
     let mut low = [F::ZERO; 8];
     let mut high = [F::ZERO; 8];
@@ -136,6 +150,9 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
             high[o] = alpha[o];
         } else {
             low[o] = alpha[o] * gamma;
+        }
+        if o == 0 && order == Order::HiddenProduct {
+            constant[o] = F::ONE;
         }
         if o == 1 {
             constant[o] = F::from_i64(2);
@@ -164,6 +181,13 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     for i in 0..ROWS {
         a[i] = p13 * (low[i] + z * high[i]);
         b[i] = constant[i] + z * eight;
+    }
+    if order == Order::CrossRank {
+        // Offset the two ranks by opposite cross products. The sum and B stay honest.
+        assert_ne!(b[0], b[1]);
+        a[0] += b[1];
+        a[1] -= b[0];
+        assert_eq!(F::dot(&a, &b), sum);
     }
     if order == Order::NonzeroPadding {
         // The extra selector contributes zero to Q but changes the first
@@ -204,6 +228,14 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
                 table[i] = table[2 * i] + r * (table[2 * i + 1] - table[2 * i]);
             }
         }
+        if n == 8 && order == Order::FirstFoldAlias {
+            // A premature dense store of the second group's folded pair
+            // overwrites selector inputs 2 and 3 before the first group reads.
+            assert_eq!(a[3], F::ZERO);
+            assert_eq!(F::dot(&a[..4], &b[..4]), sum);
+            a[1] = (F::ONE - r) * a[2] + r * a[3];
+            assert_ne!(F::dot(&a[..4], &b[..4]), sum);
+        }
     }
     let value = if order == Order::WrongTerminal {
         let forged = sum * a[0].inv().unwrap();
@@ -212,12 +244,28 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
     } else {
         b[0]
     };
-    assert_eq!(a[0] * value == sum, order != Order::WrongSum);
+    assert_eq!(
+        a[0] * value == sum,
+        !matches!(order, Order::WrongSum | Order::FirstFoldAlias)
+    );
     tr.absorb_bytes(b"indexed-terminal", &value.to_le_bytes())
         .unwrap();
     message.push(value);
     let mut input = [F::ZERO; 8];
     input[..3].copy_from_slice(&[eight * z, F::ONE, -F::ONE]);
+    if order == Order::BiasedInput {
+        // Treat digit+128 as i8 without undoing the bias. Keep the
+        // padded column at zero. The low digit at index 2 is -1.
+        for value in &mut input[..K] {
+            *value -= F::from_i64(128) * (F::ONE + z);
+        }
+        input[2] += F::from_i64(256);
+    }
+    if order == Order::BiasedPadding {
+        // A zero pad byte decodes to -128. Its registered weight is zero,
+        // so the dot alone cannot distinguish this forged input.
+        input[K] = F::from_i64(-128) * (F::ONE + z);
+    }
     Query {
         tr,
         rows: row_equality(&point[1..]),
@@ -237,7 +285,13 @@ fn reissue(f: &Fixture, c: &Cohort<'_>, order: Order) -> Vec<u8> {
         }
     }
     let truth = F::dot(&folded, &q.columns);
-    assert_eq!(q.value == truth, order != Order::WrongTerminal);
+    assert_eq!(
+        q.value == truth,
+        !matches!(
+            order,
+            Order::WrongTerminal | Order::BiasedInput | Order::HiddenProduct
+        )
+    );
     let statement = claim(&f.registry, &q.rows, &q.columns, truth);
     let proof = statement
         .open(
@@ -306,14 +360,280 @@ pub(crate) fn challenge_order() {
     }
 }
 
+pub(crate) fn hidden_product() {
+    use oboro::prover::native_projection::Bf16ResidentSource;
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let a = &f.registry.anchor;
+    let backend = CpuReferenceGpuBackend;
+    let streamed = Bf16ResidentSource::from_planes(
+        &backend,
+        f.source.packed.clone(),
+        &a.levels[0],
+        a.source_ids[0],
+        (0..32u8).map(|i| sha512(&[16, i])).collect(),
+    )
+    .unwrap();
+    let limits = WireLimits::default();
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let honest = reissue(&f, &c[0], Order::Honest);
+    tile.verify_indexed_opening(&[&c], &honest, &limits)
+        .unwrap();
+    // The omitted low digit changes the terminal but not the reported middle coefficient.
+    let forged = reissue(&f, &c[0], Order::HiddenProduct);
+    assert!(tile
+        .verify_indexed_opening(&[&c], &forged, &limits)
+        .is_err());
+    for low in [0, 1] {
+        for source in [
+            TileSource::Materialized(&f.source),
+            TileSource::Streamed(&streamed),
+        ] {
+            let result = tile.prove_indexed_opening(
+                &[&c],
+                &[vec![low, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+                &backend,
+                source,
+                salts(),
+                &limits,
+            );
+            if low == 0 {
+                assert_eq!(result.unwrap(), honest);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(OboroError::Verify(
+                        VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+                    ))
+                ));
+            }
+        }
+    }
+}
+
+pub(crate) fn stale_registered_tree() {
+    // All weights, activations and claims are identical. Only the L0 salts change.
+    let old = fixture(1);
+    let mut new = fixture(1);
+    let a = &mut new.registry.anchor;
+    new.source = Bf16DigitSource::build(
+        &CpuReferenceGpuBackend,
+        &fixture_weights(1, 1),
+        K,
+        a.weight_grid,
+        &a.levels[0],
+        a.source_ids[0],
+        (0..32u8).map(|i| sha512(&[99, i])).collect(),
+    )
+    .unwrap();
+    a.root = new.source.tree.root();
+    new.registry.pin = pin(a, &new.registry.norms);
+    assert_ne!(old.registry.anchor.root, a.root);
+    assert_eq!(old.source.packed, new.source.packed);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let limits = WireLimits::default();
+    let earlier = tile(&old);
+    let current = tile(&new);
+    let first = cohorts(&old, &earlier, &inputs, &frames);
+    let second = cohorts(&new, &current, &inputs, &frames);
+    let past = reissue(&old, &first[0], Order::Honest);
+    let fresh = reissue(&new, &second[0], Order::Honest);
+    assert_eq!(
+        earlier
+            .verify_indexed_opening(&[&first], &past, &limits)
+            .unwrap(),
+        current
+            .verify_indexed_opening(&[&second], &fresh, &limits)
+            .unwrap()
+    );
+    // Retain every fresh product message. Swap only the recursive opening.
+    let offset = 16 + 64 * query(&new, &second[0], Order::Honest).message.len();
+    let forged = envelope(b"OBIO", &[&fresh[16..offset], &past[offset..]].concat());
+    let error = current
+        .verify_indexed_opening(&[&second], &forged, &limits)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "OBR-PCS-005");
+}
+
+/// Move one whole position between two cohorts. The concatenated
+/// activation words and claims payload are unchanged.
+pub(crate) fn panel_boundary(split: bool) {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let groups = [vec![x.clone()], vec![x.clone(); 32], vec![x.clone()]];
+    let shifted = [vec![x.clone()], vec![x.clone(); 31], vec![x; 2]];
+    let frame = |n| envelope(b"OBIC", &mixed(1)[16..].repeat(n));
+    let frames = [frame(1), frame(32), frame(1)];
+    let bad = [frame(1), frame(31), frame(2)];
+    let good = cohorts(&f, &tile, &groups, &frames);
+    let other = cohorts(&f, &tile, &shifted, &bad);
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
+
+    use std::cell::Cell;
+
+    enum Fault<'a> {
+        Clean,
+        Corrupt,
+        Retry(&'a Cell<bool>),
+    }
+    struct Pack<'a> {
+        split: bool,
+        call: usize,
+        fault: Fault<'a>,
+        data: Vec<u8>,
+    }
+    impl<'a> IndexedProducts<'a> for Pack<'_> {
+        fn pack_limit(&self) -> usize {
+            if self.split {
+                32
+            } else {
+                256
+            }
+        }
+        fn pack(
+            &mut self,
+            rows: usize,
+            positions: &[(&[i32], i32)],
+            layout: &mut [[u32; 10]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            let n = if self.split {
+                [1, 32, 1][self.call]
+            } else {
+                34
+            };
+            assert_eq!((rows, positions.len(), layout.len()), (ROWS, n, n));
+            self.call += 1;
+            layout.fill([13, 2, 8, 0, 0, 0, 0, 0, 0, 0]);
+            match self.fault {
+                Fault::Corrupt if !self.split => {
+                    layout[32][0] += 1;
+                    layout[33][0] -= 1;
+                }
+                Fault::Corrupt if self.call == 3 => layout[0][2] = 9,
+                Fault::Retry(_) if self.call == 3 => return Ok(None),
+                _ => {}
+            }
+            Ok(Some(&self.data[..13 * n]))
+        }
+        fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            unreachable!()
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 9]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            unreachable!()
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            if let Fault::Retry(closed) = self.fault {
+                assert_eq!(self.call, 3);
+                closed.set(true);
+            }
+            Ok(())
+        }
+    }
+
+    let inputs: Vec<_> = good.iter().map(|c| (c.context, c.activations)).collect();
+    let rows: Vec<_> = groups.iter().flatten().map(Vec::as_slice).collect();
+    let prepared = IndexedInputs::pack(&rows).unwrap();
+    let closed = Cell::new(false);
+    let packed = |fault| {
+        Box::new(Pack {
+            split,
+            call: 0,
+            fault,
+            data: mixed(1)[16..].repeat(34),
+        })
+    };
+    let issued = tile
+        .try_resident_indexed_claims(packed(Fault::Clean), &inputs, &prepared, &limits)
+        .unwrap()
+        .unwrap();
+    assert_eq!(&issued.frames()[..], &frames);
+    assert!(tile
+        .try_resident_indexed_claims(packed(Fault::Corrupt), &inputs, &prepared, &limits)
+        .is_err());
+    if split {
+        assert!(tile
+            .try_resident_indexed_claims(packed(Fault::Retry(&closed)), &inputs, &prepared, &limits)
+            .unwrap()
+            .is_none());
+        assert!(closed.get());
+    }
+    let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 34];
+    let prove = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[&c[..1], &c[1..]],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |c: &[Cohort<'_>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&c[..1], &c[1..]], proof, &limits)
+            .is_ok()
+    };
+    let proof = prove(&good);
+    assert!(verify(&good, &proof));
+    assert!(verify(&other, &prove(&other)));
+    assert!(!verify(&other, &proof));
+    assert!(!verify(&cohorts(&f, &tile, &groups, &bad), &proof));
+}
+
+pub(crate) fn terminal_bias() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let honest = reissue(&f, &c[0], Order::Honest);
+    let offset = 16 + 64 * query(&f, &c[0], Order::Honest).message.len();
+    let limits = WireLimits::default();
+    tile.verify_indexed_opening(&[&c], &honest, &limits)
+        .unwrap();
+    for fault in [Order::BiasedInput, Order::BiasedPadding] {
+        let forged = reissue(&f, &c[0], fault);
+        assert_eq!(&forged[16..offset], &honest[16..offset]);
+        assert_ne!(&forged[offset..], &honest[offset..]);
+        let err = tile
+            .verify_indexed_opening(&[&c], &forged, &limits)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "OBR-VRFY-001");
+    }
+}
+
 pub(crate) fn nonzero_padding() {
+    reject_selector(Order::NonzeroPadding);
+}
+
+pub(crate) fn first_fold_alias() {
+    reject_selector(Order::FirstFoldAlias);
+}
+
+pub(crate) fn cross_rank() {
+    reject_selector(Order::CrossRank);
+}
+
+fn reject_selector(fault: Order) {
     use oboro::{OboroError, VerifyError};
     let f = fixture(1);
     let tile = tile(&f);
     let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
     let frames = [mixed(1)];
     let c = cohorts(&f, &tile, &inputs, &frames);
-    let forged = reissue(&f, &c[0], Order::NonzeroPadding);
+    let forged = reissue(&f, &c[0], fault);
     let error = tile
         .verify_indexed_opening(&[&c], &forged, &WireLimits::default())
         .unwrap_err();
@@ -994,4 +1314,611 @@ pub(crate) fn session_tail() {
     short.push(vec![0; K]);
     c[2].activations = &short;
     assert!(verify(&c, &changed).is_err());
+}
+
+enum Fault {
+    Rank(usize),
+    Claims,
+    Sparse,
+    Padding,
+    Directory(usize, u32),
+    StaleInput,
+}
+
+fn reject_resident(fault: Fault, why: &str) {
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::{OboroError, VerifyError};
+
+    struct Forged(Fault, Vec<u8>);
+    impl<'a> IndexedProducts<'a> for Forged {
+        fn pack(
+            &mut self,
+            rows: usize,
+            positions: &[(&[i32], i32)],
+            layout: &mut [[u32; 10]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            assert_eq!((rows, positions.len(), layout.len()), (ROWS, 1, 1));
+            layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0, 0];
+            if let Fault::Directory(i, v) = self.0 {
+                layout[0][i] = v;
+            } else if matches!(self.0, Fault::Padding) {
+                self.1[17] |= 0x80;
+            } else if matches!(self.0, Fault::Sparse) {
+                self.1.splice(16..18, [33, 1, 0, 1]);
+                layout[0][..3].copy_from_slice(&[15, 4, 10]);
+            }
+            Ok(Some(&self.1[16..]))
+        }
+        fn fold(&mut self, alpha: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            let mut out = vec![F::ZERO; 20];
+            for (row, &weight) in alpha[..ROWS].iter().enumerate() {
+                let rank = usize::from(row == 1);
+                out[2 * rank + 1] += weight * F::from_i64(8);
+            }
+            out[2] = alpha[1] * F::from_i64(2);
+            out[18] = alpha[1] * F::from_i64(1026);
+            out[19] = out[1];
+            // Keep each raw column total or the total of both grouped claims.
+            match self.0 {
+                Fault::Rank(rank) => {
+                    out[2] -= F::ONE;
+                    out[2 * rank] += F::ONE;
+                }
+                Fault::Claims => {
+                    out[18] += F::ONE;
+                    out[19] -= F::ONE;
+                }
+                Fault::Directory(..) | Fault::Sparse | Fault::Padding | Fault::StaleInput => {
+                    panic!("invalid input reached the fold")
+                }
+            }
+            Ok(out)
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 9]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            panic!("a forged fold reached the post-coefficient challenge")
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let parts = [(c[0].context, c[0].activations)];
+    let mut previous = inputs[0][0].clone();
+    if matches!(fault, Fault::StaleInput) {
+        previous[3] = 0x8000;
+    }
+    let prepared = oboro::ir::native_fp::input_slices::IndexedInputs::pack(&[&previous]).unwrap();
+    let limits = WireLimits::default();
+    let forged = |f| Box::new(Forged(f, mixed(1)));
+    let result = if matches!(fault, Fault::Padding) {
+        let cache = oboro::public_bf16_projection::slices::IndexedActivationCache::new(&prepared);
+        // First retain the canonical frame, seeding the row hashes.
+        let _first = tile
+            .try_shared_indexed_claims(forged(Fault::Rank(1)), &parts, &cache, &limits)
+            .unwrap()
+            .unwrap();
+        tile.try_shared_indexed_claims(forged(fault), &parts, &cache, &limits)
+    } else {
+        tile.try_resident_indexed_claims(forged(fault), &parts, &prepared, &limits)
+    };
+    let err = match result {
+        Err(err) => err,
+        Ok(retained) => retained
+            .unwrap()
+            .prove(
+                &[1],
+                &CpuReferenceGpuBackend,
+                TileSource::Materialized(&f.source),
+                salts(),
+            )
+            .unwrap_err(),
+    };
+    assert!(
+        matches!(err, OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why),
+        "{err:?}"
+    );
+}
+
+fn reject_rank_wire(mutate: impl FnOnce(&mut Vec<u8>), why: &str) {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let mut frames = [mixed(1)];
+    let limits = WireLimits::default();
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let proof = tile
+        .prove_indexed_opening(
+            &[&c],
+            &[vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
+    mutate(&mut frames[0]);
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    assert!(matches!(
+        tile.verify_indexed_opening(&[&c], &proof, &limits),
+        Err(oboro::OboroError::Verify(
+            oboro::VerifyError::MalformedPayload { reason }
+        )) if reason == why
+    ));
+}
+
+pub(crate) fn noncanonical_binary_ranks() {
+    // Exactly the same one at row 1 in an overlong sparse block.
+    reject_rank_wire(
+        |f| *f = envelope(b"OBIC", &[&[33, 1, 0, 1][..], &f[18..]].concat()),
+        "invalid OBPC PFOR-Index header",
+    );
+    reject_resident(Fault::Sparse, "noncanonical OBPC binary block");
+}
+
+pub(crate) fn cached_rank_padding() {
+    // Five real rows. Bit seven cannot describe any position.
+    reject_rank_wire(|f| f[17] |= 0x80, "nonzero OBPC bit-packed padding");
+    reject_resident(Fault::Padding, "nonzero OBPC padding");
+}
+
+pub(crate) fn resident_rank_shift() {
+    reject_resident(Fault::Rank(0), "indexed middle coefficient mismatch");
+    reject_resident(Fault::Rank(2), "wrong indexed rank count");
+}
+
+pub(crate) fn unused_ninth_rank() {
+    // The total raw column is unchanged, but rank eight owns no rows.
+    reject_resident(Fault::Rank(8), "wrong indexed rank count");
+    reject_resident(Fault::Directory(9, 8), "invalid resident mask directory");
+}
+
+pub(crate) fn resident_claim_shift() {
+    reject_resident(Fault::Claims, "indexed middle coefficient mismatch");
+    reject_resident(Fault::Directory(0, 14), "wrong resident position length");
+    reject_resident(Fault::Directory(2, 4), "invalid resident mask directory");
+    reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
+}
+
+/// Two layers held by one worker can produce the same frame at the same row.
+pub(crate) fn cross_layer() {
+    let limits = WireLimits::default();
+    let first = fixture_with_negative_row(1, 1);
+    let next = fixture_with_negative_row(1, 2);
+    assert_ne!(first.registry.anchor.root, next.registry.anchor.root);
+    let a = tile(&first);
+    let b = tile(&next);
+    let x = [vec![vec![0; K]]];
+    let products = [vec![0; ROWS]];
+    let frames = [a.indexed_claims(&x[0], &products, &limits).unwrap()];
+    assert_eq!(
+        frames[0],
+        b.indexed_claims(&x[0], &products, &limits).unwrap()
+    );
+    let left = cohorts(&first, &a, &x, &frames);
+    let right = cohorts(&next, &b, &x, &frames);
+    let issue = |source| {
+        a.prove_indexed_opening(
+            &[&left],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(source),
+            salts(),
+            &limits,
+        )
+        .map_err(Box::new)
+    };
+    let proof = issue(&first.source).unwrap();
+    a.verify_indexed_opening(&[&left], &proof, &limits).unwrap();
+    assert!(b
+        .verify_indexed_opening(&[&right], &proof, &limits)
+        .is_err());
+    assert!(matches!(
+        *issue(&next.source).unwrap_err(),
+        oboro::OboroError::Verify(oboro::VerifyError::MalformedPayload {
+            reason: "wrong registered slice source"
+        })
+    ));
+}
+
+/// Independent activation groups can have identical products and frames.
+pub(crate) fn cross_member(columns: &[usize]) {
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    // Columns 1, 3 and 5 have equal weights in every row.
+    let inputs: Vec<_> = columns
+        .iter()
+        .map(|&col| {
+            let mut x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+            x[0][0].swap(1, col);
+            x
+        })
+        .collect();
+    let products = |a: &[u16]| {
+        Bf16ProjectionContractions::from_operands(&fixture_weights(1, 1), a)
+            .unwrap()
+            .diagonals()
+            .unwrap()
+    };
+    let sums = [products(&inputs[0][0][0])];
+    let frames = [tile.indexed_claims(&inputs[0][0], &sums, &limits).unwrap()];
+    let groups: Vec<_> = inputs
+        .iter()
+        .map(|x| {
+            assert_eq!(sums[0], products(&x[0][0]));
+            assert_eq!(
+                frames[0],
+                tile.indexed_claims(&x[0], &sums, &limits).unwrap()
+            );
+            cohorts(&f, &tile, x, &frames)
+        })
+        .collect();
+    let open = |c: &[Cohort<'_>]| {
+        tile.prove_indexed_opening(
+            &[c],
+            &sums,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let proofs: Vec<_> = std::thread::scope(|s| {
+        let pending: Vec<_> = groups.iter().map(|g| s.spawn(|| open(g))).collect();
+        pending.into_iter().map(|p| p.join().unwrap()).collect()
+    });
+    let expected = tile
+        .verify_indexed_opening(&[&groups[0]], &proofs[0], &limits)
+        .unwrap();
+    for (i, input) in groups.iter().enumerate() {
+        assert_eq!(
+            tile.verify_indexed_opening(&[input], &proofs[i], &limits)
+                .unwrap(),
+            expected
+        );
+        for (j, swapped) in proofs.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let error = tile
+                .verify_indexed_opening(&[input], swapped, &limits)
+                .unwrap_err();
+            let OboroError::Verify(VerifyError::MalformedPayload { reason }) = error else {
+                panic!("unexpected error {error:?}");
+            };
+            assert_eq!(reason, "indexed middle coefficient mismatch");
+        }
+    }
+}
+
+pub(crate) fn changed_activation() {
+    // The biased lanes and all the norms coincide. The original words do not.
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
+    reject_resident(Fault::StaleInput, "indexed activation changed");
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let mut other = inputs.clone();
+    other[0][0][3] = 0x8000;
+    assert_eq!(
+        IndexedInputs::pack(&[&inputs[0][0]]).unwrap().lanes(),
+        IndexedInputs::pack(&[&other[0][0]]).unwrap().lanes()
+    );
+    let frames = [mixed(1)];
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let opening = reissue(&f, &c[0], Order::Honest);
+    let verify = |x: &[Cohort<'_>]| {
+        tile.verify_indexed_opening(&[x], &opening, &WireLimits::default())
+            .is_ok()
+    };
+    assert!(verify(&c));
+    assert!(!verify(&cohorts(&f, &tile, &other, &frames)));
+}
+
+pub(crate) fn reordered_prefix() {
+    // At 31|32 swap two signed zeros. The grouped integers and the full
+    // rounded output are identical, but the history supplied different words.
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let mut groups = [vec![x.clone(); 32], vec![x.clone()]];
+    groups[1][0][3] = 0x8000;
+    let weights = fixture_weights(1, 1);
+    let full = Bf16ProjectionContractions::from_operands(&weights, &x)
+        .unwrap()
+        .diagonals()
+        .unwrap();
+    let products = vec![full; 33];
+    let frames = [
+        tile.indexed_claims(&groups[0], &products[..32], &limits)
+            .unwrap(),
+        tile.indexed_claims(&groups[1], &products[32..], &limits)
+            .unwrap(),
+    ];
+    let prove = |rows: &[Vec<Vec<u16>>]| {
+        tile.prove_indexed_opening(
+            &[&cohorts(&f, &tile, rows, &frames)],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap()
+    };
+    let verify = |rows: &[Vec<Vec<u16>>], proof: &[u8]| {
+        tile.verify_indexed_opening(&[&cohorts(&f, &tile, rows, &frames)], proof, &limits)
+            .map_err(Box::new)
+    };
+    let proof = prove(&groups);
+    let original = verify(&groups, &proof).unwrap();
+    groups[0][31][3] = 0x8000;
+    groups[1][0][3] = 0;
+    let reordered = prove(&groups);
+    assert_eq!(verify(&groups, &reordered).unwrap(), original);
+    assert!(verify(&groups, &proof).is_err());
+}
+
+pub(crate) fn retained_sum_differs_from_wire() {
+    use oboro::ir::native_fp::{input_slices::GroupedDiagonals, NativeFpError};
+    use oboro::{OboroError, VerifyError};
+
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let plan = GroupedDiagonals::new(
+        f.registry.anchor.weight_grid,
+        &f.registry.norms,
+        &inputs[0][0],
+    )
+    .unwrap();
+    let group = plan.schedule(1).unwrap();
+    let limits = WireLimits::default();
+    for claim in [1026, 1027, 1025] {
+        // Keep 1026 in the raw product and the retained fold. Encode another
+        // sum on the wire and bind that exact frame, including in the real PCS.
+        let mut frames = [mixed(1)];
+        assert_eq!(&frames[0][26..], &[12, 4, 8]);
+        frames[0][27..].copy_from_slice(&u16::try_from(2 * claim).unwrap().to_le_bytes());
+        let c = cohorts(&f, &tile, &inputs, &frames);
+        let opening = reissue(&f, &c[0], Order::Honest);
+        let result = tile.verify_indexed_opening(&[&c], &opening, &limits);
+        let rounded = plan.unverified_outputs(1, group, &[claim]);
+        match claim {
+            1026 => assert_eq!(result.unwrap()[0][0][0], vec![0x4480; ROWS]),
+            1027 => {
+                assert_eq!(rounded, Err(NativeFpError::Bound));
+                assert!(matches!(
+                    result,
+                    Err(OboroError::NativeFp(NativeFpError::Bound))
+                ));
+            }
+            _ => {
+                assert_eq!(rounded.unwrap(), [0x4480]);
+                assert!(matches!(
+                    result,
+                    Err(OboroError::Verify(VerifyError::MalformedPayload {
+                        reason: "indexed middle coefficient mismatch"
+                    }))
+                ));
+            }
+        }
+    }
+}
+
+pub(crate) enum FrameUse {
+    Fresh,
+    Stale,
+    Interleaved,
+    Cached,
+}
+
+/// Four same-sized frames and one final frame with its own mask and context.
+/// Every raw digit, product evaluation and folded claim is zero.
+pub(crate) fn resident_digests(mode: FrameUse) {
+    use oboro::cuda::{CudaError, IndexedProducts, QuadSession};
+    use oboro::ir::native_fp::input_slices::IndexedInputs;
+
+    #[derive(Default)]
+    struct Zero(usize, std::rc::Rc<std::cell::Cell<bool>>);
+    impl Drop for Zero {
+        fn drop(&mut self) {
+            self.1.set(self.0 == usize::MAX);
+        }
+    }
+    impl<'a> IndexedProducts<'a> for Zero {
+        fn pack(
+            &mut self,
+            _: usize,
+            xs: &[(&[i32], i32)],
+            layout: &mut [[u32; 10]],
+        ) -> Result<Option<&[u8]>, CudaError> {
+            assert_eq!(xs.len(), 1);
+            layout[0] = [4, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+            self.0 += 1;
+            Ok(Some(if self.0 == 5 {
+                &[0, 2, 0, 0]
+            } else {
+                &[0, 4, 0, 0]
+            }))
+        }
+        fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
+            Ok(vec![F::ZERO; self.0 * 10 * 3])
+        }
+        fn expand(
+            self: Box<Self>,
+            _: &[F],
+            _: &[[F; 9]],
+        ) -> Result<Box<dyn QuadSession + 'a>, CudaError> {
+            Ok(self)
+        }
+        fn close(self: Box<Self>) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+    impl QuadSession for Zero {
+        fn round(&mut self, _: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
+            Ok(vec![[F::ZERO; 2]])
+        }
+        fn terminals(&mut self, _: F) -> Result<Vec<F>, CudaError> {
+            self.0 = usize::MAX;
+            Ok(vec![F::ZERO])
+        }
+        fn combine(&mut self, _: &[F]) -> Result<Vec<F>, CudaError> {
+            unreachable!()
+        }
+    }
+
+    let limits = WireLimits::default();
+    let f = fixture(3);
+    let tile = tile(&f);
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    let zero = [vec![0; K]];
+    let mut inputs: Vec<_> = (0..5)
+        .map(|i| {
+            (
+                PublicProjectionContext {
+                    registry_sha512,
+                    source_slot,
+                    output_row_offset,
+                    request_sha512: sha512(&[i]),
+                },
+                zero.as_slice(),
+            )
+        })
+        .collect();
+    let data = IndexedInputs::pack(&[zero[0].as_slice(); 5]).unwrap();
+    let cache = oboro::public_bf16_projection::slices::IndexedActivationCache::new(&data);
+    let released = std::rc::Rc::new(std::cell::Cell::new(false));
+    let issue = || {
+        tile.try_shared_indexed_claims(
+            Box::new(Zero(0, released.clone())),
+            &inputs,
+            &cache,
+            &limits,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let issued = issue();
+    let frames = issued.frames().clone();
+    let source = || TileSource::Materialized(&f.source);
+    let backend = CpuReferenceGpuBackend;
+    let groups = &[2, 3];
+    let mut second = None;
+    let mut changed = inputs.clone();
+    changed[4].0.request_sha512 = sha512(b"next tile");
+    let proof = if matches!(mode, FrameUse::Interleaved) {
+        let early = issue().prove_releasing(&[2, 2], &backend, source(), salts(), || {
+            panic!("released before binding the final cohort")
+        });
+        assert!(early.is_err());
+        assert!(!released.get());
+        let mut started = false;
+        let late = issue().prove_releasing(groups, &backend, source(), Vec::new(), || {
+            started = true;
+        });
+        assert!(started && late.is_err() && released.replace(false));
+        let proof = issued
+            .prove_releasing(groups, &backend, source(), salts(), || {
+                assert!(released.get(), "product storage still live");
+                let next = tile
+                    .try_shared_indexed_claims(Box::<Zero>::default(), &changed, &cache, &limits)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(next.frames(), &frames);
+                second = Some(next.prove(groups, &backend, source(), salts()).unwrap());
+            })
+            .unwrap();
+        assert!(second.is_some());
+        proof
+    } else {
+        issued.prove(groups, &backend, source(), salts()).unwrap()
+    };
+    let mut refs: Vec<_> = inputs
+        .iter()
+        .zip(frames.iter())
+        .map(|(&(context, activations), frame)| Cohort {
+            context,
+            activations,
+            frame,
+        })
+        .collect();
+    let batch = [&refs[..2], &refs[2..]];
+    let independent = tile
+        .prove_indexed_opening(
+            &batch,
+            &vec![vec![0; ROWS * 3]; 5],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(proof, independent);
+    let verify = |r: &[Cohort<'_>]| {
+        tile.verify_indexed_opening(&[&r[..2], &r[2..]], &proof, &limits)
+            .is_ok()
+    };
+    assert!(verify(&refs));
+    if let Some(other) = second {
+        let verify_other = |r: &[Cohort<'_>]| {
+            tile.verify_indexed_opening(&[&r[..2], &r[2..]], &other, &limits)
+                .is_ok()
+        };
+        assert!(!verify_other(&refs));
+        refs[4].context = changed[4].0;
+        assert!(verify_other(&refs));
+        assert!(!verify(&refs));
+        refs[4].context = inputs[4].0;
+    }
+    if matches!(mode, FrameUse::Cached) {
+        // The products and frame bytes do not distinguish signed zeros.
+        let mut signed = zero.clone();
+        signed[0][K - 1] = 0x8000;
+        changed[4].0 = inputs[4].0;
+        changed[4].1 = &signed;
+        assert!(tile
+            .try_shared_indexed_claims(Box::<Zero>::default(), &changed, &cache, &limits,)
+            .is_err());
+        let again = issue().prove(groups, &backend, source(), salts()).unwrap();
+        assert_eq!(again, proof);
+        refs[4].activations = &signed;
+        assert!(!verify(&refs));
+        return;
+    }
+    if matches!(mode, FrameUse::Stale) {
+        let mut header = frames[4].clone();
+        header[7] = 1;
+        let mut tail = frames[0].clone();
+        tail.resize(8192, 0xee);
+        for stale in [&header, &frames[0], &tail] {
+            refs[4].frame = stale;
+            assert!(!verify(&refs));
+        }
+        return;
+    }
+    refs[4].frame = &frames[0];
+    assert!(!verify(&refs));
+    refs[4].frame = &frames[4];
+    refs[4].context.request_sha512 = inputs[0].0.request_sha512;
+    assert!(!verify(&refs));
+
+    inputs[4].0.output_row_offset += 1;
+    assert!(tile
+        .try_resident_indexed_claims(Box::<Zero>::default(), &inputs, &data, &limits)
+        .is_err());
 }

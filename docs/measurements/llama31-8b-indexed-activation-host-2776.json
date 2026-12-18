@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "cpu": "Apple M4 Max",
+  "arch": "aarch64-apple-darwin",
+  "gpu": null,
+  "threads": 1,
+  "source_job": 2776,
+  "source_node": "h100-sxm-1",
+  "source_arm": 0,
+  "registry_sha512": "0da21cb5d5f8b05592966b54f897fa3026c30ecad856c3f001b6377573d5c302f310834e8f7f9d8ff70ba47866ccbc9f721edd4a2fed6cb97bbd5b2a950a2351",
+  "catalog_sha512": "bd048aeb6f63933427f8527ed0a0fe074072bacd62ed6e5719c419b65a226124d7cdb0ac5c28a9d4aa5d5ce21eac15d659128fd965d8e02b68e9789bebd64598",
+  "archives_sha512": [
+    "e7acb034547fbff997df87adb5b01b26c86a4aef4cc77e213c8bee54ae9689182ceb29ae26afd37ff9cca8b0cdd2246efb9cf7df6b23a5d9bb208e534b74d376",
+    "67ddcfdfd86b912ded860cf0173efef7139ea37d05591edb7d23ef79d524c129b5c1fd6b0fa66251ec48280ecbe6ec21650d465609e926c6e31f2abecb515629",
+    "b6c6be5c7126509164db70a2b7418c260d54417e51ea9ea155a9b93967f408fd102d2252f061130d8af89c26c05154f2f5d7f24250ef91bceeb8b3464d34c8b6",
+    "61681d6ed0a26959a355005ffc91e9c9e28f50bdc6abbe84d5c735af588c2a38c0be91dc4a415328fd4ae73e83f3925f590df4103ea51c41b3a085a132dc2bfc"
+  ],
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "slots": 225,
+  "tiles": 336,
+  "positions": 128,
+  "frames": 1344,
+  "words": {
+    "by_tile": 260046848,
+    "by_slot": 159907840,
+    "by_member": 109576192
+  },
+  "activation_members": 129,
+  "kind": "indexed_activation_host_diagnostic",
+  "date_utc": "2026-12-16",
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "instrumented_export": true,
+  "methodology": "Single-threaded local release test. Recover 128 activations per slot from the first four groups of request 0. Verify the registry, embedding openings, indexed replay and all 128 provisional winners and full-vocabulary digests. Give each slot its own copy of the input. Visit all 336 tiles in registration order for each of the six permutations. Preparation alone is timed. No contractions, frame coding, Fiat-Shamir, openings, storage, receiver or GPU clock.",
+  "comparison": "Before timing, compare biased lane bytes, grids, three norms per plane, diagonal bounds and exponents at all 43,008 tile positions. Check signed zero, a subnormal row, the maximum finite word and a row of 14,336 words. Exercise padded columns, a changed sign bit, a missing position and reordered inputs.",
+  "timing": "Each interval begins at the end of the last. The first includes prefix validation and input flattening. The second includes grid derivation and lane packing, plus norms or exact reuse checks for arms 1 and 2. The third derives all tile bounds including weight norm validation. Arm 0 also derives the input norms and the terminal grid here. Total durations are per pass over all 336 tiles.",
+  "arms": [
+    "Repeat prefix, grid and packing per tile. Call indexed_plans and recompute the grid for the terminal.",
+    "Check every prefix. Keep one input member at a time. Derive norms with PlaneNorm::from_tile once for each row and require the complete input words to match on reuse.",
+    "Same as arm 1, but reduce abs_diff(byte,128) over exactly K live entries in each biased digit plane. Exclude padding and the final all-ones lane."
+  ],
+  "order": [
+    [
+      0,
+      1,
+      2
+    ],
+    [
+      2,
+      1,
+      0
+    ],
+    [
+      1,
+      2,
+      0
+    ],
+    [
+      0,
+      2,
+      1
+    ],
+    [
+      2,
+      0,
+      1
+    ],
+    [
+      1,
+      0,
+      2
+    ]
+  ],
+  "samples_ns": {
+    "0": {
+      "prefix_and_inputs": [
+        70908091,
+        64696883,
+        64361786,
+        64419579,
+        64833556,
+        64795756
+      ],
+      "pack_and_reuse": [
+        395636498,
+        393115875,
+        390724763,
+        391238371,
+        391722948,
+        391971041
+      ],
+      "plans_and_terminal_grid": [
+        728825116,
+        725363325,
+        720819034,
+        721995912,
+        723137166,
+        724836247
+      ],
+      "total": [
+        1195369705,
+        1183176083,
+        1175905583,
+        1177653862,
+        1179693670,
+        1181603044
+      ]
+    },
+    "1": {
+      "prefix_and_inputs": [
+        64084128,
+        64958492,
+        64676663,
+        65044799,
+        65097878,
+        64852709
+      ],
+      "pack_and_reuse": [
+        412337419,
+        417794666,
+        416380493,
+        415687589,
+        417781411,
+        415062167
+      ],
+      "plans_and_terminal_grid": [
+        16857660,
+        17055795,
+        16887006,
+        17120113,
+        17086677,
+        17099448
+      ],
+      "total": [
+        493279207,
+        499808953,
+        497944162,
+        497852501,
+        499965966,
+        497014324
+      ]
+    },
+    "2": {
+      "prefix_and_inputs": [
+        65005504,
+        64558591,
+        64742532,
+        64715162,
+        65257627,
+        64947998
+      ],
+      "pack_and_reuse": [
+        206087625,
+        204503327,
+        204537308,
+        205075077,
+        205965833,
+        205554374
+      ],
+      "plans_and_terminal_grid": [
+        17072579,
+        16907244,
+        16935451,
+        16895374,
+        17306824,
+        17103160
+      ],
+      "total": [
+        288165708,
+        285969162,
+        286215291,
+        286685613,
+        288530284,
+        287605532
+      ]
+    }
+  },
+  "median_ms": {
+    "0": {
+      "prefix_and_inputs": 64.746,
+      "pack_and_reuse": 391.847,
+      "plans_and_terminal_grid": 723.987,
+      "total": 1180.648
+    },
+    "1": {
+      "prefix_and_inputs": 64.906,
+      "pack_and_reuse": 416.034,
+      "plans_and_terminal_grid": 17.071,
+      "total": 497.898
+    },
+    "2": {
+      "prefix_and_inputs": 64.845,
+      "pack_and_reuse": 205.315,
+      "plans_and_terminal_grid": 17.004,
+      "total": 287.146
+    }
+  },
+  "build": "Rust 1.95.0, oboro --release --locked --offline --features proving,simd-sha512 --lib. Six interleaved repetitions in one process. CPU surrogate only.",
+  "test_sha512": {
+    "crates/oboro/src/public_bf16_model/reply/indexed.rs": "92cf91a512c9f3400c5ae773237aca1c9e5db3df15bd9d4551f2742c02d206fe025adbef2ed08299760d2d214eee8a9e487623b298abbce4b988d23764672acd",
+    "crates/oboro/src/public_bf16_projection/slices/opening/indexed/codec.rs": "f51e4392fe3e7324878a2670b85a8f3722a025db5cad87d34ceb05dbc4526dad7acf33698f1423586340017db4c6cab0d389c954c906325a7e16068c6719beef",
+    "crates/oboro-ir/src/native_fp/input_slices/grouped.rs": "031d4bb3517e71ef20deb0ace54a4f7c44e15aa5da740705241db7fba5d1835c2c78060e108fb1327fd8163c4925dce31475ed96c716f85f98ce91763aa513e0"
+  },
+  "fraction_of_preparation_removed": {
+    "sharing": 0.578284,
+    "lane_norms_after_sharing": 0.423285,
+    "both": 0.75679
+  }
+}

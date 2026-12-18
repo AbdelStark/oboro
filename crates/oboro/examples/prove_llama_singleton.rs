@@ -53,12 +53,17 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "cuda")]
-fn open_backend() -> Result<oboro::cuda::CudaKernelBackend> {
+type Backend = oboro::cuda::CudaKernelBackend;
+#[cfg(not(feature = "cuda"))]
+type Backend = oboro::cuda::CpuReferenceGpuBackend;
+
+#[cfg(feature = "cuda")]
+fn open_backend() -> Result<Backend> {
     Ok(oboro::cuda::CudaKernelBackend::open(0)?)
 }
 
 #[cfg(not(feature = "cuda"))]
-fn open_backend() -> Result<impl GpuKernelBackend> {
+fn open_backend() -> Result<Backend> {
     Ok(oboro::cuda::CpuReferenceGpuBackend)
 }
 
@@ -89,12 +94,16 @@ fn register(
     slots: Range<usize>,
     cp: &mut Llama31Bf16Checkpoint,
     gpu: &dyn GpuKernelBackend,
+    mut held: Option<&mut joint::RegisteredRange>,
 ) -> Result<()> {
     fs::create_dir_all(dir.join("registration"))?;
     for slot in slots {
         let role = projection_role(slot)?;
         let destination = slot_dir(dir, slot);
         if destination.is_dir() {
+            if held.is_some() {
+                return Err("retained registration requires a fresh range".into());
+            }
             if slot == 0
                 && read_embedding_for(
                     &destination,
@@ -124,7 +133,15 @@ fn register(
             k,
             tile_templates(role, grid, raw_sha512)?,
             slot == 0,
+            |row, source| {
+                if let Some(held) = held.as_deref_mut() {
+                    held.sources.insert((slot, row), source);
+                }
+            },
         )?;
+        if let Some(held) = held.as_deref_mut() {
+            held.weights.push((weights, raw_sha512));
+        }
         if slot == 0 {
             register_aux(cp, gpu, &stage, token)?;
         }
@@ -366,7 +383,7 @@ fn main() -> Result<()> {
             return joint::run(rest, stage);
         }
         if matches!(stage.as_str(), "reply" | "reply-windowed" | "reply-indexed") {
-            return joint::run_session(rest, stage);
+            return joint::run_session(rest, stage, None, None);
         }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);
@@ -393,7 +410,7 @@ fn main() -> Result<()> {
         return Err("input token outside vocabulary".into());
     }
     let (slots, shards) = match (stage.as_str(), rest) {
-        ("register" | "prove", [first, end, shards @ ..]) => {
+        ("register" | "register-indexed" | "prove", [first, end, shards @ ..]) => {
             let (first, end) = (first.parse()?, end.parse()?);
             if first >= end || end > PROJECTION_COUNT {
                 return Err("expected nonempty slot range within 0..225".into());
@@ -403,10 +420,27 @@ fn main() -> Result<()> {
         ("capture", shards) => (0..PROJECTION_COUNT, shards),
         _ => return Err("expected register, seal, capture or prove".into()),
     };
+    if stage == "register-indexed" {
+        let mut held = joint::RegisteredRange {
+            slots: slots.clone(),
+            weights: Vec::new(),
+            sources: joint::Sources::new(),
+        };
+        let gpu = open_backend()?;
+        register(
+            dir,
+            token,
+            slots,
+            &mut Llama31Bf16Checkpoint::open(shards, 64 << 20)?,
+            &gpu,
+            Some(&mut held),
+        )?;
+        return held.serve(gpu);
+    }
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let gpu = open_backend()?;
     match stage.as_str() {
-        "register" => register(dir, token, slots, &mut cp, &gpu),
+        "register" => register(dir, token, slots, &mut cp, &gpu, None),
         "capture" => capture(dir, token, cp, &gpu),
         _ => prove(dir, token, slots, &mut cp, &gpu),
     }

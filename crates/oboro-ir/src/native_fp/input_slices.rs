@@ -8,7 +8,7 @@ use super::{accumulator::round_dyadic, Bf16DigitGrid, NativeFpError, MAX_NATIVE_
 use oboro_core::check_integer_span;
 
 mod grouped;
-pub use grouped::{DiagonalGroups, GroupedDiagonals};
+pub use grouped::{DiagonalGroups, GroupedDiagonals, GroupedInput, IndexedInputs};
 mod selector;
 pub use selector::SliceSchedule;
 const MAX_CUT: u8 = 40;
@@ -166,24 +166,28 @@ enum Rounding {
     },
 }
 
-fn checked_grid(
-    weight: Bf16DigitGrid,
-    norms: &[PlaneNorm],
-    input: &[u16],
-) -> Result<Bf16DigitGrid, NativeFpError> {
-    let k = input.len();
+fn check_weight(weight: Bf16DigitGrid, norms: &[PlaneNorm], k: usize) -> Result<(), NativeFpError> {
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k)
         || weight.len() > MAX_PLANES
         || norms.len() != weight.len()
     {
         return Err(NativeFpError::Shape);
     }
+    for &norm in norms {
+        norm.validate(k)?
+    }
+    Ok(())
+}
+
+fn checked_grid(
+    weight: Bf16DigitGrid,
+    norms: &[PlaneNorm],
+    input: &[u16],
+) -> Result<Bf16DigitGrid, NativeFpError> {
+    check_weight(weight, norms, input.len())?;
     let activation = Bf16DigitGrid::from_words(input)?;
     if activation.len() > MAX_PLANES {
         return Err(NativeFpError::Shape);
-    }
-    for &norm in norms {
-        norm.validate(k)?
     }
     Ok(activation)
 }

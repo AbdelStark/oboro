@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "kind": "isolated retained issuer rank decoding",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "source_commit": "30f378b9b59297319fa0366ec8099d9ab1550e39",
+  "source": "docs/measurements/llama31-8b-h100-indexed-2955.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "rank-decode-2955.tar.gz",
+  "bundle_sha256": "7abf838d3d30fb0776c37217dac02b754f62aec7263b200e629633346172de32",
+  "commit": "356b7a1e42a21b0ef16266899d571658bb3e085c",
+  "control": "a084f4021c607ac3b06460ddc84cb758aef1f5e2",
+  "source_arm": 2,
+  "method": {
+    "rustc": "1.95.0",
+    "opt": "-O -C target-cpu=native",
+    "threads": 1,
+    "shared_host": true,
+    "scope": "Extract both revisions through rank decoding. Check counts, maxima and every rank against the independent C++ decoder. Verify the common packed reader outside the new helper is byte identical. Warm each shape and alternate order over eight paired passes. Aggregate per pair before taking the median.",
+    "claim_pin_source": 4349,
+    "frames": 800,
+    "rank_prefix_bytes": 11595213,
+    "rows": 116540160,
+    "blocks": 455235,
+    "binary_blocks": 308862,
+    "all_zero_blocks": 8066,
+    "binary_block_fraction": 0.6784671653102244,
+    "tiles": {
+      "006-000000": {
+        "prefix_sha512": "f35a879c3dc0555adc466e738d0aebd00d80b3db1cbfde8a0eb2519b109ccd459136a40d02eca8aa9cba4fe98d9ff5dd9c315661129e9548df8cc5ef2fa09c1a",
+        "rank_bytes": 1261094,
+        "ranks_sha512": "75affd763c806752983044004277aca1b1978a3bc5acdaa78561487eeced23c3c10c9a575cea8e4e110edfaad1e4fc41ebe792d0400a558502ff4ffaeeab2dd0",
+        "rows": 2048
+      },
+      "008-000000": {
+        "prefix_sha512": "7b7958150cc9ba5e1195b0b29d0ac816d65d239749a3fc964ec5da956a2a4231454615e7e99b0c00305a1cd23c0ae1e77d888d6cd9a3c84acc359f48425222d6",
+        "rank_bytes": 648968,
+        "ranks_sha512": "659a890cefe891c616e5b7a76876ee7c2bb685a09b40ee5faec7b8cbe0c68a16cee029092a04eed431499e0e608be5128e467dc615095a32455c1b666177a59d",
+        "rows": 1024
+      },
+      "082-008192": {
+        "prefix_sha512": "1a04a2334d789b34fa9ce2a14eed72d3c82b2b729a036ff5db6184c9f9e4fdf1b0b3fdbcbd71138065642ced70c709b89e84f7929c156b3998f20794922dd91c",
+        "rank_bytes": 2521948,
+        "ranks_sha512": "254ea354264a5eb2859ea5b11bf7b56c6d5401aab73def7e5783e9e02804fdb6141dbec30ae7ffeb97e7dbb2eea62f0b0bb5f5839207c291e2398f681d5795d3",
+        "rows": 6144
+      },
+      "193-000000": {
+        "prefix_sha512": "47a25e4f042bdc8988ff32df271f53ca5e5ab17cbebee4afb6a0b8721ebc85add7206ebceb1e4ef27d232c6f02ae5bd547a836d124120a8dbe739f5b34c65039",
+        "rank_bytes": 5601421,
+        "ranks_sha512": "0b18e004f8bd1259abb977eebda0bc802d9ea4ed7bff8083a9bb15867c68617968973868a210af0d280daafab6634256f856734bdfa24aaf91c216e5ad7382f6",
+        "rows": 8192
+      },
+      "224-122880": {
+        "prefix_sha512": "a5a253c6ee8f178048c3ce65ad3d9b0fababa60d1795c60cead7ea5c15a90ca711747648d51d3ae4c946b638e62569d272186a19fc79716281b1772f2e204ca0",
+        "rank_bytes": 1561782,
+        "ranks_sha512": "8176de499bce256c642b840c911d26444cbb45192e752a3eb7755cc08795111342a264769985d950418269c4083a4d77c527288167112a652bddfa52102915c3",
+        "rows": 5376
+      }
+    }
+  },
+  "tests": {
+    "all_rank_widths": true,
+    "exhaustive_binary_lengths_to": 256,
+    "raw_sparse_tie": true,
+    "truncations": true,
+    "bit_flips": true,
+    "negative": "nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block",
+    "release_examples": 11,
+    "release_verifier_library": 94,
+    "release_negative_controls": 242,
+    "ci_local_fast": {
+      "passed": 10,
+      "seconds": 440
+    },
+    "ci_local_full": {
+      "passed": 11,
+      "seconds": 1036
+    }
+  },
+  "builds": [
+    "first",
+    "fresh extraction of both inputs",
+    "fresh extraction of inputs and benchmark bundle"
+  ],
+  "trials": [
+    {
+      "all_tiles": {
+        "control_median_ms": 395.775416,
+        "fraction_saved": 0.6197914210517815,
+        "pairs": 8,
+        "trial_median_ms": 150.4772085,
+        "won_pairs": 8
+      },
+      "by_tile": {
+        "006-000000": {
+          "control_median_ms": 37.802875,
+          "fraction_saved": 0.35863453507173726,
+          "pairs": 8,
+          "trial_median_ms": 24.245458499999998,
+          "won_pairs": 8
+        },
+        "008-000000": {
+          "control_median_ms": 18.85475,
+          "fraction_saved": 0.36258102069770215,
+          "pairs": 8,
+          "trial_median_ms": 12.0183755,
+          "won_pairs": 8
+        },
+        "082-008192": {
+          "control_median_ms": 103.425125,
+          "fraction_saved": 0.7490523555083932,
+          "pairs": 8,
+          "trial_median_ms": 25.9542915,
+          "won_pairs": 8
+        },
+        "193-000000": {
+          "control_median_ms": 146.3264165,
+          "fraction_saved": 0.5588530079256058,
+          "pairs": 8,
+          "trial_median_ms": 64.5514585,
+          "won_pairs": 8
+        },
+        "224-122880": {
+          "control_median_ms": 88.45997899999999,
+          "fraction_saved": 0.7422506736068748,
+          "pairs": 8,
+          "trial_median_ms": 22.8005,
+          "won_pairs": 8
+        }
+      },
+      "sha512": "ff75b6417790e63b2433d67073ec46eed758c61ad196659f58f495e073513bde1db680391c0b2c68fcce0a9d7003da71cb55546f4803533835dfd27b635a6593"
+    },
+    {
+      "all_tiles": {
+        "control_median_ms": 381.104667,
+        "fraction_saved": 0.615252624287595,
+        "pairs": 8,
+        "trial_median_ms": 146.6290205,
+        "won_pairs": 8
+      },
+      "by_tile": {
+        "006-000000": {
+          "control_median_ms": 35.8503545,
+          "fraction_saved": 0.34402786728371126,
+          "pairs": 8,
+          "trial_median_ms": 23.5168335,
+          "won_pairs": 8
+        },
+        "008-000000": {
+          "control_median_ms": 18.240125,
+          "fraction_saved": 0.35767641395001404,
+          "pairs": 8,
+          "trial_median_ms": 11.7160625,
+          "won_pairs": 8
+        },
+        "082-008192": {
+          "control_median_ms": 100.345479,
+          "fraction_saved": 0.7501504676658128,
+          "pairs": 8,
+          "trial_median_ms": 25.071271,
+          "won_pairs": 8
+        },
+        "193-000000": {
+          "control_median_ms": 140.5665625,
+          "fraction_saved": 0.5552563683130545,
+          "pairs": 8,
+          "trial_median_ms": 62.5160835,
+          "won_pairs": 8
+        },
+        "224-122880": {
+          "control_median_ms": 87.1042295,
+          "fraction_saved": 0.7479167128158799,
+          "pairs": 8,
+          "trial_median_ms": 21.957520499999998,
+          "won_pairs": 8
+        }
+      },
+      "sha512": "25c08fde4a6d6fd1ad09aea61325275036ae7eb11314d5f33d9f804b69feba8c37ce623e539feb8edbf6de0569460bc12803acdb614b77a842a061bbdff3c481"
+    },
+    {
+      "all_tiles": {
+        "control_median_ms": 366.808188,
+        "fraction_saved": 0.624225719301555,
+        "pairs": 8,
+        "trial_median_ms": 137.837083,
+        "won_pairs": 8
+      },
+      "by_tile": {
+        "006-000000": {
+          "control_median_ms": 34.350604,
+          "fraction_saved": 0.3440775306309024,
+          "pairs": 8,
+          "trial_median_ms": 22.531333,
+          "won_pairs": 8
+        },
+        "008-000000": {
+          "control_median_ms": 17.893458499999998,
+          "fraction_saved": 0.3594609449034126,
+          "pairs": 8,
+          "trial_median_ms": 11.461459,
+          "won_pairs": 8
+        },
+        "082-008192": {
+          "control_median_ms": 96.718604,
+          "fraction_saved": 0.7496618747723034,
+          "pairs": 8,
+          "trial_median_ms": 24.212353999999998,
+          "won_pairs": 8
+        },
+        "193-000000": {
+          "control_median_ms": 134.9782085,
+          "fraction_saved": 0.5635520825570892,
+          "pairs": 8,
+          "trial_median_ms": 58.910958,
+          "won_pairs": 8
+        },
+        "224-122880": {
+          "control_median_ms": 82.693146,
+          "fraction_saved": 0.7478330368516878,
+          "pairs": 8,
+          "trial_median_ms": 20.852479499999998,
+          "won_pairs": 8
+        }
+      },
+      "sha512": "f0d1e88c193e9b6e218d76f817a07e34f9af6484bff4ba937eb210a8c11c8102bd648bd5fa9964ce65642d5ce3b52b24adcceb88047ed46302cae03d2af547e1"
+    }
+  ],
+  "limitations": [
+    "Only five shapes on an Apple CPU. CPU work overlaps other local tests.",
+    "Excludes I/O, value columns, mask interpretation, device work, receiver and durable writes.",
+    "Independent receiver retains its general decoder. No new proof or CO-9 measurement."
+  ]
+}

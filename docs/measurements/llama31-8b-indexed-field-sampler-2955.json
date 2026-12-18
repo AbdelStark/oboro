@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_field_sampler_replay",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "parallelism": "One process per replay. Compilation and kernel checks separate. No clock comparison.",
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "b15eabd19e18ba05096297d1fd0185db7d4ac035",
+  "implementation": "Offline Rust 1.95.0 oboro-core export. Each recorded draw starts at the real predecessor and calls Transcript512.sample_field with the real SHA-512 event and Ext16M31 codec. Compare with the byte-oriented FieldStream compiled with Lean 4.37.0-rc2 and a Python reference. Only the synthetic trials use a fixed oracle in a separate type with the pinned Rust sampler body.",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "observer_checkout": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+    "chains": 5,
+    "observer_exports": 2,
+    "events_include_initializers": false
+  },
+  "checks": {
+    "cases": 45052,
+    "events": 47624,
+    "invalid": 2211,
+    "native": 42784,
+    "pcs-interlevel-rlc": 16894,
+    "pcs-interlevel-sumcheck": 60,
+    "preimages_sha512": "7e92a1c442bc1dcd6668674f2e02749e5d0529c1db6622d5e41c42600eb6ee119236b11a833068a89af2849016c87a25cad139d90840cc9d99eccce9486c5f05",
+    "results_sha512": "5fdad367369586a35357a56f3c964f92273ef23657c6c261d3f5417b2e24e2126f39b2d1fd4fa16a28f208abdfcfb0825f5b9094cf4929da04eb273ecd061f4d",
+    "sumcheck": 25830,
+    "synthetic_success": 57,
+    "vectors_sha512": "efa44e5227b69db7ba2dae71b3f7b2aaab21885052d372481fc81fd6dc29cde5d448489affe928f05cb6ba23228f0bf01e6fb0e18da2a99bf6197481e3aee8ee",
+    "actual_retries": 0,
+    "actual_counter_overflow_rejected": true,
+    "local_bundle": "field-sampler-2955.tar.gz",
+    "bundle_sha256": "cbe6eb4448cdb47030903ec9bf90b788a91cb47a267c09a308fa19d5c90bf80b",
+    "fresh_archive_replay_passed": true,
+    "scope": "Records include every observed field draw. Real hashes, challenges, counts, resulting chains and counters matched. Synthetic cases check fully rejected blocks, 0 to 16 skips, zero, last counter, exact unused tails, missing or reordered blocks and altered preimage fields. The 2,211 rejections apply to the byte reader and fixed oracle. The native counter case separately checks an unchanged state on overflow."
+  },
+  "proofs": {
+    "scope": "Bounded raw field tapes. Equality of byte sampling with ProductGrammar.Round for a given consumed prefix, canonical field output order, exact suffix, and transfer from a recorded first block. The experiment, native execution and all accepted artifacts are outside this correspondence.",
+    "fresh_replay": true,
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "FieldStream": {
+        "declarations_checked": 2178,
+        "events_sha256": "761c0ecd2ed323ce7edb262fb4b0f2450d8653687385a098317c76c4d885a14e",
+        "source_sha256": "dee905a4b2c8b67854ad610ef01925170241b91e0295b8ff7e65dc8cae370aab"
+      },
+      "WireOctets": {
+        "declarations_checked": 2610,
+        "events_sha256": "3fe19896e5178272b03cd0ef028a85252d1bbabdcb243cc08b88d488ed8ebda7",
+        "source_sha256": "b7d327202156072e50f206e4ba64efd4cfe32183a9d0aa8e495f326414f58e83"
+      },
+      "ChallengeFrames": {
+        "declarations_checked": 8594,
+        "events_sha256": "ddf89a6480605f54c526fb7f212e6612e523e37d7b43f5d78769a90e0f758458",
+        "source_sha256": "12814b7f5f025558b1264403260a8ff253160bf0de2fd44093d7c34227263221"
+      },
+      "ChallengeReplay": {
+        "declarations_checked": 8910,
+        "events_sha256": "23f7a0d04dd5209dd06f72529074d1023dd2a2c62d498fa9f93dce56106eea02",
+        "source_sha256": "ad027e56c28443b9b3aefd8827114169649a5fbeb103a93c04cf48bbcbac0204"
+      }
+    }
+  },
+  "milestone_counted": false,
+  "gate_status": "unverified"
+}
