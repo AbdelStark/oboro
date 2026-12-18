@@ -5047,3 +5047,14 @@ The [27 registries](../../../docs/measurements/llama31-8b-indexed-fixed-model-43
 agree on all bytes outside the 337 root slots and the
 catalog triples agree after removing the registry digest.
 Keep the registry and catalog pins specific to each enrollment.
+
+### Bind each norm digest to the corresponding raw row
+
+The OBLR image [check](../../../formal/ModelInputs.lean)
+extracts 65 contiguous 8,192-byte rows starting at byte
+144. Each expected digest occupies an exact slot after
+the embedding digest in the inventory string. The 294
+model input calls include registry and catalog hashing.
+Include both again when charging the receiver's seven
+shared calls. No embedding tree or projection tree is
+included in that 294.

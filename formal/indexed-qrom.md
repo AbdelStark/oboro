@@ -1976,6 +1976,28 @@ them after seeing the oracle, charge unrecorded work, equate
 native code to this experiment or establish concrete PQ
 security for an implementation.
 
+[ModelInputs.lean](ModelInputs.lean) checks the projected
+tensors at their full row-major lengths. It derives the
+little-endian words, scans the grids, extracts each of the
+65 normalization rows from the same registry bytes, checks
+their finite exponents and binds all 291 ordered digests
+to the independent inventory pin. The catalog is compared
+to the exact norm triples recomputed from the padded source.
+The supplied norm digests are authenticated by the inventory
+string and the individual row calls. They are never accepted
+solely on the strength of the registry pin.
+
+`ModelInputs.admitted` derives the enrollment, weight
+manifest, embedding raw pin and recomputed catalog pin from
+these checks and the recorded ledger. `ModelInputs.served`
+applies the fixed-model conclusion to the combined reader.
+Its ledger charges the 294 calls here in addition to the
+session ledger. The registry and catalog occur in both.
+This is the accepted mathematical run. It still requires
+support for the actual tape, the fixed files, trusted tree
+registration and the other hypotheses of that experiment.
+The count excludes rejected work and the embedding tree.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3663,6 +3685,7 @@ cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/SessionInputs.lean "$d/proof/"
 cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
 cp formal/FixedModel.lean "$d/proof/"
+cp formal/ModelInputs.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3918,6 +3941,7 @@ lean -DwarningAsError=true -o SessionInputs.olean SessionInputs.lean
 lean -DwarningAsError=true -o TileInputs.olean TileInputs.lean
 lean -DwarningAsError=true -o SessionScan.olean SessionScan.lean
 lean -DwarningAsError=true -o FixedModel.olean FixedModel.lean
+lean -DwarningAsError=true -o ModelInputs.olean ModelInputs.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4982,6 +5006,10 @@ leanexport FixedModel -- \
   FixedModel.source FixedModel.faithful FixedModel.lift FixedModel.included \
   FixedModel.bound >fixed-model.ndjson
 leanchecker-paranoid --from-export fixed-model.ndjson
+leanexport ModelInputs -- \
+  ModelInputs.rowView ModelInputs.count ModelInputs.pinned ModelInputs.admitted \
+  ModelInputs.allowance ModelInputs.served >model-inputs.ndjson
+leanchecker-paranoid --from-export model-inputs.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

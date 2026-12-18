@@ -13853,3 +13853,36 @@ order. Prove what the successful checks imply and charge
 this ledger in addition to the session reads. Keep tree
 construction, rejected paths and the concrete experiment
 separate. No transfer or performance credit.
+
+### 2026-12-18 · Derive the enrollment and catalog pins
+
+[Raw checkpoint check](../../../docs/measurements/llama31-8b-indexed-model-inputs-4349.json)
+· [ModelInputs.lean](../../../formal/ModelInputs.lean)
+· plan `56475b3`. Recomputed the 225 raw projection
+hashes and grids, 65 norm vectors and embedding digest.
+All 291 tensors were present once in the four shard
+headers. All 1,947 independently computed plane records
+matched. The enrollment ledger added exactly 294
+logical SHA-512 calls on 16,061,128,421 bytes. This
+excludes the tree calls and the later session reads.
+
+Lean reproduced the answer order, 65 norm strings
+and three full inventory, registry and catalog strings.
+It used role tags for the 226 large raw tensor preimages.
+C++ and Python consumed the full tensors. The local
+comparison detected 4,139 changes, including 1,947
+altered norm records under recomputed pins.
+
+`ModelInputs.admitted` derives the manifest, registry
+enrollment and catalog pin from raw checks on a recorded
+ledger. `served` carries those results to the fixed-source
+session conclusion and charges both ledgers. All 242
+modules compiled, both export checks, fresh kernel replay,
+finite checks and the clean archive run passed.
+
+**Reflection.** The count prediction held. Hashing the
+altered catalog correctly still gives an incorrect
+certificate of the norm bounds. The independent computation
+caught every change. The tree assumption, rejected work
+and native correspondence are still separate. This does
+not advance the timing ladder or close the concrete PQ gate.
