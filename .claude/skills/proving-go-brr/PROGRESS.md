@@ -11644,3 +11644,26 @@ frames and request digests. Check the original
 control, integrated baseline and candidate in a
 single H100 job. Timing predictions use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+### 2026-12-18 · Derive the receiver layout from the enrolled registry
+
+The public receiver uses a level-zero rectangle
+with a high row stride and a digit height. The wire
+sends only the live high rows for each occupied
+digit. The receipt theorem still accepts the
+rectangle, row bounds, depth coverage and digit
+limits individually. The archive already has the
+enrolled image and the source placement.
+
+**Prediction before formalizing.** Derive those
+quantities for every tile from the enrollment,
+placement and coordinate lengths. Use one layout
+for parsing, compact restoration, initial partial
+row and first transition. Read the actual root,
+weight digest, grid exponent and digit count from
+the registry offsets. Link those values to the
+typed image used by the archive. Check the original
+4349 registry against all 336 descriptors and the
+compact plans used by the real suffixes. Include
+a changed last root and changes of an occupied
+row, a width and a grid. No change to serving code,
+wire formats, soundness credit or CO-9.
