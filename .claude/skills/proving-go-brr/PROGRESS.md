@@ -12866,3 +12866,27 @@ The two reads can skip the same validated suffix if
 the immutable borrow covers both. Keep all logical
 rows in the full claim. No production change, device
 saving or new security claim follows from this scan.
+
+### 2026-12-18 · Product arithmetic proof and first recorded tile
+
+`ProductLoop.checked` proves that successful execution
+is equivalent to the claimed middle, equal coordinate
+and pair counts and final product equality. It uses
+the ordered initial dot and the two received ordinates
+at each update. `ReceiptStream.receive` now requires
+this check and retains the recursive proof at zero
+terminal factor. All 227 modules compiled with warnings
+fatal. Fresh Lean replay, leanchecker-paranoid and
+nanoda passed for ProductLoop and ReceiptStream.
+The finite checks passed too.
+
+| 4349 tile | Ordered sums | Changed Lean cases rejected | Rust rejections | Gate |
+|---|---:|---:|---:|---|
+| 008-000000 | 24 | 17 | 2 | unverified |
+
+The compiled check agreed on every sum with independent
+arithmetic and the native verifier-only Batch at
+`6310f6b`. This is the first tile only. The inventory
+comparison, fresh reproduction and measurement record
+remain part of this iteration. No speed or concrete
+security claim follows from the sample.

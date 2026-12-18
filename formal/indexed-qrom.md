@@ -1758,6 +1758,21 @@ The calculation counts occurrences even for repeated inputs.
 It bounds the specified records on acceptance and leaves the
 remaining oracle use as an explicit premise.
 
+[ProductLoop.lean](ProductLoop.lean) runs the arithmetic
+check on the decoded product. It forms 29 pairs in wire
+order by repeatedly multiplying by the point. The initial
+dot uses one 16-element block and tail lengths 4, 4, 4
+and 1. Each round reconstructs the missing ordinate from
+the current sum and the transmitted value at zero. It
+uses the value at two, halves the second difference by
+limb and evaluates the quadratic at the next coordinate.
+The multiplication uses the 63-coordinate profile.
+The reader rejects a missing or surplus pair or coordinate.
+Success is equivalent to the middle coefficient check,
+equal lengths and the terminal factor equation. The
+recursive check still follows for a zero factor. No
+division by the factor occurs.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1771,9 +1786,11 @@ and verification for each consistent retained
 database. The receiver constructs its own descriptor,
 compact layout, worker chunks, products, schedule table
 and remapped IDs. It derives the query plans, four pairs
-of path logs and the decoded suffix from the same checks. The product and barrier tests,
-the pinned files, authenticated columns and logged addresses
-still have to be established.
+of path logs and the decoded suffix from the same checks.
+The arithmetic test takes the reconstructed middle and
+factor, the decoded product and the transcript coordinates.
+Agreement with the native tests, pinned files, authenticated
+columns and logged addresses still has to be established.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3449,6 +3466,7 @@ cp formal/WeightBasis.lean "$d/proof/"
 cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/"
 cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
+cp formal/ProductLoop.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3689,6 +3707,7 @@ lean -DwarningAsError=true -o RootReplay.olean RootReplay.lean
 lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
 lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
+lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4692,6 +4711,10 @@ leanchecker-paranoid --from-export stream-count.ndjson
 leanexport ReceiptCount -- \
   ReceiptCount.panels ReceiptCount.single ReceiptCount.session ReceiptCount.total >receipt-count.ndjson
 leanchecker-paranoid --from-export receipt-count.ndjson
+leanexport ProductLoop -- \
+  ProductLoop.product ProductLoop.halve ProductLoop.powers ProductLoop.start \
+  ProductLoop.update ProductLoop.steps ProductLoop.checked >product-loop.ndjson
+leanchecker-paranoid --from-export product-loop.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

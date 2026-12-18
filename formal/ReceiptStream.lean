@@ -5,10 +5,11 @@ import VisitReplay
 import OrderedCohorts
 import RootReplay
 import ReceiptCount
+import ProductLoop
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
-field tests remain hypotheses. The hash callback builds the complete
+product check runs from the decoded coefficients. The hash callback builds the complete
 registration tree and the query paths, and checks panel and transcript
 records. Each accepted transcript accounts for every field retry and the
 initial record independently of functional or collision hypotheses.
@@ -81,13 +82,12 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
       ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile)
         (batches worker (src tile) d ps)) = some (t,out) ∧
       ∃ link : Linked tape (anchors image tile).src d.root columns a j e f v,
-        payload.q 14 = OrderedCohorts.middle b x worker frames →
         ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
           (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
           (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining) →
-        OpeningReplay.Accepted
-          (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
-          (ReceiverTerminal.factor b x t out frames.flatten) payload.endValue →
+        (ProductLoop.check payload b.z ((b.lo++b.hi)++b.pos)
+          (OrderedCohorts.middle b x worker frames)
+          (ReceiverTerminal.factor b x t out frames.flatten)).isSome = true →
         ∀ salt : ℕ → Block,
         let registration := RootReplay.registration hash (anchors image tile).src salt b columns
         ∀ (rootOk : registration.1 = [d.root]) (seen : ChallengeReplay.log registration.2 ⊆ tape),
@@ -133,7 +133,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
-  intro middle product equal salt registration rootOk issued full
+  intro product arithmetic salt registration rootOk issued full
+  obtain ⟨middle,_,equal⟩ := (ProductLoop.checked _ _ _ _ _).mp arithmetic
   have inputs := ReceiptCount.panels valid start
   have clock : all.length = endSeq + 1 ∧ all.length ≤ transcriptLimit :=
     StreamCount.consumed inputs.1 mixed product draws
