@@ -1114,6 +1114,46 @@ mode choices. The model does not require the converse,
 and these proofs do not establish that the executable
 implements every action or checks every budget.
 
+[MemberScan.lean](MemberScan.lean) relates the two rank
+scans. Growing a vector with empty lists and appending
+the current row at its rank gives the ordered members
+of [RankedRows.lean](RankedRows.lean). The maximum
+rank plus one is the vector size. The fixed histogram
+has the same heights, and each stored offset addresses
+the appended row.
+
+[GroupVisits.lean](GroupVisits.lean) reads the 16-bit
+masks at the resulting cursor. On a nonempty schedule
+within the grid the count of set bits equals the number
+of starts in the decoder. Decreasing member count with
+increasing mask on a tie, plus freshness against all
+earlier masks, implies the decoder's ordering and set
+checks. Each accepted block sequence advances the
+cursor past exactly one group's matrix.
+
+[ReceiverPosition.lean](ReceiverPosition.lean) puts
+both loops together. Every row appears in exactly
+one visit, at its own rank and occurrence index. For
+each active start, the signed entry in the visitor's
+row-major slice is `PackingWire.claim` for the
+original row. Absent starts return zero.
+
+[ReceiverFrame.lean](ReceiverFrame.lean) decodes the
+magic, version, three reserved bytes and little-endian
+payload length. A trace of the requested number of
+positions ending at the payload boundary implies
+`PackingWire.frame` success, in order. Any two such
+traces over the same bytes and dimensions have identical
+rank words, masks, ordered member lists and signed
+values. The traces may use different allowed grid
+widths. This is a deterministic implication after
+byte equality. Binding two physical reads by their
+hashes still needs the collision argument. These
+lemmas assume successful column operations, checked
+rank conversion, masks and visits. They do not prove
+that all successful native runs produce such traces,
+or that the visitor performs the right arithmetic.
+
 [FrozenDecoder.lean](FrozenDecoder.lean) supplies a particular
 `DecodeTile` to `CausalEvaluation.bound`. Its only parameter
 is the array of fixed registered sources. Every other input to
@@ -2775,6 +2815,7 @@ cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
 cp formal/BitWindow.lean formal/FixedPacking.lean formal/UnpackTrace.lean "$d/proof/"
 cp formal/RiceWindow.lean formal/PatchWords.lean formal/RiceColumn.lean formal/PatchIndex.lean formal/PatchBitmap.lean formal/BitmapBytes.lean formal/BlockMatrix.lean "$d/proof/"
+cp formal/MemberScan.lean formal/GroupVisits.lean formal/ReceiverPosition.lean formal/ReceiverFrame.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2935,6 +2976,10 @@ lean -DwarningAsError=true -o PatchIndex.olean PatchIndex.lean
 lean -DwarningAsError=true -o PatchBitmap.olean PatchBitmap.lean
 lean -DwarningAsError=true -o BitmapBytes.olean BitmapBytes.lean
 lean -DwarningAsError=true -o BlockMatrix.olean BlockMatrix.lean
+lean -DwarningAsError=true -o MemberScan.olean MemberScan.lean
+lean -DwarningAsError=true -o GroupVisits.olean GroupVisits.lean
+lean -DwarningAsError=true -o ReceiverPosition.olean ReceiverPosition.lean
+lean -DwarningAsError=true -o ReceiverFrame.olean ReceiverFrame.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3635,6 +3680,22 @@ leanexport BlockMatrix -- \
   BlockMatrix.address BlockMatrix.stride BlockMatrix.single BlockMatrix.across \
   BlockMatrix.block BlockMatrix.down BlockMatrix.accepted >block-matrix.ndjson
 leanchecker-paranoid --from-export block-matrix.ndjson
+leanexport MemberScan -- \
+  MemberScan.size MemberScan.resize MemberScan.insert MemberScan.extend \
+  MemberScan.loop MemberScan.decoded MemberScan.heights MemberScan.locate >member-scan.ndjson
+leanchecker-paranoid --from-export member-scan.ndjson
+leanexport GroupVisits -- \
+  GroupVisits.count GroupVisits.width GroupVisits.earlier GroupVisits.remember \
+  GroupVisits.single GroupVisits.length GroupVisits.across GroupVisits.read >group-visits.ndjson
+leanchecker-paranoid --from-export group-visits.ndjson
+leanexport ReceiverPosition -- \
+  ReceiverPosition.visited ReceiverPosition.histogram ReceiverPosition.accepted ReceiverPosition.visit \
+  ReceiverPosition.cell ReceiverPosition.absent ReceiverPosition.coverage ReceiverPosition.unique >receiver-position.ndjson
+leanchecker-paranoid --from-export receiver-position.ndjson
+leanexport ReceiverFrame -- \
+  ReceiverFrame.header ReceiverFrame.body ReceiverFrame.accepted ReceiverFrame.signed_injective \
+  ReceiverFrame.same_position ReceiverFrame.same_records ReceiverFrame.replay >receiver-frame.ndjson
+leanchecker-paranoid --from-export receiver-frame.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

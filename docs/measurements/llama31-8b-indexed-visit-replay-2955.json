@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_ranked_visitor_replay",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "node": "local macOS arm64",
+  "cpu": "Apple M4 Max",
+  "cpus": 3,
+  "parallelism": "Up to three native Lean readers. Cargo, compilers and separate formal checks excluded.",
+  "gpu": null,
+  "bound_gpus": 0,
+  "commit": "e622304ca87f8bc153d9a055c03dd45a7ab10ef5",
+  "implementation": "Verifier-only Rust 1.95.0. Test-only export at the visit callback of codec::read_position. Compiled unmodified PackingWire.lean with Lean 4.37.0-rc2 and leanc. No implementation change.",
+  "sample": {
+    "job": 2955,
+    "arm": 2,
+    "scope": "Five pinned public projection tiles including a position with nine ranks. BF16 inputs matched independently against the paired captures.",
+    "manifest_sha512": "beac5be0fc11acf47ab12f8c6d2090243f7ba3c0613c95a04a86d34651880933af9a21b938832715baba55fcb3f36fc7f793dadb1688cabd5cd119986388ad78",
+    "frames": 800,
+    "frame_bytes": 759915347,
+    "positions": 25575,
+    "mode_counts_source": "llama31-8b-indexed-claim-widths-2955.json",
+    "sum_column_blocks": {
+      "zero": 4068,
+      "raw": 104642,
+      "pfor_index": 43456,
+      "pfor_bitmap": 25533,
+      "rice": 1129544
+    }
+  },
+  "checks": {
+    "records": "In the order of the sample manifest and then frame 0 to 159. Each little-endian u64 record length precedes a complete frame of groups with u16 mask, u16 count, each u16 row index and all signed i32 sums in row-major order.",
+    "records_bytes": 1406432788,
+    "records_sha512": "b07a38012e9497a4a635c32cd4a34dc07510749a7b284194c1d0229e9e13ab4d8880acce79561b06236a6a97ee8449a49ab9879f3252bebfdfcb67bfc53c53a8",
+    "position_ranks_and_offsets_matched": 116540160,
+    "output_bf16_words_matched_by_tile_sha512": 116540160,
+    "group_masks_matched": 80105,
+    "signed_sums_matched": 293258012,
+    "exhausted_frames": 800,
+    "per_tile_fields": [
+      "rank_and_offset_pairs",
+      "sums",
+      "masks"
+    ],
+    "per_tile": {
+      "006-000000": [
+        10475520,
+        31923389,
+        15577
+      ],
+      "008-000000": [
+        5237760,
+        12718312,
+        17148
+      ],
+      "082-008192": [
+        31426560,
+        76914495,
+        17151
+      ],
+      "193-000000": [
+        41902080,
+        100436870,
+        15933
+      ],
+      "224-122880": [
+        27498240,
+        71264946,
+        14296
+      ]
+    },
+    "rejected_malformed_columns_each_reader": 3375,
+    "noncanonical_zero": {
+      "bytes": [
+        97,
+        1
+      ],
+      "rows": 1,
+      "rust": "rejected at mode selection",
+      "lean": "decoded as zero"
+    },
+    "rejected_test_changes": {
+      "frame_headers": 30,
+      "truncated_frames": 5,
+      "appended_byte": 5,
+      "shorter_position_count": 5,
+      "expected_records": 20,
+      "changed_visit_records": {
+        "duplicate_row": 50,
+        "swap_rows": 50,
+        "changed_signed_word": 50,
+        "truncated": 50,
+        "extended": 50
+      }
+    },
+    "local_bundle": "visit-replay-2955.tar.gz",
+    "bundle_sha256": "b7e7e993e1b2c80e0610d26fac9289ea43aca77f24ecd55e0d4b69b3bc798dbb",
+    "fresh_archive_replay_passed": true,
+    "starts_checked_per_row": 15,
+    "claim_entries_checked": 1748102400,
+    "absent_claims_equal_zero": 1454844388,
+    "selection": "Call PackingWire.claim at all 15 possible starts. Compare each set bit against the next signed value read by the visitor. Require zero elsewhere. Require exact member order, rank and occurrence index."
+  },
+  "proofs": {
+    "scope": "From a bounded successful trace of column reads, rank checks, 16-bit masks and matrix loads through the exact end of a frame, derive model success with the same signed values, member order and ranks on both passes. Native trace correspondence and arithmetic at the callback remain separate obligations.",
+    "fresh_replay": true,
+    "checkers": [
+      "leanchecker --fresh",
+      "leanchecker-paranoid --from-export",
+      "nanoda"
+    ],
+    "exports": {
+      "MemberScan": {
+        "declarations_checked": 2866,
+        "events_sha256": "77337aef84edbd7012d4dd086dadb09bd0ec95184936bb822d42b033eba1ed1a",
+        "source_sha256": "62ea68436e5b0ae6fac5d3fd48708c3cbae12197ad04392ebf0666d996e105e9"
+      },
+      "GroupVisits": {
+        "declarations_checked": 4321,
+        "events_sha256": "444682cf2ac63a5d5fd567e737d672eb1412d787e74a92648b137e6b1cba59e1",
+        "source_sha256": "6ebe02a02743b47106f86487b305ab7115fa6abb315cd9333d053a690aa4699e"
+      },
+      "ReceiverPosition": {
+        "declarations_checked": 6184,
+        "events_sha256": "878f9ca08ab087c5358e32b8adde4aaba454104b4a95f0c2ea0e9ed5a4529dd5",
+        "source_sha256": "0918ba9984d876f86ef7f271164cc5ea540428b180feeb479bb312c656c7a50d"
+      },
+      "ReceiverFrame": {
+        "declarations_checked": 4916,
+        "events_sha256": "112f01d8e726e581414dd387326642474998d4619275e61c585fdcebed612f5b",
+        "source_sha256": "021b41d705c56bd334e9aa3b122046e080c76567337bbbd5b21a43f4c58b7e07"
+      }
+    }
+  },
+  "milestone_counted": false,
+  "gate_status": "unverified"
+}

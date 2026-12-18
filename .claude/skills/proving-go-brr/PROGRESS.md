@@ -9145,3 +9145,21 @@ assembly and the Rice and PFOR paths now have separate
 machine-checked implications from successful operations.
 Execution of those operations on every accepted path
 remains open. No protocol change, GPU score or milestone.
+
+### 2026-12-18 · Replay the two ordered visitor passes
+
+[Local cross-check on five archived tiles](../../../docs/measurements/llama31-8b-indexed-visit-replay-2955.json).
+Rust exported the same 1,406,432,788 bytes including length
+prefixes. Compiled Lean looked up all 15 possible starts on each
+of 116,540,160 rows. It matched 293,258,012 signed entries and
+returned zero at the other 1,454,844,388 addresses. It caught
+250 extra changes to the records, covering duplicated and
+exchanged rows, changed sums, truncation and trailing data.
+`evidence_class: "cpu_host_surrogate"`.
+
+**Reflection.** Reading the same well-framed bytes with the
+same dimensions fixes every member and signed value under
+the accepted-trace premises. The structural reader need not
+know the budget used for the second pass. Next connect the
+records to the weighted row folds. Sample agreement does
+not establish executable correspondence, or a new score.

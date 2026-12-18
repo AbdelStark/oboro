@@ -4128,3 +4128,14 @@ including 1,129,544 Rice blocks among the signed sums.
 The comparison covers those five tiles. It leaves the
 full executable correspondence and both public PQ
 obligations open.
+
+- The order of members in an indexed visit matters even when
+  each mask, count and the entire signed payload is unchanged.
+  The rank scan's occurrence index is the address in the
+  incrementally resized member list. Replaying all starts on
+  800 archived frames checked 1,748,102,400 addresses, including
+  1,454,844,388 implicit zeros. `ReceiverFrame.replay` requires
+  equal bytes, tile height and position count, plus successful
+  traces. The allowed grid widths on the two reads can differ.
+  Raw digest binding and the executing visitor still need their
+  own argument. [Measurement](../../../docs/measurements/llama31-8b-indexed-visit-replay-2955.json).
