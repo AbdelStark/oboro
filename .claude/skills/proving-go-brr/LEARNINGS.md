@@ -4612,3 +4612,14 @@ in a one-plane example are zero. Correct parsing still
 leaves canonical mode selection and arithmetic checks.
 `visit-stream-4349.tar.gz` reproduces the five original
 tiles with SHA-256 `4a708552ec32ab3f4e537b5648a6442b935383fb638390a33bee9ae3e0a4b8cd`.
+
+### 2026-12-18 · Count live rows once per terminal table
+
+[Rank zero by subtraction](../../../docs/measurements/llama31-8b-indexed-first-rank-proof.json)
+requires only a partition of the live rows at each
+position. It does not require the weights to sum
+to one. The zero padding in the opened data leaves
+the full inner product unchanged even when selector
+weights beyond the live height are nonzero. Including
+those weights when reconstructing rank zero gives a
+different equation. Slice the weights before summing.

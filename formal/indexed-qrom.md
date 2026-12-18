@@ -687,6 +687,23 @@ a finite sample of the arithmetic against the candidate
 receiver at `7841e7d`. Challenges and weights are supplied.
 Machine execution and compiler correspondence remain open.
 
+[FirstRank.lean](FirstRank.lean) checks an equivalent
+terminal calculation. Compute the sum $L$ of the live
+row weights once. For each position omit the updates to
+rank zero. Every other rank keeps the same integer sum
+in each limb and the same bound below $2^{44}$. The
+receiver's rank table places each live row in exactly
+one rank. Subtracting the other rank sums from $L$
+therefore leaves exactly the rank-zero weight. The
+subtraction takes place in the extension field. No
+inverse, noncancellation or frequency assumption is
+needed. The padded weights can be nonzero and are
+excluded from $L$. For positive height, `checked`
+supplies the same opening relation as
+`ReceiverTerminal.checked`. This is a proof about
+the modeled computation. It does not certify the
+compiled receiver.
+
 [MixStream.lean](MixStream.lean) checks a complete list
 of byte assignments against the live field sampler in
 order. It compares all 64 bytes of each result. A retry
@@ -3278,6 +3295,7 @@ cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean fo
 cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
 cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
 cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
+cp formal/FirstRank.lean "$d/proof/"
 cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
 cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
 cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/FoldLevel.lean "$d/proof/"
@@ -3476,6 +3494,7 @@ lean -DwarningAsError=true -o IndexReplay.olean IndexReplay.lean
 lean -DwarningAsError=true -o RankWords.olean RankWords.lean
 lean -DwarningAsError=true -o RankLimbs.olean RankLimbs.lean
 lean -DwarningAsError=true -o ReceiverTerminal.olean ReceiverTerminal.lean
+lean -DwarningAsError=true -o FirstRank.olean FirstRank.lean
 lean -DwarningAsError=true -o MixStream.olean MixStream.lean
 lean -DwarningAsError=true -o MixReplay.olean MixReplay.lean
 lean -DwarningAsError=true -o ProductStream.olean ProductStream.lean
@@ -4311,6 +4330,10 @@ leanexport ReceiverTerminal -- \
   ReceiverTerminal.aligned ReceiverTerminal.length ReceiverTerminal.read ReceiverTerminal.assemble \
   ReceiverTerminal.resolve ReceiverTerminal.position_sum ReceiverTerminal.final_factor ReceiverTerminal.checked >receiver-terminal.ndjson
 leanchecker-paranoid --from-export receiver-terminal.ndjson
+leanexport FirstRank -- \
+  FirstRank.skip FirstRank.same FirstRank.bounded FirstRank.reduce \
+  FirstRank.remaining FirstRank.reconstruct FirstRank.terminal FirstRank.checked >first-rank.ndjson
+leanchecker-paranoid --from-export first-rank.ndjson
 leanexport MixStream -- \
   MixStream.count MixStream.step MixStream.length >mix-stream.ndjson
 leanchecker-paranoid --from-export mix-stream.ndjson

@@ -11375,3 +11375,26 @@ nonzero weights. Derive equality to the existing
 terminal factor for every parsed nonempty tile without
 a distribution or sparsity premise. This step carries
 no CO-9 credit and does not change the PQ gate.
+
+### 2026-12-18 · Terminal identity on live rows
+
+[FirstRank proof and examples](../../../docs/measurements/llama31-8b-indexed-first-rank-proof.json).
+Remove rank-zero updates and subtract every other
+rank weight from the sum of the live rows. Lean
+proved the same terminal factor on every nonempty
+parsed tile under the existing receiver hypotheses.
+Each retained integer limb still fits below $2^{44}$.
+
+| Check | Count | Result |
+| --- | ---: | --- |
+| Clean modules with warnings as errors | 213 | Passed |
+| Independent export replay | 19,092 declarations | Both passed |
+| Fresh kernel replay | 8 statements exported | Passed |
+| Position records from public job 2955 | 25,575 | Byte-identical |
+| Padded rows included on purpose | 3 extra rows | Detected by nc32_35 |
+
+The prediction held even if no row has rank zero or the
+live weights cancel. The 82.50% frequency in the sample
+only affects the performance bet. This check puts no
+bound on wall time. Compiled correspondence and the
+concrete PQ gate remain open. No ladder credit.
