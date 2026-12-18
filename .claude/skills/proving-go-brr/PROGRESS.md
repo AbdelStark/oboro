@@ -10290,3 +10290,26 @@ their own inputs even when the frame and the rounded
 values are identical. Check the exact upper worker limit
 before any publication. Timings remain unverified.
 This is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Reconstruct the public column paths from the compact openings
+
+The fold parser currently takes a Q44 walk and an ordered
+list of distinct openings as premises. Turn both into
+checked computations. Start with the successful index draws,
+sort and deduplicate them, retain the two different child
+orders, and require every sibling, digest and terminal root
+to be consumed exactly once at its assigned position. Keep
+the fixed SHA-512 parent preimage and use the original
+source-specific salted leaf layout.
+
+**Prediction before building.** From 4349, expect 1,344
+checked walks, 1,219,069 distinct projection leaves across
+levels, 7,267,086 parents and 6,049,361 supplied siblings.
+Use the retained public OBIO transport and the repeated
+observer, with the smaller independent 2955 samples as a
+cross-check. Reject reordered leaves, a one-byte child
+substitution, missing and trailing siblings, a different
+root, invalid padding and noncanonical cells. No need to
+export a model or the original per-token activations.
+This work addresses verifier correspondence. Cost on
+the timed proving path is zero. No rung or QROM promotion.
