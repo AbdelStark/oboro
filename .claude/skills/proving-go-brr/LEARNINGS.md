@@ -4896,3 +4896,14 @@ transmitted sums cover only those selected. Every other
 start must contribute zero. A swap control must select
 a cohort that actually has two distinct members and at
 least one start. The first cohort need not qualify.
+
+### 2026-12-18 · Count digit planes with the physical stride
+
+In the [4349 layout](../../../docs/measurements/llama31-8b-indexed-digit-suffix-4349.json)
+the prefix contains 188,976 rows of width 262,144.
+It includes 12,616 internal zero rows that separate live
+digits. Use logical digits times high stride. Multiplying
+by occupied high rows gives the packed wire count instead.
+The bitwise OR scan was 19.73 times as fast as individual
+tests in the local release build. Host architecture and
+cache state can change that ratio.

@@ -12836,3 +12836,33 @@ contractions and column fetches at reduced width for
 every real row shape. This prices safety and checks
 algebra. It measures no device savings and changes
 neither the format nor the protocol.
+
+### 2026-12-18 · Measure one host check of the public suffix
+
+[Host replay of the 4349 planes](../../../docs/measurements/llama31-8b-indexed-digit-suffix-4349.json)
+on an M4 Max. Every plane matched the registered
+weight inventory. These are elapsed seconds summed
+across one scan per tile on one thread. Alternate
+which check runs first on each tile and repeat in
+the opposite order.
+
+| Order | OR of all bytes | Individual zero tests | Gate |
+|---|---:|---:|---|
+| OR first | 0.294 | 5.660 | unverified |
+| OR second | 0.282 | 5.714 | unverified |
+
+All 1,008 changes to the first, middle or last omitted
+byte failed. Each of 336 tiles also matched two reduced
+GEMVs and two reduced Circle reads with all the original
+row counts and a width of 32. An incorrect cut which
+uses occupied rows as the stride loses later live
+digits on each of the 65 tiles with internal padding.
+The clean reproduction matched every panel. Its two scans averaged 0.229 s
+and 4.911 s respectively.
+
+**Reflection.** Both timing predictions held here.
+The guard cost 0.288 s on average across 17.03 GB.
+The two reads can skip the same validated suffix if
+the immutable borrow covers both. Keep all logical
+rows in the full claim. No production change, device
+saving or new security claim follows from this scan.
