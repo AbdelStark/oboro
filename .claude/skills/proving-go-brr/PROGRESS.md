@@ -13931,3 +13931,29 @@ device trial. If the device experiment loses, retain the
 control and reassess before booking a full run. Apply
 all 5,115 position checks, changes and the independent
 receiver. The concrete post-quantum gate remains open.
+### 2026-12-18 · Derive the public embedding root from the same raw tensor
+
+The 294-call enrollment reader authenticates the
+1,050,673,152 embedding bytes but still takes an entire
+registered table at the decoder boundary. Derive it from
+the same input and fresh salts. Read 128,256 rows of
+4,096 little-endian BF16 words, reject nonfinite words
+before field promotion, and fill the final 2,816 rows
+with zero. Hash source 4 with the ordinary 32-bit cells.
+Use the full-tree proof and existing receiver theorem.
+Count the successful registration in the same budget.
+
+**Prediction before coding.** Expect exactly 131,072
+leaves of 16,512 bytes and 131,071 parents of 129 bytes,
+2,181,169,023 bytes total before the existing raw digest.
+Rebuild a fresh public table on the 4349 weights. Require
+the native registrar, executable Lean construction and
+independent hashing to agree. Check each of the 5,115
+input token positions under the newly enrolled root.
+Change a live word, padding, salt, sibling and index.
+The old pin must reject a new enrollment. Use ephemeral
+scratch for fresh salts and publish only summary digests.
+No attempt to replay old receipts with new randomness.
+This checks registration separately from query parsing
+and leaves the complete implementation gate open.
+No change to the timed code or milestone.
