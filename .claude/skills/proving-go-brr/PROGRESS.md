@@ -9913,3 +9913,24 @@ The receiver now derives its session from the per-panel reads
 and hash records. Enrollment, the actual logged answers and
 native equivalence are still separate obligations. Timing
 impact zero as expected. Keep this diagnostic unverified.
+
+### 2026-12-18 · Derive the archive's caller and panel bindings
+
+The opening now uses checked panel bytes. Linking the
+336 openings to a single public session still takes
+the per-group caller and location matches as premises.
+Derive those matches for every tile using the fixed
+index, the enrolled slot and offset, the external request
+pins and the very same hash records. Require the absorbed
+norm pin to agree with the enrolled catalog.
+
+**Prediction before building.** Rerun the frozen 4135 CPU
+replay and retain only the grid words and SHA-512 digests
+of 225 × 5,115 input vectors. Check each whole input stream
+against the independent capture split. With the caller
+and registry from 4349, predict 336 descriptor matches,
+53,760 context and claim pairs, and 1,718,640 row uses.
+Keep the original failed post-processing log and require
+a clean repeated observer before claiming agreement across
+the entire archive. This is outside the CO-9 clock. Zero
+timing credit or security promotion.
