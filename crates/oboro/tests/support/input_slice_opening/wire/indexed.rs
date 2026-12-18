@@ -1430,6 +1430,47 @@ pub(crate) fn resident_claim_shift() {
     reject_resident(Fault::Directory(3, 8), "invalid resident mask directory");
 }
 
+/// Two layers held by one worker can produce the same frame at the same row.
+pub(crate) fn cross_layer() {
+    let limits = WireLimits::default();
+    let first = fixture_with_negative_row(1, 1);
+    let next = fixture_with_negative_row(1, 2);
+    assert_ne!(first.registry.anchor.root, next.registry.anchor.root);
+    let a = tile(&first);
+    let b = tile(&next);
+    let x = [vec![vec![0; K]]];
+    let products = [vec![0; ROWS]];
+    let frames = [a.indexed_claims(&x[0], &products, &limits).unwrap()];
+    assert_eq!(
+        frames[0],
+        b.indexed_claims(&x[0], &products, &limits).unwrap()
+    );
+    let left = cohorts(&first, &a, &x, &frames);
+    let right = cohorts(&next, &b, &x, &frames);
+    let issue = |source| {
+        a.prove_indexed_opening(
+            &[&left],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(source),
+            salts(),
+            &limits,
+        )
+        .map_err(Box::new)
+    };
+    let proof = issue(&first.source).unwrap();
+    a.verify_indexed_opening(&[&left], &proof, &limits).unwrap();
+    assert!(b
+        .verify_indexed_opening(&[&right], &proof, &limits)
+        .is_err());
+    assert!(matches!(
+        *issue(&next.source).unwrap_err(),
+        oboro::OboroError::Verify(oboro::VerifyError::MalformedPayload {
+            reason: "wrong registered slice source"
+        })
+    ));
+}
+
 /// Independent activation groups can have identical products and frames.
 pub(crate) fn cross_member() {
     use oboro::{OboroError, VerifyError};

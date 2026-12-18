@@ -220,7 +220,7 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                         (base / "enrolled/public/registry.bin").write_bytes(b"registry")
                         driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
                         driver.stage_parts(base, 1)
-                        with patch.object(driver, "LANES", [(224, 225)]):
+                        with patch.object(held, "ranges", [(224, 225)]):
                             lanes = driver.Lanes(base, base, base, [base / "capture"], ["unused"],
                                                  indexed_pin="ab" * 64, held=held)
                             if fault == "issue":
@@ -251,7 +251,7 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                         held.register("issuer", tmp, [], pair, log)
                         env = start.call_args.kwargs["env"]
                         self.assertEqual(env["OBORO_KEEP_DEVICE"], str(int(keep)))
-                        self.assertEqual(env["OBORO_TILE_WORKERS"], "2" if lanes == 4 and pair[0] != 224 else "1")
+                        self.assertEqual(env["OBORO_TILE_WORKERS"], "2" if lanes == 4 else "1")
                         proc.returncode = 0
                         proc.stdin.closed = False
                         proc.communicate.return_value = json.dumps({
@@ -329,7 +329,7 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 self.assertEqual(pins.count(""), {"generation": 15, "lanes": 15, "groups": 0, "issue": 4, None: 0}[fault])
 
     def test_indexed_slot_coverage_and_peak_stride_under_out_of_order_completion(self):
-        for limit, fault in [(9, None), (10, None), (12, None), (13, None),
+        for limit, fault in [(4, None), (4, "range"), (9, None), (10, None), (12, None), (13, None),
                              (16, None), (33, None), (12, "worker"), (16, "worker"), (16, "range")]:
             with self.subTest(limit=limit, fault=fault), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
@@ -337,8 +337,9 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 (base / "enrolled/public/registry.bin").write_bytes(b"registry")
                 driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
                 driver.stage_parts(base, 5)
+                held = driver.RegisteredRanges(limit) if limit == 4 else None
                 lanes = driver.Lanes(base, base, base, [base / str(i) for i in range(5)], [],
-                                     indexed_pin="ab" * 64)
+                                     indexed_pin="ab" * 64, held=held)
                 pins = list("abcde")
                 jobs, peaks = {}, []
 
@@ -376,7 +377,12 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                         continue
                     rows, _ = lanes.finish(pins, limit)
                 self.assertEqual(max(peaks), min(limit, 16))
-                self.assertEqual(len(rows), 33 if limit == 9 else 66)
+                self.assertEqual(len(rows), {4: 4, 9: 33}.get(limit, 66))
+                if limit == 4:
+                    self.assertEqual(list(jobs.values()), held.ranges)
+                    self.assertEqual(held.ranges, [(0, 60), (60, 119), (119, 179), (179, 225)])
+                    for first, _ in held.ranges:
+                        self.assertIn(first % 7, (0, 3, 4, 6))
                 self.assertEqual(sorted(s for pair in jobs.values() for s in range(*pair)), list(range(225)))
                 if limit == 9:
                     self.assertEqual(list(jobs.values()), driver.LANES)

@@ -3141,6 +3141,12 @@ fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
+    input_slice_opening::indexed::cross_layer();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

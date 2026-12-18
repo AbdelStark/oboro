@@ -55,7 +55,11 @@ class RegisteredRanges:
 
     def __init__(self, lanes):
         self.lanes = lanes
-        self.ranges = indexed_ranges() if lanes > 9 else LANES
+        if lanes == 4:
+            # Keep each shared activation together and count the head as two layers.
+            self.ranges = [(0, 60), (60, 119), (119, 179), (179, 225)]
+        else:
+            self.ranges = indexed_ranges() if lanes > 9 else LANES
         # The first eight wide and seven narrow ranges use all 23 units.
         self.warm = self.ranges[:15] if lanes == 16 else []
         self.workers = {}
@@ -63,7 +67,7 @@ class RegisteredRanges:
     def register(self, issuer, reg, shards, pair, log):
         first, end = pair
         env = dict(os.environ, OBORO_EARLY_GROUPS="0",
-                   OBORO_TILE_WORKERS="2" if self.lanes == 4 and first != 224 else "1",
+                   OBORO_TILE_WORKERS="2" if self.lanes == 4 else "1",
                    GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
         env["OBORO_KEEP_DEVICE"] = "1" if pair in self.warm else "0"
         with log.with_suffix(".stderr").open("xb") as err:
@@ -283,7 +287,7 @@ class Lanes:
         self.indexed = indexed_pin is not None
         self.registered_lanes = held.lanes if held is not None else None
         self.prepare = held is not None and bool(held.warm)
-        self.ranges = held.ranges if self.prepare else LANES
+        self.ranges = held.ranges if held is not None else LANES
         self.running = [None] * len(self.ranges)
         # Keep a worker for writeback even when every lane is waiting for its pin.
         self.pool = ThreadPoolExecutor(len(LANES) + 1)
