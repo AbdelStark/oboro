@@ -9513,3 +9513,22 @@ before using the split stream pins. Change a single input,
 output and frame digest separately and reject each comparison.
 This runs after the two measured paths, with no possible CO-9
 gain. No new proof or PQ claim.
+
+### 2026-12-18 · Supply both product checks from the same panels
+
+The 168 modules rebuilt, both kernel exports and the fresh
+replays passed, and the complete local CI run passed. The
+middle of a received polynomial now has a checked connection
+to the visit sequence. Its final factor has a separate checked
+connection to the stored ranks. The archive model still takes
+a completed `ProductBytes` as input.
+
+**Prediction.** Construct that input from the actual two
+comparisons over the same records, the same source and the
+same opening prefix. Derive the point draw from its byte
+reader, then supply the receipt to the existing log argument.
+Require no separate rank map, middle field, terminal factor
+or decoded tile hypothesis. Keep the remaining oracle log,
+ordering and suffix assumptions visible. This does not
+change any operation on the measured queue. A conditional
+receiver theorem cannot award a hardware milestone.
