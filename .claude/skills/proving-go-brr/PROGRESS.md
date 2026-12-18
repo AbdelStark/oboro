@@ -9874,3 +9874,23 @@ The receiver now derives the initial history from bytes
 and carries the same remainder and counter through the
 opening. Native equivalence and the full implementation
 gate remain open. No timing credit or milestone.
+
+### 2026-12-18 · Bind the prefix to its recorded hash inputs
+
+Seven changed 64-byte fields passed the prefix-only check.
+Rebuild the registered anchor, reply group, context and
+row addresses from the actual inputs. Bind each pair to
+the chronological prefix and each claim digest to the
+entire OBIC member. Tie the root and norm operations to
+the enrolled values. Start with logged answers to these
+byte strings, and keep the pinned external request and
+registration as explicit trust assumptions.
+
+**Prediction before building.** On five 2955 tiles, recover
+all 800 context and claims pairs and all 25,575 input rows.
+Reject the seven substitutions even after rebuilding the
+transcript chains when the registered values, raw inputs,
+and original oracle answers are held fixed. Also check
+mismatched slot, offset, grid and group order. No change
+to the timed work or cost credit. This closes a receiver
+premise only, with no change to the security ledger.
