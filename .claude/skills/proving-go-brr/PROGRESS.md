@@ -10968,3 +10968,19 @@ and reordered row, bad sum, truncated and extended visitor
 records and substitutions of raw input and frame data.
 Apply changes on unmodified samples first. The replay is
 a CPU consistency check and contributes zero CO-9 time.
+
+#### Before retrying the generator comparison · 18 December
+
+Job 4880 stopped in setup on D. The 29-test suite reached
+the decode case with 1,024 keys for request index 2. One
+of 4,096 words disagreed. Adding the 4,096-wide projection
+case changed the subsequent deterministic inputs. Keep the
+new inputs. The reported difference is consistent with the
+wide path's unresolved sentinel. Predict a set fallback
+flag, a matching host context on all 4,096 flash outputs
+and equality on every resolved wide word. Check all seven
+key counts against the independent CPU KV oracle, including
+the intermediate rotations and append positions. Require
+the same fully resolved flash result and all existing
+controls. No kernel changes or effect on the score from
+this test change. No timings from 4880.
