@@ -1038,19 +1038,22 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
 
 // Keep the directory after the host payload so Rust can truncate without a copy.
 static CUresult download_obic(struct session *s, CUdeviceptr slots, CUdeviceptr packed,
-                              size_t capacity, uint32_t count, uint32_t pitch, uint8_t *out) {
+                              size_t capacity, uint32_t count, uint32_t pitch,
+                              size_t offsets, uint8_t *out) {
     if (!count || count > OBIC_RESIDENT_POSITIONS || pitch < 8) return CUDA_ERROR_INVALID_VALUE;
     uint32_t lengths[OBIC_RESIDENT_POSITIONS];
     size_t dir = count * sizeof(uint32_t), total = 0;
     CUresult rc = s->d2h(lengths, slots, dir);
     if (rc != CUDA_SUCCESS) return rc;
     // Rust checks the whole directory. A rejected row is not a driver failure.
-    memcpy(out + (size_t)count * (pitch - 4), lengths, dir);
+    memcpy(out + offsets + (size_t)count * (pitch - 4), lengths, dir);
     for (unsigned i = 0; i < count; ++i) {
         if (!lengths[i] || lengths[i] > pitch - 4) return CUDA_SUCCESS;
         total += lengths[i];
     }
-    if (total <= capacity) return s->d2h(out, packed, total);
+    // Only the resident layout has mask offsets just before the gathered body.
+    if (total <= capacity) return s->d2h(out, packed - offsets, offsets + total);
+    if (offsets) return CUDA_ERROR_INVALID_VALUE;
     // A tiny raw matrix can be smaller than its valid masks and rank stream.
     for (unsigned i = 0; i < count; ++i) {
         rc = s->d2h(out, slots + dir + (size_t)i * (pitch - 4), lengths[i]);
@@ -1150,7 +1153,7 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         rc = dispatch(s, op, buffers, sizes, x, y, z, first_index);
     if (rc != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) goto cleanup;
     if (op == INDEXED_CLAIMS) {
-        if (download_obic(s, buffers[2], buffers[0], sizes[0], y, z, out) != CUDA_SUCCESS)
+        if (download_obic(s, buffers[2], buffers[0], sizes[0], y, z, 0, out) != CUDA_SUCCESS)
             goto cleanup;
         out_bytes = 0;
     } else if (op == PACKED_DIAGONALS) {

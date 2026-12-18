@@ -237,18 +237,11 @@ impl<'a> ResidentIndexed<'a> {
         buf.resize(bytes, 0);
         let op = IndexedStep::Pack(&panel.fields[..panel.count], buf);
         self.quad.index_step(&self.layout, op, &mut [])?;
-        let Some(len) = payload_len(&buf[..slots], panel.pitch)? else {
-            return Ok(None);
-        };
-        let word = |at| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
-        for (i, dst) in layout.iter_mut().enumerate() {
-            dst[0] = word(slots - 4 * (panel.count - i));
-            for (r, offset) in dst[1..].iter_mut().enumerate() {
-                *offset = word(slots + 4 * (i * MASKS + r));
-            }
+        let body = joined_panel(buf, panel.pitch, layout)?;
+        if body.is_some() {
+            self.packed += panel.count;
         }
-        self.packed += panel.count;
-        Ok(Some(&buf[..len]))
+        Ok(body)
     }
 
     /// Per position return nine raw rank folds, then the grouped
@@ -298,6 +291,28 @@ impl<'a> ResidentIndexed<'a> {
     pub fn close(mut self) -> Result<(), DeviceError> {
         self.quad.close()
     }
+}
+
+// The gather buffer immediately follows the device mask offsets. The driver
+// copies both together and writes the checked length directory at the end.
+fn joined_panel<'a>(
+    buf: &'a [u8],
+    pitch: usize,
+    layout: &mut [[u32; MASKS + 1]],
+) -> Result<Option<&'a [u8]>, DeviceError> {
+    let n = layout.len();
+    let panel = &buf[4 * MASKS * n..];
+    let Some(len) = payload_len(panel, pitch)? else {
+        return Ok(None);
+    };
+    let word = |at| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
+    for (i, dst) in layout.iter_mut().enumerate() {
+        dst[0] = word(buf.len() - 4 * (n - i));
+        for (r, offset) in dst[1..].iter_mut().enumerate() {
+            *offset = word(4 * (i * MASKS + r));
+        }
+    }
+    Ok(Some(&panel[..len]))
 }
 
 #[test]
@@ -362,4 +377,45 @@ fn quarter_scratch_requires_room_for_both_upload_and_rank_output() {
     assert_eq!(shape(2560, 2), [14, 1, 0, 0]);
     // The fourth diagonal crosses the 16*16384-byte rank scratch cap.
     assert_eq!(shape(32, 3), [14, 1, 0, 0]);
+}
+
+#[test]
+fn joined_download_keeps_offsets_body_and_lengths_disjoint() {
+    let pitch = 16;
+    let prefix = 2 * MASKS * 4;
+    let mut bytes = vec![0x77; prefix + 2 * pitch];
+    let mut layout = [[0; MASKS + 1]; 2];
+    for i in 0..2 * MASKS {
+        bytes[4 * i..4 * i + 4].copy_from_slice(&(i as u32 + 1).to_le_bytes());
+    }
+    let dir = prefix + 2 * (pitch - 4);
+    bytes[dir..dir + 4].copy_from_slice(&12u32.to_le_bytes());
+    bytes[dir + 4..].copy_from_slice(&5u32.to_le_bytes());
+    let body = joined_panel(&bytes, pitch, &mut layout).unwrap().unwrap();
+    assert_eq!(body, &[0x77; 17]);
+    assert_eq!(
+        layout,
+        [
+            [12, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            [5, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        ]
+    );
+    bytes[dir..dir + 4].fill(0);
+    assert_eq!(joined_panel(&bytes, pitch, &mut layout).unwrap(), None);
+    bytes[dir + 4..].copy_from_slice(&13u32.to_le_bytes());
+    assert!(matches!(
+        joined_panel(&bytes, pitch, &mut layout),
+        Err(DeviceError::Launch)
+    ));
+    // A one-position panel reuses just the beginning of the old allocation.
+    let small = &mut bytes[..MASKS * 4 + pitch];
+    small[MASKS * 4..MASKS * 4 + 3].copy_from_slice(&[9, 0, 7]);
+    small[MASKS * 4 + pitch - 4..].copy_from_slice(&3u32.to_le_bytes());
+    assert_eq!(
+        joined_panel(small, pitch, &mut layout[..1])
+            .unwrap()
+            .unwrap(),
+        &[9, 0, 7]
+    );
+    assert_eq!(layout[0], [3, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 }

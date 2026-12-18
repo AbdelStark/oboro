@@ -71,8 +71,7 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
         if (s->h2d(a, x, nx) != CUDA_SUCCESS ||
             dispatch(s, INDEXED_CLAIMS, buffers, sizes, rows, n, pitch, 0) != CUDA_SUCCESS ||
-            download_obic(s, buffers[2], buffers[3], slots, n, pitch, out) != CUDA_SUCCESS ||
-            s->d2h((uint8_t *)out + slots, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
+            download_obic(s, buffers[2], buffers[3], slots, n, pitch, offsets, out) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_FOLD: {

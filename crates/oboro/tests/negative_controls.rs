@@ -3141,6 +3141,12 @@ fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_36_joined_panel_cannot_start_at_the_second_mask() {
+    input_slice_opening::indexed::shifted_mask_offset();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

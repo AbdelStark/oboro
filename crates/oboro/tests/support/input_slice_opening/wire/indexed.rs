@@ -1423,6 +1423,11 @@ pub(crate) fn unused_ninth_rank() {
     reject_resident(Fault::Directory(9, 8), "invalid resident mask directory");
 }
 
+pub(crate) fn shifted_mask_offset() {
+    // The total length and body are genuine. The first offset points at the second mask.
+    reject_resident(Fault::Directory(1, 8), "invalid resident mask directory");
+}
+
 pub(crate) fn resident_claim_shift() {
     reject_resident(Fault::Claims, "indexed middle coefficient mismatch");
     reject_resident(Fault::Directory(0, 14), "wrong resident position length");
