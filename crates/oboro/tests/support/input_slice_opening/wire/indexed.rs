@@ -1489,10 +1489,10 @@ pub(crate) fn resident_claim_shift() {
 }
 
 /// Two layers held by one worker can produce the same frame at the same row.
-pub(crate) fn cross_layer() {
+pub(crate) fn cross_layer(left_row: usize, right_row: usize) {
     let limits = WireLimits::default();
-    let first = fixture_with_negative_row(1, 1);
-    let next = fixture_with_negative_row(1, 2);
+    let first = fixture_with_negative_row(1, left_row);
+    let next = fixture_with_negative_row(1, right_row);
     assert_ne!(first.registry.anchor.root, next.registry.anchor.root);
     let a = tile(&first);
     let b = tile(&next);

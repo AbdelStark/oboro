@@ -3167,7 +3167,19 @@ fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
-    input_slice_opening::indexed::cross_layer();
+    input_slice_opening::indexed::cross_layer(1, 2);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_37_three_groups_reject_all_six_crossed_layer_sources() {
+    for left in 1..=3 {
+        for right in 1..=3 {
+            if left != right {
+                input_slice_opening::indexed::cross_layer(left, right);
+            }
+        }
+    }
 }
 
 #[cfg(feature = "proving")]

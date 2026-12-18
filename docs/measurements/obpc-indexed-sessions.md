@@ -1084,9 +1084,13 @@ separately. The report records the choice in `four_lane_schedule`.
 | `two-groups` (default) | 33 | Two per layer, one for the head |
 | `three-groups` | 33 | Three per layer, one for the head |
 | `four-owners` | 4 | Two per range, with the head in the last range |
+| `four-owners-three-groups` | 4 | Three per range, with the head in the last range |
 
-The last two options are experiments. The timings below apply to
-the recorded revisions. Neither experiment inherits those timings.
+The last three options are experiments. The four-owner schedules
+preserve Query/Key/Value and Gate/Up as complete activation groups.
+Three groups per range allow up to twelve simultaneous product
+tables. A long range can contain more than one wide group.
+The timings below apply only to the recorded revisions.
 
 ## Concurrent groups on H100 NVL, job 4774
 
