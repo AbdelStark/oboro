@@ -10421,3 +10421,21 @@ implementation on arbitrary receipts.
 The private path bundle has SHA-256
 `e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556`. A clean build reproduced
 the ordered digests on both corpora.
+
+### 2026-12-18 · Blackwell compiler gate before the first receipt
+
+4812 stopped before compilation. Checking the base target
+list for an architecture-specific suffix was too restrictive.
+4813 compiled smoke kernels for both targets and reached the
+real ptxas gate. In the 59-entry image the packer used 64
+registers per thread, 42,468 shared bytes and a 16-byte stack
+with 16 bytes each of spill stores and loads. Rejected.
+There is no timing credit or generation attempt.
+
+**Prediction.** Give the 256-thread packer a minimum of three
+blocks per multiprocessor for SM 10.3 alone. This gives
+ptxas room above 64 registers. Expect all 59 to pass with no
+stack, spill or local-memory warning, no change to the launch,
+arithmetic or layout and zero H100 speedup. If this fails,
+inspect register pressure before running device tests. Keep
+the original compiler and runtime checks.
