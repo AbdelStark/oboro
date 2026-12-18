@@ -2035,6 +2035,28 @@ output token. The result assumes an ordered payload list.
 It does not cover the archive container or prove that native
 execution consumes the decoded rows in the decoder.
 
+[DecoderEntry.lean](DecoderEntry.lean) maps the authenticated
+input payloads to 31 full groups of 32 and a final 31. Feedback
+starts from the prediction at index 511. The comparison ignores
+earlier predictions and requires the complete 512-token suffix.
+
+[DecoderObserved.lean](DecoderObserved.lean) runs the answer
+list through the grouped graph with the decoded words. It checks
+the output length, finite logits on decision rows and every
+feedback token. Given the recorded calls and a valid session
+answer for each question visited by this run, acceptance now
+constructs an `ArchiveSession.Trace`. The split, grouping,
+state list and winners need no separate witness.
+
+[DecoderSession.lean](DecoderSession.lean) joins all five
+traces to the registered model, requests and panels. It adds
+92,070 embedding calls to the complete ledger and proves the
+same per-session allowance. The graph-answer condition remains
+explicit. This result is conditional on the fixed-model event,
+the public operators and tables, and the admitted registration
+and receipt readers. It does not show that the native decoder
+implements each of those operations.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3725,6 +3747,7 @@ cp formal/FixedModel.lean "$d/proof/"
 cp formal/ModelInputs.lean "$d/proof/"
 cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
 cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
+cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3985,6 +4008,9 @@ lean -DwarningAsError=true -o EmbeddingStream.olean EmbeddingStream.lean
 lean -DwarningAsError=true -o EmbeddingInputs.olean EmbeddingInputs.lean
 lean -DwarningAsError=true -o EmbeddingWire.olean EmbeddingWire.lean
 lean -DwarningAsError=true -o EmbeddingReplay.olean EmbeddingReplay.lean
+lean -DwarningAsError=true -o DecoderEntry.olean DecoderEntry.lean
+lean -DwarningAsError=true -o DecoderObserved.olean DecoderObserved.lean
+lean -DwarningAsError=true -o DecoderSession.olean DecoderSession.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5066,6 +5092,16 @@ leanexport EmbeddingReplay -- \
   EmbeddingReplay.parents EmbeddingReplay.leaf EmbeddingReplay.rowRead EmbeddingReplay.fromCalls \
   EmbeddingReplay.accepted EmbeddingReplay.many EmbeddingReplay.reply >embedding-replay.ndjson
 leanchecker-paranoid --from-export embedding-replay.ndjson
+leanexport DecoderEntry -- \
+  DecoderEntry.ordered DecoderEntry.sizes DecoderEntry.entered DecoderEntry.suffix \
+  DecoderEntry.atPosition >decoder-entry.ndjson
+leanchecker-paranoid --from-export decoder-entry.ndjson
+leanexport DecoderObserved -- \
+  DecoderObserved.fields DecoderObserved.answers DecoderObserved.trace >decoder-observed.ndjson
+leanchecker-paranoid --from-export decoder-observed.ndjson
+leanexport DecoderSession -- \
+  DecoderSession.received DecoderSession.allowance DecoderSession.served >decoder-session.ndjson
+leanchecker-paranoid --from-export decoder-session.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

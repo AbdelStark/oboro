@@ -14382,3 +14382,43 @@ prediction. The earlier order reversal and variation
 in unchanged decode undermine a schedule change based
 on two repeats. Keep 128 in the isolated issuance tests.
 Generation only. No full-session or security credit.
+
+### 2026-12-18 · Derive the entry groups and verify the full vocabulary
+
+[CPU comparison](../../../docs/measurements/llama31-8b-indexed-decoder-entry-5176.json). Plan
+`4e46dc8`. All 160 groups and all 41,902,080 bytes
+of the first normalized input agreed. The native graph
+prefix and the indexed entry calculation used the 5176
+embedding members. The reference inputs came from
+4349. The empty first query reader failed at the expected
+projection on every attempted prefix.
+
+| Check | Matched |
+| --- | ---: |
+| Historical head output words | 656,029,440 |
+| Ordered head frame digests | 2,560 |
+| Full-vocabulary SHA-512 digests and winners | 5,115 |
+| Rows with tied maxima, first index chosen | 136 |
+| Frozen request position files | 5 |
+| Checked feedback decisions | 2,560 |
+
+The 16 recomputed head tiles used the retained final
+projection input from 4349. All predictions and digests
+also matched 5176. Changing each winner in turn failed
+starting at 511. The 2,555 earlier changes had no effect
+on feedback. Every omitted, extra and reordered input
+case failed. A fresh extraction repeated all results.
+The supplement `decoder-entry-5176.tar.gz` has SHA-256
+`f4e40f62ad0ad6c593630bd5f82e8496bd4880b0711961efb6a1beaf2185b609`.
+
+The five Lean traces now follow from the observed
+graph answers and checked inputs. The ledger includes
+92,070 path calls. All 249 modules compiled. Fresh
+kernel replay and the two independent checkers passed
+all three new modules. The finite suite passed.
+
+**Reflection.** Both endpoint predictions held, including
+the switch at position 511. Replaying only the ends does
+not connect the intervening 32 layers. Reconstruct the
+answer stream and compare the actual intermediate states.
+No timing or concrete security credit.

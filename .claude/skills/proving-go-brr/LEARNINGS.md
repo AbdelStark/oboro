@@ -5161,3 +5161,15 @@ control in both orders of both jobs. Prefill alone
 ranged from 14.51% slower to 27.83% faster. Do not
 generalize the 17.51% second-job mean to a different
 GPU. First-chunk time is already included in prefill.
+
+### Entry and prediction indexing (5176, 4349)
+
+At reply index 511 the predictor checks the first
+generated word at token index 512. The 512th decision
+uses the input at 1022. It does not have a new input
+row. The graph prefix matched all first-query inputs.
+With independently reconstructed final vocabulary rows,
+both receivers agreed on 5,115 winners, including 136
+ties at the maximum. Recompute the position JSON with
+all prefill logits even though feedback ignores 511
+early predictions per request. [Details](../../../docs/measurements/llama31-8b-indexed-decoder-entry-5176.json).
