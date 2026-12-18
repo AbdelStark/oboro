@@ -11054,3 +11054,23 @@ offset slices, canonical boundaries, sparse queries and
 tampered selected columns. Check real full proofs on a
 device. Do not retain the evaluated codewords.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the panel grid from the hashed bytes
+
+The checked receipt reader still expects a row witness
+whose bit string and grid match each authenticated input.
+The archived reader can hash a raw row and a supplied
+descriptor without deriving that descriptor. A wrong
+exponent can preserve the length and the ordered frames.
+
+**Prediction before building.** Derive both from the
+little-endian input. Require the exact width and an
+attained minimal eight-plane-or-smaller scan for each row.
+Prove agreement with `GridScan.scan`, the bit order and
+the `ReceiverPanel` grid obligation. Run the compiled
+reader over the regenerated activation streams and the
+all-zero, subnormal, nonfinite, over-width and malformed
+cases. Expect 5,115 descriptors per original slot, with
+identical digests where the same projection input is
+shared. This checks the existing decoder and does not
+change any proof bytes, counted timings or security claim.
