@@ -10391,3 +10391,33 @@ work. It does not change 4349, its clock or the PQ gate.
 The private observer replay bundle has SHA-256
 `0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd`. It excludes the raw model,
 full 53.44 GB release and temporary SHA-512 call tapes.
+
+### 2026-12-18 · Replay the 1,344 compact paths
+
+| Run | Evidence | CO-9 | Status |
+| --- | --- | --- | --- |
+| [4349 and 4807](../../../docs/measurements/llama31-8b-indexed-path-replay-4349.json) | 336 OBIO payloads, Python SHA-512 and compiled Lean | — | counts matched, PQ unverified |
+| 2955 | five independent expanded samples | — | all 20 levels matched |
+
+The predicted totals matched exactly. From 1,512,000
+draws the reader obtained 1,219,069 distinct column
+locations across the 1,344 walks, 7,267,086 parents
+and 6,049,361 siblings. It decoded 447,407,352 transmitted
+M31 cells and restored 116,219,784 omitted zeroes. The
+opening directory covered 2,202,817,473 bytes. All 271
+changed synthetic cases and 31 changes to a recorded
+walk were rejected on each set.
+
+The 190-module build and all four independent term checks
+passed. [CellReplay](../../../formal/CellReplay.lean)
+now derives the accepted compact cells and paths from
+successful byte checks, the given segment split, shape,
+source, root, draws and logged oracle membership. The
+next useful step is to supply these conclusions to the
+fold reader at the segment boundaries. Agreement on
+these executions does not prove equivalence of the
+implementation on arbitrary receipts.
+
+The private path bundle has SHA-256
+`e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556`. A clean build reproduced
+the ordered digests on both corpora.

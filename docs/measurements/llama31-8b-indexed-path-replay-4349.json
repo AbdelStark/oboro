@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "kind": "Compact OBIO columns and authenticated path replay",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "path-replay-4349.tar.gz",
+  "bundle_sha256": "e543d4390e2409faf427c7d0ac867cbfa58b659a20f272f5a3f5075721bde556",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "observer_bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "openings_archive_sha256": "272469b4741216af1522f6d61ce22322269e5a27a587b9d29255cc61538f2db9",
+  "openings_archive_bytes": 2203084800,
+  "opening_payload_bytes": 2202817473,
+  "opening_directory_sha512": "a2c11967d9b5c4d6a4e6ee86004e3aecdd11222adb447ccc1cafbb908bed77d8abcce9f25468022521f7a88c0cdd0f710478de90801a982f5e520154ed47d5b8",
+  "transcript_sha512": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 190,
+    "finite_checks": "python3 -B formal/check.py",
+    "compiled_reader_workers": 6,
+    "modules": [
+      {
+        "module": "PathStream",
+        "theorems": [
+          "PathStream.consumed",
+          "PathStream.consumed_pair"
+        ],
+        "declarations": 1989,
+        "export_sha256": "8dd3eaa65380874d0d78ff316cf19035ed9b3e6737e36e36d668b11e80e45b97",
+        "leanchecker_fresh_s": 56.993
+      },
+      {
+        "module": "PathReplay",
+        "theorems": [
+          "PathReplay.address",
+          "PathReplay.distinct",
+          "PathReplay.scheduled",
+          "PathReplay.paired",
+          "PathReplay.recorded",
+          "PathReplay.reached",
+          "PathReplay.accepted"
+        ],
+        "declarations": 8424,
+        "export_sha256": "ec9bec3d0b739d2ff26d46a979e228f9df54eca9aa058709d349a2b720437368",
+        "leanchecker_fresh_s": 423.4
+      },
+      {
+        "module": "CellStream",
+        "theorems": [
+          "CellStream.read",
+          "CellStream.decoded",
+          "CellStream.confirmed"
+        ],
+        "declarations": 2779,
+        "export_sha256": "b3669e9193f07da110063a9c0ce665845c45657befff0476196ac90cf0e349a0",
+        "leanchecker_fresh_s": 60.29
+      },
+      {
+        "module": "CellReplay",
+        "theorems": [
+          "CellReplay.canonical",
+          "CellReplay.packed",
+          "CellReplay.body",
+          "CellReplay.address",
+          "CellReplay.restore",
+          "CellReplay.blocks",
+          "CellReplay.sibling_order",
+          "CellReplay.transport",
+          "CellReplay.accepted",
+          "CellReplay.full",
+          "CellReplay.successor"
+        ],
+        "declarations": 8944,
+        "export_sha256": "1fa4e8e0fb63dfe6c8cd102dc3bd6001396a4b6ee396c1a6a6388e810e55f6c9",
+        "leanchecker_fresh_s": 405.71
+      }
+    ]
+  },
+  "all_336_tiles": {
+    "controls": {
+      "changed": 271,
+      "decisions_sha512": "34f2c10f99ba8bd3e02ef1e450311b6cfe0c89eaf3100f7954e987305e667d87150cf63433b64ca6e9fb838f430f14f356533dce2c3aed60ab8c8b8c0a342431",
+      "real_changes": 31,
+      "records_sha512": "5ee155737deb57cb7af59343c45d667cc7d0f96d13d263cacf532b5158fcabfb216a27ec0074bf8c05677688ff109d311187210c0004d18cd90b32502d3d62e0",
+      "valid": 8
+    },
+    "counts": {
+      "leaf_bytes": 2410549376,
+      "leaves": 1219069,
+      "packed_bytes": 1733703489,
+      "parent_bytes": 937454094,
+      "parents": 7267086,
+      "queries": 1512000,
+      "restored_zeroes": 116219784,
+      "sent": 447407352,
+      "siblings": 6049361,
+      "walks": 1344
+    },
+    "vectors_sha512": "4b1562972a5f03d308b47bd0fa736e863713c0b526b8ab8b7f976ee2df3e625db96128b1cbdb0d013c662243f7e4d88039a0b4425fba3787e21c942aa3ab4116"
+  },
+  "smaller_sample": {
+    "job": 2955,
+    "tiles": 5,
+    "checked_expanded_openings": 20,
+    "controls": {
+      "changed": 271,
+      "decisions_sha512": "34f2c10f99ba8bd3e02ef1e450311b6cfe0c89eaf3100f7954e987305e667d87150cf63433b64ca6e9fb838f430f14f356533dce2c3aed60ab8c8b8c0a342431",
+      "real_changes": 31,
+      "records_sha512": "4626faaeb860bd336b0be502753b7fefc5364b2cdb44f5852bc7ff00d0102a8d54311dfd2493ec01bfe6f7a26be583bb5b8e88d99f4b346287b4c76d95cf1f78",
+      "valid": 8
+    },
+    "counts": {
+      "leaf_bytes": 38556160,
+      "leaves": 18148,
+      "packed_bytes": 27061884,
+      "parent_bytes": 13952898,
+      "parents": 108162,
+      "queries": 22500,
+      "restored_zeroes": 2074592,
+      "sent": 6983712,
+      "siblings": 90034,
+      "walks": 20
+    },
+    "vectors_sha512": "36cf6331e7982af21b6903ea262491483b1c23738e029db2dfed0580a482a9ef756531e11078a5b99a325427f538dd0d89b9a015e686c6e3349a71cfbc33a090"
+  },
+  "method": [
+    "Checked OBIO directory entries and complete event tapes before regenerating raw draws and ordered index plans. Reconstructed the 31-bit packed payloads, physical zero padding and complete parent paths using independent SHA-512 computation.",
+    "Fed the exact bytes, roots, source identifiers, draws and oracle entries to the compiled Lean checker for each level. The smaller sample also checks the separately exported expanded leaves and sibling stream.",
+    "Checked the extracted local archive from a new build, including full and small aggregate results and the ordered per-tile hashes. The changed cases are run once per data set, not at every level."
+  ],
+  "status": "All measured checks passed. The proofs derive the compact path and canonical payload properties from successful byte checks. Shape, segmentation, indices, source, root and membership of logged calls remain premises. This is not a proof of implementation correspondence or a certification of concrete noninteractive soundness."
+}

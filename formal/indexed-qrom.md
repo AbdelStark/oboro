@@ -1449,6 +1449,33 @@ coefficients and 64 terminal coefficients per opening
 exhausted each suffix. This is a sample check of the
 layout, separate from the Lean theorems.
 
+[PathStream.lean](PathStream.lean) checks a path against a
+list of raw draws, a root, a sibling stream and the parent
+calls. It uses the same sorted, distinct plan as the fold
+reader. An even column uses the next resident column when
+they form a pair. With no partner it takes the right child
+from the sibling stream. An odd column takes a left sibling.
+The last level requires the singleton root at index zero and
+exhausted siblings and calls. [PathReplay.lean](PathReplay.lean)
+derives the Q44 layer and walk constructors and the plan for
+the fold reader's query list. Every parent uses its 129-byte
+message in left-to-right order.
+
+[CellStream.lean](CellStream.lean) reads one uninterrupted
+stream of 31-bit words and checks the final padding. It
+restores the live rectangle inside each physical column.
+The tape must contain the resulting VZP leaf messages with
+their exact source, height, index, 64-byte salt and zero
+padding. [CellReplay.lean](CellReplay.lean) derives
+`CompactPaths.Accepted` from these two executable checks
+and membership of the leaf and parent logs in the database.
+The same cells determine both the commitments and the
+values supplied to the opening. The 16-by-16 extension
+layout restores by the identity. The result is conditional
+on the registered shape, the segment split, the source,
+root, draws and the log membership. It does not derive
+those inputs from the Rust binary.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3107,6 +3134,7 @@ cp formal/PrefixStream.lean formal/PrefixEvents.lean formal/PrefixReplay.lean "$
 cp formal/PanelStream.lean formal/PanelMessages.lean formal/PanelBindings.lean formal/PanelDirectory.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/PanelArchive.lean "$d/proof/"
+cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3307,6 +3335,10 @@ lean -DwarningAsError=true -o PanelBindings.olean PanelBindings.lean
 lean -DwarningAsError=true -o PanelDirectory.olean PanelDirectory.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 lean -DwarningAsError=true -o PanelArchive.olean PanelArchive.lean
+lean -DwarningAsError=true -o PathStream.olean PathStream.lean
+lean -DwarningAsError=true -o PathReplay.olean PathReplay.lean
+lean -DwarningAsError=true -o CellStream.olean CellStream.lean
+lean -DwarningAsError=true -o CellReplay.olean CellReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4160,6 +4192,21 @@ leanexport PanelArchive -- \
   PanelArchive.packets PanelArchive.seen PanelArchive.address PanelArchive.binding \
   PanelArchive.enrollment PanelArchive.linked PanelArchive.assemble >panel-archive.ndjson
 leanchecker-paranoid --from-export panel-archive.ndjson
+leanexport PathStream -- \
+  PathStream.consumed PathStream.consumed_pair >path-stream.ndjson
+leanchecker-paranoid --from-export path-stream.ndjson
+leanexport PathReplay -- \
+  PathReplay.address PathReplay.distinct PathReplay.scheduled PathReplay.paired \
+  PathReplay.recorded PathReplay.reached PathReplay.accepted >path-replay.ndjson
+leanchecker-paranoid --from-export path-replay.ndjson
+leanexport CellStream -- \
+  CellStream.read CellStream.decoded CellStream.confirmed >cell-stream.ndjson
+leanchecker-paranoid --from-export cell-stream.ndjson
+leanexport CellReplay -- \
+  CellReplay.canonical CellReplay.packed CellReplay.body CellReplay.address \
+  CellReplay.restore CellReplay.blocks CellReplay.sibling_order CellReplay.transport \
+  CellReplay.accepted CellReplay.full CellReplay.successor >cell-replay.ndjson
+leanchecker-paranoid --from-export cell-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

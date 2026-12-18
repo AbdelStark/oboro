@@ -4408,3 +4408,13 @@ baselines.
   CPU-only Slurm replay on mi355-1 had AVX-512 and could
   read the retained parts. The b300-cc-1 CPU attempts
   failed to read the old scratch inputs before building.
+
+- The Q44 sibling count is the parent count plus one
+  minus the distinct leaf count for each nonempty walk.
+  Count one root per walk, including the terminal
+  predecessor. For 4349, 7,267,086 + 1,344 − 1,219,069
+  gives 6,049,361. The observer keeps the four sampled
+  index streams separate. Row padding, zero padding in
+  each salted preimage and trailing packed bits are
+  different checks. The recorded successors restore
+  without padding in the 16 × 16 extension layout.
