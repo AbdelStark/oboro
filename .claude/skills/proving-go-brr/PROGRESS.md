@@ -11873,3 +11873,33 @@ layers and the early and late position ranges. Event
 intervals include any waits and inserted nodes. A small
 sample is a ranking aid. Keep capture, retry, ordering
 and proof format intact. No CO-9 or security credit.
+### 2026-12-18 · Build the base matrix from the enrolled BF16 files
+
+The layout check fixes the live extent and physical
+height at all 336 tiles. The receipt theorem still
+accepts a source and a registered field matrix.
+`WeightRows.Registered` covers live rows. It cannot
+by itself fix the padding beyond those rows.
+
+**Prediction before formalizing.** Construct each
+source from the frozen tile map, the full BF16
+files and the enrolled grids. Select the live
+tensor slice and zero both missing rows and missing
+K coordinates. Prove agreement with the live
+registration, the digit ceiling across the entire
+rectangle and the exact embedding into the terminal
+matrix at any admissible coordinates. Define the
+physical base symbols by the existing Circle code.
+Require the enrollment to authenticate those full
+columns. The successful registration should then
+supply `ParcelInputs.Registered` without a second
+choice of weights or an independent padding claim.
+
+Check the mapping on the frozen model including
+a short vocabulary tail, a short expansion tail
+and the 14,336-column inner dimension. Exercise
+changed offsets, padding and grid choices. Retain
+the full authentication premise. No statement about
+full codeword generation time or a completed PQ
+argument. The wire and serving implementation stay
+unchanged.
