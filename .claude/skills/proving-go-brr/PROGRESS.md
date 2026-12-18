@@ -11667,3 +11667,76 @@ compact plans used by the real suffixes. Include
 a changed last root and changes of an occupied
 row, a width and a grid. No change to serving code,
 wire formats, soundness credit or CO-9.
+
+### 2026-12-18 · Job 4902, longer ownership and a third group on B300
+
+[Six full sessions](../../../docs/measurements/llama31-8b-b300-indexed-4902.json) on
+one B300 in confidential compute mode, 16 allocated
+CPUs and 15 for generation, issuance and verification.
+One job, 8,590 s, completed. F is three groups for
+each whole layer, D two. Both have 33 owners including
+the head. H keeps two concurrent groups with four
+owners spanning 84, 86, 84 and 82 tiles. The order
+was F D H H D F. Each row uses fresh generation
+and independent registration.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 7219076 | 291.00 | 109.22 | 266.44 | 53.288 | 239.55 | 172.06 | 48,591 |
+| 1 | 530948f | 295.73 | 110.25 | 292.28 | 58.456 | 238.13 | 173.94 | 48,591 |
+| 2 | 164a80c | 251.40 | 112.67 | 227.16 | 45.432 | 238.27 | 148.06 | 48,526 |
+| 3 | 164a80c | 250.10 | 109.95 | 224.43 | 44.886 | 238.30 | 148.44 | 48,518 |
+| 4 | 530948f | 291.35 | 109.44 | 273.04 | 54.608 | 239.73 | 169.06 | 48,575 |
+| 5 | 7219076 | 290.76 | 114.00 | 272.03 | 54.406 | 238.40 | 172.90 | 48,577 |
+
+| Schedule | Setup s | Generate | Issue | Durability | Other | GPU-s/reply | CPU verify s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| D | 293.54 | 21.969 | 34.506 | 0.012 | 0.045 | 56.532 | 238.930 |
+| F | 290.88 | 22.322 | 31.468 | 0.012 | 0.045 | 53.847 | 238.975 |
+| H | 250.75 | 22.262 | 22.838 | 0.012 | 0.047 | 45.159 | 238.285 |
+
+The second table averages the two runs. Setup and
+verification refer to all five requests. The four
+inner costs are seconds per reply.
+
+- F reduced issuance by 8.80%, inside the 3–9%
+  estimate. The two reductions were 13.65% and
+  3.41%. The total fell 4.75%, only 0.37% in the
+  second pair. Verifier cost was essentially flat.
+- H cut total time by 20.12% versus D, above the
+  5–15% estimate. Both orders held, 22.28% and
+  17.80%. Issuance fell 11.668 s/reply or 33.81%.
+  H also beat F by 16.13%. Setup fell 42.79 s
+  versus D. The sum of waiting worker RSS averaged
+  108.12 GiB versus 111.97. Shared pages can be
+  counted more than once. CPU time during proving
+  fell from 171.50 to 148.25 CPU-s/reply.
+- The six sessions matched every generated token,
+  all 5,115 position and vocabulary pins per run,
+  the full independent traces, capture digests and
+  the ordered 53,760-frame pin. All 2,016 openings
+  were distinct and independently verified. All
+  84 changes were rejected with protocol errors,
+  and 1,438 negative-control cases passed. The
+  concrete PQ gate is open. Unverified, no rung.
+
+[Replay the handoff costs](../../../docs/measurements/llama31-8b-b300-lane-price-4902.json).
+The fixed-service ceiling for backend opens and
+closes fell from 9.754 to 0.913 s per reply. Summed
+backend time fell from 201.14 to 27.83 s per run.
+This explains much of the gain. Other services
+also moved, so subtracting the old backend cost
+alone would miss it. Every clock reproduced within
+77 ms. The two-group replay leaves only 0.167 s per
+reply from perfectly balancing four H assignments.
+All projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Rerank.** H now splits 45.159 almost evenly
+between generation and issuance. Decode and
+finalization alone use 94.24 s per five requests.
+Measure the graph and copy intervals first. Try the
+already priced three groups on H. Then isolate the
+staging and receiver changes before combining any
+wins. The 16-lane H100 queue has a different startup
+budget and its own paired test.

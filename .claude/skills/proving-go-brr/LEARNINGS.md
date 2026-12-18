@@ -4658,3 +4658,25 @@ win for longer ranges on a four-process Blackwell
 host cannot be applied to Hopper. A second
 activation group can share the same product permit
 while the first completes its opening.
+
+### Job 4902 · Amortize repeated device setup on B300
+
+[Four ranges](../../../docs/measurements/llama31-8b-b300-indexed-4902.json)
+beat both 33-range schedules in both orders. At
+two groups, the four owners charged 22.838 s of
+issuance per reply in both sessions, compared to
+36.348 and 32.664. Summed backend lifetime costs
+dropped by 173.31 s per session. Waiting RSS,
+setup, independent receiver time and CPU time per
+reply also declined on average. A third group
+alone reduced total time by only 0.37% in one pair.
+Do not attribute the entire cost difference to
+context creation or extrapolate to a larger queue.
+
+The [replay](../../../docs/measurements/llama31-8b-b300-lane-price-4902.json)
+retains each measured service and removes one
+charge at a time. Activation, encoding, recursive
+opening and publication overlap. A timer sum can
+exceed its parent's wall time. Use the actual
+interval for the total, never the sum of those
+conditional savings.
