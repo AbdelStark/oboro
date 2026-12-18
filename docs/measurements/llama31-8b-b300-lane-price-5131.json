@@ -1,0 +1,927 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_lane_price",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "job_id": 5131,
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "bound_gpus": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "source": "docs/measurements/llama31-8b-b300-indexed-5131.json",
+  "local_bundle": "lane-price-5131.tar.gz",
+  "bundle_sha256": "338cce56e94ca35030995d895b881e94f776a862baa0a98bc9d04bce1309c5da",
+  "method": [
+    "Replay the specified order of the four contiguous owners or the head followed by 32 complete layers on four FIFO lanes. Measure from each parent handoff to worker exit less the wait for the request pin. Check the first dispatch to last report interval against filesystem timestamps.",
+    "Hold other service fixed. Delete up to a single timer per owner at a time, clamped to the available time, and reassign each queued owner to the first free lane. Only within a fixed dispatch order and unchanged competing costs is this an optimistic improvement bound. Timers overlap. Never add them.",
+    "Each arm uses only its own reports. service_s sums seconds across that arm’s ranges. free and quarter are modeled seconds saved per reply at zero and 75% of the original cost. cpu. values include only the instrumented thread. perfect_balance_ceiling distributes all handoff time evenly across four lanes. outside includes registry validation, opening and closing the device backend and process overhead. The first three are disjoint from the inner worker. Check them against outside, and capture reads against the worker.",
+    "Reject 17 changes per arm including a substituted range schedule. Check monotonicity on all 729 six-task queues with integer durations 0, 1 or 2 and a one-unit reduction to each positive task. Rebuild and compare the entire report from the private archive."
+  ],
+  "arms": [
+    {
+      "modeled_s": 166.022007,
+      "observed_s": 166.083906323,
+      "parts": {
+        "activation_fold": {
+          "free": 3.4753256,
+          "quarter": 0.9266642,
+          "service_s": 64.515822
+        },
+        "append": {
+          "free": 2.6776806,
+          "quarter": 0.6661618,
+          "service_s": 51.880492
+        },
+        "backend": {
+          "free": 9.5303816,
+          "quarter": 2.3896996,
+          "service_s": 197.596744
+        },
+        "backend_close": {
+          "free": 3.0372216,
+          "quarter": 0.7593054,
+          "service_s": 73.946593
+        },
+        "backend_open": {
+          "free": 5.9441108,
+          "quarter": 1.6120987,
+          "service_s": 123.650151
+        },
+        "capture_read": {
+          "free": 1.5567794,
+          "quarter": 0.3891948,
+          "service_s": 27.910092
+        },
+        "claims_encode": {
+          "free": 17.5834826,
+          "quarter": 4.4667351,
+          "service_s": 340.576144
+        },
+        "contractions": {
+          "free": 5.9308256,
+          "quarter": 1.6918868,
+          "service_s": 110.990027
+        },
+        "cpu.activation_fold": {
+          "free": 1.1129112,
+          "quarter": 0.2782278,
+          "service_s": 20.646533
+        },
+        "cpu.append": {
+          "free": 2.2510202,
+          "quarter": 0.5627551,
+          "service_s": 44.109459
+        },
+        "cpu.claims_encode": {
+          "free": 2.6558448,
+          "quarter": 0.6639612,
+          "service_s": 49.883354
+        },
+        "cpu.device_sums": {
+          "free": 1.5198376,
+          "quarter": 0.3799594,
+          "service_s": 27.590512
+        },
+        "cpu.digit_lanes": {
+          "free": 2.1891472,
+          "quarter": 0.5634761,
+          "service_s": 39.02496
+        },
+        "cpu.ligerito": {
+          "free": 7.1947786,
+          "quarter": 1.8601988,
+          "service_s": 139.443981
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4117702,
+          "quarter": 0.1029425,
+          "service_s": 8.37736
+        },
+        "cpu.row_fold": {
+          "free": 1.351725,
+          "quarter": 0.3379313,
+          "service_s": 25.402196
+        },
+        "cpu.weight_gemv": {
+          "free": 1.9176832,
+          "quarter": 0.4794208,
+          "service_s": 34.335476
+        },
+        "device_sums": {
+          "free": 3.2689672,
+          "quarter": 0.9546452,
+          "service_s": 59.754913
+        },
+        "digit_lanes": {
+          "free": 2.1913934,
+          "quarter": 0.5672265,
+          "service_s": 39.172213
+        },
+        "handoff": {
+          "free": 33.2044014,
+          "quarter": 8.3011004,
+          "service_s": 647.410876
+        },
+        "ligerito": {
+          "free": 18.2801428,
+          "quarter": 4.8114393,
+          "service_s": 358.981027
+        },
+        "outside": {
+          "free": 9.963324,
+          "quarter": 2.5052987,
+          "service_s": 205.654648
+        },
+        "publication": {
+          "free": 0.0801568,
+          "quarter": 0.0200392,
+          "service_s": 1.603881
+        },
+        "registry": {
+          "free": 0.0174146,
+          "quarter": 0.0043536,
+          "service_s": 0.337047
+        },
+        "rounding_proof": {
+          "free": 3.638843,
+          "quarter": 0.8648792,
+          "service_s": 77.083248
+        },
+        "row_fold": {
+          "free": 2.4127962,
+          "quarter": 0.603199,
+          "service_s": 47.913046
+        },
+        "weight_gemv": {
+          "free": 4.4740666,
+          "quarter": 1.2416416,
+          "service_s": 83.940434
+        },
+        "worker": {
+          "free": 22.6477888,
+          "quarter": 5.7864221,
+          "service_s": 441.756228
+        }
+      },
+      "perfect_balance_ceiling": 0.8338576,
+      "work_s": 647.410876,
+      "arm": 0,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad"
+    },
+    {
+      "modeled_s": 164.216495,
+      "observed_s": 164.262901925,
+      "parts": {
+        "activation_fold": {
+          "free": 3.5664094,
+          "quarter": 0.8916023,
+          "service_s": 67.120666
+        },
+        "append": {
+          "free": 2.4312188,
+          "quarter": 0.6078047,
+          "service_s": 47.81471
+        },
+        "backend": {
+          "free": 8.9341598,
+          "quarter": 2.4516512,
+          "service_s": 169.544068
+        },
+        "backend_close": {
+          "free": 3.325565,
+          "quarter": 0.6870149,
+          "service_s": 62.720099
+        },
+        "backend_open": {
+          "free": 6.0661688,
+          "quarter": 1.7646363,
+          "service_s": 106.823969
+        },
+        "capture_read": {
+          "free": 1.5229968,
+          "quarter": 0.3807492,
+          "service_s": 27.851123
+        },
+        "claims_encode": {
+          "free": 17.8762188,
+          "quarter": 4.2617926,
+          "service_s": 340.196697
+        },
+        "contractions": {
+          "free": 6.0412798,
+          "quarter": 1.5103199,
+          "service_s": 108.320029
+        },
+        "cpu.activation_fold": {
+          "free": 1.1285734,
+          "quarter": 0.2821434,
+          "service_s": 21.482419
+        },
+        "cpu.append": {
+          "free": 2.153265,
+          "quarter": 0.5383163,
+          "service_s": 41.794098
+        },
+        "cpu.claims_encode": {
+          "free": 2.6741206,
+          "quarter": 0.6685302,
+          "service_s": 50.128331
+        },
+        "cpu.device_sums": {
+          "free": 1.5475226,
+          "quarter": 0.3868806,
+          "service_s": 28.484033
+        },
+        "cpu.digit_lanes": {
+          "free": 2.1795698,
+          "quarter": 0.5448924,
+          "service_s": 38.623274
+        },
+        "cpu.ligerito": {
+          "free": 7.3568284,
+          "quarter": 1.8392071,
+          "service_s": 141.114318
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4176366,
+          "quarter": 0.1044092,
+          "service_s": 8.94791
+        },
+        "cpu.row_fold": {
+          "free": 1.401726,
+          "quarter": 0.3504315,
+          "service_s": 25.439333
+        },
+        "cpu.weight_gemv": {
+          "free": 1.7298806,
+          "quarter": 0.4324701,
+          "service_s": 34.215937
+        },
+        "device_sums": {
+          "free": 3.1762158,
+          "quarter": 0.794054,
+          "service_s": 57.508499
+        },
+        "digit_lanes": {
+          "free": 2.192398,
+          "quarter": 0.5480995,
+          "service_s": 38.757368
+        },
+        "handoff": {
+          "free": 32.843299,
+          "quarter": 8.2108248,
+          "service_s": 630.462244
+        },
+        "ligerito": {
+          "free": 20.2005702,
+          "quarter": 4.7090483,
+          "service_s": 386.824218
+        },
+        "outside": {
+          "free": 9.3336538,
+          "quarter": 2.5536007,
+          "service_s": 176.81853
+        },
+        "publication": {
+          "free": 0.0790526,
+          "quarter": 0.0197632,
+          "service_s": 1.569127
+        },
+        "registry": {
+          "free": 0.0177788,
+          "quarter": 0.0044447,
+          "service_s": 0.316266
+        },
+        "rounding_proof": {
+          "free": 4.4571812,
+          "quarter": 1.0449795,
+          "service_s": 84.5085
+        },
+        "row_fold": {
+          "free": 3.171757,
+          "quarter": 0.7929392,
+          "service_s": 57.034133
+        },
+        "weight_gemv": {
+          "free": 3.8740274,
+          "quarter": 0.9573784,
+          "service_s": 78.896106
+        },
+        "worker": {
+          "free": 23.8380396,
+          "quarter": 5.9132389,
+          "service_s": 453.643714
+        }
+      },
+      "perfect_balance_ceiling": 1.3201868,
+      "work_s": 630.462244,
+      "arm": 1,
+      "commit": "adfefb9a318a11df270f2792f24b00c747c44e60"
+    },
+    {
+      "modeled_s": 158.835544,
+      "observed_s": 158.879882899,
+      "parts": {
+        "activation_fold": {
+          "free": 3.4889348,
+          "quarter": 0.8655299,
+          "service_s": 66.532503
+        },
+        "append": {
+          "free": 2.4564498,
+          "quarter": 0.6066223,
+          "service_s": 48.453864
+        },
+        "backend": {
+          "free": 7.8758436,
+          "quarter": 1.9479354,
+          "service_s": 174.911485
+        },
+        "backend_close": {
+          "free": 2.3626788,
+          "quarter": 0.5906697,
+          "service_s": 71.889655
+        },
+        "backend_open": {
+          "free": 4.403119,
+          "quarter": 1.3253392,
+          "service_s": 103.02183
+        },
+        "capture_read": {
+          "free": 1.4575658,
+          "quarter": 0.3643915,
+          "service_s": 27.883225
+        },
+        "claims_encode": {
+          "free": 17.6148286,
+          "quarter": 4.5835558,
+          "service_s": 345.805129
+        },
+        "contractions": {
+          "free": 5.7247496,
+          "quarter": 1.5488146,
+          "service_s": 109.734091
+        },
+        "cpu.activation_fold": {
+          "free": 1.1566486,
+          "quarter": 0.2891622,
+          "service_s": 22.51604
+        },
+        "cpu.append": {
+          "free": 2.260475,
+          "quarter": 0.5651188,
+          "service_s": 41.495516
+        },
+        "cpu.claims_encode": {
+          "free": 2.668102,
+          "quarter": 0.6670255,
+          "service_s": 50.393248
+        },
+        "cpu.device_sums": {
+          "free": 1.500789,
+          "quarter": 0.3751972,
+          "service_s": 27.535261
+        },
+        "cpu.digit_lanes": {
+          "free": 2.1800602,
+          "quarter": 0.5596117,
+          "service_s": 38.798158
+        },
+        "cpu.ligerito": {
+          "free": 6.8912828,
+          "quarter": 1.7844683,
+          "service_s": 132.970888
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4576308,
+          "quarter": 0.1144077,
+          "service_s": 8.123666
+        },
+        "cpu.row_fold": {
+          "free": 1.3434192,
+          "quarter": 0.3358548,
+          "service_s": 25.141793
+        },
+        "cpu.weight_gemv": {
+          "free": 1.8516998,
+          "quarter": 0.462925,
+          "service_s": 34.839248
+        },
+        "device_sums": {
+          "free": 3.2262866,
+          "quarter": 0.8152451,
+          "service_s": 58.719834
+        },
+        "digit_lanes": {
+          "free": 2.182883,
+          "quarter": 0.5631745,
+          "service_s": 38.972712
+        },
+        "handoff": {
+          "free": 31.7671088,
+          "quarter": 7.9417772,
+          "service_s": 626.307184
+        },
+        "ligerito": {
+          "free": 18.340826,
+          "quarter": 4.9468632,
+          "service_s": 366.341479
+        },
+        "outside": {
+          "free": 8.2906872,
+          "quarter": 2.0596938,
+          "service_s": 182.461121
+        },
+        "publication": {
+          "free": 0.0859264,
+          "quarter": 0.0214816,
+          "service_s": 1.634383
+        },
+        "registry": {
+          "free": 0.0185324,
+          "quarter": 0.0046331,
+          "service_s": 0.349539
+        },
+        "rounding_proof": {
+          "free": 4.2103312,
+          "quarter": 1.0922691,
+          "service_s": 78.941942
+        },
+        "row_fold": {
+          "free": 2.3811626,
+          "quarter": 0.5865665,
+          "service_s": 45.597083
+        },
+        "weight_gemv": {
+          "free": 4.3417458,
+          "quarter": 1.1481902,
+          "service_s": 79.587019
+        },
+        "worker": {
+          "free": 22.5333208,
+          "quarter": 5.8820834,
+          "service_s": 443.846063
+        }
+      },
+      "perfect_balance_ceiling": 0.4517496,
+      "work_s": 626.307184,
+      "arm": 2,
+      "commit": "a8c9e8121878e1275b56d80fe2380dc510aa87c5"
+    },
+    {
+      "modeled_s": 175.017972,
+      "observed_s": 175.061960089,
+      "parts": {
+        "activation_fold": {
+          "free": 3.3479266,
+          "quarter": 0.8369817,
+          "service_s": 66.345997
+        },
+        "append": {
+          "free": 2.9818804,
+          "quarter": 0.7454701,
+          "service_s": 53.33365
+        },
+        "backend": {
+          "free": 11.1727638,
+          "quarter": 3.09751,
+          "service_s": 215.248719
+        },
+        "backend_close": {
+          "free": 4.9590322,
+          "quarter": 1.147686,
+          "service_s": 97.7677
+        },
+        "backend_open": {
+          "free": 6.8250264,
+          "quarter": 1.949824,
+          "service_s": 117.481019
+        },
+        "capture_read": {
+          "free": 1.5681532,
+          "quarter": 0.3920383,
+          "service_s": 28.946926
+        },
+        "claims_encode": {
+          "free": 17.4360382,
+          "quarter": 4.1146864,
+          "service_s": 329.75777
+        },
+        "contractions": {
+          "free": 5.6929612,
+          "quarter": 1.4232403,
+          "service_s": 105.585707
+        },
+        "cpu.activation_fold": {
+          "free": 1.1278614,
+          "quarter": 0.2819654,
+          "service_s": 21.429781
+        },
+        "cpu.append": {
+          "free": 2.2487708,
+          "quarter": 0.5621927,
+          "service_s": 42.498021
+        },
+        "cpu.claims_encode": {
+          "free": 2.7321404,
+          "quarter": 0.6830351,
+          "service_s": 50.528526
+        },
+        "cpu.device_sums": {
+          "free": 1.5142206,
+          "quarter": 0.3785552,
+          "service_s": 28.074615
+        },
+        "cpu.digit_lanes": {
+          "free": 2.178747,
+          "quarter": 0.5446867,
+          "service_s": 38.203011
+        },
+        "cpu.ligerito": {
+          "free": 6.8970348,
+          "quarter": 1.6930901,
+          "service_s": 131.500764
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4088208,
+          "quarter": 0.1022052,
+          "service_s": 8.48278
+        },
+        "cpu.row_fold": {
+          "free": 1.4010586,
+          "quarter": 0.3502647,
+          "service_s": 25.721093
+        },
+        "cpu.weight_gemv": {
+          "free": 1.8284242,
+          "quarter": 0.457106,
+          "service_s": 34.615196
+        },
+        "device_sums": {
+          "free": 2.8166778,
+          "quarter": 0.7041694,
+          "service_s": 54.945406
+        },
+        "digit_lanes": {
+          "free": 2.1902468,
+          "quarter": 0.5475617,
+          "service_s": 38.356766
+        },
+        "handoff": {
+          "free": 35.0035944,
+          "quarter": 8.7508986,
+          "service_s": 664.675856
+        },
+        "ligerito": {
+          "free": 19.4973316,
+          "quarter": 4.7063461,
+          "service_s": 360.945949
+        },
+        "outside": {
+          "free": 11.6199714,
+          "quarter": 3.2218284,
+          "service_s": 223.412199
+        },
+        "publication": {
+          "free": 0.1008608,
+          "quarter": 0.0252152,
+          "service_s": 1.770564
+        },
+        "registry": {
+          "free": 0.021029,
+          "quarter": 0.0052572,
+          "service_s": 0.375366
+        },
+        "rounding_proof": {
+          "free": 4.0851274,
+          "quarter": 1.0021682,
+          "service_s": 75.043209
+        },
+        "row_fold": {
+          "free": 2.6729848,
+          "quarter": 0.6682462,
+          "service_s": 45.180932
+        },
+        "weight_gemv": {
+          "free": 3.9071392,
+          "quarter": 0.9418442,
+          "service_s": 80.190018
+        },
+        "worker": {
+          "free": 23.7931238,
+          "quarter": 5.7701047,
+          "service_s": 441.263657
+        }
+      },
+      "perfect_balance_ceiling": 1.7698016,
+      "work_s": 664.675856,
+      "arm": 3,
+      "commit": "a8c9e8121878e1275b56d80fe2380dc510aa87c5"
+    },
+    {
+      "modeled_s": 146.609656,
+      "observed_s": 146.651805067,
+      "parts": {
+        "activation_fold": {
+          "free": 2.9376252,
+          "quarter": 0.8386801,
+          "service_s": 61.406516
+        },
+        "append": {
+          "free": 2.3267552,
+          "quarter": 0.5816888,
+          "service_s": 44.531269
+        },
+        "backend": {
+          "free": 7.3183178,
+          "quarter": 1.678286,
+          "service_s": 166.672839
+        },
+        "backend_close": {
+          "free": 2.154155,
+          "quarter": 0.5385387,
+          "service_s": 62.249634
+        },
+        "backend_open": {
+          "free": 4.5589888,
+          "quarter": 1.1397472,
+          "service_s": 104.423205
+        },
+        "capture_read": {
+          "free": 1.369939,
+          "quarter": 0.3424848,
+          "service_s": 24.75608
+        },
+        "claims_encode": {
+          "free": 15.6407408,
+          "quarter": 4.1301077,
+          "service_s": 316.121678
+        },
+        "contractions": {
+          "free": 5.1429096,
+          "quarter": 1.4079347,
+          "service_s": 101.289762
+        },
+        "cpu.activation_fold": {
+          "free": 1.0777264,
+          "quarter": 0.2694316,
+          "service_s": 20.425071
+        },
+        "cpu.append": {
+          "free": 1.9378282,
+          "quarter": 0.4844571,
+          "service_s": 38.094873
+        },
+        "cpu.claims_encode": {
+          "free": 2.4357866,
+          "quarter": 0.6089467,
+          "service_s": 45.575915
+        },
+        "cpu.device_sums": {
+          "free": 1.4504396,
+          "quarter": 0.3626099,
+          "service_s": 26.198808
+        },
+        "cpu.digit_lanes": {
+          "free": 1.8366364,
+          "quarter": 0.4949668,
+          "service_s": 34.589108
+        },
+        "cpu.ligerito": {
+          "free": 6.5086772,
+          "quarter": 1.7015292,
+          "service_s": 128.84519
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4404238,
+          "quarter": 0.1101059,
+          "service_s": 7.832819
+        },
+        "cpu.row_fold": {
+          "free": 1.2826226,
+          "quarter": 0.3206557,
+          "service_s": 24.06099
+        },
+        "cpu.weight_gemv": {
+          "free": 1.720021,
+          "quarter": 0.4300053,
+          "service_s": 33.343572
+        },
+        "device_sums": {
+          "free": 2.9491202,
+          "quarter": 0.7546504,
+          "service_s": 55.294673
+        },
+        "digit_lanes": {
+          "free": 1.8525148,
+          "quarter": 0.4959539,
+          "service_s": 34.720534
+        },
+        "handoff": {
+          "free": 29.3219312,
+          "quarter": 7.3304828,
+          "service_s": 580.521786
+        },
+        "ligerito": {
+          "free": 16.2895392,
+          "quarter": 4.1524405,
+          "service_s": 329.4559
+        },
+        "outside": {
+          "free": 7.7176956,
+          "quarter": 1.7770349,
+          "service_s": 173.548563
+        },
+        "publication": {
+          "free": 0.0756624,
+          "quarter": 0.0189156,
+          "service_s": 1.506878
+        },
+        "registry": {
+          "free": 0.0200774,
+          "quarter": 0.0050193,
+          "service_s": 0.324923
+        },
+        "rounding_proof": {
+          "free": 3.5781436,
+          "quarter": 0.9989552,
+          "service_s": 76.556135
+        },
+        "row_fold": {
+          "free": 2.4467908,
+          "quarter": 0.6768424,
+          "service_s": 45.745412
+        },
+        "weight_gemv": {
+          "free": 3.7410916,
+          "quarter": 1.0253488,
+          "service_s": 73.942694
+        },
+        "worker": {
+          "free": 20.451595,
+          "quarter": 5.1827959,
+          "service_s": 406.973223
+        }
+      },
+      "perfect_balance_ceiling": 0.2958419,
+      "work_s": 580.521786,
+      "arm": 4,
+      "commit": "adfefb9a318a11df270f2792f24b00c747c44e60"
+    },
+    {
+      "modeled_s": 151.359739,
+      "observed_s": 151.409835111,
+      "parts": {
+        "activation_fold": {
+          "free": 2.9871834,
+          "quarter": 0.8324401,
+          "service_s": 56.306611
+        },
+        "append": {
+          "free": 2.0589516,
+          "quarter": 0.4990704,
+          "service_s": 42.352626
+        },
+        "backend": {
+          "free": 8.5544684,
+          "quarter": 2.0435754,
+          "service_s": 177.135217
+        },
+        "backend_close": {
+          "free": 2.6289336,
+          "quarter": 0.6524819,
+          "service_s": 66.139027
+        },
+        "backend_open": {
+          "free": 5.0865568,
+          "quarter": 1.3773332,
+          "service_s": 110.99619
+        },
+        "capture_read": {
+          "free": 1.3036742,
+          "quarter": 0.3259185,
+          "service_s": 24.505608
+        },
+        "claims_encode": {
+          "free": 15.4941908,
+          "quarter": 4.0744751,
+          "service_s": 301.094757
+        },
+        "contractions": {
+          "free": 5.0745132,
+          "quarter": 1.4324996,
+          "service_s": 99.435302
+        },
+        "cpu.activation_fold": {
+          "free": 1.062491,
+          "quarter": 0.2656228,
+          "service_s": 19.923763
+        },
+        "cpu.append": {
+          "free": 1.8771588,
+          "quarter": 0.4692897,
+          "service_s": 36.458929
+        },
+        "cpu.claims_encode": {
+          "free": 2.4555124,
+          "quarter": 0.6138781,
+          "service_s": 44.935873
+        },
+        "cpu.device_sums": {
+          "free": 1.4104136,
+          "quarter": 0.3526034,
+          "service_s": 26.03285
+        },
+        "cpu.digit_lanes": {
+          "free": 1.8740102,
+          "quarter": 0.5046048,
+          "service_s": 35.047137
+        },
+        "cpu.ligerito": {
+          "free": 6.761111,
+          "quarter": 1.7263526,
+          "service_s": 129.099418
+        },
+        "cpu.rounding_proof": {
+          "free": 0.41658,
+          "quarter": 0.104145,
+          "service_s": 7.307387
+        },
+        "cpu.row_fold": {
+          "free": 1.302439,
+          "quarter": 0.3256097,
+          "service_s": 24.222793
+        },
+        "cpu.weight_gemv": {
+          "free": 1.6962618,
+          "quarter": 0.4240655,
+          "service_s": 32.708348
+        },
+        "device_sums": {
+          "free": 2.809379,
+          "quarter": 0.8237676,
+          "service_s": 53.048849
+        },
+        "digit_lanes": {
+          "free": 1.878363,
+          "quarter": 0.5051296,
+          "service_s": 35.080947
+        },
+        "handoff": {
+          "free": 30.2719478,
+          "quarter": 7.5679869,
+          "service_s": 591.423369
+        },
+        "ligerito": {
+          "free": 16.6281178,
+          "quarter": 4.399256,
+          "service_s": 327.564459
+        },
+        "outside": {
+          "free": 8.9227742,
+          "quarter": 2.1312097,
+          "service_s": 184.29594
+        },
+        "publication": {
+          "free": 0.0747294,
+          "quarter": 0.0186824,
+          "service_s": 1.409995
+        },
+        "registry": {
+          "free": 0.0143096,
+          "quarter": 0.0035774,
+          "service_s": 0.316434
+        },
+        "rounding_proof": {
+          "free": 4.0869284,
+          "quarter": 1.1728269,
+          "service_s": 81.629075
+        },
+        "row_fold": {
+          "free": 2.7985488,
+          "quarter": 0.6970739,
+          "service_s": 54.079322
+        },
+        "weight_gemv": {
+          "free": 3.6428588,
+          "quarter": 0.9107147,
+          "service_s": 71.029826
+        },
+        "worker": {
+          "free": 20.5947958,
+          "quarter": 5.4061666,
+          "service_s": 407.127429
+        }
+      },
+      "perfect_balance_ceiling": 0.70077935,
+      "work_s": 591.423369,
+      "arm": 5,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad"
+    }
+  ],
+  "rejected": 102
+}

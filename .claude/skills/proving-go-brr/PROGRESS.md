@@ -13121,3 +13121,66 @@ checks and fresh kernel replay, all 230 modules compiled,
 and the unpacked test reproduced all results. The product
 continuation is the next input to derive. This check changes
 neither GPU time nor the unverified PQ status.
+
+### 2026-12-18 · Job 5131, staged rank and successor costs on B300
+
+[Six sessions](../../../docs/measurements/llama31-8b-b300-indexed-5131.json)
+on b300-cc-1 in confidential compute mode, one B300,
+16 CPUs allocated, 15 used. The job finished in 8,696 s.
+All three revisions used four active lanes, 33 owners
+and two groups per owner. The order was D I J J I D.
+I combines ordered activation reuse with binary ranks
+and the immutable issuer cache. J additionally borrows
+the streamed successor inputs.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 530948f | 302.19 | 109.14 | 275.52 | 55.104 | 237.85 | 170.52 | 48,613 |
+| 1 | adfefb9 | 289.45 | 108.80 | 273.36 | 54.672 | 231.81 | 163.48 | 48,495 |
+| 2 | a8c9e81 | 307.14 | 115.64 | 274.82 | 54.964 | 233.75 | 161.64 | 48,617 |
+| 3 | a8c9e81 | 288.24 | 109.28 | 284.64 | 56.928 | 243.06 | 162.22 | 48,491 |
+| 4 | adfefb9 | 281.21 | 107.17 | 254.15 | 50.830 | 227.98 | 153.08 | 48,491 |
+| 5 | 530948f | 291.18 | 107.28 | 258.97 | 51.794 | 231.93 | 158.66 | 48,493 |
+
+Means below use seconds per reply through publication.
+The last column covers the whole five-reply verification.
+
+| Arm | Generate | Issue | Durability | Other | Total | Verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| D | 21.642 | 31.752 | 0.011 | 0.044 | 53.449 | 234.890 |
+| I | 21.597 | 31.094 | 0.016 | 0.044 | 52.751 | 229.895 |
+| J | 22.492 | 33.397 | 0.015 | 0.042 | 55.946 | 238.405 |
+
+D to I saved 2.072% on issuance, 1.306% overall
+and 2.127% on verification. Issuance fell 1.096%
+and 3.144% in the two orders. The mean is within
+the predicted 1–5% issuer and 0–3% receiver bands.
+CPU time fell 3.834%. These are joint effects.
+
+I to J missed the predicted 0–2% savings. Issuance
+fell 3.275% once and rose 19.371% in reverse.
+The total rose 6.057% on average, with losses in
+both pairs. Verification rose 3.702%. The
+[lane replay](../../../docs/measurements/llama31-8b-b300-lane-price-5131.json)
+matched each clock within 62 ms. Removing device
+startup and shutdown costs in isolation prices at
+8.126 s per reply for I and 9.524 for J. This
+difference in unrelated work alone is larger than
+the previous estimate for borrowing. No speed
+credit for J. Replay costs use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+All 5,115 positions, 2,560 decisions, capture and
+vocabulary pins, and 53,760 original frames matched
+per arm. Six distinct registrations and 2,016 fresh
+openings passed. All 84 changes were rejected and
+1,446 negative controls passed. Public only. Concrete
+PQ soundness remains unverified. No rung.
+
+**Rerank.** Prefer four long-lived owners from 4902.
+They remove the bulk of that startup cost. The merged
+control already includes J. Keep it fixed across the
+next comparison so it cannot change the measured
+decode or first-rank differences. Use the subsequent
+driver profile to price each service before another
+transfer edit. No time ratio transfers to Hopper.

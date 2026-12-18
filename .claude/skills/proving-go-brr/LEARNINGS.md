@@ -4931,3 +4931,15 @@ the 16 limbs. A direct serializer proved equal to
 `FieldDraw.encode` by expansion removed that cost.
 Both formatting paths agreed on the sample and the first
 two full-run tiles before repeating the entire scan.
+
+### Job 5131 · Separate successor copies from owner churn
+
+Under 33 owners the combined staged rank and ordered
+activation changes saved 0.658 s per reply in issuance
+and 4.995 s per session in verification. Removing the
+two successor host copies still uploads the same bytes.
+The measured issuer difference changed sign with order.
+A replay put the spread in backend costs between those
+two arms at 1.398 s per reply. Use identical long-lived
+owners and time driver service before attributing the
+change to a particular copy.
