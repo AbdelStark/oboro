@@ -53,9 +53,18 @@ def indexed_ranges():
 class RegisteredRanges:
     """The registering process owns the checked weights and trees until its single session."""
 
-    def __init__(self, lanes):
+    def __init__(self, lanes, schedule=None):
+        if schedule is not None and (lanes != 4 or schedule not in ("two-groups", "three-groups", "four-owners")):
+            raise ValueError("invalid four-lane schedule")
         self.lanes = lanes
-        self.ranges = indexed_ranges() if lanes > 9 else LANES
+        self.groups = 1
+        if lanes == 4:
+            self.groups = 3 if schedule == "three-groups" else 2
+        if schedule == "four-owners":
+            # Keep each shared activation together and count the head as two layers.
+            self.ranges = [(0, 60), (60, 119), (119, 179), (179, 225)]
+        else:
+            self.ranges = indexed_ranges() if lanes > 9 else LANES
         # The first eight wide and seven narrow ranges use all 23 units.
         self.warm = self.ranges[:15] if lanes == 16 else []
         self.workers = {}
@@ -63,7 +72,7 @@ class RegisteredRanges:
     def register(self, issuer, reg, shards, pair, log):
         first, end = pair
         env = dict(os.environ, OBORO_EARLY_GROUPS="0",
-                   OBORO_TILE_WORKERS="2" if self.lanes == 4 and first != 224 else "1",
+                   OBORO_TILE_WORKERS="1" if first == 224 else str(self.groups),
                    GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
         env["OBORO_KEEP_DEVICE"] = "1" if pair in self.warm else "0"
         with log.with_suffix(".stderr").open("xb") as err:
@@ -283,7 +292,7 @@ class Lanes:
         self.indexed = indexed_pin is not None
         self.registered_lanes = held.lanes if held is not None else None
         self.prepare = held is not None and bool(held.warm)
-        self.ranges = held.ranges if self.prepare else LANES
+        self.ranges = held.ranges if held is not None else LANES
         self.running = [None] * len(self.ranges)
         # Keep a worker for writeback even when every lane is waiting for its pin.
         self.pool = ThreadPoolExecutor(len(LANES) + 1)
@@ -329,7 +338,7 @@ class Lanes:
                 # The head and gate/up need twice the row stride. Preserve the
                 # original queue up to 12 workers. Quarter scratch buys five
                 # more units at higher concurrency, reserving room for retries.
-                if not self.prepare:
+                if self.registered_lanes is None:
                     self.ranges = indexed_ranges()
                     self.running = [None] * len(self.ranges)
                 costs = [2, 1] * (len(self.ranges) // 2)

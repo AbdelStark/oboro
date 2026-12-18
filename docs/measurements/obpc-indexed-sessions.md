@@ -1067,6 +1067,21 @@ mutations were rejected. The public interactive ledger
 is conditional. The concrete post-quantum gate remains
 unverified.
 
+## Comparing four-lane schedules
+
+The [benchmark driver](../../scripts/brr/e2e.py) uses two activation
+groups per layer with `--indexed --lanes 4`. The output head runs
+separately. The report records the choice in `four_lane_schedule`.
+
+| `--four-lane-schedule` | Registration ranges | Concurrent groups per process |
+| --- | ---: | --- |
+| `two-groups` (default) | 33 | Two per layer, one for the head |
+| `three-groups` | 33 | Three per layer, one for the head |
+| `four-owners` | 4 | Two per range, with the head in the last range |
+
+The last two options are experiments. The timings below apply to
+the recorded revisions. Neither experiment inherits those timings.
+
 ## Concurrent groups on H100 NVL, job 4774
 
 [Measured sessions](llama31-8b-h100-nvl-indexed-4774.json) and

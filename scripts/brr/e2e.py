@@ -386,6 +386,8 @@ def main():
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int)
+    p.add_argument("--four-lane-schedule", choices=("two-groups", "three-groups", "four-owners"),
+                   help="indexed comparison on four lanes (default: two-groups)")
     format_group = p.add_mutually_exclusive_group()
     format_group.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     format_group.add_argument("--indexed", action="store_true", help="experimental RFC-0024 public session")
@@ -409,6 +411,10 @@ def main():
         a.lanes = 1 if a.windowed else 4 if a.indexed else 10
     if not 1 <= a.lanes <= 33:
         p.error("--lanes must be in 1..33")
+    if a.indexed and a.lanes == 4:
+        a.four_lane_schedule = a.four_lane_schedule or "two-groups"
+    elif a.four_lane_schedule:
+        p.error("--four-lane-schedule requires --indexed with four lanes")
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
     # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
@@ -469,7 +475,9 @@ def session_run(a, base, scratch, stack):
     registration_start = now()
     held = None
     if a.indexed:
-        held = driver["RegisteredRanges"](a.lanes)
+        held = driver["RegisteredRanges"](a.lanes, a.four_lane_schedule)
+        if a.four_lane_schedule:
+            out["four_lane_schedule"] = a.four_lane_schedule
         stack.callback(held.close)
     driver["setup"](base, session, shards, indexed=a.indexed, prepare=prepare, held=held)
     catalog_pin = None
