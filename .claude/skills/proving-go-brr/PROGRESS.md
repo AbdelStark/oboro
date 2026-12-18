@@ -12417,3 +12417,61 @@ the initial state on the entire archive. The next check
 uses the common hash callback across the recursive levels.
 The native acceptance correspondence for arbitrary inputs
 and the concrete PQ bound remain open. No CO-9 effect.
+
+### 2026-12-18 · Job 5077 keeps two groups per B300 worker
+
+[Four full sessions](../../../docs/measurements/llama31-8b-b300-indexed-5077.json) ·
+[Worker timing and pre-trial estimates](../../../docs/measurements/llama31-8b-b300-lane-price-5077.json).
+Commit `aec451f`, one B300 on b300-cc-1, 16 allocated
+CPUs and 15 for generation, proof and verification. Each
+arm retained four workers for the same four ranges. The
+group counts ran in 3, 2, 2, 3 order. Job 5076 failed
+during scratch setup. The unchanged retry finished in
+5,305 seconds.
+
+| Arm | Groups | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 3 | 257.33 | 116.21 | 228.57 | 45.714 | 233.97 | 139.54 | 48,570 |
+| 1 | 2 | 250.34 | 109.42 | 220.14 | 44.028 | 233.22 | 138.84 | 48,562 |
+| 2 | 2 | 251.31 | 107.74 | 221.28 | 44.256 | 233.10 | 140.30 | 48,554 |
+| 3 | 3 | 256.50 | 114.50 | 226.55 | 45.310 | 231.84 | 142.14 | 48,546 |
+
+Two groups averaged 44.142 versus 45.512 GPU-s/reply.
+Three groups cost 3.83% and 2.38% more on the paired
+clocks, 3.10% on the means. Of that 1.370 s difference,
+1.355 s came from generation before the group dispatch.
+Mean prefill per five was 12.089 versus 16.692 s, with
+decode and finalization 94.361 versus 94.512 s. Avoid
+attributing that difference to issuance.
+
+| Mean per reply | Two | Three |
+| --- | ---: | ---: |
+| Generation | 21.716 | 23.071 |
+| Issuance | 22.368 | 22.379 |
+| Durability | 0.013 | 0.012 |
+| Other | 0.045 | 0.050 |
+
+Verification averaged 233.160 and 232.905 s per session.
+Across all four runs the frozen tokens, full-vocabulary
+digests, capture checks and original claim frames matched.
+The public receiver accepted every session. All 56 changes
+were rejected with 980 negative controls passing, four
+distinct registrations and 1,344 distinct openings.
+The concrete PQ gate remains unverified. No rung.
+
+**Reflection.** The predicted 1–3 s issuance gain failed.
+Three groups lost 0.324 s on the first pair and saved
+0.302 on the second. The fixed-service estimate from
+4902 did not survive the additional concurrency. Summed
+encoding grew from 326.62 to 522.48 worker seconds and
+recursive work from 322.94 to 437.88. These overlap.
+The measured lane clocks agree with the per-arm replay
+to within 0.009 s. Balancing the two-group lanes perfectly
+at fixed service is worth at most 0.220 s/reply on average.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Re-rank.** Even deleting issuance leaves 21.774 s/reply
+on this board. Test the prepared projection trial next.
+Keep two groups for the receiver and transfer comparison.
+Run the SXM comparison separately when the board is free.
+Do not generalize the 45.31-second arm to Hopper.

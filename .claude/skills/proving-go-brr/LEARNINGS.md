@@ -4802,3 +4802,22 @@ Private replay `product-join-4349.tar.gz` has SHA-256
 `2d85248919903dc5811eda232a329862119df5c9962b9b2f0085cdfc6e6ae55e`.
 The sample and complete opening sequences use different
 salts. Always use the root from the corresponding run.
+
+### Extra B300 groups stretched the work inside each group
+
+[Job 5077](../../../docs/measurements/llama31-8b-b300-indexed-5077.json) held four
+resident workers and all 129 group assignments fixed.
+Adding a third group in each worker raised the mean
+summed time of the encoder by 60.0% and the recursive
+opening by 35.6%. Neither pair cleared a 1 s/reply
+issuance saving. Keep the two-group schedule. The mean
+charge of the verifier fell 0.255 s per five. Use the two issuance
+pairs separately from the prefill clocks.
+
+The [replay](../../../docs/measurements/llama31-8b-b300-lane-price-5077.json) includes the
+four fixed-service models for each of the two prior 4902
+controls, all four measured schedules and 68 changed
+reports. Use the schedule with the arm index as the key.
+All four arms ran the same commit. Private supplement
+`lane-price-5077.tar.gz` has SHA-256
+`e8ea5e7cf6d7955022053a2754724bacb99e896abe032bd31d5e21fa9832b8d5`.

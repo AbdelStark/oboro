@@ -1,0 +1,789 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_lane_price",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "job_id": 5077,
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "bound_gpus": 1,
+  "cpus": 16,
+  "prover_cpus": 15,
+  "source": "docs/measurements/llama31-8b-b300-indexed-5077.json",
+  "local_bundle": "lane-price-5077.tar.gz",
+  "bundle_sha256": "e8ea5e7cf6d7955022053a2754724bacb99e896abe032bd31d5e21fa9832b8d5",
+  "method": [
+    "Replay the specified order of the four contiguous owners or the head followed by 32 complete layers on four FIFO lanes. Measure from each parent handoff to worker exit less the wait for the request pin. Check the first dispatch to last report interval against filesystem timestamps.",
+    "Hold other service fixed. Delete up to a single timer per owner at a time, clamped to the available time, and reassign each queued owner to the first free lane. Only within a fixed dispatch order and unchanged competing costs is this an optimistic improvement bound. Timers overlap. Never add them.",
+    "Each arm uses only its own reports. service_s sums seconds across that arm’s ranges. free and quarter are modeled seconds saved per reply at zero and 75% of the original cost. cpu. values include only the instrumented thread. perfect_balance_ceiling distributes all handoff time evenly across four lanes. outside includes registry validation, opening and closing the device backend and process overhead. The first three are disjoint from the inner worker. Check them against outside, and capture reads against the worker.",
+    "Reject 17 changes per arm including a substituted range schedule. Check monotonicity on all 729 six-task queues with integer durations 0, 1 or 2 and a one-unit reduction to each positive task. Rebuild and compare the entire report from the private archive.",
+    "Use only job 4902 and the frozen 3363 profile for the pre-trial estimates. Assign the 336 tile times to 129 complete activation groups and two workers per group sharing the product permit. Schedule each owner's groups on either two or three workers in issue order. Split activation preparation equally or by reduction length. Repeat with unscaled components or fit seven component totals per owner. The observed handoff less setup, read and publication sets the two-worker scale. A fixed-service projection and a projection that loses half the saving are both reported. There is no model of resource interference between workers."
+  ],
+  "prediction": {
+    "source_job": 4902,
+    "tile_fractions_job": 3363,
+    "previous_bundle_sha256": "754ddd8e7ae65ab430c93481e701d55affd0bbe0ccbf436e638ed84815b4b90b",
+    "estimates_s_per_reply": [
+      {
+        "arm": 2,
+        "scenarios": [
+          {
+            "shape": 0,
+            "by_k": 0,
+            "observed_s": 114.186635435,
+            "modeled_s": 114.177885,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.3292,
+            "half": 2.6646,
+            "three_largest_first": 6.385009,
+            "two_largest_first": 0.116206,
+            "four": 7.488989
+          },
+          {
+            "shape": 0,
+            "by_k": 1,
+            "observed_s": 114.186635435,
+            "modeled_s": 114.177885,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.383126,
+            "half": 2.691563,
+            "three_largest_first": 6.455078,
+            "two_largest_first": -0.106998,
+            "four": 7.647363
+          },
+          {
+            "shape": 1,
+            "by_k": 0,
+            "observed_s": 114.186635435,
+            "modeled_s": 114.177885,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.148561,
+            "half": 2.574281,
+            "three_largest_first": 6.405426,
+            "two_largest_first": 0.177918,
+            "four": 7.32374
+          },
+          {
+            "shape": 1,
+            "by_k": 1,
+            "observed_s": 114.186635435,
+            "modeled_s": 114.177885,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.124439,
+            "half": 2.562219,
+            "three_largest_first": 6.437398,
+            "two_largest_first": -0.04535,
+            "four": 7.349279
+          }
+        ]
+      },
+      {
+        "arm": 3,
+        "scenarios": [
+          {
+            "shape": 0,
+            "by_k": 0,
+            "observed_s": 114.188618019,
+            "modeled_s": 114.182189,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.292135,
+            "half": 2.656788,
+            "three_largest_first": 6.193327,
+            "two_largest_first": 0.042181,
+            "four": 7.408037
+          },
+          {
+            "shape": 0,
+            "by_k": 1,
+            "observed_s": 114.188618019,
+            "modeled_s": 114.182189,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.354624,
+            "half": 2.688032,
+            "three_largest_first": 6.28019,
+            "two_largest_first": -0.174438,
+            "four": 7.582357
+          },
+          {
+            "shape": 1,
+            "by_k": 0,
+            "observed_s": 114.188618019,
+            "modeled_s": 114.182189,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.144741,
+            "half": 2.583091,
+            "three_largest_first": 6.229051,
+            "two_largest_first": 0.112822,
+            "four": 7.287326
+          },
+          {
+            "shape": 1,
+            "by_k": 1,
+            "observed_s": 114.188618019,
+            "modeled_s": 114.182189,
+            "spans": [
+              34,
+              34,
+              34,
+              27
+            ],
+            "three": 5.08469,
+            "half": 2.553065,
+            "three_largest_first": 6.27147,
+            "two_largest_first": -0.128495,
+            "four": 7.255173
+          }
+        ]
+      }
+    ]
+  },
+  "arms": [
+    {
+      "modeled_s": 112.052456,
+      "observed_s": 112.058605323,
+      "parts": {
+        "activation_fold": {
+          "free": 4.5112414,
+          "quarter": 1.1561107,
+          "service_s": 91.617735
+        },
+        "append": {
+          "free": 2.6984792,
+          "quarter": 0.6746198,
+          "service_s": 56.475164
+        },
+        "backend": {
+          "free": 1.5429172,
+          "quarter": 0.3857293,
+          "service_s": 25.158706
+        },
+        "backend_close": {
+          "free": 0.94006,
+          "quarter": 0.235015,
+          "service_s": 13.112257
+        },
+        "backend_open": {
+          "free": 0.6028572,
+          "quarter": 0.1507143,
+          "service_s": 12.046449
+        },
+        "capture_read": {
+          "free": 1.4067448,
+          "quarter": 0.3615567,
+          "service_s": 28.2838
+        },
+        "claims_encode": {
+          "free": 22.4104912,
+          "quarter": 6.3397571,
+          "service_s": 513.8634
+        },
+        "contractions": {
+          "free": 5.9447728,
+          "quarter": 1.5144936,
+          "service_s": 129.692158
+        },
+        "cpu.activation_fold": {
+          "free": 0.9657514,
+          "quarter": 0.2547189,
+          "service_s": 20.322329
+        },
+        "cpu.append": {
+          "free": 2.0268616,
+          "quarter": 0.5067154,
+          "service_s": 40.171814
+        },
+        "cpu.claims_encode": {
+          "free": 2.3332156,
+          "quarter": 0.5833039,
+          "service_s": 46.72377
+        },
+        "cpu.device_sums": {
+          "free": 1.374354,
+          "quarter": 0.3435885,
+          "service_s": 27.19313
+        },
+        "cpu.digit_lanes": {
+          "free": 1.6168522,
+          "quarter": 0.4325134,
+          "service_s": 37.316924
+        },
+        "cpu.ligerito": {
+          "free": 6.3150542,
+          "quarter": 1.5857352,
+          "service_s": 121.866613
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4662808,
+          "quarter": 0.1165702,
+          "service_s": 8.193059
+        },
+        "cpu.row_fold": {
+          "free": 1.2396918,
+          "quarter": 0.3258714,
+          "service_s": 25.196813
+        },
+        "cpu.weight_gemv": {
+          "free": 1.6993972,
+          "quarter": 0.4337158,
+          "service_s": 32.679227
+        },
+        "device_sums": {
+          "free": 3.8222418,
+          "quarter": 0.9838608,
+          "service_s": 80.486788
+        },
+        "digit_lanes": {
+          "free": 1.6206578,
+          "quarter": 0.4334648,
+          "service_s": 37.43209
+        },
+        "handoff": {
+          "free": 22.4104912,
+          "quarter": 5.6026228,
+          "service_s": 430.509804
+        },
+        "ligerito": {
+          "free": 20.5931644,
+          "quarter": 5.1765915,
+          "service_s": 428.293144
+        },
+        "outside": {
+          "free": 1.8140886,
+          "quarter": 0.4535222,
+          "service_s": 30.136468
+        },
+        "publication": {
+          "free": 0.0832816,
+          "quarter": 0.0208204,
+          "service_s": 1.680427
+        },
+        "registry": {
+          "free": 0.0015604,
+          "quarter": 0.0003901,
+          "service_s": 0.036557
+        },
+        "rounding_proof": {
+          "free": 6.0155178,
+          "quarter": 1.5321798,
+          "service_s": 146.542608
+        },
+        "row_fold": {
+          "free": 2.7516606,
+          "quarter": 0.7162155,
+          "service_s": 60.387319
+        },
+        "weight_gemv": {
+          "free": 4.3800268,
+          "quarter": 1.123307,
+          "service_s": 93.432418
+        },
+        "worker": {
+          "free": 20.4526668,
+          "quarter": 5.1414671,
+          "service_s": 400.373336
+        }
+      },
+      "perfect_balance_ceiling": 0.885001,
+      "work_s": 430.509804,
+      "arm": 0,
+      "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+      "four_lane_schedule": "four-owners-three-groups",
+      "groups_per_owner": 3
+    },
+    {
+      "modeled_s": 110.425576,
+      "observed_s": 110.429602207,
+      "parts": {
+        "activation_fold": {
+          "free": 3.1030352,
+          "quarter": 0.9114864,
+          "service_s": 69.096639
+        },
+        "append": {
+          "free": 2.575968,
+          "quarter": 0.643992,
+          "service_s": 52.9826
+        },
+        "backend": {
+          "free": 0.744163,
+          "quarter": 0.1860408,
+          "service_s": 23.395578
+        },
+        "backend_close": {
+          "free": 0.1535766,
+          "quarter": 0.0383942,
+          "service_s": 11.604407
+        },
+        "backend_open": {
+          "free": 0.5905864,
+          "quarter": 0.1476466,
+          "service_s": 11.791171
+        },
+        "capture_read": {
+          "free": 1.4090544,
+          "quarter": 0.3522636,
+          "service_s": 27.917859
+        },
+        "claims_encode": {
+          "free": 15.8132514,
+          "quarter": 4.2099346,
+          "service_s": 323.534759
+        },
+        "contractions": {
+          "free": 4.934747,
+          "quarter": 1.3694144,
+          "service_s": 104.353874
+        },
+        "cpu.activation_fold": {
+          "free": 1.1377252,
+          "quarter": 0.2937714,
+          "service_s": 21.085219
+        },
+        "cpu.append": {
+          "free": 1.9756966,
+          "quarter": 0.4939242,
+          "service_s": 40.506478
+        },
+        "cpu.claims_encode": {
+          "free": 2.2389872,
+          "quarter": 0.5597468,
+          "service_s": 44.144493
+        },
+        "cpu.device_sums": {
+          "free": 1.4354534,
+          "quarter": 0.3588634,
+          "service_s": 27.624025
+        },
+        "cpu.digit_lanes": {
+          "free": 1.826235,
+          "quarter": 0.5009534,
+          "service_s": 37.3971
+        },
+        "cpu.ligerito": {
+          "free": 6.0005632,
+          "quarter": 1.5001408,
+          "service_s": 120.149938
+        },
+        "cpu.rounding_proof": {
+          "free": 0.451732,
+          "quarter": 0.112933,
+          "service_s": 9.024585
+        },
+        "cpu.row_fold": {
+          "free": 1.2503218,
+          "quarter": 0.3125805,
+          "service_s": 24.734086
+        },
+        "cpu.weight_gemv": {
+          "free": 1.7411564,
+          "quarter": 0.4352891,
+          "service_s": 32.748205
+        },
+        "device_sums": {
+          "free": 2.750897,
+          "quarter": 0.7580115,
+          "service_s": 55.110582
+        },
+        "digit_lanes": {
+          "free": 1.8283542,
+          "quarter": 0.5014259,
+          "service_s": 37.538302
+        },
+        "handoff": {
+          "free": 22.0851152,
+          "quarter": 5.5212788,
+          "service_s": 437.383918
+        },
+        "ligerito": {
+          "free": 15.5694316,
+          "quarter": 4.0516957,
+          "service_s": 316.132575
+        },
+        "outside": {
+          "free": 1.0037384,
+          "quarter": 0.2509346,
+          "service_s": 28.474904
+        },
+        "publication": {
+          "free": 0.0773656,
+          "quarter": 0.0193414,
+          "service_s": 1.72994
+        },
+        "registry": {
+          "free": 0.002555,
+          "quarter": 0.0006387,
+          "service_s": 0.043005
+        },
+        "rounding_proof": {
+          "free": 4.0862034,
+          "quarter": 1.1099485,
+          "service_s": 84.1158
+        },
+        "row_fold": {
+          "free": 2.3512212,
+          "quarter": 0.5878053,
+          "service_s": 49.580819
+        },
+        "weight_gemv": {
+          "free": 3.5948762,
+          "quarter": 0.9773912,
+          "service_s": 73.930412
+        },
+        "worker": {
+          "free": 20.195393,
+          "quarter": 5.2703442,
+          "service_s": 408.909014
+        }
+      },
+      "perfect_balance_ceiling": 0.2159193,
+      "work_s": 437.383918,
+      "arm": 1,
+      "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+      "four_lane_schedule": "four-owners",
+      "groups_per_owner": 2
+    },
+    {
+      "modeled_s": 113.227914,
+      "observed_s": 113.23464619,
+      "parts": {
+        "activation_fold": {
+          "free": 3.3617182,
+          "quarter": 0.933374,
+          "service_s": 69.259006
+        },
+        "append": {
+          "free": 2.8311946,
+          "quarter": 0.7077986,
+          "service_s": 53.894618
+        },
+        "backend": {
+          "free": 0.7653282,
+          "quarter": 0.1913321,
+          "service_s": 23.785273
+        },
+        "backend_close": {
+          "free": 0.1260342,
+          "quarter": 0.0315086,
+          "service_s": 10.92816
+        },
+        "backend_open": {
+          "free": 0.639294,
+          "quarter": 0.1598235,
+          "service_s": 12.857113
+        },
+        "capture_read": {
+          "free": 1.45198,
+          "quarter": 0.362995,
+          "service_s": 28.316537
+        },
+        "claims_encode": {
+          "free": 16.4334326,
+          "quarter": 4.2698053,
+          "service_s": 329.69869
+        },
+        "contractions": {
+          "free": 5.2576184,
+          "quarter": 1.4283853,
+          "service_s": 109.96519
+        },
+        "cpu.activation_fold": {
+          "free": 1.0229618,
+          "quarter": 0.2557405,
+          "service_s": 20.155258
+        },
+        "cpu.append": {
+          "free": 1.975992,
+          "quarter": 0.493998,
+          "service_s": 41.091915
+        },
+        "cpu.claims_encode": {
+          "free": 2.2709436,
+          "quarter": 0.5677359,
+          "service_s": 45.001088
+        },
+        "cpu.device_sums": {
+          "free": 1.3754424,
+          "quarter": 0.3438606,
+          "service_s": 27.107397
+        },
+        "cpu.digit_lanes": {
+          "free": 1.7661988,
+          "quarter": 0.515603,
+          "service_s": 38.046656
+        },
+        "cpu.ligerito": {
+          "free": 6.3146558,
+          "quarter": 1.6285159,
+          "service_s": 124.32249
+        },
+        "cpu.rounding_proof": {
+          "free": 0.4472568,
+          "quarter": 0.1118142,
+          "service_s": 8.503839
+        },
+        "cpu.row_fold": {
+          "free": 1.2433784,
+          "quarter": 0.3108446,
+          "service_s": 24.658901
+        },
+        "cpu.weight_gemv": {
+          "free": 1.7531804,
+          "quarter": 0.4382951,
+          "service_s": 33.603393
+        },
+        "device_sums": {
+          "free": 3.0800734,
+          "quarter": 0.7700183,
+          "service_s": 60.018145
+        },
+        "digit_lanes": {
+          "free": 1.7705434,
+          "quarter": 0.515711,
+          "service_s": 38.161838
+        },
+        "handoff": {
+          "free": 22.6455828,
+          "quarter": 5.6613957,
+          "service_s": 448.436324
+        },
+        "ligerito": {
+          "free": 16.1682126,
+          "quarter": 4.1560338,
+          "service_s": 329.756003
+        },
+        "outside": {
+          "free": 1.0296362,
+          "quarter": 0.257409,
+          "service_s": 28.827559
+        },
+        "publication": {
+          "free": 0.0828828,
+          "quarter": 0.0207207,
+          "service_s": 1.547152
+        },
+        "registry": {
+          "free": 0.0022206,
+          "quarter": 0.0005552,
+          "service_s": 0.045158
+        },
+        "rounding_proof": {
+          "free": 4.3243176,
+          "quarter": 1.19506,
+          "service_s": 89.964675
+        },
+        "row_fold": {
+          "free": 2.509641,
+          "quarter": 0.6320206,
+          "service_s": 48.10767
+        },
+        "weight_gemv": {
+          "free": 3.8302634,
+          "quarter": 0.9923831,
+          "service_s": 76.363933
+        },
+        "worker": {
+          "free": 20.689669,
+          "quarter": 5.4039867,
+          "service_s": 419.608765
+        }
+      },
+      "perfect_balance_ceiling": 0.2237666,
+      "work_s": 448.436324,
+      "arm": 2,
+      "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+      "four_lane_schedule": "four-owners",
+      "groups_per_owner": 2
+    },
+    {
+      "modeled_s": 111.712184,
+      "observed_s": 111.720646071,
+      "parts": {
+        "activation_fold": {
+          "free": 3.7793758,
+          "quarter": 0.9448439,
+          "service_s": 84.634456
+        },
+        "append": {
+          "free": 2.6255084,
+          "quarter": 0.6874611,
+          "service_s": 56.36827
+        },
+        "backend": {
+          "free": 1.5416636,
+          "quarter": 0.3854159,
+          "service_s": 25.166174
+        },
+        "backend_close": {
+          "free": 0.8818916,
+          "quarter": 0.2204729,
+          "service_s": 11.872033
+        },
+        "backend_open": {
+          "free": 0.659772,
+          "quarter": 0.164943,
+          "service_s": 13.294141
+        },
+        "capture_read": {
+          "free": 1.348526,
+          "quarter": 0.3371315,
+          "service_s": 27.748003
+        },
+        "claims_encode": {
+          "free": 22.3424368,
+          "quarter": 6.1496398,
+          "service_s": 531.088449
+        },
+        "contractions": {
+          "free": 5.4757254,
+          "quarter": 1.3689313,
+          "service_s": 119.803671
+        },
+        "cpu.activation_fold": {
+          "free": 1.0222058,
+          "quarter": 0.2555515,
+          "service_s": 20.872005
+        },
+        "cpu.append": {
+          "free": 2.3074966,
+          "quarter": 0.5847606,
+          "service_s": 43.352093
+        },
+        "cpu.claims_encode": {
+          "free": 2.3558124,
+          "quarter": 0.6195325,
+          "service_s": 47.531154
+        },
+        "cpu.device_sums": {
+          "free": 1.3703862,
+          "quarter": 0.3425965,
+          "service_s": 27.44072
+        },
+        "cpu.digit_lanes": {
+          "free": 1.6427216,
+          "quarter": 0.4106804,
+          "service_s": 37.950787
+        },
+        "cpu.ligerito": {
+          "free": 6.304629,
+          "quarter": 1.5761573,
+          "service_s": 123.748739
+        },
+        "cpu.rounding_proof": {
+          "free": 0.3657396,
+          "quarter": 0.0914349,
+          "service_s": 8.022154
+        },
+        "cpu.row_fold": {
+          "free": 1.2168752,
+          "quarter": 0.3042188,
+          "service_s": 25.285468
+        },
+        "cpu.weight_gemv": {
+          "free": 1.7178494,
+          "quarter": 0.4445059,
+          "service_s": 33.767927
+        },
+        "device_sums": {
+          "free": 3.2942078,
+          "quarter": 0.823552,
+          "service_s": 69.749437
+        },
+        "digit_lanes": {
+          "free": 1.6422502,
+          "quarter": 0.4105626,
+          "service_s": 38.092762
+        },
+        "handoff": {
+          "free": 22.3424368,
+          "quarter": 5.5856092,
+          "service_s": 432.663077
+        },
+        "ligerito": {
+          "free": 20.9928152,
+          "quarter": 5.2482038,
+          "service_s": 447.458426
+        },
+        "outside": {
+          "free": 1.7913628,
+          "quarter": 0.4478407,
+          "service_s": 30.29057
+        },
+        "publication": {
+          "free": 0.0899118,
+          "quarter": 0.022478,
+          "service_s": 1.714915
+        },
+        "registry": {
+          "free": 0.0034236,
+          "quarter": 0.0008559,
+          "service_s": 0.058941
+        },
+        "rounding_proof": {
+          "free": 6.6614886,
+          "quarter": 1.6964562,
+          "service_s": 134.151495
+        },
+        "row_fold": {
+          "free": 2.8099586,
+          "quarter": 0.7024896,
+          "service_s": 60.705516
+        },
+        "weight_gemv": {
+          "free": 4.2650062,
+          "quarter": 1.0662516,
+          "service_s": 92.452897
+        },
+        "worker": {
+          "free": 20.3764146,
+          "quarter": 5.1251877,
+          "service_s": 402.372507
+        }
+      },
+      "perfect_balance_ceiling": 0.70928295,
+      "work_s": 432.663077,
+      "arm": 3,
+      "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+      "four_lane_schedule": "four-owners-three-groups",
+      "groups_per_owner": 3
+    }
+  ],
+  "rejected": 68
+}
