@@ -4479,3 +4479,14 @@ and sum over levels. Repeated draws contribute no extra
 leaf. This determines all variable lengths before reading
 the payloads. Sorted distinct plans discard order, so the
 transcript checker must still account for every raw draw.
+
+### Job 4851 · Avoid assuming a saved host copy is free
+
+The direct implementation reads a directory before a
+separate body transfer. On B300, packing the 1,024-row
+tile took 75.060 ms against 41.108 ms staged. Each order
+lost at least 53%. Neither a better total on a different
+shape nor a host memory model predicts the device result.
+Use identical transport when comparing rank decoders.
+The earlier NVL probe did not run, so these measurements
+give no H100 speed claim.

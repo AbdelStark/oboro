@@ -10623,3 +10623,30 @@ same plan and three canonical field changes deliberately
 survive the syntax check. Connect the exact draw order and
 verified field answers next. The concrete post-quantum gate
 remains open.
+
+### 2026-12-18 · Panel transfers on B300, job 4851
+
+[Four processes](../../../docs/measurements/llama31-8b-b300-panel-trial-4851.json)
+ran D E E D with the same five real tiles after job
+4849 stopped at directory creation. Across 140 executions,
+all 22,400 frame hashes matched. The directory, fold,
+sumcheck and terminal pins agreed. Both builds had 59
+spill-free kernels and passed 239 and 241 controls.
+This probe omits full sessions. No CO-9 credit.
+
+| Tile | Staged pack ms | Direct pack ms | Pack saved | Through terminal saved |
+| --- | ---: | ---: | ---: | ---: |
+| 006-000000 | 177.946 | 188.905 | -6.16% | 6.14% |
+| 008-000000 | 41.108 | 75.060 | -82.59% | -12.02% |
+| 082-008192 | 248.850 | 232.917 | 6.40% | 0.78% |
+| 193-000000 | 344.003 | 337.611 | 1.86% | -0.15% |
+| 224-122880 | 227.586 | 237.853 | -4.51% | -2.40% |
+
+**Reflection.** Only one shape met the 5–25% pack
+prediction. Neither order saved 5% on that shape
+consistently. The 1,024-row shape exceeded the 10%
+total regression limit and lost in both orders. Saving
+a host copy did not cover the extra transfer on this
+board. Keep staging, finish D against A and compare
+three groups with D. Price rank decoding independently
+of this transport before combining changes.
