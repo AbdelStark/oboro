@@ -9835,3 +9835,23 @@ from 330 to the last expansion. The finite checks, all
 178 modules, fresh kernel replays, paranoid checker and
 Nanoda passed. Native execution and the construction of
 the recorded inputs remain open. No timing change.
+
+### 2026-12-18 · Start at the domain separator
+
+The connected opening reader still takes the first 330
+framed calls and initialization as a typed history. Check
+those as byte addresses too. Include the fixed header and
+arithmetic selector, the enrollment and norm fields, five
+reply barriers, and each ordered context and claims pair.
+The first challenge must take the returned digest and the
+unused suffix. Keep the existing links from digest records
+to the actual preimages.
+
+**Prediction before building.** On five 2955 tiles, recover
+five initialization addresses and 1,650 additional records,
+800 panels and 25,575 total panel positions. Preserve all
+previous plans, counters and digests. A malformed header,
+field size, event order or counter must fail. A different
+64-byte digest of the right shape still needs the separate
+preimage check. The timing ceiling of this verification
+work is zero. Keep the first device trial unchanged.
