@@ -1,0 +1,404 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "slot_one_generator_only",
+  "status": "FAILED",
+  "co9_gpu_s_per_reply": null,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "commits": {
+    "Y": "6310f6b6f0af7e8c0fed429333242c7300084cf0"
+  },
+  "failed_assertion": "Job failed at comparison of all pin fields. Exactly the torch_peak_allocated_bytes field changed with schedule. All three mirrored peaks reproduced. Do not rank as a completed run.",
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5201,
+  "launch_manifest_sha256": "d8d033dcca950ad8a38b87c15e7448b6042d58150b2f9080bbe0282363963036",
+  "log_sha256": "e460ad9908779f14f3502096185069e4833a269aa2c325e77a430ea49c0eedbb",
+  "observations": [
+    {
+      "batch_s": 46.69881928595714,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 32.14060651999898,
+      "first_s": 3.2972530610859394,
+      "index": 0,
+      "mode": 128,
+      "model_load_s": 18.920740921,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 13.810741349007003,
+      "report_sha256": "eb4799ecb5c4214b15eb62f562a493f12414246656d98da8319b16e7235714a2",
+      "wall_s": 48.165270254
+    },
+    {
+      "batch_s": 43.967794248019345,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.38264398800675,
+      "first_s": 5.8917866529664025,
+      "index": 1,
+      "mode": 256,
+      "model_load_s": 16.533309476,
+      "peak_tensor_bytes": 46900624896,
+      "prefill_s": 11.86600059689954,
+      "report_sha256": "60aa8cf4edfc9dee05b835119ea8e487307a477f357cd3325ea234f1708cde87",
+      "wall_s": 46.681362339
+    },
+    {
+      "batch_s": 46.60559397097677,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.97131982794963,
+      "first_s": 13.720668702037074,
+      "index": 2,
+      "mode": 512,
+      "model_load_s": 17.699153413,
+      "peak_tensor_bytes": 31349220864,
+      "prefill_s": 14.009302163962275,
+      "report_sha256": "37bfa92f696fffaf7d73b2418c0732c824534039df37a6338035eb6eb7d1f32b",
+      "wall_s": 53.286609943
+    },
+    {
+      "batch_s": 45.930986909079365,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 32.65490438591223,
+      "first_s": 12.23032431898173,
+      "index": 3,
+      "mode": 512,
+      "model_load_s": 17.16955562,
+      "peak_tensor_bytes": 31349220864,
+      "prefill_s": 12.560897554969415,
+      "report_sha256": "61908b2d881a6035ac08bcab0aee281bae0603898e8bfbf9fe12622d8d9b99a4",
+      "wall_s": 47.312162189
+    },
+    {
+      "batch_s": 45.789420962915756,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.197361275088042,
+      "first_s": 6.258078440092504,
+      "index": 4,
+      "mode": 256,
+      "model_load_s": 21.651206435,
+      "peak_tensor_bytes": 46900624896,
+      "prefill_s": 13.921005035052076,
+      "report_sha256": "2a098f2a38451fcd9db48f5af1901651aac245519e15d4e8c3b3028f3ad46d83",
+      "wall_s": 47.277769432
+    },
+    {
+      "batch_s": 44.64162709296215,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.649829918984324,
+      "first_s": 3.146839136024937,
+      "index": 5,
+      "mode": 128,
+      "model_load_s": 17.080290334,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.157357207965106,
+      "report_sha256": "c7240a530b12b35b624749b499de4aff6c25c62ad698511ec900104c83006dc5",
+      "wall_s": 47.878667843
+    }
+  ],
+  "rejected_schedule_changes": 48,
+  "resources": {
+    "Y": {
+      "90": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "8fd234c218b821a1e2b6d036487615da69751870f06b3ff2bda1dd433a9ed381",
+        "ptxas_sha256": "2a9ecf89dbefe0fa3068411dc17ccd90162b842eb7d1cc5ee8cb60d1ae49ecf5"
+      },
+      "103": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "877a3159d88556860d42a591a6736ec814e8d5133c793c100393d615594b2f7d",
+        "ptxas_sha256": "fc5ece85ab1675801c692db26846bfdd65e7f52ac78e7d09f7406e2524703f9b"
+      }
+    }
+  },
+  "sacct": [
+    "5201",
+    "FAILED",
+    "1:0",
+    "711",
+    "00:45:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "128": {
+        "mean": 45.67022318945965,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 44.87860760546755,
+        "pair_percent_saved": [
+          5.8481672121398764,
+          -2.5711291113189594
+        ],
+        "percent_saved": 1.7333297906343414
+      },
+      "512": {
+        "mean": 46.26829044002807,
+        "pair_percent_saved": [
+          0.1996309894036319,
+          -2.888245568272496
+        ],
+        "percent_saved": -1.3095343284997396
+      }
+    },
+    "decode_s": {
+      "128": {
+        "mean": 31.895218219491653,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 31.290002631547395,
+        "pair_percent_saved": [
+          2.3582707797396574,
+          1.4296084530453723
+        ],
+        "percent_saved": 1.8975119837067012
+      },
+      "512": {
+        "mean": 32.31311210693093,
+        "pair_percent_saved": [
+          0.5267065882655908,
+          -3.17560779789543
+        ],
+        "percent_saved": -1.310208585385686
+      }
+    },
+    "first_s": {
+      "128": {
+        "mean": 3.222046098555438,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 6.074932546529453,
+        "pair_percent_saved": [
+          -78.68773017458241,
+          -98.86871141426252
+        ],
+        "percent_saved": -88.5426949432247
+      },
+      "512": {
+        "mean": 12.975496510509402,
+        "pair_percent_saved": [
+          -316.12422364446047,
+          -288.6542587757117
+        ],
+        "percent_saved": -302.7098344845778
+      }
+    },
+    "model_load_s": {
+      "128": {
+        "mean": 18.0005156275,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 19.0922579555,
+        "pair_percent_saved": [
+          12.618065301820225,
+          -26.76134896782838
+        ],
+        "percent_saved": -6.065061415974693
+      },
+      "512": {
+        "mean": 17.4343545165,
+        "pair_percent_saved": [
+          6.456340759067036,
+          -0.5226215963221037
+        ],
+        "percent_saved": 3.14524940682841
+      }
+    },
+    "prefill_s": {
+      "128": {
+        "mean": 12.984049278486054,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 12.893502815975808,
+        "pair_percent_saved": [
+          14.08136393957803,
+          -14.506835629798598
+        ],
+        "percent_saved": 0.6973669043314423
+      },
+      "512": {
+        "mean": 13.285099859465845,
+        "pair_percent_saved": [
+          -1.4377274176490706,
+          -3.3193097817338257
+        ],
+        "percent_saved": -2.3186185951913796
+      }
+    },
+    "wall_s": {
+      "128": {
+        "mean": 48.0219690485,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 46.9795658855,
+        "pair_percent_saved": [
+          3.0808669964366264,
+          1.255044131491756
+        ],
+        "percent_saved": 2.170679761063554
+      },
+      "512": {
+        "mean": 50.299386066,
+        "pair_percent_saved": [
+          -10.63284740642494,
+          1.1832109779195243
+        ],
+        "percent_saved": -4.74244822239569
+      }
+    }
+  },
+  "local_bundle": "prefill-schedules.tar.gz",
+  "bundle_sha256": "1fc472904d206b6c0f5821660350775bd1d07317e132ee70c452bd276a110f38",
+  "prediction_commit": "90d972d6c085dfb9df5900dfda1ecd176e9c116d",
+  "previous_generator_report": "docs/measurements/llama31-8b-b300-directed-decode-5129.json",
+  "method": [
+    "Pinned directed decode, one B300 with 15 generation CPUs and one observer. Vary only the width of equal prefill chunks in the same graph preparation and frozen generation code. One process per schedule, control at each end. No issuer or verifier timings.",
+    "First chunk lies inside prefill. Prefill and decode-and-finalize lie inside generation. Two observations per schedule. Pair each with the outer 128 control in its half. Percentages use unrounded timings. The mirrored setup is descriptive and cannot establish statistical significance.",
+    "Compare all digest fields and payload lengths across schedules. Within each arm require the per-request torch_peak_allocated_bytes to equal the batch peak_tensor_bytes. Mirror pairs must reproduce memory for the same shape. The historical all_pins_sha512 is taken from arm zero with its original 128 peak."
+  ],
+  "checks": {
+    "checked_generations": 6,
+    "requests_per_generation": 5,
+    "fresh_positions_per_generation": 5115,
+    "vocabulary_per_position": 128256,
+    "decisions_per_generation": 2560,
+    "empty_kv_start": true,
+    "host_attention_fallbacks": 0,
+    "per_request_capture_bytes": 5634258432,
+    "per_request_kv_bytes": 134086656,
+    "device_forward_tests_per_library": 30,
+    "issuer_negative_controls": 245,
+    "issuer_carry": 7,
+    "resident": 10,
+    "parity": 1,
+    "successor": 1,
+    "prover": 5,
+    "changed_pin_reports_rejected": 5,
+    "compiler_report_controls": {
+      "valid": 4,
+      "rejected": 26
+    },
+    "wide_attention_fixture_fallbacks_per_library": 1,
+    "sm90_compiled": true,
+    "sm90_executed": false,
+    "all_tokens_logits_kv_and_capture_pins_match": true,
+    "schedule_or_timing_changes_rejected": 48,
+    "invalid_arm_ordinals_rejected": 5
+  },
+  "prediction": "256 saves 5–20% on prefill over 128, beats 512 and keeps decode within 5%.",
+  "disposition": "All six timed generations finished and matched every reference. Slurm failed the final assertion on unequal peak allocation across different schedules. Keep this failure for diagnosis. Rerun after isolating schedule-dependent allocator telemetry. No security or full-session result."
+}

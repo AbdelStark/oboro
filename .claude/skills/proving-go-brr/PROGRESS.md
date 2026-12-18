@@ -14114,3 +14114,36 @@ and the prompt boundary. A change to a predictor before
 position 511 should have no feedback effect. This is a
 CPU correctness check. It cannot confer a rung or settle
 the remaining graph and concrete security obligations.
+
+### 2026-12-18 · Prefill comparison failed after six generations
+
+[5201](../../../docs/measurements/llama31-8b-b300-prefill-5201.json). Plan `90d972d`.
+B300, one GPU, 16 allocated cores, 15 for generation,
+711 s. The last cross-arm assertion failed. This was
+a generation-only diagnostic on `6310f6b`.
+
+| Chunk | Prefill s | Decode and finish s | Generation s | Torch peak bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 12.984 | 31.895 | 48.022 | 43,278,376,960 |
+| 256 | 12.894 | 31.290 | 46.980 | 46,900,624,896 |
+| 512 | 13.285 | 32.313 | 50.299 | 31,349,220,864 |
+
+All 30 requests matched the full frozen positions,
+tokens, captures and final KV. The script included
+`torch_peak_allocated_bytes` in the invariant fields.
+Only that field changed. The allocation matched the
+batch report in every arm and reproduced exactly for
+both runs of each schedule. A fresh extraction checked
+the original exit code and every log. The supplement
+`prefill-schedules.tar.gz` has SHA-256 `1fc472904d206b6c0f5821660350775bd1d07317e132ee70c452bd276a110f38`.
+
+**Reflection and repeat plan.** The 256 schedule's prefill
+changed by −14.08% and +14.51%. The mean 0.70% saving
+misses the 5–20% prediction. Keep the failed job and
+repeat all six arms under the original prediction with
+only the reporting check corrected. Require identical
+digests and payload bytes, six exact matches to recorded
+batch peaks and three exact same-shape allocation pairs.
+Exercise changed telemetry and mismatched payloads.
+A free prefill would remove 12.984 of 48.022 seconds
+on this control. No session or security credit.

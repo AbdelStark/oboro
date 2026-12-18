@@ -5092,3 +5092,14 @@ Both setup checks failed on the last control. Preserve
 the native, outer, through-release and prove clocks
 separately. Do not delete the arm or subtract the
 residual in the timed window.
+
+### Prefill schedule telemetry (5201)
+
+The generator's summary includes
+`torch_peak_allocated_bytes`. A filter on every
+`*_bytes` key will also capture that telemetry.
+The three tested schedule shapes used different
+storage. Compare their immutable payloads across all
+arms and validate the peak separately against the
+batch report and matching repeat. Do not ignore a
+changed payload length. [Failed job](../../../docs/measurements/llama31-8b-b300-prefill-5201.json).
