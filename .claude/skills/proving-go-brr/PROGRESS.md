@@ -10364,3 +10364,30 @@ No new commitment, hashing order or format.
 These estimates use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 A CPU comparison cannot establish a CO-9 gain.
+
+### 2026-12-18 · Repeat the failed post-session audit
+
+| Run | Evidence | CO-9 | Status |
+| --- | --- | --- | --- |
+| [4349](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4349.json) | H100 NVL, timed public checks passed | 28.050 | Slurm failed during the later audit |
+| [4807](../../../docs/measurements/llama31-8b-indexed-full-replay-4349.json) | mi355-1, 16 CPUs allocated, 15 used, zero GPUs, 766 s | — | CPU replay passed, security unverified |
+
+The original projection-only counter failed again on its
+own saved records. It omitted 5,115 embedding leaves and
+86,955 embedding parents. Rebuilding the observer and
+replaying the same 161 parts gave the same 336 reports,
+the original 50,836,677-byte verifier output and the same
+instrumented counters. The corrected aggregate matched
+the independently recovered one exactly.
+
+The replay checked 19,831,674,307 grouped values,
+7,695,578,880 BF16 output words, 3,199,630 events and
+all 53,760 frame pins. Independent SHA-512 covered
+15,244,847 observations. Four compiled readers reproduced
+the recorded event checks from a fresh extraction. This
+improves the evidence for the verifier correspondence
+work. It does not change 4349, its clock or the PQ gate.
+
+The private observer replay bundle has SHA-256
+`0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd`. It excludes the raw model,
+full 53.44 GB release and temporary SHA-512 call tapes.

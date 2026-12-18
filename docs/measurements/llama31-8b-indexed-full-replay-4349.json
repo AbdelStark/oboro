@@ -1,0 +1,281 @@
+{
+  "schema_version": 1,
+  "kind": "Independent full receipt replay after the official 4349 measurements",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "mi355-1",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": 4807,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "observer-replay-4349.tar.gz",
+  "bundle_sha256": "0f91839e31564ce526e716e6385c8dfeba2534759fe3508e43348aa4f11573cd",
+  "cpu": "AMD EPYC 9965 192-Core Processor",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_seconds": 766,
+  "time_limit": "00:27:00",
+  "partition": "amd",
+  "allocation": {
+    "cpu_threads": 16,
+    "task_affinity_threads": 15,
+    "memory": "110G",
+    "gpus": 0,
+    "target_cpu": "x86-64-v4",
+    "rust": "1.95.0"
+  },
+  "original_job": {
+    "id": 4349,
+    "status": "FAILED",
+    "exit_code": "1:0",
+    "node": "h100-nvl-vm-2",
+    "gpu": "NVIDIA H100 NVL",
+    "post_log_sha256": "66528a19a9353041843aa5c68df4eea3f0832447c24701fe02a5f97fc5e8bc9e",
+    "timed_public_checks_passed": true,
+    "observer": "FAILED after recording all 336 result rows. The last aggregate compared the number of projection leaves with the number of leaves for the entire session. Reproduced the exact failed assertion on the recorded rows. The later reconstruction is separate."
+  },
+  "preparation": [
+    {
+      "jobs": [
+        4800,
+        4803
+      ],
+      "node": "b300-cc-1",
+      "status": "FAILED",
+      "detail": "No GPUs. Permission denied while checking source files on shared scratch before creating the replay. Left the permissions unchanged."
+    },
+    {
+      "jobs": [
+        4801,
+        4804
+      ],
+      "status": "FAILED",
+      "detail": "Storage probes only. No measurements."
+    },
+    {
+      "jobs": [
+        4802,
+        4805,
+        4806
+      ],
+      "status": "COMPLETED",
+      "detail": "Storage probes with no GPUs. The AMD allocation provided AVX-512 and read the original log."
+    }
+  ],
+  "method": [
+    "Rebuilt the observer from the same commit using an offline source export with private instrumentation. Replayed all 161 public parts with unchanged registry and norm pins.",
+    "Independent SHA-512 via libcrypto on logged preimages, chronological transcript recomputation and integer reconstruction from original frames. Checked middle coefficients, sumcheck messages, all recursive levels, terminal, embedding authentication and output words.",
+    "Matched all original tile results and both original observer output streams byte for byte or by parsed equality for the JSON rows. Verified the plain receiver standard output separately.",
+    "Ran four compiled Lean readers on the corresponding event sequences. The contextual, product, fold and index checks share inputs and overlap. Counts are not additive."
+  ],
+  "source_receipt_bytes": 53437675520,
+  "matched": {
+    "official_stdout_bytes": 50836677,
+    "official_stdout_sha512": "cb643465c3a57a85fbafac5b82b75d314713849ad36c07de97a9ec3b7cb0ad0345ad759f72623f0cee0a85842779e1cebefb50f047c7d42b08af3dcf68578596",
+    "observer_stderr_bytes": 214,
+    "observer_stderr_sha256": "826ab05ebb28bf8a16a0ba6dcd52de75558d5386850269118d514e3fea3dccac",
+    "fresh_total_sha256": "b95d61146a231a70621ef5640f680a4e89094bb355ca5057616de2df925b7dd2",
+    "first_cpu_capture_split_sha512": "d3804e5c182b04716e3b792c6601d23dde8751052429e5df2b5aead3db9ed00f66a33ea334d81a020b3c59292ce44058846a6377556471f183213edf2914ff66",
+    "tiles": 336,
+    "sources": 225,
+    "shapes": 14,
+    "groups_per_tile": 160,
+    "frames": 53760,
+    "embedding_paths": 5115,
+    "distinct_embedding_tokens": 1352,
+    "projection_leaves": 1219069,
+    "projection_parents": 7267086,
+    "embedding_parents": 86955,
+    "sha512_observations": 15244847,
+    "sha512_observed_input_bytes": 640905672897,
+    "full_table": {
+      "words": 7695578880,
+      "groups": 19831674307,
+      "events": 3199630,
+      "index_blocks": 189168,
+      "calls_reached": 13314509,
+      "frame_bytes": 51139964587,
+      "opening_bytes": 2202817473,
+      "max_offset": 2503,
+      "levels": [
+        [
+          503262,
+          4314521,
+          3811595
+        ],
+        [
+          333416,
+          2069025,
+          1735945
+        ],
+        [
+          298088,
+          797875,
+          500123
+        ],
+        [
+          84303,
+          85665,
+          1698
+        ]
+      ],
+      "tiles": 336,
+      "fields": {
+        "sumcheck": 1735680,
+        "pcs-interlevel-rlc": 1134766,
+        "pcs-interlevel-sumcheck": 4032
+      },
+      "claims_sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+      "transcripts_sha512": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963",
+      "native_sha512": {
+        "stream": {
+          "calls": 393876,
+          "bytes": 9026106202,
+          "max_input": 16843025
+        },
+        "four": {
+          "calls": 3072780,
+          "bytes": 627993723788,
+          "max_input": 4594101
+        },
+        "init": {
+          "calls": 336,
+          "bytes": 23184,
+          "max_input": 69
+        },
+        "event": {
+          "calls": 3199630,
+          "bytes": 442140178,
+          "max_input": 1974
+        },
+        "pair": {
+          "calls": 86955,
+          "bytes": 11217195,
+          "max_input": 129
+        },
+        "leaf": {
+          "calls": 1224184,
+          "bytes": 2495008256,
+          "max_input": 16512
+        },
+        "parent": {
+          "calls": 7267086,
+          "bytes": 937454094,
+          "max_input": 129
+        }
+      }
+    }
+  },
+  "counter_checks": {
+    "leaf": "1219069 + 5115 = 1224184",
+    "parent": "7267086 projection parents + 5115 * 17 separate embedding pairs",
+    "four": "10 * 53760 + 5115 * 32 + 5100 * (336 + 129) = 3072780",
+    "changed_embedding_paths_rejected": 75,
+    "changed_counter_fields_rejected": 12,
+    "changed_tapes_rejected": 4,
+    "changed_stream_digests_rejected": 9,
+    "other_job_sample": {
+      "job_id": 2955,
+      "tiles": 5,
+      "equal_frames": 800,
+      "altered_cases_rejected": 27
+    }
+  },
+  "replay_lean": {
+    "version": "4.37.0-rc2",
+    "scans": {
+      "mix": {
+        "counts": {
+          "assignment": 336,
+          "distinct_per_call_sum": 1219069,
+          "events": 3199630,
+          "indices": 189168,
+          "mix_blocks": 1726992,
+          "mix_coordinates": 1726992,
+          "mix_suffix": 336,
+          "raw_draws": 1512000,
+          "recorded": 1344,
+          "rejected_mixes": 250,
+          "retry": 60
+        },
+        "output": "30ed2439ce0a0b172cbe591830f9078a3890e7c5a13b9aa4380ea216163a576288306da007d87df59c3d729eadaa38634c978e741b1bf01b2353cd28715e7dd4",
+        "pin": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963"
+      },
+      "product": {
+        "counts": {
+          "absorbed_words": 26784,
+          "coordinates": 8352,
+          "events": 3199630,
+          "mixing": 1726992,
+          "mixing_calls": 1726992,
+          "point": 336,
+          "product_calls": 26064,
+          "products": 336,
+          "rejected": 1375,
+          "retries": 0,
+          "suffixes": 336,
+          "synthetic": 30
+        },
+        "output": "480cebc310e67afb21f92f091c736cbbdf5ff89225109ae95557ac4ff034f7d9155b58a15fd41712e2f1e519f3593df9c7106e5c67d944939294142ae335e72c",
+        "pin": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963"
+      },
+      "fold": {
+        "counts": {
+          "batch": 1134766,
+          "distinct": 1219069,
+          "draw_blocks": 1138798,
+          "events": 3199630,
+          "index_blocks": 189168,
+          "levels": 1344,
+          "mixing": 1726992,
+          "product_coordinates": 8352,
+          "raw": 1512000,
+          "recorded": 336,
+          "rejected": 352,
+          "retries": 0,
+          "rounds": 4032,
+          "suffix": 1335694,
+          "symbols": 1008,
+          "synthetic": 26
+        },
+        "output": "da5a56886d6ab6a7dfad41e5df33c95c8ad518030bc4e3b911a94bac01715b48e43fba75c9be7f268d7a1e18e89b91fd6c53943d0a7239dbfb69d23fb204f5d2",
+        "pin": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963"
+      },
+      "full": {
+        "counts": {
+          "batch": 1134766,
+          "distinct": 1219069,
+          "draw_blocks": 1138798,
+          "events": 3199630,
+          "extra_valid": 9,
+          "head": 110880,
+          "index_blocks": 189168,
+          "initial": 336,
+          "levels": 1344,
+          "mixing": 1726992,
+          "panels": 53760,
+          "positions": 1718640,
+          "product_coordinates": 8352,
+          "raw": 1512000,
+          "recorded": 336,
+          "rejected": 1463,
+          "retries": 0,
+          "rounds": 4032,
+          "suffix": 1335694,
+          "symbols": 1008
+        },
+        "output": "1569eeaeceffae8183bd493f73466f0b012bbaa61b0a0a37464b050f7de160a14384eced6bc278266be039eac535174151d0c51239b372873cf0e379411a20d2",
+        "pin": "b2ebfd4e18233a1ffa466224b8e80c61e2b45bd932a87fcc8f0a6816bc0e858a21202ddf10be65fe894a42331be605ddf76ab8a9739409245e7b161a420ae963"
+      }
+    }
+  },
+  "scope": "CPU replay of public data. The SHA-512 totals count the observed operations at their recorded boundaries. They are neither an optimal hash count nor a soundness bound. Experimental agreement does not prove equivalence of all accepted inputs. The concrete noninteractive gate remains open."
+}

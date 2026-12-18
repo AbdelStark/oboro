@@ -4393,3 +4393,18 @@ baselines.
   guard rejected the third worker. The new bound rejects
   the fourth before publication. Job 4789 was cancelled
   pending, without a transfer sample.
+
+- A session observer counts projection and embedding
+  authentication. For 4349 the leaf count is 1,219,069 +
+  5,115. Projection parents contribute 7,267,086 calls
+  and embeddings another 5,115 × 17 in the pair counter.
+  The four-way counter is 10 × 53,760 + 5,115 × 32 +
+  5,100 × (336 + 129). Recheck calls, bytes and maximum
+  width separately. Job 4807 reproduced all 336 tiles
+  with the correction. Keep the 4349 failure visible.
+- Compare native output to the official receiver. Compare
+  instrumentation counters to the observer. The former
+  had empty stderr, the latter 214 bytes. A separate
+  CPU-only Slurm replay on mi355-1 had AVX-512 and could
+  read the retained parts. The b300-cc-1 CPU attempts
+  failed to read the old scratch inputs before building.
