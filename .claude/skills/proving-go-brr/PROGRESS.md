@@ -13448,3 +13448,26 @@ effect on prediction. Exercise both vocabulary endpoints.
 Generic request decoding may admit different lengths.
 The frozen statement must check both counts. No GPU or
 security credit.
+
+### 2026-12-18 · Terminal running value and evaluation on every opened column
+
+| 4349 | Running values | Opened columns | Sparse evaluations | Gate |
+|---|---:|---:|---:|---|
+| Lean, C++ and native CPU checks | 336 | 84,303 | 2,048 | unverified |
+
+The two terminal equations now follow from
+`TerminalLoop.check`. The proof identifies the 22
+doublings and nine-bit odd-coset ladder with the
+public point. The coefficient-first running dot and
+low-bit-first evaluation match the two receiver tests.
+The Lean and Rust evaluators agreed on all real columns
+and eight sparse vectors at every possible index.
+C++ matched using the full generator dot on the real data.
+Changing two coefficients preserved every running
+value but changed all 84,303 comparisons, as predicted.
+
+All 236 modules compiled, the finite checks passed and
+all four affected exports passed fresh replay and both
+kernel checks. Repeat the CPU comparison from a clean
+archive. Keep the final hash and path checks independent.
+The conditional bound and all speed gates are unchanged.

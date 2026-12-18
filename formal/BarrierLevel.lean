@@ -1,6 +1,6 @@
 import BarrierMessages
 import BarrierBuffer
-import FoldSums
+import TerminalLoop
 
 /-! The running sum and the two oracle calls use a single checked input
 parcel. The typed weight vector is the one carried by the recursive state. -/
@@ -122,8 +122,7 @@ structure Terminal (hash : QueryStream.Hash) (a : State Address E16 3 6) (coeff 
   ok : BarrierBuffer.accept hash (BarrierStream.finish src old
     (state (folded zs) (List.ofFn a.weights) a.value) (data (List.ofFn coeff)) root) = some tape
   sub : log tape ⊆ db
-  check : a.value = IndexedSteps.dot a.weights coeff
-  cells : ∀ i, x.2.val i = coded PublicCircle.embed (Width 3) 6 coeff (x.1.get i)
+  computed : TerminalLoop.check a.value a.weights coeff x.1.get x.2.val = true
 
 variable {a : State Address E16 3 6} {coeff : Column 64} {parcel : Data p}
     {y : Inputs db src (j := 3) r a.src (p := p) parcel}
@@ -145,8 +144,8 @@ def last (u : Terminal hash a coeff parcel y zs root) : Final a coeff parcel y :
       rw [u.prev,stored] at eq
       exact eq
     bound := verified.2
-    check := u.check
-    cells := u.cells
+    check := ((TerminalLoop.checked _ _ _ _ _).mp u.computed).1
+    cells := ((TerminalLoop.checked _ _ _ _ _).mp u.computed).2
   }
 
 theorem authenticated (u : Terminal hash a coeff parcel y zs root) :

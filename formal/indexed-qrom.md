@@ -1625,6 +1625,21 @@ componentwise halving and two field multiplications.
 `FoldSums.checked` gives the two original encodings and row
 equation from a single successful execution.
 
+[TerminalLoop.lean](TerminalLoop.lean) checks the last 64 coefficients.
+The running product uses the coefficient-first order in
+`TerminalClaim::queries`. `TerminalLoop.doubled` justifies
+the optimized doubling formula on norm-one points.
+After 22 doublings, the nine-bit multiplication ladder
+computes the odd-coset point for each index below 256.
+The evaluator splits the low bit first and combines the
+halves as even plus the current twiddle times odd. It starts
+with y and x and uses $2x^2-1$ for each successor.
+`TerminalLoop.strideFold` identifies this recursion with
+the generator dot. `TerminalLoop.checked` proves that its
+Boolean test is equivalent to the running equation and
+all sampled row constraints. Authentication and the final
+hash input remain separate requirements.
+
 [BarrierLevel.lean](BarrierLevel.lean) fixes the vector in
 each state message to the weights of that same recursive
 state. It starts with the high output equality weights
@@ -1638,9 +1653,9 @@ answers against the same callback as the paths and proves
 membership in the verifier history. The receiver can append
 these seven calls to its checked record. This grouping
 describes coverage. It preserves the order of the draws.
-The arithmetic, including both terminal tests, remains an
-explicit hypothesis. Correspondence with all native
-executions remains open.
+The level records require successful execution of the
+fold and terminal tests on the same inputs.
+Correspondence with all native executions remains open.
 
 [GridBytes.lean](GridBytes.lean) reads exactly two
 little-endian bytes per BF16 word from the row that
@@ -3557,6 +3572,7 @@ cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ProductLoop.lean "$d/proof/"
 cp formal/FoldSums.lean "$d/proof/"
+cp formal/TerminalLoop.lean "$d/proof/"
 cp formal/MixInputs.lean "$d/proof/"
 cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
 cp formal/FoldInputs.lean "$d/proof/"
@@ -3784,6 +3800,7 @@ lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
 lean -DwarningAsError=true -o BarrierBuffer.olean BarrierBuffer.lean
 lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
 lean -DwarningAsError=true -o FoldSums.olean FoldSums.lean
+lean -DwarningAsError=true -o TerminalLoop.olean TerminalLoop.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
@@ -4823,6 +4840,10 @@ leanexport FoldSums -- \
   FoldSums.start FoldSums.blocked FoldSums.evaluated FoldSums.steps \
   FoldSums.checked >fold-native-sums.ndjson
 leanchecker-paranoid --from-export fold-native-sums.ndjson
+leanexport TerminalLoop -- \
+  TerminalLoop.doubled TerminalLoop.generatorAt TerminalLoop.ladder TerminalLoop.odd \
+  TerminalLoop.scale TerminalLoop.strideFold TerminalLoop.atPoint TerminalLoop.checked >terminal-loop.ndjson
+leanchecker-paranoid --from-export terminal-loop.ndjson
 leanexport MixInputs -- \
   MixInputs.step MixInputs.checked MixInputs.atIndex MixInputs.ordered \
   MixInputs.assigned MixInputs.unique >mix-inputs.ndjson
