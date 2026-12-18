@@ -11324,3 +11324,36 @@ count of the current input row excludes it. The receipt
 now derives the ordered visit trace. Repeat across all
 336 tiles and compare each callback to both decoders.
 The concrete PQ gate remains open. No milestone.
+### 2026-12-18 · Download the resident mask directory and body together
+
+Rechecking job 4851, both D processes used 20 panels
+per tile. The pack medians over each shape range from
+37.24 to 344.04 ms per tile. The staged driver reads
+lengths, packed bytes and nine offsets per position
+in three blocking calls. The offsets already occupy
+the words immediately before the gathered payload in
+device memory. The total including both directories
+stays within the existing staging allocation.
+
+**Prediction before building.** Keep the first length
+read and every length check. Download the contiguous
+offsets and body into one host slice, with the lengths
+at the end. Remove one of three calls, without changing
+CUDA kernels, device clears, traffic volume, panel size
+or serialized layout. Across 336 tiles at 20 panels
+each this removes 6,720 calls. Job 4858 D gives
+16.853 and 17.273 GPU-s/reply as overlapping ceilings
+for the entire encoding phase. The pack-only ceiling
+on 4774 D was 5.728. These ceilings cover much more
+than small metadata transfers.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Use fresh processes in opposite orders on B300 with
+the 4851 inputs, one warmup and six timed runs per
+shape. Expect 1–8% less median pack time on at least
+three shapes, no shape more than 10% slower through
+the terminal. Require exact frame, layout, fold and
+terminal equality against D. Test reused scratch with
+a smaller final panel, every invalid length behind a
+retry, shifted mask data, short capacity and failed
+reads. No session credit for this isolated trial.
