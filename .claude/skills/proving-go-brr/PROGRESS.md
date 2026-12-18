@@ -12312,3 +12312,28 @@ grammar, committed table, public verifier or accepted
 format. A new basis would require a separate RFC and
 review. This is an offline CPU byte estimate only.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Construct the seven recursive hash calls from field words
+
+The [path replay](../../../docs/measurements/llama31-8b-indexed-query-stream-4349.json)
+now checks the paths against one hash callback. The recursive
+boundary still accepts supplied state and symbol byte arrays,
+equality proofs for their contents and separate tape-size
+premises. Reuse the canonical field encoder, but append in
+forward order. Compile a checker that constructs the three
+state/symbol pairs and the terminal call, checks their answers
+against that same callback and uses the resulting seven
+records for the history condition. Keep the sumcheck, last
+dot and terminal column equations explicit.
+
+**Prediction before building.** Remove the supplied byte
+arrays and their content equalities at all four levels in
+the end-to-end receiver theorem. Match all seven preimages
+and answers per tile in the earlier [336-tile join](../../../docs/measurements/llama31-8b-indexed-terminal-join-4349.json),
+including the terminal 81 state words and 64 coefficients.
+Reconstruct the bytes from little-endian components on the
+five reference shapes. Change each answer and each payload
+in turn. Require rejection and independent kernel replay.
+The expected time improvement is zero. This addresses an
+implementation correspondence obligation. The concrete
+noninteractive security gate stays open.
