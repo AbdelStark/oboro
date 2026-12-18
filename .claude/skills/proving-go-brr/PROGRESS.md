@@ -12972,3 +12972,37 @@ It covers both the root and the complete registration
 hash log. No CUDA change follows yet. The four-owner
 profile will tell us what fraction of device calls
 is actually spent waiting for other work.
+
+### 2026-12-18 · Distinguish CUDA driver service from waiting for the same handle
+
+In 5077 arm one (zero based), four owners spent 437.384
+summed seconds inside handoff and 22.088 GPU-s/reply in
+issuance. The measured encoding, recursive opening and
+weight GEMV clocks were 323.535, 316.133 and 73.930
+worker seconds. Their separate modeled ceilings are
+15.813, 15.569 and 3.595 GPU-s/reply. Each range uses
+one mutex-protected driver context. A pack timer can
+include work by a different tile. Charging both to
+the first tile overstates the value of a faster kernel.
+
+**Prediction before coding.** Extend the planned P
+instrumentation only. Keep the same Y P P Y controls,
+device, owner layout, 42 nested counters and 5%
+overhead criterion. Add per-coordinator monotonic
+intervals for acquisition and release of the driver
+lock. Include resident slab release. Test simultaneous
+requests from separate threads. Keep lane assignment,
+synchronization, wiping and backend logic unchanged.
+Check non-overlap within each context and bound the
+measured waits by their tile duration.
+
+Expect 20–50% of summed driver call time in the queue.
+Reprice service separately from wait. Hold order fixed,
+advance a following caller only when the current lock
+holder finishes and the caller is ready. Test exact
+reconstruction with no deletion before interpreting a
+counterfactual. If the overhead criterion fails, retain
+the earlier timing comparison as the control and label
+the probe separately. No speed or security credit.
+All savings projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
