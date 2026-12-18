@@ -11188,3 +11188,34 @@ removed a supplied grid and bit correspondence premise
 from the receipt path. The observed three to seven
 planes are inside the existing eight-plane limit. Keep
 the general bound and derive the signed column range next.
+
+### 2026-12-18 · Separate decode graph and capture transfer time
+
+Job 4891 priced D at 111.924 s per five generations,
+with 94.517 s for decode and finalization. Even deleting
+that entire interval saves at most 18.903 GPU-s/reply
+on this B300. The device profiler collected no kernel
+times. The first 4902 arm still spent 21.844 GPU-s/reply
+generating and 31.386 issuing. The transfer and graph
+execute on different streams. Their costs can overlap.
+
+**Prediction before building.** On D, place timed
+[CUDA events](https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html)
+outside graph capture on the existing streams. Log host
+timestamps around the same work. Record every step
+including the first two graph builds and any retries,
+then compare steps 514–1022 separately. Read elapsed
+times after both streams drain. Expect graph replay
+to occupy a median over 100 ms per step, with the
+capture copy under 40 ms. A longer copy or large gap
+outside both would redirect the next experiment.
+
+Compare two instrumented and two stock generations in
+opposite orders with identical controls and full capture,
+vocabulary, feedback and final KV pins. Require the
+instrumented median to be within 5% of stock before
+transferring any component fraction to stock. Events
+measure stream intervals including possible idle time.
+No sum of overlapping intervals, no per-kernel claim,
+no change to the issuer or receipt, no CO-9 credit.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
