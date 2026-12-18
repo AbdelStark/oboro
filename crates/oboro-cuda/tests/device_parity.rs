@@ -347,7 +347,7 @@ fn cuda_device_kernel_parity() {
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("a supported GPU and matching compiled device image are required");
     assert!(
-        matches!(gpu.sm(), 90 | 100 | 120),
+        matches!(gpu.sm(), 90 | 100 | 103 | 120),
         "unexpected compute capability sm_{} ({})",
         gpu.sm(),
         gpu.name()
