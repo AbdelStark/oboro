@@ -14441,3 +14441,27 @@ archive reproduced both sets of results. See
 `docs/measurements/llama31-8b-indexed-product-loop-4349.json`.
 This arithmetic replay supplies its independent factor to
 the Rust comparison. It does not replace full verification.
+
+### 2026-12-18 · Replay every layer between the entry and the vocabulary
+
+We checked both ends of the decoder separately. The projection
+receiver also produced the same words as an independent CPU
+calculation on all 336 tiles. Connect those checks. Start from
+the authenticated paths in 5176 arm 3. Feed the receiver the
+corresponding projection outputs checked against 4349. These
+sessions have identical raw model weights and histories, with
+different registration salts. At each projection, compare
+its computed input to the independently saved input. Never
+supply those saved inputs to the decoder in place of its own.
+
+**Prediction before coding.** Expect exact agreement at all
+1,150,875 projection calls, including the 31-row final groups,
+all 163,680 intermediate state hashes, every full vocabulary
+digest and all 5,115 winners. Compare the sequential path
+with the four-layer stripes used in verification. Exercise
+changed inputs, outputs, ordering and tails. A substituted
+answer need not change a winning token to fail the check.
+This CPU test has zero direct CO-9 upside. It checks the graph
+assumption before changing generation or proof scheduling.
+It cannot establish the remaining implementation-level PQ
+bound or earn a milestone.
