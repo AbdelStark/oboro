@@ -11243,3 +11243,31 @@ ranks, reordered rows and truncated or extended inputs.
 If the sample agrees, repeat on the full regenerated
 session using the archived 4349 pins. No change to proof
 bytes, verifier policy, soundness status or CO-9 time.
+
+### 2026-12-18 · Signed visitor words from the byte decoder
+
+[Range proof and CPU cases](../../../docs/measurements/llama31-8b-indexed-visit-range-host.json).
+The fixed, index, bitmap and Rice branches all imply
+a 32-bit bound. After ZigZag inversion and the strided
+block stores, conversion to signed native words and back
+is the identity. The grid path now constructs the array
+previously supplied to the receipt theorem.
+
+| Test inputs | Count | Result |
+| --- | ---: | --- |
+| Canonical Rust matrices | 54 | All words match |
+| Every structural tag | 129 | All words match, 91 canonical |
+| Malformed columns | 20 | Both decoders reject |
+
+The Rust reader also rejected all 38 alternative encodings
+with the same structural meaning. The full matrices and
+tag tests cover 341,953 signed values. A fresh extraction
+reproduced the output digest. The 209-module build, finite
+checks, five fresh replays and independent exports passed.
+
+**Reflection.** No extra runtime check was required in
+the wire decoder. The list-order and bitmap invariants
+keep later exceptions untouched. Ordinary Rice additions
+leave all escaped positions untouched too. The next
+experiment follows the actual visit order. This removes
+one proof premise, with no CO-9 or milestone credit.

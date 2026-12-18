@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_visit_signed_range",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "visit-range-check.tar.gz",
+  "bundle_sha256": "7a4aecb0a8c9dc02ba99c53af8f74fb9815ddff7db8c2fa1d23658d3d977267b",
+  "commit": "129c5a63f0e9d044280a9cc3d4a8759d3c1605e5",
+  "previous_grid_check": "docs/measurements/llama31-8b-indexed-grid-bytes-4349.json",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 209,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "WordRange",
+        "theorems": [
+          "WordRange.ret",
+          "WordRange.thenDo",
+          "WordRange.skip",
+          "WordRange.gate",
+          "WordRange.bitWidth",
+          "WordRange.loop",
+          "WordRange.lowBits",
+          "WordRange.atAny",
+          "WordRange.extended"
+        ],
+        "declarations": 2503,
+        "export_sha256": "7a2434ba85b3e896a0ba3b8199fa43e74827116e8160a09e3f576e50ffa280d7",
+        "leanchecker_fresh_s": 71.36
+      },
+      {
+        "module": "ColumnRange",
+        "theorems": [
+          "ColumnRange.push",
+          "ColumnRange.sparse",
+          "ColumnRange.bit",
+          "ColumnRange.words"
+        ],
+        "declarations": 2586,
+        "export_sha256": "0a8e8f965740660a6d7600fa3857cbe5536b2e4ef10952720adadef915edf726",
+        "leanchecker_fresh_s": 59.339
+      },
+      {
+        "module": "VisitRange",
+        "theorems": [
+          "VisitRange.written",
+          "VisitRange.stride",
+          "VisitRange.columns",
+          "VisitRange.blocks",
+          "VisitRange.matrix",
+          "VisitRange.restore",
+          "VisitRange.visits",
+          "VisitRange.recorded"
+        ],
+        "declarations": 2941,
+        "export_sha256": "7a47e412febbb06d852c1afb29c82bdf21b13b3a7c458468e76c9b0b2843a92c",
+        "leanchecker_fresh_s": 641.28
+      },
+      {
+        "module": "GridReplay",
+        "theorems": [
+          "GridReplay.padded",
+          "GridReplay.low",
+          "GridReplay.high",
+          "GridReplay.same",
+          "GridReplay.row",
+          "GridReplay.address",
+          "GridReplay.aligned",
+          "GridReplay.finite",
+          "GridReplay.calls",
+          "GridReplay.accepted",
+          "GridReplay.directory"
+        ],
+        "declarations": 9354,
+        "export_sha256": "22be575e9399e923c4a22096154c470cc5ec519602e80dcc6830c102281d47d9",
+        "leanchecker_fresh_s": 650.8
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28412,
+        "export_sha256": "cf7efe6dbd965bca3c4db50437f319f95e1cf2e7965318d357e7f1052fb4185e",
+        "leanchecker_fresh_s": 687.13
+      }
+    ]
+  },
+  "examples": {
+    "alternate_encodings_rejected_by_rust": 38,
+    "canonical_same_encoding": 91,
+    "case_files_sha512": "88581e01e9ec8d9fd8972d878ce709953694b099cec03e0fcb70cc339650280fe4760eeedaf9c677226ac4f9829cc9196555dcc5cfa44ba0c9a35dddcdc5ccc8",
+    "cases": {
+      "emit": 54,
+      "extra": 129,
+      "reject": 20
+    },
+    "invalid": [
+      "absent",
+      "bitmap-overflow",
+      "bitmap-pad",
+      "descending",
+      "duplicate",
+      "empty-list",
+      "extra",
+      "high-tail",
+      "last-absent",
+      "list-high-width",
+      "list-overflow",
+      "padded",
+      "past-end",
+      "raw-peak",
+      "reserved",
+      "reserved-max",
+      "rice-eof",
+      "rice-high",
+      "rice-normal",
+      "short"
+    ],
+    "rust_tags": {
+      "mode-bitmap": 65,
+      "mode-escapes": 101,
+      "mode-raw": 32,
+      "mode-rice": 101,
+      "mode-sparse": 33,
+      "mode-zero": 0
+    },
+    "signed_values": 341953,
+    "structural_tags": 129
+  },
+  "examples_sha512": "6690790c9f8b6039b4a147437a53d4024952994b4c4957ed1f6712e7a3176180ba9c67f8bc8055df6c9538b942eefd66e620090657046cb5247d619712a8460f",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Append a test only to a private verifier-only build of the original packed.rs. Require exact overwrite into a dirty buffer and no unused bytes. Compare the signed words to the independent integer expectations in the compiled PackingWire reader.",
+    "Generate 54 canonical matrices covering the five mode families, heights from one through 8192, widths one, two and fifteen, extreme words and incomplete last blocks. Additionally supply one explicitly bit-packed example per tag from zero to 128. Test 20 invalid columns separately.",
+    "Both readers have to reject each malformed example. Rust must also reject the 38 valid structural encodings that differ from its own canonical encoder. Reject an unrepresentable signed word in the check harness. This adds no check to PackingWire itself."
+  ],
+  "status": "Every decoded visit in the receipt trace supplies its own signed range by construction. The structural rank and membership records, arithmetic, pins and hash premises remain explicit. No implementation-level PQ or speed claim."
+}

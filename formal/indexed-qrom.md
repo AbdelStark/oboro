@@ -1568,6 +1568,23 @@ Empty rows, nonfinite words, wrong lengths and more than
 eight radix-128 digits fail. The exponent is compared as
 a signed 32-bit pattern.
 
+[WordRange.lean](WordRange.lean) starts at successful
+bit reads. It bounds every low word and follows the
+high-part loop. Low parts at all later exception indices
+are unchanged. [ColumnRange.lean](ColumnRange.lean)
+derives strict ordering from the sparse-list guard or
+bitmap scan. In the Rice branch an escaped row retains
+only its low part until the extension loop. Thus each
+addition joins disjoint bits and every decoded word is
+below $2^{32}$, including on the escape path.
+
+[VisitRange.lean](VisitRange.lean) carries that bound
+through the strided block stores and inverse ZigZag map.
+Each signed entry lies in $[-2^{31},2^{31})$, so converting
+the whole array to `Int32` and back is the identity.
+The structural record of rank and mask reads remains
+explicit. No separate native array witness is needed.
+
 [GridReplay.lean](GridReplay.lean) proves that the
 result matches `GridScan.scan` and that the words recover
 the exact bits at the recorded hash address. Its frame
@@ -1578,8 +1595,8 @@ and input witnesses required by `ReceiverPanel.Calls`.
 The frame list and successful prefix links yield
 `PanelDirectory.Reads` in order. This removes a separate
 hypothesis about matching activation preimages from
-the receipt theorem. The native visit trace and the
-registration and hash premises remain explicit.
+the receipt theorem. Registration, arithmetic and hash
+premises remain explicit.
 
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
@@ -3257,7 +3274,9 @@ cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/C
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
 cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
-cp formal/GridBytes.lean formal/GridReplay.lean "$d/proof/"
+cp formal/GridBytes.lean "$d/proof/"
+cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
+cp formal/GridReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3477,6 +3496,9 @@ lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
+lean -DwarningAsError=true -o WordRange.olean WordRange.lean
+lean -DwarningAsError=true -o ColumnRange.olean ColumnRange.lean
+lean -DwarningAsError=true -o VisitRange.olean VisitRange.lean
 lean -DwarningAsError=true -o GridReplay.olean GridReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
@@ -4396,6 +4418,18 @@ leanchecker-paranoid --from-export barrier-replay.ndjson
 leanexport GridBytes -- \
   GridBytes.load GridBytes.window GridBytes.length GridBytes.decoded GridBytes.checked >grid-bytes.ndjson
 leanchecker-paranoid --from-export grid-bytes.ndjson
+leanexport WordRange -- \
+  WordRange.ret WordRange.thenDo WordRange.skip WordRange.gate \
+  WordRange.bitWidth WordRange.loop WordRange.lowBits WordRange.atAny \
+  WordRange.extended >word-range.ndjson
+leanchecker-paranoid --from-export word-range.ndjson
+leanexport ColumnRange -- \
+  ColumnRange.push ColumnRange.sparse ColumnRange.bit ColumnRange.words >column-range.ndjson
+leanchecker-paranoid --from-export column-range.ndjson
+leanexport VisitRange -- \
+  VisitRange.written VisitRange.stride VisitRange.columns VisitRange.blocks \
+  VisitRange.matrix VisitRange.restore VisitRange.visits VisitRange.recorded >visit-range.ndjson
+leanchecker-paranoid --from-export visit-range.ndjson
 leanexport GridReplay -- \
   GridReplay.padded GridReplay.low GridReplay.high GridReplay.same \
   GridReplay.row GridReplay.address GridReplay.aligned GridReplay.finite \

@@ -4589,3 +4589,13 @@ bit since the smallest magnitude need not supply it.
 Use the distinct stream count for decoder work and
 the tile count for how many rows enter openings.
 Neither gives the size of the full capture files.
+
+### 2026-12-18 · Keep structural and canonical tests separate
+
+[All 129 tags](../../../docs/measurements/llama31-8b-indexed-visit-range-host.json) can decode
+legitimate signed words. In this set 38 tag choices were
+more expensive than the deterministic encoder's choice
+or lost its tie break. The production reader rejects
+them. Representability follows from the width gates,
+strictly increasing exception indices and the untouched
+low bits, independently of the mode-cost test.
