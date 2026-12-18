@@ -9389,3 +9389,23 @@ CPU measurements. Even eliminating the entire terminal shape
 after activation folding has a small queue effect. Keep this
 separate from the two-worker trial. The latter can hide other
 work as well. No new board timing or PQ milestone.
+
+### 2026-12-18 · Check the byte boundary for PCS sampling
+
+While the NVL baseline queues and the independent full dot
+check runs, continue the receiver proof. The field parser is
+now connected to the recorded answers. For the four public
+column samplers, relate the one-use root event, the 16-byte
+parameter frame and each eight-word expansion to
+`QueryFrames.Blocks`. Preserve the exact count before
+deduplication and use the final complete digest for the next
+link, including four unused words at level zero.
+
+**Prediction.** On five pinned chains from job 2955 expect
+20 query seeds, 2,815 expansion events and 22,500 raw
+draws. Check every consumed word, counter, terminal digest
+and distinct sorted plan against a native replay. Require
+changed labels, levels, lengths and counters to fail, and
+force wraparound at the counter boundary. This checks an
+implementation premise. It does not change the measured
+queue, the verifier, the budget or the open PQ status.
