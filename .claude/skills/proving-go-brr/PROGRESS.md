@@ -12566,3 +12566,37 @@ four exports with 1,466, 2,752, 17,610 and 29,041
 declarations. Fresh kernel replay passed for the
 builder and the receipt theorem. No wire or timing
 change, concrete PQ promotion or milestone.
+
+### 2026-12-18 · Reprice full B300 sessions before combining the tested paths
+
+Job 5077's two-group workers averaged 44.142 s
+per reply, including 22.368 s of issuance and almost
+no exposed durability. Three groups lost. Job 5129
+saved 63.068 s in the five-request decode, or
+12.614 s per reply. With fixed issuance the resulting
+estimate is 31.528 s. The remaining issuance would
+then be 71% of the total. Even deleting all of
+issuance would leave more than the H100 target on
+this device. Recheck the control after the staged
+and borrowed-input comparisons. Keep a distinct
+H100 budget and architecture.
+
+**Prediction before combining.** Compare main
+`b2a6116` (D) to `6310f6b` (Y), both with four
+contiguous owners and two groups, then port only
+the rank-zero change `6435238` onto Y (Z). Measure
+D Y Z Z Y D with all cold model costs reported.
+Expect Y to cut 10–15 s per reply in both orders,
+with unchanged receiver work. Z should leave issuance
+within 5% of Y. Its 60% local rank-sum saving has
+to share the receiver with input validation,
+transcript and opening checks. Expect 2–10% lower
+receiver wall time. Compare all five proofs and
+all failure controls each time, including the padded
+rank contribution. Reject a shifted cost to the
+receiver, any pin or gate regression or a gain seen
+only in model setup. Require a separate measurement
+to attribute any change in prefill.
+
+These are projections only.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
