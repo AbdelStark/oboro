@@ -1532,7 +1532,10 @@ def main():
         np.__version__,
         torch.cuda.device_count(),
         torch.cuda.get_device_capability(),
-    ) != ("2.6.0+cu124", "2.1.3", 1, (9, 0)):
+    ) not in (
+        ("2.6.0+cu124", "2.1.3", 1, (9, 0)),
+        ("2.8.0+cu129", "2.1.3", 1, (10, 3)),
+    ):
         raise ValueError("unexpected numerical runtime")
     torch.backends.cuda.matmul.allow_tf32 = False
     sys.path.insert(0, str(single.HERE / "fidelity"))
