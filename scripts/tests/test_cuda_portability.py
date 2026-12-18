@@ -1,9 +1,10 @@
-"""Host verification tests for multi-GPU CUDA portability (sm_90a / sm_100a / sm_120)
+"""Host verification tests for multi-GPU CUDA portability (Hopper and Blackwell)
 and `scripts/brr/cpu-bench.sh --compare`.
 
 Pure Python stdlib + host C/C++ compilers (runs on CPU hosts without nvcc).
 """
 
+import ast
 import json
 import re
 import shutil
@@ -11,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 if __package__:
     from . import cuda_host
@@ -21,6 +23,29 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class CudaPortabilityHostTests(unittest.TestCase):
+    def test_device_generator_requires_the_matched_numerical_runtime(self):
+        tree = ast.parse((REPO_ROOT / "scripts/llama31-device-generate.py").read_text())
+        main = next(f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == "main")
+        guard, = [s for s in main.body if isinstance(s, ast.If)
+                  and any(isinstance(c, ast.Constant) and c.value == "unexpected numerical runtime"
+                          for c in ast.walk(s))]
+        code = compile(ast.Module(body=[guard], type_ignores=[]), "<generator>", "exec")
+
+        def check(version, capability, count=1, numpy="2.1.3"):
+            torch, np = Mock(), Mock()
+            torch.__version__, np.__version__ = version, numpy
+            torch.cuda.device_count.return_value = count
+            torch.cuda.get_device_capability.return_value = capability
+            exec(code, {"torch": torch, "np": np})
+
+        for version, capability in [("2.6.0+cu124", (9, 0)), ("2.8.0+cu129", (10, 3))]:
+            check(version, capability)
+            other = (9, 0) if capability == (10, 3) else (10, 3)
+            for args in [(version, other), (version, (10, 0)), ("2.8.0+cu128", capability),
+                         (version, capability, 2), (version, capability, 1, "2.2.0")]:
+                with self.subTest(args=args), self.assertRaisesRegex(ValueError, "numerical runtime"):
+                    check(*args)
+
     def test_driver_c_compiles_cleanly_for_all_supported_sm_targets(self):
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if not cc:
@@ -78,7 +103,7 @@ CUresult cuLaunchKernel(CUfunction, unsigned, unsigned, unsigned, unsigned, unsi
                 encoding="utf-8",
             )
             driver_c = cuda_host.driver_source(td)
-            for major, minor in ((9, 0), (10, 0), (12, 0)):
+            for major, minor in ((9, 0), (10, 0), (10, 3), (12, 0)):
                 obj = td / f"driver_sm{major}{minor}.o"
                 res = subprocess.run(
                     [
@@ -179,7 +204,7 @@ inline void __syncwarp(unsigned = 0xffffffffu) {}
                     cleaned = asm_re.sub(rewrite_asm, p.read_text(encoding="utf-8"))
                     (td / p.name).write_text(cleaned, encoding="utf-8")
 
-            for cuda_arch in (900, 1000, 1200):
+            for cuda_arch in (900, 1000, 1030, 1200):
                 res = subprocess.run(
                     [
                         cxx,
