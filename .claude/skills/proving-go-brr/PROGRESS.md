@@ -11118,3 +11118,22 @@ prefill varied enough to hide part of that loss. Keep D.
 Next use full sessions to price the worker lifetime and
 concurrency separately from decode on this node. Keep
 the Hopper implementation for the H100 comparison.
+
+### 2026-12-18 · Derive the signed visitor range from successful byte reads
+
+The panel theorem still takes a separate array of native
+signed 32-bit words for every visit. The block trace
+already records the decoded column and exact stores. An
+extra premise here would hide a missing high-word or
+escape check between that decoder and the fold.
+
+**Prediction before building.** Derive the full range
+−2³¹ through 2³¹−1 from successful fixed, exception list,
+bitmap and Rice reads, including escapes. Carry the range
+through the strided block stores and reconstruct the
+native arrays. Remove that premise from the grid and
+receipt path. Check signed limits, maximum high parts,
+duplicate exceptions, overflow, absent data and a short
+last block with the compiled reader. Leave the existing
+wire grammar, rejection rules and arithmetic unchanged.
+This is a proof and decoder check with no time credit.
