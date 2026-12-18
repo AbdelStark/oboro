@@ -10947,3 +10947,24 @@ kernel samples, record that explicitly and keep the
 measured whole-stage clocks separate. At most the
 observed 21–22 seconds of generation per reply can be
 removed. No CO-9 effect from the diagnostic itself.
+
+### 2026-12-18 · Compare every real slot with the compiled claim reader
+
+A second full product run can check the receiver while the
+original frames are still in memory or temporary files.
+The earlier five-tile replay compared 116,540,160 ranks.
+The 4349 archive covers 7,695,578,880 live output rows.
+The staged transfer experiment also changes the issuer's
+retention of binary ranks. Use the independent verifier-only
+reader in `129c5a6` and the compiled Lean decoder on exactly
+the reconstructed payloads, pinned by SHA-512 before use.
+
+**Prediction before building.** Expect all 53,760 frames,
+19,831,674,307 signed sums and 115,433,683,200 selected or
+absent starts to agree. Check row indices, within-rank
+offsets and every served word. Re-emit the logged panel
+inputs with real row and frame bytes. Exercise duplicate
+and reordered row, bad sum, truncated and extended visitor
+records and substitutions of raw input and frame data.
+Apply changes on unmodified samples first. The replay is
+a CPU consistency check and contributes zero CO-9 time.
