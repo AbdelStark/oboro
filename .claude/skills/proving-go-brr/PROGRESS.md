@@ -11775,3 +11775,32 @@ Keep the live-row change for a full session trial.
 The two exports use the same positions and host.
 These CPU times leave both CO-9 and the concrete
 noninteractive gate unverified.
+### 2026-12-18 · Reconstruct the receiver layout from the registry
+
+[Whole session replay](../../../docs/measurements/llama31-8b-indexed-registry-layout-4349.json) ·
+The prediction held. `RegistryStream` reads the weight
+digest, signed exponent bytes, digit count and root at
+the offset for the tile. `RegistryReplay` relates the
+read to the enrolled bit image, computes the compact
+layout and proves the row and depth bounds.
+`ReceiptStream.receive` now builds that layout and
+the descriptor internally. The caller still establishes
+enrollment and placement.
+
+The 569,653-byte image gave all 336 descriptors and
+matched all 53,760 original context digests. The observed
+503,262 distinct base columns contained 264,160,760 live
+cells in 1,023,622,945 bytes. Sixty-five tiles omit high
+rows. All 4,385 changed-input checks failed as intended,
+including the last root and altered occupancy, grid and
+width. This uses the recovered artifacts from 4349, which
+failed after its timed work. A fresh extraction of all
+three archives reproduced the report.
+
+All 217 modules built with warnings fatal. Fresh Lean
+replay and both independent export checkers accepted the
+three modules. The finite checks passed. The new checks
+test the layout reader and its comparison. Remaining
+premises include logged addresses, receiver arithmetic
+and execution correspondence. Neither the concrete
+noninteractive gate nor CO-9 changes.

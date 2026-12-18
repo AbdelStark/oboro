@@ -4690,3 +4690,12 @@ the remaining ranks have been accumulated. Order
 is local to a position. No global mask ID has this
 role. Padded weights can change the terminal while
 leaving the full product unchanged. Keep NC32.35.
+### 2026-12-18 · The registered stride fixes compact occupancy
+
+The first low row of each high row determines whether
+that row is present. Use the same ceiling of extent
+over stride for restoration, partial rows and the first
+fold. The enrolled five to eight digits occupy a padded
+height of eight. Passing an independent physical height
+is redundant. [All 336 original layouts](../../../docs/measurements/llama31-8b-indexed-registry-layout-4349.json)
+met the derived boundaries, including 65 compact tiles.

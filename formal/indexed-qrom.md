@@ -1658,6 +1658,23 @@ These facts do not require equal panel or worker lengths.
 Commutativity of addition alone would not ensure that
 the coefficients still accompany the right rows.
 
+[RegistryStream.lean](RegistryStream.lean) reads the raw weight digest,
+little-endian exponent, digit count and root directly from the
+569,653-byte OBLR image. The tile ordinal fixes the projection,
+row offset, extent, source identifier and level heights. At level
+zero the live high rows are exactly the indices whose first low
+row lies below the extent. Their count is the ceiling of the extent
+divided by the low stride.
+
+[RegistryReplay.lean](RegistryReplay.lean) identifies those bytes
+with the fields of the enrolled bit image. Source placement and
+enrollment fix the widths and digit bounds. The coordinate lengths
+cover the live rows and give a physical column of exactly two
+raised to the registered first height. All frozen projections have
+five to eight digits, so their padded digit height is eight. The
+calculation for later levels is unchanged. The raw image still has
+to meet the enrollment checks and agree with the installed sources.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1668,11 +1685,11 @@ so the five caller pins can be reused by
 `PanelArchive.assemble`. It also gives the canonical
 re-encoding, the final event count under the history
 conditions, and verification for each consistent retained
-database. The receiver constructs its own worker chunks,
-products, schedule table and remapped IDs. No external
-query plan or separate decoded suffix is supplied. The
-product and barrier tests, the model and logged addresses
-still have to be established.
+database. The receiver constructs its own descriptor,
+compact layout, worker chunks, products, schedule table
+and remapped IDs. No external query plan or separate
+decoded suffix is supplied. The product and barrier tests,
+the model and logged addresses still have to be established.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3343,6 +3360,7 @@ cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proo
 cp formal/GridReplay.lean "$d/proof/"
 cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/proof/"
 cp formal/OrderedCohorts.lean "$d/proof/"
+cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3572,6 +3590,8 @@ lean -DwarningAsError=true -o SignedBlocks.olean SignedBlocks.lean
 lean -DwarningAsError=true -o VisitStream.olean VisitStream.lean
 lean -DwarningAsError=true -o VisitReplay.olean VisitReplay.lean
 lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
+lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
+lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4531,6 +4551,15 @@ leanexport OrderedCohorts -- \
   OrderedCohorts.evaluated OrderedCohorts.serial OrderedCohorts.ordered OrderedCohorts.partials \
   OrderedCohorts.exactSum >ordered-cohorts.ndjson
 leanchecker-paranoid --from-export ordered-cohorts.ndjson
+leanexport RegistryStream -- \
+  RegistryStream.roleBound RegistryStream.offsetBound RegistryStream.region RegistryStream.ceiling \
+  RegistryStream.fits RegistryStream.live >registry-stream.ndjson
+leanchecker-paranoid --from-export registry-stream.ndjson
+leanexport RegistryReplay -- \
+  RegistryReplay.bits RegistryReplay.block RegistryReplay.number RegistryReplay.matched \
+  RegistryReplay.same RegistryReplay.lengths RegistryReplay.room RegistryReplay.upper \
+  RegistryReplay.restored RegistryReplay.physical >registry-replay.ndjson
+leanchecker-paranoid --from-export registry-replay.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

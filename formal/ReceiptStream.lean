@@ -3,12 +3,14 @@ import ReceiverProduct
 import PanelArchive
 import VisitReplay
 import OrderedCohorts
+import RegistryReplay
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
 field tests, committed contents and actual hash answers are
-hypotheses. The receiver constructs its ordered worker chunks, global
-position products, remapped IDs and query schedule. No parsed suffix is given. -/
+hypotheses. The receiver takes the enrolled registry bytes and constructs
+the tile descriptor, compact column layout, ordered worker chunks,
+global position products, remapped IDs and query schedule. -/
 namespace ReceiptStream
 open OracleAddress HashDependencies
 open JointInputs (History)
@@ -20,7 +22,7 @@ open FieldStream (Block Tape)
 open ChallengeFrames (digest)
 open ReceiverPosition (Record)
 open ReceiptLog (report Received)
-open ModelImage (Image anchors route slot atRow)
+open ModelImage (anchors route)
 open TileMap (locate)
 open DrawStream (Draws Path trace)
 open SuffixReplay (Linked Logged)
@@ -31,39 +33,34 @@ set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 512
 
-theorem receive {src : Fin 336 → Source} {image : Image}
-    {registry pin : Digest} {req : Fin 5 → Digest}
+theorem receive {src : Fin 336 → Source} {inv : Digest}
+    {raw : ByteArray} (size : raw.size = 569653)
+    {registry pin answer : Block} {req : Fin 5 → Block}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
-    {d : PanelStream.Tile} {ps : List PanelStream.Panel}
-    {frames : List (List Record)} (worker : Fin 4)
+    {ps : List PanelStream.Panel} {frames : List (List Record)} (worker : Fin 4)
     {body : ByteArray} {ds : Draws} {pa pb pc pd : Path}
     {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ}
     {sa sb sc : FoldStream.Step} {root : Block}
     (valid : ChallengeReplay.fits all)
-    (start : PanelStream.check d ps all = some (entries,pre,calls))
-    (shape : PanelMessages.same d (src tile))
-    (registered : PanelMessages.anchor d = anchors image tile)
-    (model : digest d.registry = registry) (norms : digest d.norms = pin)
-    (replies : d.replies.map digest = List.ofFn req)
-    (place : d.slot = slot (locate tile)) (offset : d.offset = atRow (locate tile))
-    (height : 1024 ≤ (src tile).rows) (width : 4096 ≤ (src tile).k)
-    (sizes : ChallengeReplay.fits (PanelStream.inputs d ps))
-    (seen : ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape)
-    (limit : (src tile).rows ≤ 8192)
+    (enrolled : ModelImage.Enrolled tape inv (digest registry) (RegistryReplay.image raw size))
+    (placed : ModelImage.Shape (RegistryReplay.image raw size) (locate tile) (src tile))
     (parsed : VisitReplay.run (src tile) ps = some frames)
-    (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
-    (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
-    (x : Assignment (geometry b.lo b.hi b.pos) 5114)
-    (room : (src tile).rows ≤ 2^(b.lo++b.hi).length)
-    (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
-      (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
-      pre 330 calls = some (c,s,rest))
-    (columns : BaseColumns.Shape b.hi.length)
     (hp : Logged tape (trace ds.a pa)) (hq : Logged tape (trace ds.b pb))
-    (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd))
-    (ok : DrawStream.check sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
+    (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd)) :
+    let image := RegistryReplay.image raw size
+    let d := RegistryStream.tile raw size tile registry pin req answer
+    PanelStream.check d ps all = some (entries,pre,calls) →
+    ChallengeReplay.fits (PanelStream.inputs d ps) →
+    ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape →
+    ∀ (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
+      (x : Assignment (geometry b.lo b.hi b.pos) 5114),
+    let columns := RegistryReplay.columns enrolled placed b
+    MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
+      (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
+      pre 330 calls = some (c,s,rest) →
+    DrawStream.check sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
       (CellReplay.layout columns) (anchors image tile).src d.root pa pb pc pd body =
-      some (ds,stop,endSeq)) :
+      some (ds,stop,endSeq) →
     let a := trace ds.a pa
     let j := trace ds.b pb
     let e := trace ds.c pc
@@ -89,7 +86,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
             BarrierReplay.Recorded (anchors image tile).first reg prior payload.endValue (digest last)
               m link sa sb sc root) →
         ∃ receipt : Received src route tape tile (batches worker (src tile) d ps).flatten (view body),
-          Nonempty (PanelArchive.Read image registry pin req receipt) ∧
+          Nonempty (PanelArchive.Read image (digest registry) (digest pin) (digest ∘ req) receipt) ∧
           receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
           report receipt.prefixBytes = b.report prior payload.endValue (digest last) m ∧
           view body = OpeningWire.encode payload ((SuffixReplay.code columns a j e f).encode v) ∧
@@ -98,7 +95,14 @@ theorem receive {src : Fin 336 → Source} {image : Image}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro a j e f prior
+  intro image d start sizes seen b x columns mixed ok a j e f prior
+  obtain ⟨registered,place,offset,replies⟩ :=
+    RegistryReplay.matched size tile registry pin req answer
+  have shape := RegistryReplay.same size placed registry pin req answer
+  obtain ⟨height,width,lower,cap,_⟩ := ModelImage.dimensions enrolled placed
+  have limit := RegistryReplay.upper placed
+  have source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8 := ⟨by omega,cap⟩
+  have room := RegistryReplay.room placed b
   obtain ⟨_,fold,read⟩ := DrawStream.joined ok
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
   have reads := GridReplay.directory d tape ⟨by omega,limit⟩ source.2 (VisitReplay.frames parsed)
@@ -124,7 +128,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
       rw [← rootEq]
       exact DrawReplay.order (BarrierReplay.equations recorded) fold)
   exact ⟨receipt,⟨⟨d,ps,entries,all,pre,calls,valid,start,shape,registered,sizes,seen,
-    model,norms,replies,place,offset,packets,requests,past,first,base⟩⟩,panels,message,wire,len,verified⟩
+    rfl,rfl,replies,place,offset,packets,requests,past,first,base⟩⟩,panels,message,wire,len,verified⟩
 
 end
 end ReceiptStream
