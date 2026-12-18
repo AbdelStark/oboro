@@ -1,8 +1,9 @@
 import ReceiverTerminal
 import VisitorMiddle
 import MixReplay
+import ProductRounds
 
-/-! The two product checks and the point draw of a recorded public opening. -/
+/-! The product checks and the complete ordered byte tape of a public opening. -/
 namespace ReceiverProduct
 open OracleAddress HashDependencies
 open JointInputs (History Bytes Request)
@@ -21,19 +22,6 @@ set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 512
 
-theorem point {h last : Block} {s j : ℕ} {trace : Tape} {z : E16}
-    (room : ChallengeReplay.fits trace)
-    (sample : FieldStream.sample "sumcheck".toUTF8 "indexed-point".toUTF8 h s ByteArray.empty
-      trace = some (FieldStream.store (FieldDraw.encode z),last,j,[])) :
-    FieldDraw.consume wire .sumcheck PointGrammar.label (digest h) s [] (ChallengeReplay.log trace) =
-      some (z,digest last,j,[]) := by
-  have lab : WireOctets.view "indexed-point".toUTF8 = PointGrammar.label := by decide +kernel
-  have ok := (ChallengeReplay.round_iff (phase := .sumcheck) (label := "indexed-point".toUTF8)
-      (prev := h) (seq := s) (taken := trace) (rest := []) (answer := last) (z := z) (j := j)
-      (by rw [List.append_nil]; exact room)).mp (by rw [List.append_nil]; exact sample)
-  rw [lab] at ok
-  simpa only [List.append_nil] using ok.read []
-
 theorem compact {d : DecodedProjection.Tile} (b : Coordinates d)
     (x : Assignment (geometry b.lo b.hi b.pos) d.positions)
     {height : ℕ} {u : Option (Fin d.positions) → Fin d.ranks → ℕ} {v : ℕ → E16}
@@ -48,21 +36,14 @@ theorem compact {d : DecodedProjection.Tile} (b : Coordinates d)
   rw [eq]
   exact check
 
-/-- The suffix always starts at the end of the compared product.
-Neither its counter nor its previous digest is chosen separately. -/
-def entry {d : DecodedProjection.Tile} (b : Coordinates d) (payload : OpeningWire.Payload)
-    (mixLog : History) (u : Address) (h : Block) (trace : Tape) (log : History)
-    (a : Address) (w : Digest) (m : ℕ) :=
-  b.report (mixLog ++ (u,digest h)::(ChallengeReplay.log trace ++ log) ++ [(a,w)])
-    payload.endValue w (m+1)
-
+/-- From counter 330 to the start of the compact suffix, both readers
+share a single tape. The second reader starts where the first stops. -/
 theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     {tile : Fin 336} {tape past : History} {reqs : List Request} {pre : Block}
     {bs : List Bytes} {rs : List Record} {cs chunks : List (List Reading)}
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {raw tail : List Bool} {payload : OpeningWire.Payload}
-    {log : History} {mix : Tape} {c : Block} {final w : Digest} {s j m : ℕ} {u a : Address}
-    {parts : List (List E16)} {trace : Tape} {h last : Block}
+    {calls rest : Tape} {c last : Block} {s m : ℕ} {parts : List (List E16)}
     {p q r f : SuffixWire.Plan}
     (proof : ReceiverDirectory.Session (src tile) (anchors tile) tape reqs bs rs cs)
     (start : past ⊆ tape) (head : JointPrefix.check past = some (reqs,digest pre))
@@ -74,25 +55,21 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     (built : ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile) chunks) =
       some (t,out))
     (readout : OpeningWire.decode ((src tile).low+(src tile).high+13) raw = some (payload,tail))
-    (full : ChallengeReplay.fits mix)
+    (full : ChallengeReplay.fits calls)
     (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
       (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
-      pre 330 mix = some (c,s,[]))
-    (space : s+1 < 2^64) (absorbed : u.val = (PointGrammar.message (digest c) s payload.q).wire)
+      pre 330 calls = some (c,s,rest))
     (ordered : parts.flatten = VisitorMiddle.rowDots b x rs)
     (middle : payload.q 14 = (parts.map List.sum).sum)
-    (fits : ChallengeReplay.fits trace)
-    (sample : FieldStream.sample "sumcheck".toUTF8 "indexed-point".toUTF8 h (s+1)
-      ByteArray.empty trace = some (FieldStream.store (FieldDraw.encode b.z),last,j,[]))
-    (events : OpeningWire.Events payload.pairs ((b.lo++b.hi)++b.pos) (digest last) j log final m)
-    (limit : m+1 < 2^64)
-    (endMsg : a.val = (TerminalGrammar.message final m payload.endValue).wire)
+    (product : ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
+      (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
+      (ProductEvents.word payload.endValue) c s rest = some (last,m,[]))
     (equal : OpeningReplay.Accepted
       (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
       (ReceiverTerminal.factor b x t out rs) payload.endValue)
     (suffix : SuffixWire.Body p q r f)
     (read : (SuffixWire.body p q r f).read tail = some suffix) :
-    let claim := entry b payload (ChallengeReplay.log mix) u h trace log a w m
+    let claim := b.report (ChallengeReplay.log calls) payload.endValue (digest last) m
     claim.log ⊆ tape →
     (Functional tape → ¬ AuthenticatedGraph.Alias tape →
       LinkedSuffix.Checked tape tape (anchors tile).src (anchors tile).first (anchors tile).root
@@ -107,7 +84,12 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
           CausalEvaluation.VerifiedTile (sourceIds anchors) (FrozenDecoder.fromBytes src)
             tape db (table (src tile) chunks.flatten) := by
   intro claim members ok
-  have streams := (MixReplay.sent b.lo.length (PointGrammar.errors (b.array 0)) x full mixed).1
+  obtain ⟨mix,split,_,_,streams⟩ := MixReplay.scan b.lo.length
+    (PointGrammar.errors (b.array 0)) x (MixGrammar.order (b.lo++b.hi).length 5114) full mixed
+  have roomRest : ChallengeReplay.fits rest :=
+    fun t ht => full t (split.symm ▸ List.mem_append_right mix ht)
+  obtain ⟨_,_,_,u,h,point,answer,j,trace,final,k,a,logs,space,absorbed,draw,events,limit,rfl,endMsg⟩ :=
+    ProductRounds.checked payload b.z ((b.lo++b.hi)++b.pos) roomRest product
   have count := proof.count
   rw [jobs] at count
   obtain ⟨mid,link⟩ := VisitorMiddle.products proof source jobs b x room ordered (q := payload.q) middle
@@ -116,12 +98,19 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
   let d := addresses (sequence (src tile)) chunks
   let prod : ProductBytes (table (src tile) chunks.flatten) (src tile).rows (digest pre) raw :=
     ⟨b,x,payload,tail,readout,ChallengeReplay.log mix,digest c,s,streams,u,digest h,space,absorbed,mid,
-      ChallengeReplay.log trace,digest last,j,point fits sample,log,final,m,events,limit,a,w,endMsg,
+      ChallengeReplay.log point,digest answer,j,draw,trace,digest final,k,events,limit,a,digest last,endMsg,
       ids d,values (b.lo++b.hi) x b.z d.chunks,link,back⟩
+  have same : report prod = claim := by
+    have e : ChallengeReplay.log calls = ChallengeReplay.log mix ++ ChallengeReplay.log rest := by
+      rw [split,ChallengeReplay.log,List.map_append];rfl
+    dsimp only [report,prod,claim]
+    rw [e,logs]
+    simp only [List.append_assoc,List.cons_append]
+    rfl
   let receipt : Received src (sourceIds anchors) tape tile chunks.flatten raw :=
-    ⟨past,start,reqs,digest pre,head,bs,proof.seen,cs,proof.read,jobs,count,prod,members,
-      p,q,r,f,suffix,read,(anchors tile).first,(anchors tile).root,ok⟩
-  exact ⟨receipt,rfl,rfl,rfl,rfl,rfl,rfl,ReceiptLog.exactBytes receipt,
+    ⟨past,start,reqs,digest pre,head,bs,proof.seen,cs,proof.read,jobs,count,prod,
+      by rw [same]; exact members,p,q,r,f,suffix,read,(anchors tile).first,(anchors tile).root,ok⟩
+  exact ⟨receipt,rfl,rfl,rfl,rfl,rfl,same,ReceiptLog.exactBytes receipt,
     fun _ => ReceiptLog.verified receipt⟩
 
 end

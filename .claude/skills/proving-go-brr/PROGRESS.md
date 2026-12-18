@@ -9743,3 +9743,25 @@ coefficient, coordinate, tag, digest link or counter
 must fail. This removes proof premises only. The upper
 bound on a timed saving is zero. Keep issuance overlap
 first in the device queue.
+
+### 2026-12-18 · Product prefix through terminal absorption
+
+[Compiled replay of the five 2955 tiles](../../../docs/measurements/llama31-8b-indexed-product-tape-2955.json)
+under `cpu_host_surrogate`. From the same 47,624 observed
+events, the reader consumed all 25,700 mixing challenges and
+390 product events. Each tile used 23–26 rounds as
+predicted. The five runs had 125 coordinate draws, five
+points and 400 absorbed words. The archived prefixes cover
+25,680 bytes including the five original headers. No real draw retried.
+The first recursive root was left untouched in every run.
+All 30 synthetic successes and 1,372 expected rejections
+passed twice from independent builds.
+
+The typed product event history and the polynomial and
+terminal preimages now follow from one contiguous byte tape
+in `ReceiverProduct.receive`. All 174 modules compiled,
+with fresh kernel replays, finite checks, the paranoid
+checker and Nanoda passing. The four exports covered
+910, 8,938, 8,974 and 21,449 declarations. Next, connect
+the row challenges in the compact suffix. There is no timed
+change. The native execution obligation remains open.

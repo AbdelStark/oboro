@@ -4265,3 +4265,12 @@ The coordinate advances after sixteen valid limbs. Check
 the exact tail and resulting counter as well as the field
 values. All recorded sample draws used one block. Exercise
 longer runs and the last usable counter with fixed answers.
+
+For the indexed product, $n$ pairs cost at least $3n+3$
+transcript events after mixing. Count both transmitted
+fields and one or more challenge blocks per pair. Add the
+polynomial, point and terminal. The byte reader passes the
+remaining tape directly to the next step. A counter-only
+check would miss a changed preimage at the same position.
+The archived tiles needed no retry. A forced retry in the
+last coordinate still has to leave space for the terminal.

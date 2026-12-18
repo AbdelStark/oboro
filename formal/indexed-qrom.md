@@ -700,19 +700,39 @@ order, starting at counter 330, through all the row
 coordinates, 5,114 position challenges and fourteen group
 starts. The exact counter includes every retry block.
 
+[ProductStream.lean](ProductStream.lean) scans the
+polynomial, point challenge, pairs of round values and
+coordinate challenges, then the terminal value. The
+counter advances once per hash, including retries. The
+reader returns the remaining tape.
+
+[ProductEvents.lean](ProductEvents.lean) proves that the
+29 little-endian words in the polynomial give exactly
+the preimage used by the point grammar. It checks both
+other data labels and the exact prefix consumed by a
+successful field draw.
+
+[ProductRounds.lean](ProductRounds.lean) derives
+`OpeningWire.Events` in order. A successful scan of
+$n$ pairs consumes at least $3n+3$ events. It identifies
+the precise product history, digest and counter before the
+suffix, including the terminal absorption.
+
 [ReceiverProduct.lean](ReceiverProduct.lean) builds the
-`ReceiptLog.Received` used by the archive argument. Its
-two product comparisons read the same session and opening.
-The middle uses the ordered partial sums. The last factor
-uses the actual collected worker ID maps. A successful
-`FieldStream` draw with the indexed point label supplies
-the intermediate challenge. The result gives the original
-panels, exact prefix plus suffix encoding, the actual anchor
-and the verified tile under the stated log conditions.
-The theorem takes a successful byte scan for the assignment,
-the session, worker ordering, product rounds and suffix
-checks as inputs.
-It does not prove that native execution supplies them.
+`ReceiptLog.Received` used by the archive argument. The
+mixing and product readers share one tape from counter
+330. The product reader starts at the exact remainder
+of the mixing reader. The opening must account for the
+entire tape up to the compact suffix. Both product
+comparisons use the same session and opening. The middle
+uses the ordered partial sums. The last factor uses the
+actual collected worker ID maps. The result gives the
+original panels, exact prefix plus suffix encoding, the
+actual anchor and the verified tile under the stated log
+conditions. The statement assumes successful byte reads,
+the session, worker ordering, arithmetic comparisons and
+suffix checks. Correspondence with native execution
+remains open.
 
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
@@ -3006,6 +3026,7 @@ cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean fo
 cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
 cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
 cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
+cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3191,6 +3212,9 @@ lean -DwarningAsError=true -o RankLimbs.olean RankLimbs.lean
 lean -DwarningAsError=true -o ReceiverTerminal.olean ReceiverTerminal.lean
 lean -DwarningAsError=true -o MixStream.olean MixStream.lean
 lean -DwarningAsError=true -o MixReplay.olean MixReplay.lean
+lean -DwarningAsError=true -o ProductStream.olean ProductStream.lean
+lean -DwarningAsError=true -o ProductEvents.olean ProductEvents.lean
+lean -DwarningAsError=true -o ProductRounds.olean ProductRounds.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -3989,8 +4013,18 @@ leanchecker-paranoid --from-export mix-stream.ndjson
 leanexport MixReplay -- \
   MixReplay.label MixReplay.scan MixReplay.sent >mix-replay.ndjson
 leanchecker-paranoid --from-export mix-replay.ndjson
+leanexport ProductStream -- \
+  ProductStream.absorbed ProductStream.drawn >product-stream.ndjson
+leanchecker-paranoid --from-export product-stream.ndjson
+leanexport ProductEvents -- \
+  ProductEvents.words ProductEvents.coefficients ProductEvents.frame ProductEvents.point \
+  ProductEvents.pair ProductEvents.terminal ProductEvents.absorbed ProductEvents.drawn >product-events.ndjson
+leanchecker-paranoid --from-export product-events.ndjson
+leanexport ProductRounds -- \
+  ProductRounds.events ProductRounds.checked >product-rounds.ndjson
+leanchecker-paranoid --from-export product-rounds.ndjson
 leanexport ReceiverProduct -- \
-  ReceiverProduct.point ReceiverProduct.compact ReceiverProduct.receive >receiver-product.ndjson
+  ReceiverProduct.compact ReceiverProduct.receive >receiver-product.ndjson
 leanchecker-paranoid --from-export receiver-product.ndjson
 ```
 
