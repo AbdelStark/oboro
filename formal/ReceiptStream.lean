@@ -1,0 +1,117 @@
+import BarrierReplay
+import ReceiverProduct
+import PanelArchive
+
+/-! The archived public receipt and the ordered hash scans use one enrolled
+tile and one opening. Field tests, committed contents and every actual hash
+answer are hypotheses. No separate query schedule or parsed suffix is given. -/
+namespace ReceiptStream
+open OracleAddress HashDependencies
+open JointInputs (History)
+open M31Tower (E16)
+open FrozenDecoder (Source Reading table)
+open TableShape (Assignment geometry)
+open CausalEvaluation (Coordinates)
+open FieldStream (Block Tape)
+open ChallengeFrames (digest)
+open ReceiverPosition (Record)
+open ReceiptLog (report Received)
+open ModelImage (Image anchors route slot atRow)
+open TileMap (locate)
+open DrawStream (Draws Path trace)
+open SuffixReplay (Linked Logged)
+open WireOctets (view)
+noncomputable section
+set_option maxHeartbeats 850000
+set_option maxRecDepth 8192
+set_option exponentiation.threshold 512
+
+theorem receive {src : Fin 336 → Source} {image : Image}
+    {registry pin : Digest} {req : Fin 5 → Digest}
+    {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
+    {d : PanelStream.Tile} {ps : List PanelStream.Panel}
+    {rs : List Record} {chunks : List (List Reading)}
+    {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
+    {body : ByteArray} {ds : Draws} {pa pb pc pd : Path}
+    {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ} {parts : List (List E16)}
+    {sa sb sc : FoldStream.Step} {root : Block}
+    (valid : ChallengeReplay.fits all)
+    (start : PanelStream.check d ps all = some (entries,pre,calls))
+    (shape : PanelMessages.same d (src tile))
+    (registered : PanelMessages.anchor d = anchors image tile)
+    (model : digest d.registry = registry) (norms : digest d.norms = pin)
+    (replies : d.replies.map digest = List.ofFn req)
+    (place : d.slot = slot (locate tile)) (offset : d.offset = atRow (locate tile))
+    (height : 1024 ≤ (src tile).rows) (width : 4096 ≤ (src tile).k)
+    (sizes : ChallengeReplay.fits (PanelStream.inputs d ps))
+    (seen : ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape)
+    (reads : PanelDirectory.Reads d (src tile) tape entries ps rs)
+    (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
+    (jobs : (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d))).flatten =
+      chunks.flatten)
+    (b : Coordinates (table (src tile) chunks.flatten))
+    (x : Assignment (geometry b.lo b.hi b.pos) 5114)
+    (room : (src tile).rows ≤ 2^(b.lo++b.hi).length)
+    (built : ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile) chunks) =
+      some (t,out))
+    (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
+      (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
+      pre 330 calls = some (c,s,rest))
+    (ordered : parts.flatten = VisitorMiddle.rowDots b x rs)
+    (columns : BaseColumns.Shape b.hi.length)
+    (hp : Logged tape (trace ds.a pa)) (hq : Logged tape (trace ds.b pb))
+    (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd))
+    (ok : DrawStream.check sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
+      (CellReplay.layout columns) (anchors image tile).src d.root pa pb pc pd body =
+      some (ds,stop,endSeq)) :
+    let a := trace ds.a pa
+    let j := trace ds.b pb
+    let e := trace ds.c pc
+    let f := trace ds.d pd
+    let prior := (ChallengeReplay.log calls).take (m-330)
+    ∃ payload tail v,
+      OpeningWire.decode ((src tile).low+(src tile).high+13) (view body) = some (payload,tail) ∧
+      (SuffixReplay.code columns a j e f).read tail = some v ∧
+      ∃ link : Linked tape (anchors image tile).src d.root columns a j e f v,
+        payload.q 14 = (parts.map List.sum).sum →
+        ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
+          (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
+          (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining) →
+        OpeningReplay.Accepted
+          (OpeningWire.run (OpeningWire.start payload.q b.z) payload.pairs ((b.lo++b.hi)++b.pos))
+          (ReceiverTerminal.factor b x t out rs) payload.endValue →
+        ChallengeReplay.log all ⊆ tape →
+        (Functional tape → ¬ AuthenticatedGraph.Alias tape →
+          ∃ reg : ParcelInputs.Registered tape (anchors image tile).src b columns (digest d.root),
+            BarrierReplay.Recorded (anchors image tile).first reg prior payload.endValue (digest last)
+              m link sa sb sc root) →
+        ∃ receipt : Received src route tape tile chunks.flatten (view body),
+          Nonempty (PanelArchive.Read image registry pin req receipt) ∧
+          receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
+          report receipt.prefixBytes = b.report prior payload.endValue (digest last) m ∧
+          view body = OpeningWire.encode payload ((SuffixReplay.code columns a j e f).encode v) ∧
+          (Functional tape → ¬ AuthenticatedGraph.Alias tape → all.length = endSeq + 1) ∧
+          ∀ db : History, Functional tape → ¬ AuthenticatedGraph.Alias tape →
+            OrdinaryCalls.Keeps tape db → db ⊆ tape →
+              CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
+                tape db (table (src tile) chunks.flatten) := by
+  intro a j e f prior
+  obtain ⟨_,fold,read⟩ := DrawStream.joined ok
+  obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
+  refine ⟨payload,tail,v,front,back,link,?_⟩
+  intro middle product equal within states
+  have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
+    registered height width sizes seen reads source jobs b x room built front mixed ordered middle product equal v back within
+  obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,len,verified⟩ :=
+    scan (by
+      intro fn clean
+      obtain ⟨reg,recorded⟩ := states fn clean
+      have rootEq : digest d.root = (anchors image tile).root :=
+        congrArg CanonicalPanels.Anchor.root registered
+      rw [← rootEq]
+      exact DrawReplay.order (BarrierReplay.equations recorded) fold)
+  exact ⟨receipt,⟨⟨d,ps,entries,all,pre,calls,valid,start,shape,registered,sizes,seen,
+    model,norms,replies,place,offset,packets,requests,past,first,base⟩⟩,panels,message,wire,len,verified⟩
+
+end
+end ReceiptStream

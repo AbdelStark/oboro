@@ -10903,3 +10903,26 @@ round, terminal and first state word in turn. Each must
 fail at its corresponding check. This is a CPU replay
 on pinned public material, with no CO-9 effect. Retain
 only reports and replay tools.
+
+### 2026-12-18 · Public archive receipt composition
+
+[Receipt replay](../../../docs/measurements/llama31-8b-indexed-receipt-stream-4349.json)
+preserved every opening and the original vector digest
+across 336 tiles. Each scan rejected a changed product
+digest, either adjacent counter, a missing event and an
+extra event. All 1,680 changes failed, as did 25 on the
+smaller sample. A fresh archive build reproduced both.
+
+All 204 Lean modules compiled. Fresh kernel replay and
+both independent export checks passed for the new
+theorem, covering 28,206 declarations in the export.
+The proof gives the original receipt bytes, caller and
+registry links, exact event count under the history
+conditions, and the verified tile on a consistent
+retained database. This earns no CO-9 credit.
+
+**Reflection.** The product result now supplies the
+digest, counter and remaining tape of the fold scan.
+The typed arithmetic remains an input. Tie the independent
+rank decoder and terminal factor to that same first
+barrier across all 14 geometries.

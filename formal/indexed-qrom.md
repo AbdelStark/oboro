@@ -1555,6 +1555,20 @@ symbol premises of `DrawReplay`. The two terminal tests
 remain explicit. This does not establish that a native
 implementation computes those fields correctly.
 
+[ReceiptStream.lean](ReceiptStream.lean) connects this
+scan to the exact product remainder. The registered
+tile, prefix and assignment are shared with the product
+checks. The last product digest and sequence number are
+the inputs of the fold scan. The result contains both an
+archivable receipt and its `PanelArchive.Read` evidence,
+so the five caller pins can be reused by
+`PanelArchive.assemble`. It also gives the canonical
+re-encoding, the final event count under the history
+conditions, and verification for each consistent retained
+database. No external plan or separate decoded suffix is
+supplied. The typed product and barrier tests, the model
+and logged addresses still have to be established.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3217,6 +3231,7 @@ cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/C
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
 cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3434,6 +3449,7 @@ lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
 lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
+lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4348,6 +4364,9 @@ leanchecker-paranoid --from-export barrier-level.ndjson
 leanexport BarrierReplay -- \
   BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
 leanchecker-paranoid --from-export barrier-replay.ndjson
+leanexport ReceiptStream -- \
+  ReceiptStream.receive >receipt-stream.ndjson
+leanchecker-paranoid --from-export receipt-stream.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

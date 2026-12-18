@@ -4528,3 +4528,15 @@ preimage has 115 header and root bytes, 81 state words
 and 64 coefficients. A canonical changed coefficient
 can preserve the exact opening shape. Keep the final
 state digest, dot product and symbol checks separate.
+
+### 2026-12-18 · Public product boundary
+
+`ReceiptStream.receive` joins the one-tile receipt
+and `PanelArchive.Read` on a shared enrolled source.
+The two raw readers and the typed product use the same
+opening. A complete `DrawStream.check` repeated all
+1,512,000 ordered draws. On 336 tapes both adjacent
+counters failed with the correct digest and the changed
+digest failed with the correct counter. Appending a
+duplicate of the first remaining event was also rejected.
+These checks supply no concrete QROM bound.
