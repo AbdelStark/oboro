@@ -11271,3 +11271,33 @@ keep later exceptions untouched. Ordinary Rice additions
 leave all escaped positions untouched too. The next
 experiment follows the actual visit order. This removes
 one proof premise, with no CO-9 or milestone credit.
+### 2026-12-18 · Recover the first rank from the live row total
+
+Recounting the five authenticated rank arrays from 2955
+gives 96,145,817 rank-zero entries of 116,540,160 (82.50%).
+The share ranges from 69.98% to 93.80% by tile. At the
+terminal point the row weights are already fixed across
+all 5,115 positions. Sum only the live weights once per
+tile. For each position, sum nonzero ranks and subtract
+them from that total to recover rank zero. Never include
+the padded part of a non-dyadic tile. This is the same
+field identity on both sides of the proof. Neither the
+terminal nor any transcript event changes.
+
+**Prediction before building.** On D the whole activation
+fold timer on 4774 cost 26.746 summed worker-seconds,
+and the entire outside interval 25.223. The modeled
+ceilings on deleting them are 1.579 and 1.416 GPU-s
+per reply. The terminal also has other work. On 4135
+the earlier estimate for the wider terminal computation
+excluding activation folding was only 0.296–0.492.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+Rank zero saves no rank reads. Expect a 15–45% local
+median saving over the delayed limb sums, with risk
+from branch misses on 193. Compare the same 25,575
+recorded factors, alternating both orders, and test
+ragged rows, maximal limbs, one rank and cancellation.
+Reject a proof with a spurious padded contribution.
+Retain only a repeatable gain and no material shape
+regression. This is a CPU experiment with no change
+to the wire, security budget or measured CO-9.
