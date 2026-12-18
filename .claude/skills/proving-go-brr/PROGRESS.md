@@ -10117,3 +10117,33 @@ after transfer. Preserve error and cleanup paths,
 the nine-mask retry and the exact nonresident path.
 Check every raw frame, full sessions and all controls
 before counting any gain.
+
+### 2026-12-18 · Stage both byte changes on the two-group schedule
+
+The first 4774 arm wrote all 33 owner reports. Its
+first dispatch to last report measured 76.135 s.
+The 4656 four-lane replay code, unchanged, predicts
+76.043 from its handoffs. The other arm and verification
+are still pending. This is a profile, not a result.
+
+Within this schedule the claims zero-cost ceiling is
+9.525 GPU-s/reply, followed by Ligerito at 7.872.
+The older per-shape ratios put pack calls at 5.728
+and a quarter reduction at 1.464. These are optimistic
+as multiple workers run inside a single process.
+Perfect final balance alone can save at most 0.852.
+Generation already used 11.752 s. Reaching 7.3625 s
+requires changing both generation and proof construction.
+
+**Prediction before integrating.** For one available H100
+window stage a paired comparison against 7421ec4. Keep
+the same two groups and process counts. Apply the checked
+row hashes to the receiver and issuer, and download
+each body straight into its own frame. The work overlaps
+within the same claims timer. Predict 0.1–0.9 GPU-s/reply
+saved, 1–5 s lower verification, and unchanged bytes.
+A single pair under 10% remains pending replication.
+Use a device parity job if two sessions cannot fit.
+Isolate the changes again when the next board permits
+a longer run after its own control. This budget is
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
