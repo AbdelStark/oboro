@@ -101,6 +101,22 @@ fn check_digit_source(backend: &dyn GpuKernelBackend) {
     for length in [7, 9, 16] {
         assert!(resident.columns(&WrongColumnLength(length), &[0]).is_err());
     }
+    let prefix = resident.checked_rows(6).unwrap();
+    assert_eq!(prefix.digits(), (6, &expected[..48]));
+    assert_eq!(
+        prefix.columns(backend, &asked).unwrap(),
+        asked.map(|i| reference_columns[i].clone())
+    );
+    assert!(prefix.columns(backend, &[16]).is_err());
+    for rows in [0, 1, 9, usize::MAX] {
+        assert!(resident.checked_rows(rows).is_err());
+    }
+    for length in [5, 7, 8] {
+        assert!(prefix.columns(&WrongColumnLength(length), &[0]).is_err());
+    }
+    kept.packed[48] = 1;
+    kept.packed[63] = -1;
+    assert!(kept.checked_rows(6).is_err());
     kept.packed.truncate(56);
     assert!(kept.columns(backend, &[0]).is_err());
     for (i, col) in reference_columns.iter().enumerate() {

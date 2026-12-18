@@ -360,6 +360,79 @@ pub(crate) fn challenge_order() {
     }
 }
 
+pub(crate) fn checked_digit_suffix() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::prover::{native_projection::Bf16ResidentSource, ProverError};
+    use oboro::OboroError;
+
+    let limits = WireLimits::default();
+    let backend = CpuReferenceGpuBackend;
+    for d in [3, 5, 6, 7] {
+        let f = fixture(d);
+        let a = &f.registry.anchor;
+        let tile = tile(&f);
+        let x = inputs(&f);
+        let products =
+            [
+                Bf16ProjectionContractions::from_operands(&fixture_weights(d, 1), &x[0][0])
+                    .unwrap()
+                    .diagonals()
+                    .unwrap(),
+            ];
+        let frames = [tile.indexed_claims(&x[0], &products, &limits).unwrap()];
+        let c = cohorts(&f, &tile, &x[..1], &frames);
+        let full = tile
+            .prove_indexed_opening(
+                &[&c],
+                &products,
+                &backend,
+                TileSource::Materialized(&f.source),
+                salts(),
+                &limits,
+            )
+            .unwrap();
+        let mut resident = Bf16ResidentSource::from_planes(
+            &backend,
+            f.source.packed.clone(),
+            &a.levels[0],
+            a.source_ids[0],
+            (0..32u8).map(|i| sha512(&[16, i])).collect(),
+        )
+        .unwrap();
+        let check = |s: &Bf16ResidentSource| {
+            tile.prove_indexed_opening(
+                &[&c],
+                &products,
+                &backend,
+                TileSource::Streamed(s),
+                salts(),
+                &limits,
+            )
+            .map_err(Box::new)
+        };
+        let streamed = check(&resident).unwrap();
+        assert_eq!(streamed, full);
+        tile.verify_indexed_opening(&[&c], &streamed, &limits)
+            .unwrap();
+        // Five outputs leave interior holes. Only the final digit planes may disappear.
+        let first = d * 8 * 8;
+        let last = resident.packed.len() - 1;
+        for i in [first, (first + last) / 2, last] {
+            resident.packed[i] = -1;
+            assert!(matches!(
+                *check(&resident).unwrap_err(),
+                OboroError::Prover(ProverError::NativeFp(NativeFpError::Shape))
+            ));
+            resident.packed[i] = 0;
+        }
+        let mut changed = streamed;
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(tile
+            .verify_indexed_opening(&[&c], &changed, &limits)
+            .is_err());
+    }
+}
+
 pub(crate) fn hidden_product() {
     use oboro::prover::native_projection::Bf16ResidentSource;
     use oboro::{OboroError, VerifyError};

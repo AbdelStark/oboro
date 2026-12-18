@@ -667,15 +667,22 @@ impl TileSource<'_> {
                 &s.columns,
                 successor_salts,
             ),
-            TileSource::Streamed(s) => prepared.open_selected(
-                a,
-                terminal,
-                backend,
-                packed,
-                tree,
-                &(s, backend),
-                successor_salts,
-            ),
+            TileSource::Streamed(s) => {
+                let full = tree.active_rows() as usize;
+                let live = if terminal.is_some() && full <= oboro_cuda::MAX_SAFE_INT32_K {
+                    layout.logical_digits * layout.high_stride
+                } else {
+                    full
+                };
+                prepared.open_selected(
+                    a,
+                    terminal,
+                    backend,
+                    tree,
+                    SelectedWeights::Streamed(s.checked_rows(live)?),
+                    successor_salts,
+                )
+            }
         }?;
         for v in message {
             out.extend(v.to_le_bytes());
