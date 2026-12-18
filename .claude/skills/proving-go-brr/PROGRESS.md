@@ -14321,3 +14321,31 @@ the output record also failed. The clean extraction repeated
 the comparison. See
 `docs/measurements/llama31-8b-indexed-receiver-join-4349.json`.
 No change to the security or timing gates.
+
+### 2026-12-18 · Retain the large allocation in the four B300 owners
+
+Use the same directed control `6310f6b`, a single change
+from current main `b2a6116`. Hold both weight reads at
+full length. In 5176 the Y mean was 9.731 generation,
+22.477 issuance, 0.012 durability and 0.572 other
+GPU-s/reply. The 5214 paired device trial saved 56.51%
+on the full calls in isolation. Free base and free GEMV
+separately remove at most 4.213 and 1.934 seconds in
+the fixed-order replay. The CPU byte check in 218ab86
+shows all 672 calls fit the tested 3 GiB cap. Four arenas
+add 12,160 MiB over the prior setup. Sixteen would add
+48,640 MiB. Keep other hardware and narrow ranges at
+32 MiB. No new environment switch.
+
+**Prediction before coding.** Test Y A A Y, 3 GiB only
+for SM103 indexed workers owning more than one fifth of
+the 225 slots. A disjoint cover admits at most four.
+Expect a 1.5–4.0 GPU-s/reply issuance saving after setup
+and release, with verification within 5%. Include measured
+device samples. Exercise the exact budget with no capacity
+left for fallback, the just-too-small arena, consecutive
+different coefficient rows and release accounting. Keep
+the allocator and wipes unchanged. Check every token,
+position digest, original claims, all negative controls
+and changed sections. Do not combine with the prefix
+without separate evidence. No protocol change.
