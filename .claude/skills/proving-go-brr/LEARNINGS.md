@@ -4875,3 +4875,15 @@ near the end of the arrival window. Compare against
 real elapsed issuance and the remaining dirty queue
 on that host before pricing a smaller format. Synthetic
 publication has no inference or proof content.
+
+### 2026-12-18 · The initial domain is outside the observer events
+
+[4349](../../../docs/measurements/llama31-8b-indexed-receipt-count-4349.json) records event 1
+after the domain digest. For cursor $s$, charge $s+1$
+transcript calls including every rejected sample. A path
+census counts the leaves and their distinct parents at
+each height, even when a value has been seen elsewhere.
+The public receiver calculation reserves
+$2^{79} - 377387808$ more calls per session. This
+remainder is a condition on calls outside the accepted
+records, including extra native passes and aborts.

@@ -4,13 +4,15 @@ import PanelArchive
 import VisitReplay
 import OrderedCohorts
 import RootReplay
-import QueryReplay
+import ReceiptCount
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
 field tests remain hypotheses. The hash callback builds the complete
 registration tree and the query paths, and checks panel and transcript
-records. The receiver takes the enrolled registry bytes and constructs
+records. Each accepted transcript accounts for every field retry and the
+initial record independently of functional or collision hypotheses.
+The receiver takes the enrolled registry bytes and constructs
 the padded model from the registered files, the tile descriptor,
 compact column layout, ordered worker chunks,
 global position products, remapped IDs and query schedule. -/
@@ -35,6 +37,8 @@ noncomputable section
 set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 512
+
+abbrev transcriptLimit : ℕ := 2^64
 
 theorem receive {files : WeightRows.Files} {inv : Digest}
     {raw : ByteArray} (size : raw.size = 569653)
@@ -88,20 +92,22 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
         let registration := RootReplay.registration hash (anchors image tile).src salt b columns
         ∀ (rootOk : registration.1 = [d.root]) (seen : ChallengeReplay.log registration.2 ⊆ tape),
         let full := (RootReplay.coverage b columns rootOk seen).2
-        registration.2.length = 1048575 ∧
+        all.length = endSeq + 1 ∧ all.length ≤ transcriptLimit ∧
+        (PanelStream.inputs d ps).length = 5596 ∧ registration.2.length = 1048575 ∧
         ∀ extra : Tape, (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
           BarrierReplay.Recorded hash (anchors image tile).first
             (WeightBasis.registered enrolled file b full fn clean)
             prior payload.endValue (digest last) m link sa sb sc root extra) →
         (Functional tape → ¬ AuthenticatedGraph.Alias tape →
           extra.length = 7 ∧ ChallengeReplay.log (used ++ extra) ⊆ tape ∧
-          QueryStream.replay hash (used ++ extra) = true) ∧
+          QueryStream.replay hash (used ++ extra) = true ∧
+          (used ++ extra).length ≤ transcriptLimit + 74603 ∧
+          (registration.2 ++ used ++ extra).length ≤ transcriptLimit + ReceiptCount.outside) ∧
         ∃ receipt : Received src route tape tile (batches worker (src tile) d ps).flatten (view body),
           Nonempty (PanelArchive.Read image (digest registry) (digest pin) (digest ∘ req) receipt) ∧
           receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
           report receipt.prefixBytes = b.report prior payload.endValue (digest last) m ∧
           view body = OpeningWire.encode payload ((SuffixReplay.code columns a j e f).encode v) ∧
-          (Functional tape → ¬ AuthenticatedGraph.Alias tape → all.length = endSeq + 1) ∧
           ∀ db : History, Functional tape → ¬ AuthenticatedGraph.Alias tape →
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
@@ -115,7 +121,7 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
   have source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8 := ⟨le_trans (by decide : 1 ≤ 5) lower,cap⟩
   have room := RegistryReplay.room placed b
   obtain ⟨_,draw⟩ := QueryStream.joined ok
-  obtain ⟨_,fold,read⟩ := DrawStream.joined draw
+  obtain ⟨draws,fold,read⟩ := DrawStream.joined draw
   obtain ⟨sizes,valid,seen,within,hp,hq,hr,hs⟩ := QueryReplay.recorded ds replay mem
   refine ⟨QueryReplay.bound read,QueryStream.generated p replay,?_⟩
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
@@ -128,12 +134,17 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
   obtain ⟨t,out,built,_,_⟩ := ReceiverSchedules.loadAll session source jobs
   refine ⟨payload,tail,v,front,back,t,out,built,link,?_⟩
   intro middle product equal salt registration rootOk issued full
-  refine ⟨(RootReplay.coverage b columns rootOk issued).1,?_⟩
+  have inputs := ReceiptCount.panels valid start
+  have clock : all.length = endSeq + 1 ∧ all.length ≤ transcriptLimit :=
+    StreamCount.consumed inputs.1 mixed product draws
+  have baseSize : registration.2.length = 1048575 := (RootReplay.coverage b columns rootOk issued).1
+  refine ⟨clock.1,clock.2,inputs.2,baseSize,?_⟩
   intro extra states
   constructor
   · intro fn clean
     obtain ⟨len,within,answers⟩ := BarrierReplay.calls (states fn clean)
-    refine ⟨len,(QueryReplay.split used extra).mpr ⟨mem,within⟩,?_⟩
+    refine ⟨len,(QueryReplay.split used extra).mpr ⟨mem,within⟩,?_,
+      ReceiptCount.single (p := p) baseSize inputs.2 clock.2 (QueryReplay.bound read) len⟩
     rw [QueryStream.appended,QueryStream.generated p replay,answers]
     rfl
   have ordered := OrderedCohorts.ordered b x worker frames count
@@ -141,7 +152,7 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
     registered height width sizes seen reads source jobs b x room built front mixed ordered
     middle product equal v back within
-  obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,len,verified⟩ :=
+  obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,_old,verified⟩ :=
     scan (by
       intro fn clean
       have recorded := states fn clean
@@ -150,7 +161,7 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
       rw [← rootEq]
       exact DrawReplay.order (BarrierReplay.equations recorded) fold)
   exact ⟨receipt,⟨⟨d,ps,entries,all,pre,calls,valid,start,shape,registered,sizes,seen,
-    rfl,rfl,replies,place,offset,packets,requests,past,first,base⟩⟩,panels,message,wire,len,verified⟩
+    rfl,rfl,replies,place,offset,packets,requests,past,first,base⟩⟩,panels,message,wire,verified⟩
 
 end
 end ReceiptStream

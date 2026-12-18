@@ -12710,3 +12710,39 @@ using the observed overlap before picking a kernel.
 
 The estimates above use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Count transcript calls through the final index
+
+[Receipt count](../../../docs/measurements/llama31-8b-indexed-receipt-count-4349.json) ·
+[Stream counts](../../../formal/StreamCount.lean) ·
+[Session bound](../../../formal/ReceiptCount.lean).
+
+| Evidence | Calls per tile | Whole accepted session | Gate |
+|---|---:|---:|---|
+| 4349, host replay without enrollment | 40,200–40,567 | 13,568,729 | unverified |
+
+Parser success gives the final counter and log length
+without a collision hypothesis. Rejections advance the
+counter too. A successful last index gives room for the
+initial hash within the $2^{64}$ transcript allowance.
+One tile needs 5,596 other panel calls, at most 69,000
+path calls and seven recursive calls. With 336 full
+registration trees these classes use at most 377,387,808
+calls outside the transcripts. The sum over sessions
+permits costs that depend on the session and tile.
+
+Replaying all 336 tapes from the initial domain gave
+3,199,630 events, 1,880,256 panel calls, 8,486,155
+path calls and 2,352 recursive calls. My 13,568,393
+prediction missed the 336 initialization calls. The
+formal bound already includes them. None of the recorded
+field samples retried. The 23 changed cases failed.
+The archive passed on fresh extraction. All 226 Lean
+modules compiled with warnings fatal, both independent
+checkers accepted the three exports and the finite
+checks and fresh kernel replays passed.
+
+**Reflection.** The count forecast missed exactly one
+call per tile. The budget forecast held. Inventory other
+work and failed sessions before using the bound in a
+concrete gate. No change to the proof bytes or score.

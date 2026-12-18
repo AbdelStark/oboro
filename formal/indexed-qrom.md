@@ -36,10 +36,11 @@ classical authentication and replay queries and answers in private
 records throughout the experiment. Assume at most $q=2^{101}$
 total calls, including $2^{100}$ adversarial calls and at most
 $2^{20}$ adaptive sessions. This fits an allowance per session
-of $2^{79}$ other classical calls plus 336 transcript counters
-of 64 bits each. Initial digests count in the former. The allowance
-must include all trusted setup and aborts. It is an assumption on
-total oracle use, not a time estimate.
+of $2^{79}$ other classical calls plus at most $2^{64}$ calls
+for each of 336 accepted transcripts. The latter allowance
+includes the initial digest. Each accepted event increments
+a 64-bit counter without overflow. The total must include
+all trusted setup and aborts. It is an assumption on oracle use.
 
 The verifier in this argument performs the specified checks exactly.
 In particular assume the registered layout, field arithmetic, Circle
@@ -1733,6 +1734,30 @@ bound excludes other calls and rejected attempts. A pure
 callback specifies the required local responses. Its use
 does not establish the binding or oracle implementation.
 
+[StreamCount.lean](StreamCount.lean) proves that each accepted
+field sample consumes one record for each counter increment.
+This includes the rejected blocks. The last index read enforces
+the strict bound on the final counter. The domain initialization
+costs one additional call. Together these give at most $2^{64}$
+transcript calls without assuming that distinct inputs have
+different hashes.
+
+[ReceiptCount.lean](ReceiptCount.lean) counts one descriptor,
+three calls per panel and one per row use, giving
+$1 + 3\cdot160 + 5115 = 5596$ records. The path bound and
+the seven recursive calls bring this part of the receipt to
+at most 74,603 calls outside the transcript. Charge the full
+registration tree again on each tile even when registration
+is shared. The resulting allowance outside the transcripts
+is $336(1048575 + 74603) = 377387808$ calls. The session and
+total lemmas allow a different cost for every tile in every
+session. All other calls must fit in the remaining
+$2^{79} - 377387808$ per session. This includes other setup
+costs, additional native hashing and failed attempts.
+The calculation counts occurrences even for repeated inputs.
+It bounds the specified records on acceptance and leaves the
+remaining oracle use as an explicit premise.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1741,8 +1766,8 @@ the inputs of the fold scan. The result contains both an
 archivable receipt and its `PanelArchive.Read` evidence,
 so the five caller pins can be reused by
 `PanelArchive.assemble`. It also gives the canonical
-re-encoding, the final event count under the history
-conditions, and verification for each consistent retained
+re-encoding, the final counter and transcript length,
+and verification for each consistent retained
 database. The receiver constructs its own descriptor,
 compact layout, worker chunks, products, schedule table
 and remapped IDs. It derives the query plans, four pairs
@@ -3423,6 +3448,7 @@ cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
 cp formal/WeightBasis.lean "$d/proof/"
 cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/"
 cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
+cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3661,6 +3687,8 @@ lean -DwarningAsError=true -o RootStream.olean RootStream.lean
 lean -DwarningAsError=true -o RootTree.olean RootTree.lean
 lean -DwarningAsError=true -o RootReplay.olean RootReplay.lean
 lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
+lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
+lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4655,6 +4683,15 @@ leanexport QueryReplay -- \
   QueryReplay.split QueryReplay.recorded QueryReplay.upper QueryReplay.parents \
   QueryReplay.plan QueryReplay.part QueryReplay.bound >query-replay.ndjson
 leanchecker-paranoid --from-export query-replay.ndjson
+leanexport StreamCount -- \
+  StreamCount.sampled StreamCount.absorbed StreamCount.drawn StreamCount.mixed \
+  StreamCount.rounds StreamCount.product StreamCount.batch StreamCount.folded \
+  StreamCount.indexed StreamCount.level StreamCount.terminal StreamCount.panels \
+  StreamCount.consumed >stream-count.ndjson
+leanchecker-paranoid --from-export stream-count.ndjson
+leanexport ReceiptCount -- \
+  ReceiptCount.panels ReceiptCount.single ReceiptCount.session ReceiptCount.total >receipt-count.ndjson
+leanchecker-paranoid --from-export receipt-count.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson
