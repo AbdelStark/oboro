@@ -5173,3 +5173,9 @@ both receivers agreed on 5,115 winners, including 136
 ties at the maximum. Recompute the position JSON with
 all prefill logits even though feedback ignores 511
 early predictions per request. [Details](../../../docs/measurements/llama31-8b-indexed-decoder-entry-5176.json).
+
+- Keep the 336 initial product sums alongside the 8,352
+  round updates. The transcript count through the last
+  coordinate excludes the 336 terminal absorbs. A zero
+  factor still requires all pairs and a zero running claim
+  at the end. Division cannot recover that check.

@@ -14422,3 +14422,22 @@ the switch at position 511. Replaying only the ends does
 not connect the intervening 32 layers. Reconstruct the
 answer stream and compare the actual intermediate states.
 No timing or concrete security credit.
+
+### 2026-12-18 · Product arithmetic from the original claims
+
+| Corpus | Starts | Updates | Checked sums | Product header rejections | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 336 | 8,352 | 8,688 | 672 | unverified |
+
+The 8af4a8d prediction held. All per-position values and
+initial barriers matched the independent product replay.
+All 8,688 sums matched the Rust and Lean updates. Seventeen
+changes failed and five synthetic zero-factor cases behaved
+as specified. During development a repeated-run test compared
+the original output to the longer output containing the new
+checkpoints. Comparing like for like fixed the test. The
+original records still matched byte for byte. The fresh
+archive reproduced both sets of results. See
+`docs/measurements/llama31-8b-indexed-product-loop-4349.json`.
+This arithmetic replay supplies its independent factor to
+the Rust comparison. It does not replace full verification.
