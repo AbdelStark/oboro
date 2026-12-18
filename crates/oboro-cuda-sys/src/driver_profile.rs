@@ -3,7 +3,7 @@ use std::time::Instant;
 
 struct Trace {
     origin: Instant,
-    events: Vec<[u64; 4]>,
+    events: Vec<(u32, Instant, Instant, Instant)>,
 }
 
 thread_local! {
@@ -22,7 +22,21 @@ pub fn begin(origin: Instant) {
 
 /// Operation, request, acquisition and end of service in nanoseconds.
 pub fn finish() -> Vec<[u64; 4]> {
-    TRACE.with(|trace| trace.take().map(|t| t.events).unwrap_or_default())
+    let Some(t) = TRACE.with(|trace| trace.take()) else {
+        return Vec::new();
+    };
+    let elapsed = |now: Instant| now.duration_since(t.origin).as_nanos() as u64;
+    t.events
+        .into_iter()
+        .map(|(op, request, locked, end)| {
+            [
+                u64::from(op),
+                elapsed(request),
+                elapsed(locked),
+                elapsed(end),
+            ]
+        })
+        .collect()
 }
 
 // Declare this after the lock guard so it records the end before unlock.
@@ -40,13 +54,7 @@ impl Drop for Held {
         let end = Instant::now();
         TRACE.with(|trace| {
             if let Some(t) = trace.borrow_mut().as_mut() {
-                let elapsed = |now: Instant| now.duration_since(t.origin).as_nanos() as u64;
-                t.events.push([
-                    u64::from(self.0),
-                    elapsed(self.1),
-                    elapsed(self.2),
-                    elapsed(end),
-                ]);
+                t.events.push((self.0, self.1, self.2, end));
             }
         });
     }
