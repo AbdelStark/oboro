@@ -10147,3 +10147,30 @@ Use a device parity job if two sessions cannot fit.
 Isolate the changes again when the next board permits
 a longer run after its own control. This budget is
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Isolate the panel transfer on five real captures
+
+The first 4774 arm occupied almost 19 minutes of the
+allocation including all controls. The last changed
+opening alone extends through the final vocabulary tile.
+Two more complete arms are unlikely to fit before the
+NVL reservation. Keep every rejection test in the
+current comparison and use a shorter device comparison
+after it if needed.
+
+**Prediction before building the probe.** Run the same
+five 2955 inputs against their exact weight rows in
+D E E D order using fresh processes. D copies each
+body from its staging buffer. E reads the directory
+and then the final bodies. Six measured repacks after
+one warmup per shape in every process. Expect 5–25%
+less median pack time on at least three shapes, with
+no more than a 10% regression through the terminal.
+The 4774 modeled zero-cost ceiling of 5.728 relates to
+the enclosing pack call on D. The diagnostic has no
+receiver, complete issuance timer or CO-9 credit.
+Require 160 identical frames per tile against the
+frozen CPU and observer digests plus equal directory,
+rank, sumcheck and terminal outputs. The two revisions
+must each pass CUDA parity, spill and negative checks.
+No claim of a hardware gain before this runs.
