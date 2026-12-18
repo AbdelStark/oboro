@@ -14262,3 +14262,46 @@ the number of simultaneous issuers in 4135, 4774 and
 that fits four B300 processes. No change to the allocator,
 wire, unconfirmed-wipe accounting or receiver.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Price the full fetch at the allocator boundary
+
+[Scratch accounting](../../../docs/measurements/llama31-8b-indexed-scratch-fit-5214.json). Plan
+`a99ad44`. All 56 launch shapes and all 448 comparisons
+agreed across the production Rust allocation expressions,
+the native C fit predicate and a separate byte model.
+Every over-budget reservation failed without changing
+accounting. A fresh extraction repeated all checks.
+
+| Capacity MiB | Full GEMV fits | Full fetch fits | Prefix fetch fits |
+| ---: | ---: | ---: | ---: |
+| 32 | 0 | 0 | 0 |
+| 272.125 | 336 | 0 | 64 |
+| 2,304 | 336 | 128 | 336 |
+| 2,320 | 336 | 336 | 336 |
+| 3,072 | 336 | 336 | 336 |
+
+The largest full base request is 2,424,166,400 bytes
+aligned. With a 32 MiB cap the model estimates 601.378 GB
+of cumulative separate allocations for these fetches
+and 72.241 GB for the weight GEMV. These totals count
+repeated allocation traffic, not simultaneous live bytes.
+
+| Job | Processes | Sample max MiB | Add 3,040 MiB each | Physical MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 4135 SXM | 16 | 76,689 | 125,329 | 81,559 |
+| 4774 NVL | 4 | 48,282 | 60,442 | 95,830 |
+| 5176 B300 | 4 | 48,616 | 60,776 | 275,040 |
+
+No credit for displaced transient allocations in this
+scenario. Telemetry can miss peaks. The process budget
+is separate from board capacity. The bundle
+`scratch-accounting-5214.tar.gz` has SHA-256
+`21bea6274f4964bdb376de197f2b6515bd9a082fe488ff4e792187fb8a6d9105`.
+
+**Reflection.** Both thresholds matched. The earlier
+272.125 MiB experiment missed every full fetch. Leave
+the 16-lane configuration at 32 MiB. On B300 test 3 GiB
+at four owners to reproduce the device experiment.
+Keep the same process budget and remeasure setup,
+teardown, source checks and verification. Derived
+allocation estimates only.

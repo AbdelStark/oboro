@@ -5133,3 +5133,16 @@ No allocator-only attribution follows from this test.
 Scratch retention has its own cost. Do not extrapolate
 to multiple processes or shrink both reads and change
 capacity in one comparison. [Device trial](../../../docs/measurements/llama31-8b-b300-prefix-device-5214.json).
+
+### The largest issued base fetch needs 2,311.865234375 MiB
+
+At 1,024 rows, 524,288 code columns and 1,500 requested
+columns, the workspace and signed source alone fill
+2,304 MiB. After adding twiddles, results and indices,
+2,424,166,400 aligned bytes are needed. A single
+overflow puts all five buffers on the separate
+allocation path. A 272.125 MiB arena covers every
+weight GEMV and no full source fetches for this shape
+mix. Reprice both the individual reservation and the
+concurrent process count before changing the cap.
+[Model and controls](../../../docs/measurements/llama31-8b-indexed-scratch-fit-5214.json).
