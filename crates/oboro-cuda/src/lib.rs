@@ -8,7 +8,7 @@
 //! Measuring device latency requires a hardware run.
 //!
 //! The optional `cuda` feature exposes `CudaKernelBackend::open(ordinal)`. A Linux
-//! build with `OBORO_CUDA_ARCH` set to a supported target (`sm_90a`, `sm_100a`,
+//! build with `OBORO_CUDA_ARCH` set to a supported target (`sm_90a`, `sm_100a`, `sm_103a`,
 //! `sm_120`, or `sm_120a`) embeds the authenticated device image. Successful device
 //! dispatch supports split GEMV for 12- or 16-M31, a base-field inner product,
 //! batch Circle FFT/IFFT, and RFC-0003 salted leaf and internal-node hashing.

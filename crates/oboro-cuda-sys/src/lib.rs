@@ -1,5 +1,5 @@
 //! Safe slice-based operations on one private CUDA driver context.
-//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_120`, or `sm_120a`) at build
+//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_103a`, `sm_120`, or `sm_120a`) at build
 //! time to embed the compiled device image. Without it, opening a device returns
 //! [`DeviceError::Unavailable`]. The loader checks the embedded fatbin against
 //! its SHA-512 digest from the same trusted build. Authenticating the release
