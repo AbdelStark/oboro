@@ -6,10 +6,12 @@ import OrderedCohorts
 import RootReplay
 import ReceiptCount
 import ProductLoop
+import MixInputs
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
-product check runs from the decoded coefficients. The hash callback builds the complete
+field samples supply the assignment and the product check runs from
+the decoded coefficients. The hash callback builds the complete
 registration tree and the query paths, and checks panel and transcript
 records. Each accepted transcript accounts for every field retry and the
 initial record independently of functional or collision hypotheses.
@@ -59,11 +61,12 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     PanelStream.check d ps all = some (entries,pre,calls) →
     QueryStream.replay hash (PanelStream.inputs d ps ++ all) = true →
     ∀ (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
-      (x : Assignment (geometry b.lo b.hi b.pos) 5114),
+      (vs : List E16),
     let columns := RegistryReplay.columns enrolled placed b
-    MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
-      (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
-      pre 330 calls = some (c,s,rest) →
+    MixInputs.scan (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
+      pre 330 calls = some (vs,c,s,rest) →
+    let x : Assignment (geometry b.lo b.hi b.pos) 5114 :=
+      MixInputs.assignment (b.lo++b.hi).length 5114 vs
     QueryStream.check hash sa sb sc root last m remaining ((src tile).low+(src tile).high+13)
       (CellReplay.layout columns) (anchors image tile).src d.root body =
       some (ds,stop,endSeq,p) →
@@ -112,7 +115,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
                 tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
-  intro image src placed d parsed start replay b x columns mixed ok used mem a j e f prior
+  intro image src placed d parsed start replay b vs columns scan x ok used mem a j e f prior
+  have mixed := MixInputs.assigned scan
   obtain ⟨registered,place,offset,replies⟩ :=
     RegistryReplay.matched size tile registry pin req answer
   have shape := RegistryReplay.same size placed registry pin req answer

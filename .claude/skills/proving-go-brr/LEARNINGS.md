@@ -4917,3 +4917,17 @@ The guard cannot authenticate the prefix. After coding
 only kept rows, fill the omitted physical rows before
 forming the leaf preimage. This preserves the row count,
 the salt, every hash input and the complete call log.
+
+### 2026-12-18 · Keep field retries and mix coordinates separate
+
+Every successful indexed mix scan has exactly
+`row_bits + 5114 + 14` values. A rejected component
+can cost another hash without consuming a coordinate.
+Read the counter returned by the sampler. Keep the next
+polynomial event in the comparison to detect overreads.
+
+The interpreter spent most of the first test formatting
+the 16 limbs. A direct serializer proved equal to
+`FieldDraw.encode` by expansion removed that cost.
+Both formatting paths agreed on the sample and the first
+two full-run tiles before repeating the entire scan.

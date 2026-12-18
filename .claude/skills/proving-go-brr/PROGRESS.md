@@ -13102,3 +13102,22 @@ Test a retry, an answer change propagated to the next
 frame, and the final answer which has no following
 message. A hash replay remains necessary. This changes
 no production logic, format or milestone.
+
+### 2026-12-18 · Derive the mixing assignment on every archived opening
+
+[Receiver run](../../../docs/measurements/llama31-8b-indexed-mix-inputs-4349.json) ·
+The 336 indexed tapes gave the predicted 1,726,992
+challenges. All 3,984 row, 1,718,304 position and 4,704
+group-start coordinates matched. Each read ended at the
+expected sequence and state with the polynomial event still
+unread. There were no field retries on the measured tapes.
+Twelve chosen-answer cases covered retries and the final
+allowed counter. All 32 malformed cases failed.
+
+The receiver now constructs the assignment that it uses
+twice. The equivalence is pointwise for any vector of the
+required length. Both proof exports passed independent
+checks and fresh kernel replay, all 230 modules compiled,
+and the unpacked test reproduced all results. The product
+continuation is the next input to derive. This check changes
+neither GPU time nor the unverified PQ status.
