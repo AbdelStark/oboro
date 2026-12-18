@@ -1,4 +1,4 @@
-"""Host verification tests for multi-GPU CUDA portability (sm_90a / sm_100a / sm_120)
+"""Host verification tests for multi-GPU CUDA portability (Hopper and Blackwell)
 and `scripts/brr/cpu-bench.sh --compare`.
 
 Pure Python stdlib + host C/C++ compilers (runs on CPU hosts without nvcc).
@@ -78,7 +78,7 @@ CUresult cuLaunchKernel(CUfunction, unsigned, unsigned, unsigned, unsigned, unsi
                 encoding="utf-8",
             )
             driver_c = cuda_host.driver_source(td)
-            for major, minor in ((9, 0), (10, 0), (12, 0)):
+            for major, minor in ((9, 0), (10, 0), (10, 3), (12, 0)):
                 obj = td / f"driver_sm{major}{minor}.o"
                 res = subprocess.run(
                     [
@@ -179,7 +179,7 @@ inline void __syncwarp(unsigned = 0xffffffffu) {}
                     cleaned = asm_re.sub(rewrite_asm, p.read_text(encoding="utf-8"))
                     (td / p.name).write_text(cleaned, encoding="utf-8")
 
-            for cuda_arch in (900, 1000, 1200):
+            for cuda_arch in (900, 1000, 1030, 1200):
                 res = subprocess.run(
                     [
                         cxx,
