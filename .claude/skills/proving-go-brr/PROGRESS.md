@@ -11985,3 +11985,39 @@ before further transfer or launch changes. These
 intervals include dependencies and possible idle
 time. This is a sample from the B300 generator,
 with no verifier, full session or CO-9 claim.
+### 2026-12-18 · Price directed binary32 decode against exact dyadics
+
+The two 5072 traces put about 4.045 ms of each
+sampled layer in projections, with another 8.817 ms
+for the head per step. If representative of all 32
+layers and 509 steady steps, deleting that work would
+save about 14.08 s per reply. The whole recorded steady
+graph cost about 17.2. The FP64 MMA port lost on this
+board. H100 still uses that path and is a separate
+experiment. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before building.** On the original 4349
+activations and model, emulate one warp per weight row,
+eight adjacent BF16 pairs per lane and 256 elements
+per stride. Start with one directed sum on each side.
+Also try two and four independent chains per side to
+measure how much a shorter addition tree would reduce
+uncertainty. Round every FMA and tree addition toward
+minus or plus infinity. Require a finite, non-saturating
+interval and identical nearest-even BF16 endpoints,
+resolving uncertain signs and extremes exactly. Keep
+subnormals. Test the actual decision against a separate
+signed i128 dot. No model-specific magnitude assumption
+is allowed in the decision rule.
+
+Use every tile and all five requests at every decode
+position, sampling one deterministic live weight row
+per tile and position. Report both scalar retries and
+five-request groups needing any retry. Expect under 2%
+unresolved scalars at K = 4096 and under 5% at 14336.
+If even one accepted word differs from the exact dot,
+reject the approach. At these rates keep the existing
+full exact fallback. At higher rates re-price an
+additional certification stage before any GPU trial.
+This is a numerical screen. It gives no timing, proof
+or hardware credit.
