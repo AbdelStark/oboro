@@ -12629,3 +12629,38 @@ errors prevented publication. Fresh extraction reproduced
 the reports. These are random byte streams on one
 filesystem. Repeat separately on the target host if
 available. No receipt, GPU time or milestone.
+
+### 2026-12-18 · Count the accepted public receipt calls from the parsers
+
+Job 5130 moved the final sync by 6.34 s on average
+when 7.34 GB were removed from a 40 s paced release.
+For the 4135 control pair, even deleting the whole
+exposed durability phase leaves generation and issuance
+far above target. First measure the unmodified receipt
+on the target board. The 5131 comparison is checking
+the staged and borrowed shapes on B300. A smaller
+basis or a changed proof would also need a new gate.
+
+**Prediction before proving.** Remove the dependence
+of the transcript length calculation on an assumed
+absence of hash collisions. Derive the number of
+consumed records from parser success even with
+rejected field words and repeated addresses. Count
+the initialization within the 64-bit allowance. Expect
+5,596 descriptor, group, context, claim and input calls,
+at most 69,000 path calls and exactly seven recursive
+calls per tile. With one complete enrollment tree per
+tile, expect a bound of 377,387,808 outside the
+transcripts over the 336 tiles for this part of a
+session. Fit it into the existing allowance with an
+explicit remainder for all other work.
+
+For job 4349, predict 13,568,393 receipt calls across
+the four disjoint record classes, counting repeat uses
+and excluding registration. Reconstruct the count for
+each tile, independently check the final sequence and
+test the limits. This prices accepted parser records.
+It makes no claim about the native workload, rejected
+attempts or the remaining allowance. Genuine aborts,
+extra hashing and any trusted setup still count. No
+timing, wire, prover or security target changes.
