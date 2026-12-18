@@ -10926,3 +10926,24 @@ digest, counter and remaining tape of the fold scan.
 The typed arithmetic remains an input. Tie the independent
 rank decoder and terminal factor to that same first
 barrier across all 14 geometries.
+
+### 2026-12-18 · Isolate decode and prefill on B300
+
+The first 4858 pair spent 94.596 and about 94 seconds
+inside decode and finalization, over four fifths of
+generation. The four-arm generator comparison will run
+first with profiling disabled. After that, use two
+separate model loads, X and D, with the existing graph
+profiler at each prefill and at decode position 700.
+Require the same 5,115 positions, captures and final KV
+as all four timed runs. Exclude both additional runs
+from every timing average.
+
+**Prediction before building.** Expect the decode
+projection kernels to dominate the device trace on D.
+Look for lower kernel time there on X, and no systematic
+change to prefill. If the device profiler provides no
+kernel samples, record that explicitly and keep the
+measured whole-stage clocks separate. At most the
+observed 21–22 seconds of generation per reply can be
+removed. No CO-9 effect from the diagnostic itself.
