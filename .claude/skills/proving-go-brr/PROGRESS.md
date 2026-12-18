@@ -11466,3 +11466,24 @@ of three distinct sources held together against every
 other proof with the same input and output frame.
 Use paired full sessions and report receiver cost,
 sampling limits and every gate. No ladder credit.
+### 2026-12-18 · Derive the receiver's worker order
+
+In the compiled reader, `draw_positions` visits cohorts
+in order and uses one only at global position zero.
+`indexed_batch` then divides the 160 cohorts among up
+to four workers using ceiling division. It joins them
+in launch order. `ReceiptStream.receive` still takes
+the flattened worker reads and row products as two
+caller equalities. Remove these assumptions.
+
+**Prediction before formalizing.** Splitting into
+cohorts of 32, with a final 31 at the end of each
+reply, then into chunks of 160, 80, 54 or 40 panels
+must reproduce all 5,115 global positions exactly.
+The sum of the ordered partial sums is the same
+middle coefficient, including the final short worker.
+Show this for any legal panel boundaries and test
+the four concrete schedules on original public data.
+Alter the split, global weights and results to expose
+what the checks can distinguish. This is a receiver
+correspondence check. No timing or milestone credit.
