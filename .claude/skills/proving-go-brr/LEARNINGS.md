@@ -4623,3 +4623,15 @@ the full inner product unchanged even when selector
 weights beyond the live height are nonzero. Including
 those weights when reconstructing rank zero gives a
 different equation. Slice the weights before summing.
+
+### 2026-12-18 · Global positions survive unequal partitions
+
+[Ordered worker check](../../../docs/measurements/llama31-8b-indexed-ordered-cohorts-2955.json).
+The two halves of 160 cohorts have different position
+counts. With three workers the final chunk has two
+fewer cohorts than the other two. Preserve each
+position's coefficient through the split and tag
+rows with their original offsets. On 008-000000
+permuting scalar subtotals preserved the answer.
+Permuting whole worker results preserved coefficient
+14 too, but the opening rejected the displaced rows.

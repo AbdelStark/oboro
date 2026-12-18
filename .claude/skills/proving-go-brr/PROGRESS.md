@@ -11487,3 +11487,36 @@ the four concrete schedules on original public data.
 Alter the split, global weights and results to expose
 what the checks can distinguish. This is a receiver
 correspondence check. No timing or milestone credit.
+
+### 2026-12-18 · Reconstruct the ordered worker calculation
+
+[Receiver check and 20 replays](../../../docs/measurements/llama31-8b-indexed-ordered-cohorts-2955.json).
+The receipt theorem now takes a worker selection in
+`Fin 4` (value plus one). It constructs the actual
+chunks and the ordered sum, removing both assumptions.
+The split proof uses panel lengths even when they are
+unequal. The full 214-module build, finite checks, two
+fresh replays and independent exports passed.
+
+| Workers | Panels per worker | Positions per worker |
+| ---: | --- | --- |
+| 1 | 160 | 5,115 |
+| 2 | 80, 80 | 2,558, 2,557 |
+| 3 | 54, 54, 52 | 1,727, 1,726, 1,662 |
+| 4 | 40, 40, 40, 40 | 1,279, 1,279, 1,279, 1,278 |
+
+Across all five public openings the same 25,575 rows
+of coefficients, weighted entries and dots were used
+in every schedule. Independent SHA-512 replay and
+Gaussian polynomial convolution reproduced all 50
+worker sums and word 14. A new extraction reproduced
+the digest. Resetting weights per request or worker,
+dropping one partial and swapping two complete results
+each failed on 008-000000. Reversing the scalar totals
+alone left all words unchanged.
+
+**Reflection.** The prediction held. A correct total
+can coexist with misordered rows. Keep both tests.
+The remaining work includes field lowering, the
+receipt's authenticated calls and implementation
+correspondence. No CO-9 timing or PQ milestone.

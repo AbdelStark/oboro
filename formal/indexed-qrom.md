@@ -1630,6 +1630,26 @@ structural check leaves canonical mode selection to
 the Rust decoder. Arithmetic tests on those signed
 values and the actual hash answers remain premises.
 
+[OrderedCohorts.lean](OrderedCohorts.lean) assigns
+position coefficients before splitting the panels.
+Only position zero has the distinguished coefficient.
+The global index runs through all 5,115 positions,
+including across the five request boundaries. For a
+nonempty list of $n$ cohorts and $w$ workers the
+chunk capacity is $1+\lfloor (n-1)/w \rfloor$.
+The 160 panels give capacities 160, 80, 54 or 40.
+
+The proof first shows that appending results in launch
+order recovers every reading. Splitting the coefficient
+list at the length of each parsed panel preserves its
+zip with the records. The same ordered chunks therefore
+give all the per-position terms. Adding each partial
+from zero and adding the partials in order gives exactly
+the middle coefficient of the sequential specification.
+These facts do not require equal panel or worker lengths.
+Commutativity of addition alone would not ensure that
+the coefficients still accompany the right rows.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1640,8 +1660,9 @@ so the five caller pins can be reused by
 `PanelArchive.assemble`. It also gives the canonical
 re-encoding, the final event count under the history
 conditions, and verification for each consistent retained
-database. No external plan or separate decoded suffix is
-supplied. The typed product and barrier tests, the model
+database. The receiver constructs its own worker chunks
+and products. No external query plan or separate decoded
+suffix is supplied. The product and barrier tests, the model
 and logged addresses still have to be established.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
@@ -3311,6 +3332,7 @@ cp formal/GridBytes.lean "$d/proof/"
 cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
 cp formal/GridReplay.lean "$d/proof/"
 cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/proof/"
+cp formal/OrderedCohorts.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3538,6 +3560,7 @@ lean -DwarningAsError=true -o GridReplay.olean GridReplay.lean
 lean -DwarningAsError=true -o SignedBlocks.olean SignedBlocks.lean
 lean -DwarningAsError=true -o VisitStream.olean VisitStream.lean
 lean -DwarningAsError=true -o VisitReplay.olean VisitReplay.lean
+lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4487,6 +4510,10 @@ leanexport VisitReplay -- \
   VisitReplay.gather_eq VisitReplay.before VisitReplay.decoded VisitReplay.rows \
   VisitReplay.initial VisitReplay.verified VisitReplay.frames >visit-replay-all.ndjson
 leanchecker-paranoid --from-export visit-replay-all.ndjson
+leanexport OrderedCohorts -- \
+  OrderedCohorts.append OrderedCohorts.join OrderedCohorts.length OrderedCohorts.aligned \
+  OrderedCohorts.serial OrderedCohorts.ordered OrderedCohorts.partials OrderedCohorts.exactSum >ordered-cohorts.ndjson
+leanchecker-paranoid --from-export ordered-cohorts.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

@@ -2,11 +2,13 @@ import BarrierReplay
 import ReceiverProduct
 import PanelArchive
 import VisitReplay
+import OrderedCohorts
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
 field tests, committed contents and actual hash answers are
-hypotheses. No separate query schedule or parsed suffix is given. -/
+hypotheses. The receiver constructs its ordered worker chunks, global
+position products and query schedule. No parsed suffix is given. -/
 namespace ReceiptStream
 open OracleAddress HashDependencies
 open JointInputs (History)
@@ -23,6 +25,7 @@ open TileMap (locate)
 open DrawStream (Draws Path trace)
 open SuffixReplay (Linked Logged)
 open WireOctets (view)
+open OrderedCohorts (batches)
 noncomputable section
 set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
@@ -32,10 +35,10 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     {registry pin : Digest} {req : Fin 5 → Digest}
     {tile : Fin 336} {tape : History} {entries : List PrefixStream.Request} {pre : Block}
     {d : PanelStream.Tile} {ps : List PanelStream.Panel}
-    {frames : List (List Record)} {chunks : List (List Reading)}
+    {frames : List (List Record)} (worker : Fin 4)
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {body : ByteArray} {ds : Draws} {pa pb pc pd : Path}
-    {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ} {parts : List (List E16)}
+    {all calls rest remaining : Tape} {c last stop : Block} {s m endSeq : ℕ}
     {sa sb sc : FoldStream.Step} {root : Block}
     (valid : ChallengeReplay.fits all)
     (start : PanelStream.check d ps all = some (entries,pre,calls))
@@ -50,17 +53,15 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     (limit : (src tile).rows ≤ 8192)
     (parsed : VisitReplay.run (src tile) ps = some frames)
     (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
-    (jobs : (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d))).flatten =
-      chunks.flatten)
-    (b : Coordinates (table (src tile) chunks.flatten))
+    (b : Coordinates (table (src tile) (batches worker (src tile) d ps).flatten))
     (x : Assignment (geometry b.lo b.hi b.pos) 5114)
     (room : (src tile).rows ≤ 2^(b.lo++b.hi).length)
-    (built : ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile) chunks) =
+    (built : ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile)
+      (batches worker (src tile) d ps)) =
       some (t,out))
     (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
       (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
       pre 330 calls = some (c,s,rest))
-    (ordered : parts.flatten = VisitorMiddle.rowDots b x frames.flatten)
     (columns : BaseColumns.Shape b.hi.length)
     (hp : Logged tape (trace ds.a pa)) (hq : Logged tape (trace ds.b pb))
     (hr : Logged tape (trace ds.c pc)) (hs : Logged tape (trace ds.d pd))
@@ -76,7 +77,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
       OpeningWire.decode ((src tile).low+(src tile).high+13) (view body) = some (payload,tail) ∧
       (SuffixReplay.code columns a j e f).read tail = some v ∧
       ∃ link : Linked tape (anchors image tile).src d.root columns a j e f v,
-        payload.q 14 = (parts.map List.sum).sum →
+        payload.q 14 = OrderedCohorts.middle b x worker frames →
         ProductStream.check (ProductEvents.polynomial payload.q) (ProductEvents.word b.z)
           (ProductRounds.pairs payload.pairs) (((b.lo++b.hi)++b.pos).map ProductEvents.word)
           (ProductEvents.word payload.endValue) c s rest = some (last,m,remaining) →
@@ -88,7 +89,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
           ∃ reg : ParcelInputs.Registered tape (anchors image tile).src b columns (digest d.root),
             BarrierReplay.Recorded (anchors image tile).first reg prior payload.endValue (digest last)
               m link sa sb sc root) →
-        ∃ receipt : Received src route tape tile chunks.flatten (view body),
+        ∃ receipt : Received src route tape tile (batches worker (src tile) d ps).flatten (view body),
           Nonempty (PanelArchive.Read image registry pin req receipt) ∧
           receipt.panels = PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)) ∧
           report receipt.prefixBytes = b.report prior payload.endValue (digest last) m ∧
@@ -97,7 +98,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
           ∀ db : History, Functional tape → ¬ AuthenticatedGraph.Alias tape →
             OrdinaryCalls.Keeps tape db → db ⊆ tape →
               CausalEvaluation.VerifiedTile route (FrozenDecoder.fromBytes src)
-                tape db (table (src tile) chunks.flatten) := by
+                tape db (table (src tile) (batches worker (src tile) d ps).flatten) := by
   intro a j e f prior
   obtain ⟨_,fold,read⟩ := DrawStream.joined ok
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
@@ -105,8 +106,15 @@ theorem receive {src : Fin 336 → Source} {image : Image}
   intro middle product equal within states
   have reads := GridReplay.directory d tape ⟨by omega,limit⟩ source.2 (VisitReplay.frames parsed)
     (PanelStream.checked start).2.2.2
+  have session := PanelDirectory.session shape height width valid start sizes seen reads
+  have count : frames.flatten.length = 5115 := session.paired.length_eq.trans session.count
+  have jobs := (OrderedCohorts.join worker
+    (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d)))).symm
+  have ordered := OrderedCohorts.ordered b x worker frames count
+  rw [OrderedCohorts.partials] at middle
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
-    registered height width sizes seen reads source jobs b x room built front mixed ordered middle product equal v back within
+    registered height width sizes seen reads source jobs b x room built front mixed ordered
+    middle product equal v back within
   obtain ⟨receipt,packets,requests,panels,past,first,base,message,wire,len,verified⟩ :=
     scan (by
       intro fn clean
