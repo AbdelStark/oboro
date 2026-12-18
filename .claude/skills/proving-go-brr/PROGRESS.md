@@ -11843,3 +11843,33 @@ Events cover stream time, including possible gaps.
 They cannot identify a slow kernel. This B300
 diagnostic ran no issuance or verification and
 earns no H100 or CO-9 credit.
+### 2026-12-18 · Sample the captured decode graph at layer boundaries
+
+The paired streams in 5060 put 168.6 ms per step
+inside the graph on the B300. Even removing every
+steady replay would save about 17.2 GPU-s per reply
+and leave most of job 4902's 45.159. The first
+SM 10.3 projection change lost in 4891. Locate
+the largest exposed interval before a second change.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before building.** In a private copy
+of D, add [external event records](https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html)
+at existing graph boundaries. Sample layers 0, 10,
+20, 30 on one parity and 1, 11, 21, 31 on the other.
+Separate QKV, attention, O, post-attention RMS,
+gate/up with SiLU, down and the next RMS. Measure the
+head and final reductions separately. Expect projections
+to take over 65% of sampled layer time, with gate/up
+and down together taking over half. Only read results
+after the existing status barrier, before reusing those
+events. Test canonical layer order and timeline closure
+including parity, missing and stale records.
+
+Run stock and timed pairs in both orders. Require all
+reference outputs and both generation and decode within
+5% before inferring stock fractions. Report individual
+layers and the early and late position ranges. Event
+intervals include any waits and inserted nodes. A small
+sample is a ranking aid. Keep capture, retry, ordering
+and proof format intact. No CO-9 or security credit.
