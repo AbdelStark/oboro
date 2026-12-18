@@ -13378,3 +13378,25 @@ that preserves the dot alone and show why the column
 test is still needed. Keep the final hash and the path
 checks. CPU correspondence only. No timing credit or
 new assumption on security.
+
+### 2026-12-18 · Derive the four barrier checks in order
+
+`BarrierReplay.Recorded` still takes four dependent records.
+They supply block encodings of the roots, the internal call
+lists and the intermediate results even though both the data
+and the arithmetic are now pinned. Build the unique 64-byte
+block of each decoded digest in little-endian bit order.
+Use the level computation, the next state and the already
+checked column reader to produce the next input. Require
+the same hash callback at all four steps. Test membership
+of the resulting seven-call log in the history separately.
+
+Predict exact agreement with every old and successor root
+on the 336 tiles of 4349. Reject a changed root, a swapped
+pair and a bit-order error, and prove that success recovers
+the recorded predicate used by the receipt theorem. Use
+production inputs for the block conversion and replay the
+existing seven checks on those blocks. The dependent proof
+uses the existing mathematical row update. Keep its
+implementation correspondence, the full experiment and
+the concrete post-quantum gate open. No timing credit.
