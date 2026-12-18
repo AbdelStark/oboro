@@ -4863,3 +4863,15 @@ the proof. The public receiver still reads only its
 queried paths. When testing with fresh registrations,
 compare every column and reproduce each new root
 independently. Do not retain salts to force equal roots.
+
+### 2026-12-18 · Price the tail at the actual arrival rate
+
+[Job 5130](../../../docs/measurements/llama31-8b-indexed-volume-trial-5130.json) varied
+only claim bytes at a fixed 40 s schedule. Removing
+7.34 GB saved 6.34 s on average. Removing another
+19.38 GB saved 1.47 more. Files can drain during
+production, so the marginal value of fewer bytes falls
+near the end of the arrival window. Compare against
+real elapsed issuance and the remaining dirty queue
+on that host before pricing a smaller format. Synthetic
+publication has no inference or proof content.

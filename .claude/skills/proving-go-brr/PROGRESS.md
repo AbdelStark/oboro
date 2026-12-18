@@ -12600,3 +12600,32 @@ to attribute any change in prefill.
 
 These are projections only.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Job 5130 varies bytes under a fixed publication schedule
+
+[Six CPU-only passes](../../../docs/measurements/llama31-8b-indexed-volume-trial-5130.json) ·
+b300-cc-1, no GPU allocated. The measured clock ran
+from the common start through the parent directory sync.
+
+| Synthetic volume | First s | Return s | Mean after writes s |
+| --- | ---: | ---: | ---: |
+| A · 53.44 GB | 49.955 | 46.544 | 7.872 |
+| B · 46.10 GB | 42.858 | 40.952 | 1.774 |
+| C · 26.72 GB | 40.492 | 40.381 | 0.394 |
+
+With a 40 s offered span, B saved 7.097 and 5.592 s.
+Both cleared four. C saved 9.462 and 6.163 s. The
+return missed eight. The final file sync on A took
+9.386 and 5.937 s. The directory steps took less than
+8 ms each pass. Whole-node dirty bytes after joining
+background sync ranged from 8.13 to 11.19 GB on A,
+1.87 to 3.49 on B and 0.46 to 0.81 on C. Faster
+drainage in the reverse control left less to remove.
+
+All 966 published files passed complete SHA-512 readback.
+Both the local compact and full-volume analyses rejected
+15 altered reports. Missing files and injected sync
+errors prevented publication. Fresh extraction reproduced
+the reports. These are random byte streams on one
+filesystem. Repeat separately on the target host if
+available. No receipt, GPU time or milestone.
