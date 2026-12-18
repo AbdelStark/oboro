@@ -2019,6 +2019,22 @@ The count concerns the mathematical registration. Duplicate
 hardware checks, rejected prefixes and path reading are
 separate work.
 
+[EmbeddingWire.lean](EmbeddingWire.lean) reads a 9,348-byte
+embedding payload at the expected input index. The little-endian
+index precedes 4,096 BF16 words, a 64-byte salt and 17 siblings.
+The parser hashes the absolute index and the M31 encoding of
+each raw word, then orders each pair by the next low index bit.
+It requires the final digest to equal the registry pin.
+[EmbeddingReplay.lean](EmbeddingReplay.lean) proves that a
+successful batch consumes one payload per index and produces
+a replayable transcript of 18 calls per occurrence. When its
+log is recorded, each decoded row satisfies the path predicate
+at that index and pin. The request theorem specializes this
+to the 1,023 inputs of a frozen reply, excluding the last
+output token. The result assumes an ordered payload list.
+It does not cover the archive container or prove that native
+execution consumes the decoded rows in the decoder.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3708,6 +3724,7 @@ cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
 cp formal/FixedModel.lean "$d/proof/"
 cp formal/ModelInputs.lean "$d/proof/"
 cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
+cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3966,6 +3983,8 @@ lean -DwarningAsError=true -o FixedModel.olean FixedModel.lean
 lean -DwarningAsError=true -o ModelInputs.olean ModelInputs.lean
 lean -DwarningAsError=true -o EmbeddingStream.olean EmbeddingStream.lean
 lean -DwarningAsError=true -o EmbeddingInputs.olean EmbeddingInputs.lean
+lean -DwarningAsError=true -o EmbeddingWire.olean EmbeddingWire.lean
+lean -DwarningAsError=true -o EmbeddingReplay.olean EmbeddingReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5040,6 +5059,13 @@ leanchecker-paranoid --from-export embedding-stream.ndjson
 leanexport EmbeddingInputs -- \
   EmbeddingInputs.leaf EmbeddingInputs.registration EmbeddingInputs.served >embedding-inputs.ndjson
 leanchecker-paranoid --from-export embedding-inputs.ndjson
+leanexport EmbeddingWire -- \
+  EmbeddingWire.depth EmbeddingWire.framed >embedding-wire.ndjson
+leanchecker-paranoid --from-export embedding-wire.ndjson
+leanexport EmbeddingReplay -- \
+  EmbeddingReplay.parents EmbeddingReplay.leaf EmbeddingReplay.rowRead EmbeddingReplay.fromCalls \
+  EmbeddingReplay.accepted EmbeddingReplay.many EmbeddingReplay.reply >embedding-replay.ndjson
+leanchecker-paranoid --from-export embedding-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

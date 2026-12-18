@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "kind": "llama31_8b_public_indexed_embedding_paths",
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "gpu": null,
+  "bound_gpus": 0,
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "source_job": 5176,
+  "source_arm": 3,
+  "source_commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "source": "docs/measurements/llama31-8b-b300-indexed-5176.json",
+  "prediction_commit": "713059a6b898ef11514a2894d5801b1aee7f5412",
+  "same_tensor_registration": "docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json",
+  "original_token_report": "docs/measurements/llama31-8b-indexed-session-inputs-4349.json",
+  "host_test": "Offline comparison of native, Lean and Python readers over all public embedding paths from the last 5176 control.",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 246,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "EmbeddingWire",
+        "declarations": 2014,
+        "exported": [
+          "EmbeddingWire.depth",
+          "EmbeddingWire.framed"
+        ],
+        "export_sha256": "81d3e207ebadce81952e5a82d974e0d21f43689ee20ed97cc33c790675be25d3",
+        "leanchecker_fresh_s": 143.77
+      },
+      {
+        "module": "EmbeddingReplay",
+        "declarations": 19709,
+        "exported": [
+          "EmbeddingReplay.parents",
+          "EmbeddingReplay.leaf",
+          "EmbeddingReplay.rowRead",
+          "EmbeddingReplay.fromCalls",
+          "EmbeddingReplay.accepted",
+          "EmbeddingReplay.many",
+          "EmbeddingReplay.reply"
+        ],
+        "export_sha256": "d935faa40aab0ddb90a5efa071fd9479920ad81538bfc1f0d7d5cc7ee559c9d1",
+        "leanchecker_fresh_s": 934.73
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "embedding-paths-5176.tar.gz",
+  "bundle_sha256": "2a1b85f2f5eb438b4b352352ee0bcd8a92228e51a73bf9d5af9ffbaf47ad7d7d",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Read only public embedding members at the beginning of each group after the timed verification. Validate each 512-byte USTAR header and 380 trailing zero bytes independently. Verify the five ordered request records. Each reply contributes its first 1023 tokens to the embedding inputs.",
+    "Use the pinned Rust binary member parser and ModelRegistry::check_embedding on the released registry. Try an earlier registry for the same tensor, a different expected index, changed index with and without a matching expected index, a changed row, salt and sibling, a truncation and an extension.",
+    "Run the Lean payload parser over each group with the system SHA-512 callback. Compare all 18 answers for each occurrence to an independent hashlib computation. Compare all selected little-endian words to the original BF16 file slice. Reject changed paths, omitted inputs and relabeled distinct tokens.",
+    "Rebuild and repeat from a fresh extraction. The enrollment trial uses different fresh roots. No hidden index or non-released salt is needed to reproduce this path check."
+  ],
+  "theorem": "Given a hash function and a log containing the generated calls, successful payload replay derives the checked row relation and exact per-request counts. The theorem starts from ordered payloads. Archive order, the concrete SHA-512 callback and use by the decoder are separate obligations.",
+  "examples": {
+    "accepted": 5115,
+    "answers": "acf86f2882c3297188df6e92c7377a67df9dcc41ed9850b4448cc1c125d499f21976337ad9d1edf19b5a828c26bc4252bf2e5c571916d1fbe119e56a9bad690b",
+    "calls": 92070,
+    "controls": {
+      "lean": 15665,
+      "member": 20460,
+      "relabel_other_token": 4857,
+      "rust": 46035
+    },
+    "embedding_root": "dd0ca4dae23f7ed221ceb491181aef02c047cf2d123c077953124f3521ee4b23932a45170c0432edbb03fdce1beb38774402f3993889504321136e29546e2857",
+    "groups": 160,
+    "paths_bytes": 47815020,
+    "preimage_bytes": 95676075,
+    "raw_words": 20951040,
+    "records": {
+      "arm": 3,
+      "job": 5176,
+      "members": "c7dbe6acb0c63618235a73a349b7b83c65df95017521d95468a76a75e80e636c98b21260deb8983f7f30351480291b8187b353afd088d4b3ba1698fb13238ef0",
+      "payloads": "aa2c1e2aac59ce386485277b53d5c4d69c7cd02229e8dd4e651866bb668cc7106b474b2138882ea5a9d83fc6823d1e4ec11bff81a757073efa3ee1fa954a485b",
+      "registry": "74ccbf694a53c139f6bddf9c43c0cc47f7bde37de2d91e6dc5cc00ba13305156ccf09b18dc7595304f2bec04836dd423af5274615ac1c960bf8ac2bd7fc6370f",
+      "reports": [
+        "f4f9f4d8b5b0a8177ade9031140ec6b4301110a7bd010d4676eea992212e00c9f260983a492ca15dddf411ddf99cb06788ca6bef2e2eb63f3fff794b540b3b9b",
+        "c1d8154f53a72948775e4d032302d1715e3e6f645d8dcd54176fe29a5e954e41257f329d7c74c1cef31944a2057aa0d9ae512f4dd0b97bddb8a9979df3f5196c",
+        "ef2786b933d908df01cdb949c82c3cdcf96e2f4373285043bcc75060c3a4c74566dcd11626fae8984cbf624ab87989513c6cee4c06ef806e313dd3811d06560c",
+        "0e63776dd37fb0df2a86e596b0dde464dbb452f488896d2738520ba4305dc54d7f777df979689cf49b1b7796dce5d646dd55ddae7b4682800f324d6db954f5ae",
+        "e97dc3631c7ad6a92df198e189ac707a1cb7243ae43b84bde8731f92e5e92dcbb2948ac22793ec3cfd1fc81b8b2fd866e10f4fa5363b0566205764f71aa90c1e"
+      ],
+      "requests": [
+        "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+        "84e58f92b210bb18b4339a02613e584ef04cfd93cc7b1d4643d0413848e3c6f9d4db782052e31b377d05006a26e30c508ea0020bbc3d8b25ec2cfd426f3cd2eb",
+        "82d1c3b666216d686dfec830da09ff3942c5cd08f1373f49ef9b17f1b9fb882f3ad09827c8e4182c6faf45a35f34d2ec95206e44cb848730edb35bf2a6159bff",
+        "cf4b97d9a95dd5df37b38e7045ce0aa9177a5a6715e09d0f9d4b0338158eaa8bb55921e99a63f24b7143bbff865595d44d299a3a72c3583aff9738223a2030f5",
+        "ce9c87532ee6cd68668e0bfc0584b0513ca369dafa585b6672e5da7e91c76fc8641d809b31b1c37dd5ec66f38b724c5942ed01963bb9fa4839ae19e06294ed51"
+      ]
+    },
+    "repeated": 3763,
+    "tar_prefix_bytes": 52377600,
+    "tensor": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+    "unique": 1352
+  },
+  "status": "Public path replay only. No timing credit, implementation-wide equivalence, or concrete post-quantum claim. Both timing discrepancies in the source control remain recorded."
+}

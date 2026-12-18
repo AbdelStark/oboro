@@ -14161,3 +14161,34 @@ shapes failed. The fresh extraction reproduced the rows,
 claims and hashes. See
 `docs/measurements/llama31-8b-indexed-panel-hashes-4349.json`.
 No change to the security or timing gates.
+
+### 2026-12-18 · Public embedding members from the last 5176 control
+
+[Path replay](../../../docs/measurements/llama31-8b-indexed-embedding-paths-5176.json).
+Plan `713059a`. Read the released members after timed
+verification. Keep every occurrence, including 3,763
+repeats. Each reply uses the first 1,023 tokens.
+
+| CPU check | Observed | Changed inputs rejected |
+| --- | ---: | ---: |
+| Public member framing and padding | 5,115 | 20,460 |
+| Native payload and path | 5,115 | 46,035 |
+| Lean payload and group | 160 groups | 15,665 |
+| Substitute a row from a distinct index | | 4,857 |
+
+All 20,951,040 selected words matched the model shard.
+All 92,070 SHA-512 answers on 95,676,075 input bytes
+matched in order. A fresh extraction repeated the result.
+The bundle `embedding-paths-5176.tar.gz` has SHA-256
+`2a1b85f2f5eb438b4b352352ee0bcd8a92228e51a73bf9d5af9ffbaf47ad7d7d`.
+
+The parser theorem derives a recorded path at the
+expected token index. The request theorem gives 18,414
+calls per reply. Both modules passed the kernel replay
+and both independent checkers. All 246 compiled cleanly.
+
+**Reflection.** The exact counts held. The public paths
+can be replayed without the registration index. The
+decoder still needs to consume those particular rows.
+No timing or concrete security credit. The original
+control's two setup diagnostics remain failures.

@@ -5108,3 +5108,15 @@ changed payload length. [Failed job](../../../docs/measurements/llama31-8b-b300-
   transcript already contains 331 calls at that point,
   including the initial domain call. Compare both the input
   to event 331 and its answer to test the handoff to mixing.
+
+### Public embedding path extent (5176)
+
+One released payload is 9,348 bytes. The index is
+at 0, the 8,192 row bytes at 4, the salt at 8,196
+and 17 siblings at 8,260. A group has 32 payloads,
+except the 31 in each reply's last group. The public
+prefix with USTAR framing and zero padding is
+52,377,600 bytes in all. All 5,115 released paths
+verified under the original registry. An earlier
+registry on the same weights rejected every one.
+[Reproduction](../../../docs/measurements/llama31-8b-indexed-embedding-paths-5176.json).
