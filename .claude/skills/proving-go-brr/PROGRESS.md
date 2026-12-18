@@ -9665,3 +9665,23 @@ counter, values and geometry, and agreement under high
 bits and retry blocks. Replace the supplied mixing record
 in the conditional receiver argument. No hardware gain,
 change to a receipt or claim of unconditional soundness.
+
+### 2026-12-18 · Ordered mixing assignment from the byte tape
+
+[Five public tiles](../../../docs/measurements/llama31-8b-indexed-assignment-2955.json)
+replayed 47,624 events, 25,700 assigned field values,
+22,500 raw queries and 18,148 distinct columns within
+the 20 ordered plans. All endpoints, counters and the
+unconsumed polynomial suffixes matched the independent
+calculation. A second build from the archive agreed.
+All 60 synthetic successes and 250 rejections passed.
+
+`MixStream` checks the entire list against the byte sampler.
+`MixReplay` proves that this gives exactly the mixing history
+used by `ReceiverProduct.receive`. The latter no longer
+takes `MixGrammar.Sent` as a premise. The 171-module rebuild,
+finite checks, fresh kernel replays, paranoid checker and
+Nanoda passed. The exports had 910, 9,130 and 21,398
+declarations. The native run on all 336 tiles still needs
+the new event files. This is a local check only. No timing
+or PQ milestone.

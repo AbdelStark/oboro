@@ -1,6 +1,6 @@
 import ReceiverTerminal
 import VisitorMiddle
-import ChallengeReplay
+import MixReplay
 
 /-! The two product checks and the point draw of a recorded public opening. -/
 namespace ReceiverProduct
@@ -57,15 +57,15 @@ def entry {d : DecodedProjection.Tile} (b : Coordinates d) (payload : OpeningWir
     payload.endValue w (m+1)
 
 theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
-    {tile : Fin 336} {tape past : History} {reqs : List Request} {prev : Digest}
+    {tile : Fin 336} {tape past : History} {reqs : List Request} {pre : Block}
     {bs : List Bytes} {rs : List Record} {cs chunks : List (List Reading)}
     {t : ScheduleTable.Table} {out : ReceiverTerminal.Maps}
     {raw tail : List Bool} {payload : OpeningWire.Payload}
-    {mixLog log : History} {c final w : Digest} {s j m : ℕ} {u a : Address}
+    {log : History} {mix : Tape} {c : Block} {final w : Digest} {s j m : ℕ} {u a : Address}
     {parts : List (List E16)} {trace : Tape} {h last : Block}
     {p q r f : SuffixWire.Plan}
     (proof : ReceiverDirectory.Session (src tile) (anchors tile) tape reqs bs rs cs)
-    (start : past ⊆ tape) (head : JointPrefix.check past = some (reqs,prev))
+    (start : past ⊆ tape) (head : JointPrefix.check past = some (reqs,digest pre))
     (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
     (jobs : cs.flatten = chunks.flatten)
     (b : Coordinates (table (src tile) chunks.flatten))
@@ -74,10 +74,11 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
     (built : ScheduleRemap.collect ScheduleTable.empty (ReceiverSchedules.workers (src tile) chunks) =
       some (t,out))
     (readout : OpeningWire.decode ((src tile).low+(src tile).high+13) raw = some (payload,tail))
-    (streams : MixGrammar.Sent
-      (MixGrammar.indexed b.lo.length (PointGrammar.errors (b.array 0))) x
-      (MixGrammar.order (b.lo++b.hi).length 5114) mixLog prev 330 c s)
-    (space : s+1 < 2^64) (absorbed : u.val = (PointGrammar.message c s payload.q).wire)
+    (full : ChallengeReplay.fits mix)
+    (mixed : MixStream.check (MixStream.schedule b.lo.length (b.lo++b.hi).length 5114)
+      (MixReplay.values x (MixGrammar.order (b.lo++b.hi).length 5114))
+      pre 330 mix = some (c,s,[]))
+    (space : s+1 < 2^64) (absorbed : u.val = (PointGrammar.message (digest c) s payload.q).wire)
     (ordered : parts.flatten = VisitorMiddle.rowDots b x rs)
     (middle : payload.q 14 = (parts.map List.sum).sum)
     (fits : ChallengeReplay.fits trace)
@@ -91,7 +92,7 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
       (ReceiverTerminal.factor b x t out rs) payload.endValue)
     (suffix : SuffixWire.Body p q r f)
     (read : (SuffixWire.body p q r f).read tail = some suffix) :
-    let claim := entry b payload mixLog u h trace log a w m
+    let claim := entry b payload (ChallengeReplay.log mix) u h trace log a w m
     claim.log ⊆ tape →
     (Functional tape → ¬ AuthenticatedGraph.Alias tape →
       LinkedSuffix.Checked tape tape (anchors tile).src (anchors tile).first (anchors tile).root
@@ -106,18 +107,19 @@ theorem receive {src : Fin 336 → Source} {anchors : Fin 336 → Anchor}
           CausalEvaluation.VerifiedTile (sourceIds anchors) (FrozenDecoder.fromBytes src)
             tape db (table (src tile) chunks.flatten) := by
   intro claim members ok
+  have streams := (MixReplay.sent b.lo.length (PointGrammar.errors (b.array 0)) x full mixed).1
   have count := proof.count
   rw [jobs] at count
   obtain ⟨mid,link⟩ := VisitorMiddle.products proof source jobs b x room ordered (q := payload.q) middle
   have checked := ReceiverTerminal.checked b x t out proof source jobs built room equal
   have back := compact b x (RankedFactors.frozen (src tile) _ count) link checked
   let d := addresses (sequence (src tile)) chunks
-  let prod : ProductBytes (table (src tile) chunks.flatten) (src tile).rows prev raw :=
-    ⟨b,x,payload,tail,readout,mixLog,c,s,streams,u,digest h,space,absorbed,mid,
+  let prod : ProductBytes (table (src tile) chunks.flatten) (src tile).rows (digest pre) raw :=
+    ⟨b,x,payload,tail,readout,ChallengeReplay.log mix,digest c,s,streams,u,digest h,space,absorbed,mid,
       ChallengeReplay.log trace,digest last,j,point fits sample,log,final,m,events,limit,a,w,endMsg,
       ids d,values (b.lo++b.hi) x b.z d.chunks,link,back⟩
   let receipt : Received src (sourceIds anchors) tape tile chunks.flatten raw :=
-    ⟨past,start,reqs,prev,head,bs,proof.seen,cs,proof.read,jobs,count,prod,members,
+    ⟨past,start,reqs,digest pre,head,bs,proof.seen,cs,proof.read,jobs,count,prod,members,
       p,q,r,f,suffix,read,(anchors tile).first,(anchors tile).root,ok⟩
   exact ⟨receipt,rfl,rfl,rfl,rfl,rfl,rfl,ReceiptLog.exactBytes receipt,
     fun _ => ReceiptLog.verified receipt⟩

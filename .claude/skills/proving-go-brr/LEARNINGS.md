@@ -4255,3 +4255,13 @@ integer ID numbering. Both reduce to the same padded row
 assignment on the checked panels. This lets the abstract
 directory used in the log keep its IDs without assuming
 that native workers preserve them across a merge.
+
+### 2026-12-18 · A retry consumes a block and keeps the same coordinate
+
+After the 330 prefix events, the assignment uses the padded
+row bits, 5,114 noninitial positions and fourteen noninitial
+group starts. Only the sampler advances on a rejected word.
+The coordinate advances after sixteen valid limbs. Check
+the exact tail and resulting counter as well as the field
+values. All recorded sample draws used one block. Exercise
+longer runs and the last usable counter with fixed answers.
