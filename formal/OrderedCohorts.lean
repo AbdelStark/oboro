@@ -1,5 +1,6 @@
 import VisitorMiddle
 import PanelDirectory
+import WordSlices
 
 /-! The shared challenge stream runs through all the panels before
 the verifier partitions work by cohort and joins in launch order. -/
@@ -10,7 +11,8 @@ open ReceiverPosition (Record)
 open ReceiverDirectory (atPosition)
 open CausalEvaluation (Coordinates)
 open TableShape (Assignment geometry)
-open VisitorMiddle (dot rowDots)
+open VisitorMiddle (dot rowDots weighted)
+open GroupedPoint (position gamma alpha)
 noncomputable section
 set_option maxHeartbeats 850000
 set_option maxRecDepth 8192
@@ -72,8 +74,17 @@ variable {src : Source} {zs : List Reading}
     (b : Coordinates (table src zs))
     (x : Assignment (geometry b.lo b.hi b.pos) 5114)
 
+def product (i : Option (Fin 5114)) (r : Record) :=
+  position x i * WordSlices.dot (List.ofFn fun k : Fin 15 =>
+    (gamma x (finSuccEquiv 14 k),weighted r (RankedRows.full (alpha x)) k.val))
+
+theorem evaluated : product b x = dot b x := by
+  funext i r
+  unfold product dot
+  rw [(WordSlices.fifteen _).2.2]
+
 def terms (rs : List (List Record)) :=
-  panels (fun i r => dot b x (finSuccEquiv 5114 i) r) (List.finRange 5115) rs
+  panels (fun i r => product b x (finSuccEquiv 5114 i) r) (List.finRange 5115) rs
 
 theorem serial (rs : List Record) (count : rs.length = 5115) :
     List.zipWith (fun i r => dot b x (finSuccEquiv 5114 i) r) (List.finRange 5115) rs =
@@ -92,7 +103,8 @@ theorem serial (rs : List Record) (count : rs.length = 5115) :
 
 theorem ordered (i : Fin 4) (rs : List (List Record)) (count : rs.flatten.length = 5115) :
     (chunks i (terms b x rs)).flatten = rowDots b x rs.flatten := by
-  rw [join,terms,aligned _ _ _ (by rw [List.length_finRange,count]),serial b x _ count]
+  rw [join,terms,evaluated b x,aligned _ _ _ (by rw [List.length_finRange,count]),
+    serial b x _ count]
 
 def total (xs : List E16) := xs.foldl (· + ·) 0
 

@@ -11539,3 +11539,28 @@ map from the successful panel read. Reuse the earlier
 independent machine checks and the ordered-cohort
 replay. No change to proof bytes, timed code or PQ
 status. No CO-9 credit.
+
+### 2026-12-18 · Derive the actual blocks of the field dot
+
+[Word partitions and reproducible checks](../../../docs/measurements/llama31-8b-indexed-word-slices.json).
+The prediction held. For any length, complete blocks
+of sixteen followed by groups of four and one optional
+short group cover both operands exactly. Every worker
+now uses the resulting 4, 4, 4, 3 partition on its
+fifteen pairs. The receipt theorem builds the remapped
+table from the accepted schedule.
+
+| Check | Result |
+| --- | --- |
+| Warnings as errors and finite checks | All 215 modules and the registry passed |
+| Independent exports and fresh replays | Three modules passed each checker |
+| Verifier against independent arithmetic at `aec451f` | 65,536 pairs, 32,768 profiles, 16,384 products and 1,041 dots matched |
+| Lean against verifier words | 786,432 operations matched, original SHA-512 retained |
+
+The [worker replay](../../../docs/measurements/llama31-8b-indexed-ordered-cohorts-2955.json)
+covers the concrete products at all four worker
+counts on the sample. Executable correspondence and
+the full history are still separate obligations. The
+next useful check joins the original claim bytes and
+recursive states across all tiles. Unverified, no
+change to timed code and no milestone.

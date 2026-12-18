@@ -590,10 +590,18 @@ combined lanes with up to four additional scalar chunks.
 decoded result for lists of arbitrary length, including
 the empty list. It requires the vector blocks and tail
 to cover the original pairs in order and each scalar
-chunk to contain at most four pairs. These models assume
-the loads, stores and index arithmetic implement that
-split and the field coordinates. Compiled code and the
-other specialized kernels still need separate checks.
+chunk to contain at most four pairs.
+
+[WordSlices.lean](WordSlices.lean) constructs both block
+sizes from the actual pair count and proves coverage and
+in-bounds indexing. Split off complete groups of 16,
+then complete groups of four from the remainder. A final
+nonempty group of one to three pairs contributes once.
+`exactDot` identifies the result with the ordered field
+sum for any length. At 15 starts the split has no vector
+blocks and scalar lengths 4, 4, 4 and 3. The worker
+calculation uses that split. Compiled loads, stores and
+specialized kernels still require their own checks.
 
 [SignedRows.lean](SignedRows.lean) treats the two signed
 folds in [the public receiver](../crates/oboro/src/public_bf16_projection/joint.rs).
@@ -1660,10 +1668,11 @@ so the five caller pins can be reused by
 `PanelArchive.assemble`. It also gives the canonical
 re-encoding, the final event count under the history
 conditions, and verification for each consistent retained
-database. The receiver constructs its own worker chunks
-and products. No external query plan or separate decoded
-suffix is supplied. The product and barrier tests, the model
-and logged addresses still have to be established.
+database. The receiver constructs its own worker chunks,
+products, schedule table and remapped IDs. No external
+query plan or separate decoded suffix is supplied. The
+product and barrier tests, the model and logged addresses
+still have to be established.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3305,6 +3314,7 @@ cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicRecei
 cp formal/HistorySupport.lean "$d/proof/"
 cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
 cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
+cp formal/WordSlices.lean "$d/proof/"
 cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
@@ -3478,6 +3488,7 @@ lean -DwarningAsError=true -o Interleaved.olean Interleaved.lean
 lean -DwarningAsError=true -o AdaptiveVerification.olean AdaptiveVerification.lean
 lean -DwarningAsError=true -o MersenneWords.olean MersenneWords.lean
 lean -DwarningAsError=true -o WordDot.olean WordDot.lean
+lean -DwarningAsError=true -o WordSlices.olean WordSlices.lean
 lean -DwarningAsError=true -o SignedRows.olean SignedRows.lean
 lean -DwarningAsError=true -o TiledInput.olean TiledInput.lean
 lean -DwarningAsError=true -o ScheduleDirectory.olean ScheduleDirectory.lean
@@ -4172,6 +4183,11 @@ leanexport WordDot -- \
   WordDot.one WordDot.many WordDot.rest_ok WordDot.final_word \
   WordDot.exact_dot >word-dot.ndjson
 leanchecker-paranoid --from-export word-dot.ndjson
+leanexport WordSlices -- \
+  WordSlices.size WordSlices.initial WordSlices.covered WordSlices.length \
+  WordSlices.rejoin WordSlices.lengths WordSlices.few WordSlices.small \
+  WordSlices.exactDot WordSlices.fifteen >word-slices.ndjson
+leanchecker-paranoid --from-export word-slices.ndjson
 leanexport SignedRows -- \
   SignedRows.signed SignedRows.narrow SignedRows.row SignedRows.exact \
   SignedRows.product SignedRows.chunk_live SignedRows.magnitude SignedRows.safe \
@@ -4512,7 +4528,8 @@ leanexport VisitReplay -- \
 leanchecker-paranoid --from-export visit-replay-all.ndjson
 leanexport OrderedCohorts -- \
   OrderedCohorts.append OrderedCohorts.join OrderedCohorts.length OrderedCohorts.aligned \
-  OrderedCohorts.serial OrderedCohorts.ordered OrderedCohorts.partials OrderedCohorts.exactSum >ordered-cohorts.ndjson
+  OrderedCohorts.evaluated OrderedCohorts.serial OrderedCohorts.ordered OrderedCohorts.partials \
+  OrderedCohorts.exactSum >ordered-cohorts.ndjson
 leanchecker-paranoid --from-export ordered-cohorts.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson

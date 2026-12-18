@@ -4635,3 +4635,14 @@ rows with their original offsets. On 008-000000
 permuting scalar subtotals preserved the answer.
 Permuting whole worker results preserved coefficient
 14 too, but the opening rejected the displaced rows.
+
+### 2026-12-18 · Fifteen pairs use only the scalar tail
+
+[Word partition check](../../../docs/measurements/llama31-8b-indexed-word-slices.json).
+At each position there are no complete blocks of
+sixteen. The first three groups each have four pairs
+and the last has three. Prove coverage from the
+actual operand length so a missing last term cannot
+hide behind a caller-provided partition. The machine
+checks also cover lengths 16,777,215, 16,777,216 and
+16,777,231 where the large accumulator is exercised.
