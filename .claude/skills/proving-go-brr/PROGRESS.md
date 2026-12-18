@@ -9303,3 +9303,20 @@ only buys up to 1.910 GPU-s/reply in the 4135 fixed-service
 model. This test is about whether to pursue a wire change.
 Any candidate byte totals are analytical for a proposed
 layout. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · From bytes to the field challenge parser
+
+The H100 NVL baseline is pending. While the full byte count runs,
+check the byte boundary of the indexed replay argument. The
+existing field parser consumes a list of typed 512-bit answers.
+Relate it to 64-byte blocks, four-byte little-endian reads, the
+masked rejection loop, exact stopping point and event framing
+in the public Ext16 branches of `Transcript512`. Test with the
+archived observer preimages, including forced retries and
+sequence overflow at the edge, without changing production code.
+
+**Prediction.** Each accepted draw uses exactly the same prefix,
+challenge, chain and counter in both models. No throughput change.
+This can remove a correspondence assumption in the model. It
+cannot certify that every execution enters it. Keep FO-QROM-1
+and FO-PCS-3 open.
