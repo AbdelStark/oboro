@@ -9339,3 +9339,29 @@ prefix. Four Lean modules connect byte answers to the existing
 test supplies the tape. Connecting every accepted release to
 the oracle experiment remains open. No change to inference,
 security status or measured time.
+
+### 2026-12-18 · Price the indexed terminal's local rank sums
+
+Both the independent receiver and issuer still sum one Ext16
+weight per rank entry when they check the terminal relation.
+This touches 7,695,578,880 entries per session on each side.
+In 4135 the opening time outside the five tracked subphases
+was 47.499 and 45.996 summed worker seconds on arms 0 and 3.
+Removing that entire remainder in the existing queue buys at
+most 0.521 and 0.671 GPU-s/reply. Restricting to the terminal
+shape work apart from activation folding, using 3363's tile
+breakdown, gives 31.481 worker seconds and 0.296 and 0.492
+per reply. This still includes other operations. The two
+bounds overlap and are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction.** First time the unchanged final rank sum on
+the five 2955 tiles. Compare it to delaying reduction of
+sixteen independent limb sums until all rows have been
+assigned. At most `u32::MAX` rows of canonical M31 limbs
+fit even in a signed 64-bit total. Expect 15–45% less local
+time for the rank calculation. Test cancellation, limbs near
+the modulus and a wrong terminal with separately bound ranks.
+Keep the complete factor equality and recursive opening.
+Require exact agreement in every element and every order.
+No session timing or GPU credit from a local comparison.
