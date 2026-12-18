@@ -10332,3 +10332,35 @@ The last estimated start left 37 seconds before the
 reservation. A replacement board needs qualification and
 a fresh control. Keep the two-group transfer test separate
 from the three-group scheduler so the effects can be distinguished.
+
+### 2026-12-18 · Specialize the two-rank case in the retained issuer
+
+The five 2955 samples include 455,235 full blocks of
+256 ranks. The independent 3483 decoder recovered the
+same metadata and all 116,540,160 ranks. 308,862 blocks
+(67.85%) used only ranks zero and one, including 8,066
+all-zero blocks. These blocks currently pay for a
+generic signed decode, re-encoding to unsigned ranks,
+and a histogram of every row. The 4774 model gives
+3.203 GPU-s/reply as the ceiling for eliminating all
+unpacking. This is a smaller piece. An even cost split
+by blocks and a free binary path would save at most
+2.173 in that model. Backpressure, checks, the remaining
+blocks and nonuniform per-block cost all matter.
+
+**Prediction before building.** On the same five real
+tiles, keep the exact OBIC representation and specialize
+the binary prefix case for the retained issuer. Expect
+a 20–45% drop in isolated aggregate rank decode time,
+no more than a 10% loss on any shape, and a possible
+0.1–0.5 GPU-s/reply on the NVL schedule. Require the
+same decoded ranks, exact consumption and canonical
+mode rejection as the general decoder. Test both sides
+of the raw versus sparse tie and cover truncation,
+sparse indices, all rank widths, tails and padding.
+Retain the independent general decoder on receipt input.
+No new commitment, hashing order or format.
+
+These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A CPU comparison cannot establish a CO-9 gain.
