@@ -1431,32 +1431,40 @@ pub(crate) fn resident_claim_shift() {
 }
 
 /// Independent activation groups can have identical products and frames.
-pub(crate) fn cross_member() {
+pub(crate) fn cross_member(columns: &[usize]) {
     use oboro::{OboroError, VerifyError};
 
     let f = fixture(1);
     let tile = tile(&f);
     let limits = WireLimits::default();
-    let mut x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
-    let other = x.clone();
-    // Columns 1 and 3 have equal weights in every row.
-    x[0][0].swap(1, 3);
-    assert_ne!(x, other);
+    // Columns 1, 3 and 5 have equal weights in every row.
+    let inputs: Vec<_> = columns
+        .iter()
+        .map(|&col| {
+            let mut x = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+            x[0][0].swap(1, col);
+            x
+        })
+        .collect();
     let products = |a: &[u16]| {
         Bf16ProjectionContractions::from_operands(&fixture_weights(1, 1), a)
             .unwrap()
             .diagonals()
             .unwrap()
     };
-    let sums = [products(&x[0][0])];
-    assert_eq!(sums[0], products(&other[0][0]));
-    let frames = [tile.indexed_claims(&x[0], &sums, &limits).unwrap()];
-    assert_eq!(
-        frames[0],
-        tile.indexed_claims(&other[0], &sums, &limits).unwrap()
-    );
-    let a = cohorts(&f, &tile, &x, &frames);
-    let b = cohorts(&f, &tile, &other, &frames);
+    let sums = [products(&inputs[0][0][0])];
+    let frames = [tile.indexed_claims(&inputs[0][0], &sums, &limits).unwrap()];
+    let groups: Vec<_> = inputs
+        .iter()
+        .map(|x| {
+            assert_eq!(sums[0], products(&x[0][0]));
+            assert_eq!(
+                frames[0],
+                tile.indexed_claims(&x[0], &sums, &limits).unwrap()
+            );
+            cohorts(&f, &tile, x, &frames)
+        })
+        .collect();
     let open = |c: &[Cohort<'_>]| {
         tile.prove_indexed_opening(
             &[c],
@@ -1468,23 +1476,31 @@ pub(crate) fn cross_member() {
         )
         .unwrap()
     };
-    let (left, right) = std::thread::scope(|s| {
-        let first = s.spawn(|| open(&a));
-        let second = open(&b);
-        (first.join().unwrap(), second)
+    let proofs: Vec<_> = std::thread::scope(|s| {
+        let pending: Vec<_> = groups.iter().map(|g| s.spawn(|| open(g))).collect();
+        pending.into_iter().map(|p| p.join().unwrap()).collect()
     });
-    assert_eq!(
-        tile.verify_indexed_opening(&[&a], &left, &limits).unwrap(),
-        tile.verify_indexed_opening(&[&b], &right, &limits).unwrap()
-    );
-    for (input, swapped) in [(&a, &right), (&b, &left)] {
-        let error = tile
-            .verify_indexed_opening(&[input], swapped, &limits)
-            .unwrap_err();
-        let OboroError::Verify(VerifyError::MalformedPayload { reason }) = error else {
-            panic!("unexpected error {error:?}");
-        };
-        assert_eq!(reason, "indexed middle coefficient mismatch");
+    let expected = tile
+        .verify_indexed_opening(&[&groups[0]], &proofs[0], &limits)
+        .unwrap();
+    for (i, input) in groups.iter().enumerate() {
+        assert_eq!(
+            tile.verify_indexed_opening(&[input], &proofs[i], &limits)
+                .unwrap(),
+            expected
+        );
+        for (j, swapped) in proofs.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let error = tile
+                .verify_indexed_opening(&[input], swapped, &limits)
+                .unwrap_err();
+            let OboroError::Verify(VerifyError::MalformedPayload { reason }) = error else {
+                panic!("unexpected error {error:?}");
+            };
+            assert_eq!(reason, "indexed middle coefficient mismatch");
+        }
     }
 }
 

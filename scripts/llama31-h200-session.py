@@ -63,7 +63,7 @@ class RegisteredRanges:
     def register(self, issuer, reg, shards, pair, log):
         first, end = pair
         env = dict(os.environ, OBORO_EARLY_GROUPS="0",
-                   OBORO_TILE_WORKERS="2" if self.lanes == 4 and first != 224 else "1",
+                   OBORO_TILE_WORKERS="3" if self.lanes == 4 and first != 224 else "1",
                    GLIBC_TUNABLES="glibc.malloc.hugetlb=1")
         env["OBORO_KEEP_DEVICE"] = "1" if pair in self.warm else "0"
         with log.with_suffix(".stderr").open("xb") as err:

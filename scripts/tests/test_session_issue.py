@@ -251,7 +251,7 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                         held.register("issuer", tmp, [], pair, log)
                         env = start.call_args.kwargs["env"]
                         self.assertEqual(env["OBORO_KEEP_DEVICE"], str(int(keep)))
-                        self.assertEqual(env["OBORO_TILE_WORKERS"], "2" if lanes == 4 and pair[0] != 224 else "1")
+                        self.assertEqual(env["OBORO_TILE_WORKERS"], "3" if lanes == 4 and pair[0] != 224 else "1")
                         proc.returncode = 0
                         proc.stdin.closed = False
                         proc.communicate.return_value = json.dumps({

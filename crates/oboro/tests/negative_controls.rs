@@ -3136,7 +3136,13 @@ fn nc32_27_balanced_rank_shifts_fail_with_an_honest_terminal() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_28_concurrent_groups_reject_crossed_openings_for_identical_frames() {
-    input_slice_opening::indexed::cross_member();
+    input_slice_opening::indexed::cross_member(&[1, 3]);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_31_three_groups_reject_all_six_crossed_openings() {
+    input_slice_opening::indexed::cross_member(&[1, 3, 5]);
 }
 
 #[cfg(feature = "proving")]
