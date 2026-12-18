@@ -1092,3 +1092,38 @@ produced fresh openings. Both receivers accepted the
 honest session and rejected each of 14 changes. The two
 negative suites passed 239 and 238 cases respectively.
 Concrete post-quantum soundness remains unverified.
+
+## B300 control, job 4822
+
+[Measured session](llama31-8b-b300-indexed-4822.json) and
+[four-lane estimates](llama31-8b-b300-lane-price-4822.json).
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 3195eb6 | 306.81 | 118.18 | 318.77 | 63.754 | 235.83 | 168.54 | 48,589 |
+
+One B300 SXM6 AC on b300-cc-1 ran the four-lane
+`bf76a12` control with the qualified SM 10.3 schedule
+and pinned generator environment. The control matched
+all 5,115 captured positions and all 53,760 original claim
+frames. The independent receiver accepted the 336 fresh
+openings across 161 parts and rejected all 14 mutations.
+All 235 negative controls passed. The concrete
+post-quantum gate remains unverified.
+
+CO-9 per reply included 23.636 seconds of generation,
+40.052 of issuance, 0.020 of durability and 0.046 of
+other work. Setup was model-only. Decode and finalization
+took 100.648 seconds across the session. Coarse device
+samples during issuance averaged 30.9% utilization.
+The sampled maximum in the table spans the whole run.
+
+Replaying the head and 32 layer assignments took 200.178
+seconds against 200.253 between the first dispatch and
+the last report. At fixed service times perfect balance
+could recover at most 1.091 seconds per reply. Removing
+all backend opens and closes in isolation would save an
+estimated 7.909 seconds. Other timers overlap these costs.
+The replay rejected 13 changed timing inputs. These are
+derived estimates. Use job 4822 as the control only on
+this device and runtime.

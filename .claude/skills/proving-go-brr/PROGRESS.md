@@ -33,6 +33,7 @@
 | Indexed NVL, two tile workers | **23.853** | −15.53% against A, unverified | [4656 B](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
 | Indexed NVL, generation and issuer bundle | **23.178** | −2.83% against B, unverified | [4656 C](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4656.json) |
 | Indexed NVL, two activation groups | **17.840** | −21.97% against C, unverified | [4774 D](../../../docs/measurements/llama31-8b-h100-nvl-indexed-4774.json) |
+| Indexed B300, control | **63.754** | new device baseline, unverified | [4822 A](../../../docs/measurements/llama31-8b-b300-indexed-4822.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -10581,3 +10582,25 @@ A clean recheck reproduced the outcomes of all three
 jobs and rejected each of five altered image reports.
 The register prediction held. This qualification
 supplies no session time and no security milestone.
+
+### 2026-12-18 · B300 control, job 4822
+
+Arm A matched all frozen positions and claims, passed
+235 controls, verified 336 fresh openings in 235.83 s
+and rejected all 14 changes. The single session cost
+63.754 GPU-s/reply on b300-cc-1. Both the exact-output
+prediction and the fresh-opening check held. Concrete
+post-quantum soundness remains unverified.
+
+**Rerank.** Even eliminating issuance leaves 23.636 s
+of generation on this board. Decode and finalization
+alone cost 20.130 s per reply. During issuance, replaying
+the 66 owner timestamps puts the independent ceilings
+for the Ligerito timer, work outside the inner worker and
+backend lifetimes at 11.700, 8.298 and 7.909 s/reply.
+Never add them. Perfect lane balance buys at most 1.091 s
+at fixed service. Measure D A A D next on identical
+hardware, then isolate the group, transfer and retained
+rank work. Profile repeated process setup and decode
+before tuning lane order. Keep the H100 scoreboard separate.
+[Queue assumptions](../../../docs/measurements/llama31-8b-b300-lane-price-4822.json).

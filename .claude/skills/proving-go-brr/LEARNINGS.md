@@ -4457,3 +4457,15 @@ and cleared every zero-stack and zero-spill check.
 Shared memory stayed at 42,468 bytes. This choice is
 specific to that target. The preflight used the existing
 warp MMA path, with Hopper WGMMA unchanged.
+
+### Job 4822 · B300 four-lane control
+
+On b300-cc-1 the clock outside the inner worker matters.
+Removing the request wait and replaying all 33 handoffs
+cost 200.178 seconds against the 200.253-second dispatch
+interval. The outer portions sum to 177.472 worker-seconds.
+Treat them as overlapping service on four lanes. Device
+samples averaged 30.9% during issuance, so spare memory
+alone gives no prediction of throughput. Decode and
+finalization account for 100.648 of the generator's
+114.565 seconds. No host attention fallback was reported.
