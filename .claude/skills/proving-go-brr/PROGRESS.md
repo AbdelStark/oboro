@@ -11137,3 +11137,27 @@ duplicate exceptions, overflow, absent data and a short
 last block with the compiled reader. Leave the existing
 wire grammar, rejection rules and arithmetic unchanged.
 This is a proof and decoder check with no time credit.
+
+### 2026-12-18 · Recursive state and terminal checks across the full session
+
+[Complete replay](../../../docs/measurements/llama31-8b-indexed-terminal-join-4349.json). Preserving the
+129 shared streams required 8,757,534,720 bytes. All 225
+slot pins matched. Two writers agreed on 6,104,498,304
+bytes and all 2,352 recorded SHA-512 answers.
+
+| Tiles | Barriers | Symbol digests | Interlevel rounds | Final symbols |
+| ---: | ---: | ---: | ---: | ---: |
+| 336 | 1,344 | 1,008 | 4,032 | 84,303 |
+
+All 7,056 individual preimage changes produced different
+answers. Flipping bit zero of the first terminal word
+changed all 336 final digests. Even allowing a new digest,
+the dot disagreed on every tile and all 84,303 terminal
+symbol checks disagreed. A second build from the private
+archives reproduced the full summary byte for byte.
+
+**Reflection.** The five-tile prediction held on every
+tile. A successful byte scan alone allows this canonical
+change. The terminal arithmetic checks catch it. The
+next check derives the supplied point and value from the
+actual product transcript. No CO-9 result or milestone.

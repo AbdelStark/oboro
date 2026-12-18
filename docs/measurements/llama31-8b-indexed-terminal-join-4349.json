@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_terminal_join",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "terminal-join-4349.tar.gz",
+  "bundle_sha256": "8a34746feadea852bf6cdd27a4993993fd3a2532e7c154d2cc0eebdd21988ca8",
+  "commit": "a2383d250df1e6311c9f6e8fe186279a983f60c3",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "small_sample_and_lean": "docs/measurements/llama31-8b-indexed-barrier-inputs-2955.json",
+  "regenerated_inputs": {
+    "shared_streams": 129,
+    "slot_streams_checked": 225,
+    "raw_bytes": 8757534720,
+    "position_uses": 1718640
+  },
+  "levels": [
+    503262,
+    333416,
+    298088,
+    84303
+  ],
+  "ordered_vectors_sha512": "9d0097d332989f5bfd60eabdc02e9e16958fe156232c0add37c4c67f6eeede205523dcbf88a11a5b5b051b00245caf6042a447a7541dde1f093bca84478fd941",
+  "results_sha512": "1e52d4ec90309b6bc6e78b725eea705546f31c03a63d0ea0ca23da4fe90c5613c438f8ef3eea289fa0269f09892b02a464ede8f5b1d442e867932e5523829127",
+  "totals": {
+    "altered_preimages": 7056,
+    "barriers": 1344,
+    "bytes": 6104498304,
+    "changed_dots": 336,
+    "changed_symbols": 84303,
+    "changed_terminal_digests": 336,
+    "reader_controls": 20,
+    "rounds": 4032,
+    "symbol_pins": 1008,
+    "terminal_dots": 336,
+    "terminal_symbols": 84303,
+    "tiles": 336
+  },
+  "full_sha512": "03b03515a93cecb962d2a2be4460546ebde64a8819c5a3752f56632b325213dbdb7c1cd25fab87d017046b11705afd7a09e7bcb9d9c78243ac263952f666899f",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_generator": "C++20 CPU expansion at each queried index",
+    "independent_serialization": "Python and compiled Lean"
+  },
+  "method": [
+    "Regenerate the BF16 projection inputs with the original inventory sources and one additional move after consumption. Compare every archived row pin and every whole-input SHA-512 before sharing a stream. No raw activations or weights are in the bundle.",
+    "The recorded product point, terminal value, regenerated raw BF16 inputs, ordered transcript draws and the full OBIO for each tile enter the checker. The SHA-512 row pins from the CPU inventory match these raw streams. The existing byte checker reconstructs each column from its original opening and verifies all hash paths.",
+    "The independent C++ path builds initial weights from the row grids and evaluation points. At each reduction it checks the column symbols, applies the mixing factors and checks each sumcheck round. It expands each requested generator directly. At the end it checks the dot product and every code symbol.",
+    "Two writers, Python and compiled Lean, must agree on every preimage and associated answer. SHA-512 of each reconstructed message must agree with the recorded answer. Per tile, flip a bit at the beginning, halfway through and at the end of each of the seven preimages. Each new digest must differ.",
+    "The canonical coefficient change flips bit zero of the first word. The terminal digest, terminal dot product and every terminal query must change. Twenty sample reader checks on tile 008-000000 require ten wrong extents, counts or ranges to fail and ten altered sources, roots, states, symbols or coefficients to produce different bytes.",
+    "Check the complete ordered draw report byte for byte. The bytes field counts the seven recursive SHA-512 preimages per tile and the levels count distinct columns. The 20 additional writer controls are on one tile."
+  ],
+  "status": "Numerical replay on the recorded public inputs. The product point and value remain inputs to this check. Implementation-level proof and the PQ gate remain open.",
+  "fresh_extraction_checked": true,
+  "all_tile_results_identical": true
+}

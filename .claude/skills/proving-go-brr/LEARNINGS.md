@@ -4566,3 +4566,14 @@ thread and zero spill loads and stores. The MMA build lost
 both orders even with 78 registers against 80. Do not rank
 these builds by register count or infer a kernel share
 from a profiler that failed to initialize.
+
+### 2026-12-18 · Check terminal arithmetic after the last hash
+
+[Full replay](../../../docs/measurements/llama31-8b-indexed-terminal-join-4349.json) charges one
+comparison for each distinct column after ordered draws.
+The four levels use 503,262, 333,416, 298,088 and 84,303.
+On every recorded tile the low-bit change to the first
+coefficient remained canonical. The final state dot
+and every direct expansion disagreed even when the
+test permitted a replacement hash. Keep the end checks
+separate from length, canonicality and digest checks.
