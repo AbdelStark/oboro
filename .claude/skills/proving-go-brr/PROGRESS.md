@@ -12388,3 +12388,32 @@ to the local trial and remove the temporary bytes. This
 is a registration and proof check only. It has zero
 expected CO-9 effect and does not close the concrete PQ
 gate.
+
+### 2026-12-18 · Product and initial recursive state on every public tile
+
+[Full product replay](../../../docs/measurements/llama31-8b-indexed-product-join-4349.json) · Public CPU check of
+job 4349, using the independent observations from 4807.
+Both passes rebuilt one tile at a time. All counts and
+all 336 result files matched after a clean extraction.
+
+| What was checked | Count |
+| --- | ---: |
+| OBIC frames matching the archived SHA-512 digests | 53,760 |
+| Bytes in those frames | 51,139,964,587 |
+| Products checked by the separate integer expansion | 38,386,327,879,680 |
+| Live BF16 output words | 7,695,578,880 |
+| Signed grouped sums | 19,831,674,307 |
+| Product rounds | 8,352 |
+| Bytes hashed at the first recursive transitions | 5,653,489,232 |
+
+All 336 middle coefficients, endpoint equations and
+initial state digests matched. The changed middle,
+round and endpoint failed their arithmetic checks.
+Changes to the initial row vector, activation weights
+and value each missed the recorded hash.
+
+**Reflection.** This connects the grouped sum decoder to
+the initial state on the entire archive. The next check
+uses the common hash callback across the recursive levels.
+The native acceptance correspondence for arbitrary inputs
+and the concrete PQ bound remain open. No CO-9 effect.

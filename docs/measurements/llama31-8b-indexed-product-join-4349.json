@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "a2383d250df1e6311c9f6e8fe186279a983f60c3",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "kind": "llama31_8b_public_indexed_product_join",
+  "local_bundle": "product-join-4349.tar.gz",
+  "bundle_sha256": "2d85248919903dc5811eda232a329862119df5c9962b9b2f0085cdfc6e6ae55e",
+  "full_sha512": "dc872590fd669b215a1a7b957c78ce1236a38bba6925291d8dc616eb5e12709eefc5e7d8853ca1cc20188fd296373288530ed72d507538722df8d3c5ac692928",
+  "controls": {
+    "008-000000": [
+      "middle",
+      "round",
+      "terminal",
+      "row",
+      "weight",
+      "value"
+    ]
+  },
+  "counts": {
+    "channel_sums": 19831674307,
+    "checked_words": 7695578880,
+    "endpoint_equalities": 336,
+    "events": 3199630,
+    "frame_bytes": 51139964587,
+    "frames": 53760,
+    "initial_states": 336,
+    "middle_equalities": 336,
+    "positions": 1718640,
+    "preimage_bytes": 5653489232,
+    "product_rounds": 8352,
+    "products": 38386327879680,
+    "tiles": 336
+  },
+  "records_sha512": "7f29e21bb1e14ca682e569d5abfd3d60398d28f7560a59d059bb3860272ccfeaf7ac5f8bb5d5e4a27162a3527e692fcc47eafb3b6af25b2ec87834ed143193cb",
+  "shapes": [
+    [
+      1024,
+      4096,
+      5,
+      53
+    ],
+    [
+      1024,
+      4096,
+      6,
+      11
+    ],
+    [
+      2048,
+      14336,
+      6,
+      62
+    ],
+    [
+      2048,
+      14336,
+      7,
+      2
+    ],
+    [
+      4096,
+      4096,
+      5,
+      23
+    ],
+    [
+      4096,
+      4096,
+      6,
+      40
+    ],
+    [
+      4096,
+      4096,
+      7,
+      1
+    ],
+    [
+      5376,
+      4096,
+      6,
+      1
+    ],
+    [
+      6144,
+      4096,
+      5,
+      1
+    ],
+    [
+      6144,
+      4096,
+      6,
+      60
+    ],
+    [
+      6144,
+      4096,
+      7,
+      3
+    ],
+    [
+      8192,
+      4096,
+      5,
+      1
+    ],
+    [
+      8192,
+      4096,
+      6,
+      75
+    ],
+    [
+      8192,
+      4096,
+      7,
+      3
+    ]
+  ],
+  "reference_inventory": "docs/measurements/llama31-8b-indexed-inventory-4135.json",
+  "terminal_report": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json",
+  "fresh_extraction_checked": true,
+  "all_tile_results_identical": true,
+  "tools": {
+    "rust": "1.95.0",
+    "cpp": "C++20 on arm64 with signed byte products and independent 128-bit integer expansion",
+    "replay": "Python 3.12"
+  },
+  "method": [
+    "Check all source archives, registered model shards, per-slot and per-row activation records before the replay. Recreate one tile of the original 160 OBIC frames at a time. Compare every frame digest, byte count and BF16 output pin with the observer. Discard its temporary data before continuing.",
+    "Independently multiply the raw signed dyadics, including all 5,115 positions. Check the unrounded integer before computing the BF16 result. In a separate reader decode the pinned frames, reconstruct the output words and the designated coefficient and process each recorded product round against its challenge.",
+    "Require the final product claim to equal its factor times the recorded value. Serialize the initial rows, weights and value, bind the preceding and successor roots plus the four level descriptors and compare SHA-512 to the first recorded barrier. Count the complete inputs to this hash.",
+    "On tile 008-000000 separately change a canonical middle coefficient, a round word and the product endpoint. Require the corresponding arithmetic check to fail. Change the first word of the row and weight vectors and the final value separately. Require all three SHA-512 preimages to miss the recorded digest. Recheck the intact tile."
+  ],
+  "status": "Public CPU replay of the archived proof equations and initial transition. The fixed archive and corpus do not prove correspondence for arbitrary native executions or close the concrete PQ gate."
+}

@@ -4785,3 +4785,20 @@ The external callback in the test uses CommonCrypto.
 The Lean modules quantify over the callback and retain
 the membership check for the resulting combined history.
 This separates the parser from assumptions on the oracle.
+
+### The first transition must bind the entire product state
+
+The [4349 product replay](../../../docs/measurements/llama31-8b-indexed-product-join-4349.json) checks
+the raw registry root, successor root, level descriptors,
+padded high rows, folded activation weights and final
+value together. Changing the first entry in either vector
+leaves the product value untouched and changes the
+transition digest. Check arithmetic and serialization
+separately. The 7,695,578,880 reconstructed words are
+outputs across positions. They count different objects
+from the 7,504,658,432 projection weights.
+
+Private replay `product-join-4349.tar.gz` has SHA-256
+`2d85248919903dc5811eda232a329862119df5c9962b9b2f0085cdfc6e6ae55e`.
+The sample and complete opening sequences use different
+salts. Always use the root from the corresponding run.
