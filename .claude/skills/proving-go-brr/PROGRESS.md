@@ -13502,3 +13502,15 @@ compiled with warnings as errors. Both affected modules passed
 fresh checking and both independent kernel checks. CPU evidence
 and a proof about the mathematical update only. No timing or
 concrete post-quantum credit.
+
+### 2026-12-18 · Fresh terminal replay confirmed
+
+The independent run of the fd978ad prediction matched all
+336 dots and 84,303 sampled columns. All 421,515 Rust
+column mutations and 672 changes to the dot failed. The
+two-coefficient adjustment kept all 336 running products
+but changed every sampled evaluation. The Lean tests
+also rejected six arithmetic changes and ten malformed
+inputs. Details in
+`docs/measurements/llama31-8b-indexed-terminal-loop-4349.json`.
+No change to the security or timing gates.

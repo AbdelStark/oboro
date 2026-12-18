@@ -4979,3 +4979,11 @@ it at 16,384. Keep that contraction cap explicit.
   tile of 4349. Build the next reader from the state after
   checking both preimages and all four updates. Checking the
   seven answers against the history remains a separate step.
+
+- The final 64 coefficients have two distinct checks.
+  Adding the second weight to the first coefficient and
+  subtracting the first weight from the second coefficient
+  preserves the dot by commutativity. The separate circle
+  comparisons rejected this change at all 84,303 opened
+  positions of 4349. This empirical result is specific
+  to those coefficients, challenges and positions.
