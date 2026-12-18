@@ -12281,3 +12281,34 @@ and again on SXM if available, keep nodes and timing
 regimes separate. A miss does not justify pricing an
 unimplemented wire change as a throughput win.
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Price alternative signed digits against the centered grid
+
+The public SXM control spent 3.14 GPU-s per reply
+generating, 8.67 issuing and 1.71 finishing its durable
+release (rounded). Generation and release alone both
+exceed the 1.4725 s goal. The [prior inventory](../../../docs/measurements/llama31-8b-indexed-inventory-4135.json)
+cut the claim estimate from 51.14 to 43.80 GB at fixed
+radix 128. Even an additional 3% off that estimate saves
+at most 0.28 s per reply by volume alone at the fitted
+0.95 GB/s in a saturated regime. That calculation holds
+all other costs fixed and does not establish a disk rate.
+A smaller count of digit pairs could help issuance as well.
+The production transfer and decode comparisons still have
+priority on the accelerator.
+
+**Prediction before building.** On the same five shapes
+as 2955, try signed low digits at 6, 7 and 8 bits with
+0, 1 and 2 bits of headroom respectively and fill spare
+low bits. Expect 8 bits to save at least 3% over the
+centered, shifted control in total claim bytes without
+more digit pairs. Check actual padding, masks and rank
+bytes separately. Require all five to fit eight planes,
+at most 15 diagonals and the M31 span test. Replay only
+promising candidates across the full inventory. Check
+the exact unrounded integer and BF16 answers independently,
+including the registered control frames. No new proof
+grammar, committed table, public verifier or accepted
+format. A new basis would require a separate RFC and
+review. This is an offline CPU byte estimate only.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
