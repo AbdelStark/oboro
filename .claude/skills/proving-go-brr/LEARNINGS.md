@@ -4646,3 +4646,15 @@ actual operand length so a missing last term cannot
 hide behind a caller-provided partition. The machine
 checks also cover lengths 16,777,215, 16,777,216 and
 16,777,231 where the large accumulator is exercised.
+
+### 2026-12-18 · Keep the short H100 ranges until occupancy is priced
+
+[Replaying 4135](../../../docs/measurements/llama31-8b-indexed-group-span-4135.json)
+puts the 66-owner queue within 56 ms of both
+recorded intervals. Eleven long ranges cost 22
+stride units up front. The 23-unit mixed-width
+queue can admit up to sixteen owners. The measured
+win for longer ranges on a four-process Blackwell
+host cannot be applied to Hopper. A second
+activation group can share the same product permit
+while the first completes its opening.

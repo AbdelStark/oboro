@@ -11588,3 +11588,31 @@ eleven active owners. Check the original measured
 clock first and include contention sensitivity.
 Use these estimates only to choose the next SXM
 trial. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · H100 grouping and the last product in each group
+
+[Reproducible schedule estimates](../../../docs/measurements/llama31-8b-indexed-group-span-4135.json).
+The first and last 4135 clocks were 43.2055 and
+42.4426 s. The queue replay gave 43.1715 and
+42.3874 s. The alternatives include all 129 groups
+and 336 tiles. Each row gives the range over both
+arms and six allocations of contraction costs.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+| Model | Further seconds saved per reply |
+| --- | ---: |
+| Two groups, two tile workers each, one permit | 0.774 to 0.928 |
+| Three groups, two tile workers each, one permit | 0.774 to 0.958 |
+| Two groups, one tile worker each, one permit | 0.631 to 0.808 |
+| Same with 10% slower active work in affected owners | 0.289 to 0.657 |
+| Same with 25% slower active work in affected owners | −0.242 to 0.253 |
+| Eleven owners, two groups, fixed cuts | −1.420 to −0.013 |
+| Same, cuts optimized on each trace | −0.452 to 0.421 |
+
+All deltas use a modeled two-tile, one-group baseline.
+The added overlap exceeded the original estimate at
+fixed service. Eleven long ranges removed contexts at
+the cost of five concurrent slots. Keep the 66 ranges
+on SXM and use the smallest two-group change. The
+10% and 25% penalties span a reversal. Hardware
+validation is necessary. No CO-9 credit.
