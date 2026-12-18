@@ -14192,3 +14192,47 @@ can be replayed without the registration index. The
 decoder still needs to consume those particular rows.
 No timing or concrete security credit. The original
 control's two setup diagnostics remain failures.
+
+### 2026-12-18 · Two shorter public reads versus scratch reuse
+
+[5214](../../../docs/measurements/llama31-8b-b300-prefix-device-5214.json). Plan `14c01bc`.
+One process on b300-cc-1, 16 allocated cores, 15 task
+CPUs, 325 s. The paired ratios below weight 14 measured
+shapes by their counts across 336 tiles. They estimate
+isolated service changes. They cannot establish a full
+session time.
+
+| Change | First order saving | Reversed | Median | Pairs faster |
+| --- | ---: | ---: | ---: | ---: |
+| Prefix at 32 MiB | 20.64% | 8.93% | 10.77% | 8/8 |
+| Prefix at 3 GiB | 30.41% | −3.09% | 12.83% | 4/8 |
+| Larger scratch, full length | 60.39% | 55.07% | 56.51% | 8/8 |
+| Larger scratch, prefix | 65.93% | 50.37% | 57.07% | 8/8 |
+
+The first order runs full before prefix or small before
+large. Each paired ratio uses combined calls including
+tail check and expansion. Measured setup and release
+together cost 230–282 ms per 3 GiB epoch. The production
+clock would include both. The weighted full-read medians
+at 32 MiB and 3 GiB are 113.363 and 44.822 seconds.
+The paired ratios use the original pairs.
+
+All 448 routes matched, including every selected column
+and all extension coordinates. The CPU references cover
+16,512,000 M31 words and 3,670,016 extension values.
+The first, middle and last omitted bytes were changed
+on each shape. All 42 failed. All 245 negative, 7 carry,
+10 resident, 1 parity, 1 successor and 5 prover checks
+passed. The fresh extraction reproduced the CPU pins
+and rejected 31 altered reports. Supplement
+`prefix-device.tar.gz` SHA-256 `91b46f6eacab09d03fbc35d9a6a9684baf1817152bc855fe2e3a6fc87397bfb1`.
+**Unverified.** No proof timing or security credit.
+
+**Reflection.** At the production capacity all eight
+weighted prefix pairs improved, though the prefix-first
+median missed 10%. Proceed with the prepared mirrored
+session at 32 MiB. The 0–10% larger-scratch forecast
+missed by a wide margin. Inspect which full call sizes
+cross the threshold and how many allocations overlap
+before an independent scratch test. Keep early setup
+and final release inside the session boundary.

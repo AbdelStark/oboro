@@ -5120,3 +5120,16 @@ prefix with USTAR framing and zero padding is
 verified under the original registry. An earlier
 registry on the same weights rejected every one.
 [Reproduction](../../../docs/measurements/llama31-8b-indexed-embedding-paths-5176.json).
+
+### Large scratch on one B300 process (5214)
+
+In a single process, increasing the existing 32 MiB
+arena to 3 GiB saved a median 56.51% on combined
+full weight GEMV and Circle column wall time weighted
+by the 336-tile mix. It avoids per-call allocations
+when the entire aligned request fits. The two routes
+transfer the same number of bytes at full length.
+No allocator-only attribution follows from this test.
+Scratch retention has its own cost. Do not extrapolate
+to multiple processes or shrink both reads and change
+capacity in one comparison. [Device trial](../../../docs/measurements/llama31-8b-b300-prefix-device-5214.json).
