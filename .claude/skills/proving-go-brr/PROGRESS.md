@@ -11301,3 +11301,26 @@ Reject a proof with a spurious padded contribution.
 Retain only a repeatable gain and no material shape
 regression. This is a CPU experiment with no change
 to the wire, security budget or measured CO-9.
+### 2026-12-18 · Deriving rank visits from the hashed frame
+
+[Five original tiles](../../../docs/measurements/llama31-8b-indexed-visit-stream-2955.json) from job 2955.
+
+| Frames | Output words | Masks | Signed sums | Changed inputs rejected |
+| ---: | ---: | ---: | ---: | ---: |
+| 800 | 116,540,160 | 80,105 | 293,258,012 | 340 |
+
+The compiled decoder matched every rank, member index
+and signed value across 1,406,432,788 visitor bytes.
+The 4349 inventory agreed on every frame hash and output.
+A fresh build reproduced the five tile reports exactly.
+All 212 Lean modules built with warnings as errors, the
+four exports passed independent checks and fresh replay,
+and the finite checks passed. No change to measured
+generation, issuance, verification or soundness status.
+
+**Reflection.** The prediction held. An out-of-width
+mask can pass a generic 15-bit limit. Using the digit
+count of the current input row excludes it. The receipt
+now derives the ordered visit trace. Repeat across all
+336 tiles and compare each callback to both decoders.
+The concrete PQ gate remains open. No milestone.

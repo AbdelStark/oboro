@@ -4599,3 +4599,16 @@ or lost its tie break. The production reader rejects
 them. Representability follows from the width gates,
 strictly increasing exception indices and the untouched
 low bits, independently of the mode-cost test.
+### 2026-12-18 · Rank lists in receipt order
+
+[VisitStream](../../../formal/VisitStream.lean) gathers
+row indices backwards in each rank and reverses each
+bucket once. [VisitReplay](../../../formal/VisitReplay.lean)
+proves that this gives the same per-rank append order as
+the receipt trace. It ties the actual OBIC header, strided
+signed columns and mask width to the same authenticated
+panel. A mask of 2 needs two planes even if both values
+in a one-plane example are zero. Correct parsing still
+leaves canonical mode selection and arithmetic checks.
+`visit-stream-4349.tar.gz` reproduces the five original
+tiles with SHA-256 `4a708552ec32ab3f4e537b5648a6442b935383fb638390a33bee9ae3e0a4b8cd`.

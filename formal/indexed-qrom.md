@@ -1582,8 +1582,7 @@ below $2^{32}$, including on the escape path.
 through the strided block stores and inverse ZigZag map.
 Each signed entry lies in $[-2^{31},2^{31})$, so converting
 the whole array to `Int32` and back is the identity.
-The structural record of rank and mask reads remains
-explicit. No separate native array witness is needed.
+The rank and mask reads determine those arrays.
 
 [GridReplay.lean](GridReplay.lean) proves that the
 result matches `GridScan.scan` and that the words recover
@@ -1597,6 +1596,22 @@ The frame list and successful prefix links yield
 hypothesis about matching activation preimages from
 the receipt theorem. Registration, arithmetic and hash
 premises remain explicit.
+
+[SignedBlocks.lean](SignedBlocks.lean) reads a nonempty
+matrix from the signed columns and proves the block trace
+for its strided stores. [VisitStream.lean](VisitStream.lean)
+decodes the OBIC header and groups each position's row
+indices by rank. Each bucket is reversed once to recover
+the exact encounter order. Masks must fit the width
+deduced from the weight grid and the current input row.
+
+[VisitReplay.lean](VisitReplay.lean) proves that a
+successful scan supplies the complete ordered frame
+trace required above. Rank and mask reads, memberships
+and signed columns are derived from the bytes. This
+structural check leaves canonical mode selection to
+the Rust decoder. Arithmetic tests on those signed
+values and the actual hash answers remain premises.
 
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
@@ -3277,6 +3292,7 @@ cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lea
 cp formal/GridBytes.lean "$d/proof/"
 cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
 cp formal/GridReplay.lean "$d/proof/"
+cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3500,6 +3516,9 @@ lean -DwarningAsError=true -o WordRange.olean WordRange.lean
 lean -DwarningAsError=true -o ColumnRange.olean ColumnRange.lean
 lean -DwarningAsError=true -o VisitRange.olean VisitRange.lean
 lean -DwarningAsError=true -o GridReplay.olean GridReplay.lean
+lean -DwarningAsError=true -o SignedBlocks.olean SignedBlocks.lean
+lean -DwarningAsError=true -o VisitStream.olean VisitStream.lean
+lean -DwarningAsError=true -o VisitReplay.olean VisitReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4435,6 +4454,16 @@ leanexport GridReplay -- \
   GridReplay.row GridReplay.address GridReplay.aligned GridReplay.finite \
   GridReplay.calls GridReplay.accepted GridReplay.directory >grid-replay.ndjson
 leanchecker-paranoid --from-export grid-replay.ndjson
+leanexport SignedBlocks -- \
+  SignedBlocks.guarded SignedBlocks.across SignedBlocks.down SignedBlocks.trace >signed-blocks.ndjson
+leanchecker-paranoid --from-export signed-blocks.ndjson
+leanexport VisitStream -- \
+  VisitStream.insert VisitStream.fields >visit-stream.ndjson
+leanchecker-paranoid --from-export visit-stream.ndjson
+leanexport VisitReplay -- \
+  VisitReplay.gather_eq VisitReplay.before VisitReplay.decoded VisitReplay.rows \
+  VisitReplay.initial VisitReplay.verified VisitReplay.frames >visit-replay-all.ndjson
+leanchecker-paranoid --from-export visit-replay-all.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

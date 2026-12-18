@@ -1,11 +1,11 @@
 import BarrierReplay
 import ReceiverProduct
 import PanelArchive
-import GridReplay
+import VisitReplay
 
 /-! The archived public receipt and the ordered hash scans use one enrolled
 tile and one opening. Every row is rescanned from the hashed bytes. The
-rank visits, field tests, committed contents and actual hash answers are
+field tests, committed contents and actual hash answers are
 hypotheses. No separate query schedule or parsed suffix is given. -/
 namespace ReceiptStream
 open OracleAddress HashDependencies
@@ -48,7 +48,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
     (sizes : ChallengeReplay.fits (PanelStream.inputs d ps))
     (seen : ChallengeReplay.log (PanelStream.inputs d ps) ⊆ tape)
     (limit : (src tile).rows ≤ 8192)
-    (parsed : List.Forall₂ (GridReplay.Frame (src tile)) ps frames)
+    (parsed : VisitReplay.run (src tile) ps = some frames)
     (source : 1 ≤ (src tile).digits ∧ (src tile).digits ≤ 8)
     (jobs : (PanelDirectory.groups (src tile) (ps.map (PanelMessages.bytes d))).flatten =
       chunks.flatten)
@@ -103,7 +103,7 @@ theorem receive {src : Fin 336 → Source} {image : Image}
   obtain ⟨payload,tail,v,front,back,link⟩ := SuffixReplay.checked columns hp hq hr hs read
   refine ⟨payload,tail,v,front,back,link,?_⟩
   intro middle product equal within states
-  have reads := GridReplay.directory d tape ⟨by omega,limit⟩ source.2 parsed
+  have reads := GridReplay.directory d tape ⟨by omega,limit⟩ source.2 (VisitReplay.frames parsed)
     (PanelStream.checked start).2.2.2
   have scan := ReceiverProduct.receive (stop := stop) (endSeq := endSeq) valid start shape
     registered height width sizes seen reads source jobs b x room built front mixed ordered middle product equal v back within
