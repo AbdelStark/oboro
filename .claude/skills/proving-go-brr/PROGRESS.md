@@ -12094,3 +12094,38 @@ reproduced every endpoint digest and decision and
 rejected all 13 record changes. The sample gives equal
 weight to tiles of different heights. This is a CPU
 numerical check, with no speed or ladder credit.
+### 2026-12-18 · Test directed five-row projections on SM 10.3
+
+The layer sample from 5072 puts roughly 14.08 s per
+reply in steady projection work including the head.
+That is an extrapolation from eight layers. Even
+halving that cost would leave over 15 seconds of
+generation per reply on this B300. A five-request
+scalar row currently uses binary64 FMAs, an L2 bound
+and a rare exact lattice retry. The CPU screen saw
+0.46% unresolved dots with one binary32 chain on
+each side. Extra retries on down projections and
+extra instructions per pair are the main risks.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before building.** On SM 10.3 only,
+substitute paired [IEEE directed FMAs](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-math-api/cuda_math_api/group__CUDA__MATH__INTRINSIC__SINGLE.html)
+in full five-request tiles. Multiplication by one
+gives a directed tree addition with the same
+subnormal behavior. Keep the existing shared loads,
+one warp per row pair, integer fallback and capture
+epilogues. Resolve any ambiguity, possible zero,
+nonfinite or saturation exactly. Use identical input,
+status, stride and recording rules. No probability of
+rounding error is allocated. The acceptance criterion
+is containment and a unique BF16 rounding cell.
+
+Expect 10–35% faster decode and finalization against
+stock in a paired unprofiled generator trial. Require
+all original position, token, capture and KV pins.
+Exercise a sticky midpoint, both underflow signs,
+zero cancellation, saturation and nonfinite errors.
+Check both scatter boundaries and paired SiLU. Check
+SM 9.0 separately with its existing path. Reject
+spills. Retain the stock path on a loss. A generator
+trial gives no CO-9 or verification credit.
