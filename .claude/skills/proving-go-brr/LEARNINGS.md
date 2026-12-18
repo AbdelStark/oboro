@@ -4972,3 +4972,10 @@ it at 16,384. Keep that contraction cap explicit.
   handoff. Its first barrier is still unread. Carry the
   previous digest, counter and entire next frame and answer
   across that boundary.
+
+- The 512-bit digest and the 64-byte block determine each
+  other with least significant bit first within each byte.
+  Reversing that order on the terminal root failed on every
+  tile of 4349. Build the next reader from the state after
+  checking both preimages and all four updates. Checking the
+  seven answers against the history remains a separate step.

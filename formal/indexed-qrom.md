@@ -1877,6 +1877,18 @@ its call log. These are identities for the reference
 operations. The native implementation and the origin of
 the retained bytes still need their own checks.
 
+[BarrierChain.lean](BarrierChain.lean) packs the 512 bits of
+each registered or decoded root back into its unique block.
+`BarrierChain.decoded` and `recovered` prove both inverse
+laws. At each of the first three levels the receiver checks
+the two preimages and the four arithmetic updates before
+using the resulting frame and samples to form the next
+reader. The terminal check produces one last call.
+`BarrierChain.recorded` turns success and membership of
+the resulting log into the four dependent records needed
+for the typed replay. This construction uses the mathematical
+row update. It does not assert machine-code equivalence.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -3560,6 +3572,7 @@ cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/C
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
 cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierBuffer.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/BarrierChain.lean "$d/proof/"
 cp formal/GridBytes.lean "$d/proof/"
 cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
 cp formal/GridReplay.lean "$d/proof/"
@@ -3803,6 +3816,7 @@ lean -DwarningAsError=true -o FoldSums.olean FoldSums.lean
 lean -DwarningAsError=true -o TerminalLoop.olean TerminalLoop.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
+lean -DwarningAsError=true -o BarrierChain.olean BarrierChain.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
 lean -DwarningAsError=true -o WordRange.olean WordRange.lean
 lean -DwarningAsError=true -o ColumnRange.olean ColumnRange.lean
@@ -4756,6 +4770,9 @@ leanchecker-paranoid --from-export barrier-level.ndjson
 leanexport BarrierReplay -- \
   BarrierReplay.calls BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
 leanchecker-paranoid --from-export barrier-replay.ndjson
+leanexport BarrierChain -- \
+  BarrierChain.decoded BarrierChain.recovered BarrierChain.pointer BarrierChain.recorded >barrier-chain.ndjson
+leanchecker-paranoid --from-export barrier-chain.ndjson
 leanexport GridBytes -- \
   GridBytes.load GridBytes.window GridBytes.length GridBytes.decoded GridBytes.checked >grid-bytes.ndjson
 leanchecker-paranoid --from-export grid-bytes.ndjson

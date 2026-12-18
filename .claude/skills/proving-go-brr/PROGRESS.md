@@ -13486,3 +13486,19 @@ summed over the tiles, including 336 terminal absorbs.
 A suffix change passed this prefix test as intended.
 Hash and commitment replay must check the rest.
 See `docs/measurements/llama31-8b-indexed-product-inputs-4349.json`.
+
+### 2026-12-18 · All four root blocks and seven calls match
+
+Prediction ed95cdd held. The Lean reader reproduced all 1,344
+blocks in order and rejected 672 wrong lengths. Rebuilding the
+2,352 calls over 6,104,498,304 preimage bytes gave exact
+agreement. All 1,008 changes to the first, intermediate or
+last roots failed. A fresh extraction gave identical results.
+See [barrier-chain-4349](../../../docs/measurements/llama31-8b-indexed-barrier-chain-4349.json).
+
+`ReceiptStream` now takes the success of one chain and the
+history inclusion of its computed calls. All 237 modules
+compiled with warnings as errors. Both affected modules passed
+fresh checking and both independent kernel checks. CPU evidence
+and a proof about the mathematical update only. No timing or
+concrete post-quantum credit.

@@ -1,4 +1,4 @@
-import BarrierReplay
+import BarrierChain
 import ReceiverProduct
 import PanelArchive
 import VisitReplay
@@ -103,10 +103,11 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
         let full := (RootReplay.coverage b columns rootOk seen).2
         all.length = endSeq + 1 ∧ all.length ≤ transcriptLimit ∧
         (PanelStream.inputs d ps).length = 5596 ∧ registration.2.length = 1048575 ∧
-        ∀ extra : Tape, (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
-          BarrierReplay.Recorded hash (anchors image tile).first
+        ∀ extra : Tape, ChallengeReplay.log extra ⊆ tape →
+        (∀ (fn : Functional tape) (clean : ¬ AuthenticatedGraph.Alias tape),
+          BarrierChain.run hash (anchors image tile).first
             (WeightBasis.registered enrolled file b full fn clean)
-            prior payload.endValue (digest last) m link sa sb sc root extra) →
+            prior payload.endValue (digest last) m link sa sb sc root = some extra) →
         (Functional tape → ¬ AuthenticatedGraph.Alias tape →
           extra.length = 7 ∧ ChallengeReplay.log (used ++ extra) ⊆ tape ∧
           QueryStream.replay hash (used ++ extra) = true ∧
@@ -155,7 +156,8 @@ theorem receive {files : WeightRows.Files} {inv : Digest}
     StreamCount.consumed inputs.1 mixed product draws
   have baseSize : registration.2.length = 1048575 := (RootReplay.coverage b columns rootOk issued).1
   refine ⟨clock.1,clock.2,inputs.2,baseSize,?_⟩
-  intro extra states
+  intro extra observed generated
+  have states := fun fn clean => BarrierChain.recorded (generated fn clean) observed
   constructor
   · intro fn clean
     obtain ⟨len,within,answers⟩ := BarrierReplay.calls (states fn clean)
