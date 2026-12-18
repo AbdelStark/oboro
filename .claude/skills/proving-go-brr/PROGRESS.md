@@ -9115,3 +9115,33 @@ times. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: fal
    is needed. The 15.63–15.71 s observed generation alone
    exceeds the 7.3625 s session target. In parallel check
    the remaining parser obligations, starting with Rice.
+
+### 2026-12-18 · Compare the compiled frame model to the receiver
+
+[Local verifier-only check](../../../docs/measurements/llama31-8b-indexed-column-decode-2955.json) on all
+800 archived frames from the selected 2955 tiles.
+`evidence_class: "cpu_host_surrogate"`.
+
+| Comparison | Matched |
+| --- | ---: |
+| Positions × tiles | 25,575 |
+| Row ranks and offsets | 116,540,160 |
+| Group masks | 80,105 |
+| Signed values | 293,258,012 |
+| BF16 output files against their SHA-512 pins | 5 |
+
+The independent Lean program read each original frame
+and consumed the whole Rust record. It rejected 45
+changes to frames or position counts and detected 20
+changes to comparison data. Both readers rejected
+3,375 malformed columns. The canonical mode check
+in Rust additionally rejects a Rice encoding of zero
+that the structural model reads as zero.
+
+**Reflection.** The relevant direction is acceptance by
+the receiver implying the same parse. Requiring the
+converse would give the wrong test. Ordered block
+assembly and the Rice and PFOR paths now have separate
+machine-checked implications from successful operations.
+Execution of those operations on every accepted path
+remains open. No protocol change, GPU score or milestone.

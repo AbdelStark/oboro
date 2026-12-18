@@ -4104,3 +4104,27 @@ number of contiguous sums for every successful row.
 This argument compares counts only. It fixes the
 original integer diagonals and norm bounds and does
 not minimize bit lengths, rank count or throughput.
+
+### From a packed column to the row-major matrix
+
+[Bit and patch checks](../../../formal/indexed-qrom.md#exact-row-checks-before-the-first-challenge)
+cover the 64-bit Rice reload, the four-byte and scalar
+tails, end padding, stop bit, escapes, both PFOR position
+streams and nonoverlapping high updates. Only consumed
+bits count toward the next byte. OR agrees with addition
+at a row whose word is still below the shift. A second
+update at that row would invalidate this argument.
+[BlockMatrix](../../../formal/BlockMatrix.lean) connects
+the column traces to the signed 256-row block scatter
+including its last short block.
+
+All seven exports passed Lean fresh replay, the default
+kernel and Nanoda. All 146 modules built from clean
+sources and `formal/check.py` passed. The Rust and
+compiled Lean [comparison](../../../docs/measurements/llama31-8b-indexed-column-decode-2955.json)
+repeated after extracting `column-reads-2955.tar.gz`.
+The original sample contained all five column modes,
+including 1,129,544 Rice blocks among the signed sums.
+The comparison covers those five tiles. It leaves the
+full executable correspondence and both public PQ
+obligations open.

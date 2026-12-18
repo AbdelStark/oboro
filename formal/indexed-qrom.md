@@ -1070,10 +1070,49 @@ byte is the end of the declared span. Setting the top
 bit in the union is equivalent to attaining the minimum
 width in at least one entry. Thus an accepted trace
 of these loads, refills and stores supplies both the
-decoded array and the exact next cursor. This treats
-the field operations, leaving the choice of tag, the
-exception updates and compilation to machine code
-outside this result.
+decoded array and the exact next cursor.
+
+[RiceWindow.lean](RiceWindow.lean) treats the unary quotients.
+The shift register covers exactly the unread bits up to the
+next byte index. A refill can restart at the byte containing
+the cursor with an unaligned 64-bit load, or append four
+bytes or one byte. Counting trailing zeros consumes the
+stop bit only for quotients below eight. Eight zeros give
+an escape even if the buffered word is zero. A successful
+trace reads the same sequence as `PackingWire.unary`.
+Only the rounded-up consumed length, including checked
+zero padding, advances the final byte address.
+
+[PatchWords.lean](PatchWords.lean) proves that the OR in a
+successful exception update gives the same value as addition.
+The low word is below $2^k$ and no earlier update touched
+that entry. The widened shift fits a 64-bit temporary even
+before the final 32-bit test. [RiceColumn.lean](RiceColumn.lean)
+tracks the remaining low words and the increasing escape
+indices. Given the fixed reads, machine trace, padding,
+counts and bounds, `accepted` yields the decoded array and
+end cursor for the Rice branch of `PackingWire.column`.
+
+[PatchIndex.lean](PatchIndex.lean) and
+[PatchBitmap.lean](PatchBitmap.lean) do the same for the
+two PFOR branches. The former uses the exact byte slice and
+neighboring index checks. The latter uses one bit per row
+and the final padding test. [BitmapBytes.lean](BitmapBytes.lean)
+derives this ordered set of positions by repeatedly clearing
+the lowest set bit within each byte, including the last
+partial byte. No set position can reach row 256.
+
+[BlockMatrix.lean](BlockMatrix.lean) supplies the raw and
+zero cases. It then lifts the ordered column reads to
+`PackingWire.matrix`. Writing the decoded signed integers
+into each block with row stride equal to the column count
+gives the wire array after applying ZigZag, including for
+the last partial block. Both rank words and signed sums
+use this layout. These implications start from successful
+loads and checks. The receiver also rejects noncanonical
+mode choices. The model does not require the converse,
+and these proofs do not establish that the executable
+implements every action or checks every budget.
 
 [FrozenDecoder.lean](FrozenDecoder.lean) supplies a particular
 `DecodeTile` to `CausalEvaluation.bound`. Its only parameter
@@ -2735,6 +2774,7 @@ cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
 cp formal/BitWindow.lean formal/FixedPacking.lean formal/UnpackTrace.lean "$d/proof/"
+cp formal/RiceWindow.lean formal/PatchWords.lean formal/RiceColumn.lean formal/PatchIndex.lean formal/PatchBitmap.lean formal/BitmapBytes.lean formal/BlockMatrix.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -2888,6 +2928,13 @@ lean -DwarningAsError=true -o MaskIterator.olean MaskIterator.lean
 lean -DwarningAsError=true -o BitWindow.olean BitWindow.lean
 lean -DwarningAsError=true -o FixedPacking.olean FixedPacking.lean
 lean -DwarningAsError=true -o UnpackTrace.olean UnpackTrace.lean
+lean -DwarningAsError=true -o RiceWindow.olean RiceWindow.lean
+lean -DwarningAsError=true -o PatchWords.olean PatchWords.lean
+lean -DwarningAsError=true -o RiceColumn.olean RiceColumn.lean
+lean -DwarningAsError=true -o PatchIndex.olean PatchIndex.lean
+lean -DwarningAsError=true -o PatchBitmap.olean PatchBitmap.lean
+lean -DwarningAsError=true -o BitmapBytes.olean BitmapBytes.lean
+lean -DwarningAsError=true -o BlockMatrix.olean BlockMatrix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3554,6 +3601,40 @@ leanexport UnpackTrace -- \
   UnpackTrace.emit UnpackTrace.first UnpackTrace.split_at UnpackTrace.covered \
   UnpackTrace.state UnpackTrace.can_fetch UnpackTrace.endByte UnpackTrace.accepted >unpack-trace.ndjson
 leanchecker-paranoid --from-export unpack-trace.ndjson
+leanexport RiceWindow -- \
+  RiceWindow.first RiceWindow.word RiceWindow.one RiceWindow.walk \
+  RiceWindow.parse RiceWindow.init RiceWindow.fits RiceWindow.reload \
+  RiceWindow.refill RiceWindow.consume RiceWindow.aligned RiceWindow.correct \
+  RiceWindow.bytes RiceWindow.finish >rice-window.ndjson
+leanchecker-paranoid --from-export rice-window.ndjson
+leanexport PatchWords -- \
+  PatchWords.plain PatchWords.join PatchWords.finite PatchWords.bounded_or \
+  PatchWords.emit PatchWords.walk PatchWords.correct PatchWords.widen \
+  PatchWords.pfor >patch-words.ndjson
+leanchecker-paranoid --from-export patch-words.ndjson
+leanexport RiceColumn -- \
+  RiceColumn.init RiceColumn.left RiceColumn.last RiceColumn.escape \
+  RiceColumn.normal RiceColumn.emit RiceColumn.loop RiceColumn.restore \
+  RiceColumn.body RiceColumn.decode RiceColumn.accepted >rice-column.ndjson
+leanchecker-paranoid --from-export rice-column.ndjson
+leanexport PatchIndex -- \
+  PatchIndex.ordered PatchIndex.read PatchIndex.point PatchIndex.previous \
+  PatchIndex.step PatchIndex.walk PatchIndex.read_all PatchIndex.decode \
+  PatchIndex.accepted >patch-index.ndjson
+leanchecker-paranoid --from-export patch-index.ndjson
+leanexport PatchBitmap -- \
+  PatchBitmap.member PatchBitmap.ordered PatchBitmap.next PatchBitmap.step \
+  PatchBitmap.walk PatchBitmap.read_all PatchBitmap.decode PatchBitmap.accepted >patch-bitmap.ndjson
+leanchecker-paranoid --from-export patch-bitmap.ndjson
+leanexport BitmapBytes -- \
+  BitmapBytes.loop BitmapBytes.single BitmapBytes.part BitmapBytes.gather \
+  BitmapBytes.decoded >bitmap-bytes.ndjson
+leanchecker-paranoid --from-export bitmap-bytes.ndjson
+leanexport BlockMatrix -- \
+  BlockMatrix.raw BlockMatrix.zeros BlockMatrix.packed BlockMatrix.live \
+  BlockMatrix.address BlockMatrix.stride BlockMatrix.single BlockMatrix.across \
+  BlockMatrix.block BlockMatrix.down BlockMatrix.accepted >block-matrix.ndjson
+leanchecker-paranoid --from-export block-matrix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
