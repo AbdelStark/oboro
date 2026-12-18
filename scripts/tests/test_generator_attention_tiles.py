@@ -33,18 +33,6 @@ static T __shfl_down_sync(unsigned mask, T v, int delta) {
     int lane = threadIdx.x & 31;
     return T(__shfl_xor_sync(mask, double(v), lane + delta < 32 ? lane ^ (lane + delta) : 0));
 }
-static int reduce(bool lower, int v) {
-    sh[threadIdx.x] = v;
-    warp_barrier();
-    for (unsigned j = 0; j < 32; ++j) {
-        int b = int(sh[(threadIdx.x & ~31) + j]);
-        v = lower ? min(v, b) : max(v, b);
-    }
-    warp_barrier();
-    return v;
-}
-static int __reduce_min_sync(unsigned, int v) { return reduce(true, v); }
-static int __reduce_max_sync(unsigned, int v) { return reduce(false, v); }
 """
 
 LAUNCH = r"""
@@ -158,9 +146,29 @@ class AttentionTileTests(unittest.TestCase):
             v[d % 16][d] = 0x4180
         self.assertEqual(self.check(2, [zeros], [zeros] * 16, v), [0x3F80] * 128)
 
+    def test_pv_cancellation_at_signed_midpoints_and_subnormals(self):
+        zeros = [0] * 128
+        # A uniform softmax scales each value by 1/8. The first pair
+        # cancels across lanes, leaving a tie and a one-bit sticky tail.
+        values = [[0] * 128 for _ in range(8)]
+        for col in range(8):
+            values[0][col], values[2][col] = 0x5D80, 0xDD80
+            sign = 0x8000 if col & 1 else 0
+            if col < 4:
+                values[1][col], values[3][col] = sign | 0x4100, sign | 0x3D00
+            if 2 <= col < 6:
+                values[4][col] = sign | 1
+        for prefill in (False, True):
+            qs = [zeros] * (4 if prefill else 1)
+            row = self.check(0, qs, [zeros] * 8, values, prefill=prefill)
+            self.assertEqual(row[:8], [0x3F80, 0xBF80, 0x3F81, 0xBF81, 0, 0x8000, 0, 0])
+
     def test_signed_zero_nonfinite_and_limits(self):
         q = [0] * 128
         self.check(0, [q], [q], [[0x8000] * 128])
         self.check(0, [q], [[0x7F80] + [0] * 127], [q], reject=True)
+        large = [0x7F7F] + [0] * 127
+        self.check(0, [large], [large], [q], reject=True)
+        self.check(0, [large] * 4, [q, large], [q, q], prefill=True, reject=True)
         for n in (0, 1025):
             self.check(0, [q], [q] * n, [q] * n, reject=True)

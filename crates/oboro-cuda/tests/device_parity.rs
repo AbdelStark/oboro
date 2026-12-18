@@ -341,13 +341,13 @@ fn h200_kernel_parity() {
 
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires a compiled device image (sm_90a/sm_100a/sm_120/sm_120a) and matching GPU at ordinal zero"]
+#[ignore = "requires a compiled device image and its matching GPU at ordinal zero"]
 fn cuda_device_kernel_parity() {
     let _guard = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = oboro_cuda::CudaKernelBackend::open(0)
         .expect("a supported GPU and matching compiled device image are required");
     assert!(
-        matches!(gpu.sm(), 90 | 100 | 120),
+        matches!(gpu.sm(), 90 | 100 | 103 | 120),
         "unexpected compute capability sm_{} ({})",
         gpu.sm(),
         gpu.name()

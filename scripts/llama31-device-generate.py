@@ -16,14 +16,15 @@ import hashlib
 import importlib
 import json
 import math
+import mmap
 import os
 import queue
 import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 from llama31_l1_capture import HIGH, LOW, OFFSETS, SLOTS, STRIDE, VOCAB, check_feedback
@@ -1158,8 +1159,9 @@ class Sink:
     def __init__(self, path):
         self.hash = hashlib.sha512()
         self.digests, self.winners = [], []
-        self.stream = path.open("xb", buffering=0)
-        self.queues = [queue.Queue(4), queue.Queue(4)]
+        self.stream = path.open("x+b", buffering=0)
+        # Only the writer borrows pinned buffers. Hash completed byte ranges in order.
+        self.queues = [queue.Queue(4), queue.Queue(single.STEPS)]
         self.errors = []
         self.threads = [
             threading.Thread(target=self._run, args=(q, fn), daemon=True)
@@ -1180,16 +1182,28 @@ class Sink:
 
     def _write(self, rows):
         # A raw write is short past about 2 GiB on Linux; continue until complete.
-        view = memoryview(rows).cast("B")
+        view = memoryview(rows)
+        if not view.nbytes:  # Zero-length mmap would map the whole file.
+            return
+        view = view.cast("B")
+        extent = self.stream.tell(), len(view)
         while view:
             written = self.stream.write(view)
             if not written:
                 raise OSError("capture write made no progress")
             view = view[written:]
+        self.queues[1].put(extent)
 
-    def _hash(self, rows):
-        self.hash.update(memoryview(rows).cast("B"))
-        logits = rows[:, OFFSETS[-2] // 2 + 4096 :]
+    def _hash(self, extent):
+        offset, size = extent
+        skip = offset % mmap.ALLOCATIONGRANULARITY
+        # The writer publishes only complete extents and never rewrites them.
+        with mmap.mmap(self.stream.fileno(), skip + size, access=mmap.ACCESS_READ,
+                       offset=offset - skip) as block, memoryview(block)[skip:] as data:
+            self.hash.update(data)
+            logits = np.frombuffer(data, dtype=np.uint16).reshape(-1, WORDS)[
+                :, OFFSETS[-2] // 2 + 4096 :
+            ].copy()
         for row in logits:
             self.digests.append(hashlib.sha512(row).hexdigest())
             self.winners.append(
@@ -1197,13 +1211,11 @@ class Sink:
             )
 
     def put(self, rows):
-        for q in self.queues:
-            q.put(rows)
+        self.queues[0].put(rows)
 
     def finish(self):
-        for q in self.queues:
+        for q, thread in zip(self.queues, self.threads, strict=True):
             q.put(None)
-        for thread in self.threads:
             thread.join()
         self.stream.close()
         if self.errors:
@@ -1241,6 +1253,17 @@ def profiled(torch, label, run):
     print(events.table(sort_by="self_device_time_total", row_limit=12), file=sys.stderr)
     print(events.table(sort_by="self_cpu_time_total", row_limit=12), file=sys.stderr)
     return result
+
+
+def kv_checksums(torch, keys, values):
+    # Recreate kv_digest's layer, position, (key, value), head, lane order.
+    checks = []
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        for k, v in zip(keys, values, strict=True):
+            pairs = torch.stack((k.transpose(1, 2), v.transpose(1, 2)), dim=2)
+            payload = pairs.contiguous().cpu().numpy()
+            checks.append((pool.submit(hashlib.sha512, payload), payload.nbytes))
+    return [(job.result().hexdigest(), size) for job, size in checks]
 
 
 def generate(graph, prompts, outs, started, chunks=None):
@@ -1403,14 +1426,12 @@ def generate(graph, prompts, outs, started, chunks=None):
         pending_handoff = None
     generated = time.monotonic() - decode_start
     contexts, graph.host_contexts = graph.host_contexts, 0
+    checks = kv_checksums(torch, graph.keys, graph.values)
     peak = torch.cuda.max_memory_allocated()
     jobs = []
-    for b, (prompt, out) in enumerate(zip(prompts, outs, strict=True)):
-        keys = graph.keys[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
-        values = graph.values[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
-        final_kv = kv.kv_digest(SimpleNamespace(keys=keys, values=values), single.STEPS)
+    for b, (prompt, out, (final_kv, kv_bytes)) in enumerate(zip(prompts, outs, checks, strict=True)):
         jobs.append(
-            lambda b=b, prompt=prompt, out=out, final_kv=final_kv, kv_bytes=keys.nbytes * 2: finish(
+            lambda b=b, prompt=prompt, out=out, final_kv=final_kv, kv_bytes=kv_bytes: finish(
                 sinks[b],
                 out,
                 prompt,
@@ -1532,7 +1553,10 @@ def main():
         np.__version__,
         torch.cuda.device_count(),
         torch.cuda.get_device_capability(),
-    ) != ("2.6.0+cu124", "2.1.3", 1, (9, 0)):
+    ) not in (
+        ("2.6.0+cu124", "2.1.3", 1, (9, 0)),
+        ("2.8.0+cu129", "2.1.3", 1, (10, 3)),
+    ):
         raise ValueError("unexpected numerical runtime")
     torch.backends.cuda.matmul.allow_tf32 = False
     sys.path.insert(0, str(single.HERE / "fidelity"))

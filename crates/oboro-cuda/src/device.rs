@@ -7,7 +7,7 @@ use crate::carry_collapse::{
 use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
-use oboro_cuda_sys::{CarryCollapseMeta, CudaDevice, DeviceError, GemvRows};
+use oboro_cuda_sys::{m31_words, CarryCollapseMeta, CudaDevice, DeviceError, GemvRows};
 use oboro_pcs::circle::CircleFftPlan;
 
 /// A process-local reservation arena for explicit device-buffer payloads. Clones
@@ -586,11 +586,10 @@ impl GpuKernelBackend for CudaKernelBackend {
         salts: &[[u8; 64]],
         out: &mut [[u8; 64]],
     ) -> Result<(), CudaError> {
-        let words = canonical_words(values)?;
         self.device
             .witness_source_leaves(
                 source_id,
-                words.expose_secret(),
+                m31_words(values),
                 width,
                 &forward_table(salts.len())?,
                 salts,
@@ -613,10 +612,9 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(|_| CudaError::InvalidKernelShape {
                 reason: "requested source column lies outside the codeword",
             })?;
-        let words = canonical_words(values)?;
         let out = self
             .device
-            .witness_source_columns(words.expose_secret(), width, &forward_table(n)?, &indices)
+            .witness_source_columns(m31_words(values), width, &forward_table(n)?, &indices)
             .map_err(device_error)?;
         Ok(out.into_iter().map(M31::new).collect())
     }

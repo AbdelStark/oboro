@@ -1,5 +1,11 @@
 # Indexed claims for five Llama 3.1 8B replies
 
+On one H100 SXM, [job 4135](#eight-concurrent-workers-for-the-final-file-sync)
+measured a median **13.452 GPU-s per reply** for a 53.44 GB indexed
+session. The [H100 NVL](#concurrent-groups-on-h100-nvl-job-4774)
+and [B300](#b300-paired-schedule-job-4858) comparisons use separate
+hardware baselines. All three are public experiments.
+
 In the [first comparison](#first-full-session-comparison),
 the [indexed format](../rfcs/RFC-0024-indexed-public-sessions.md) cut
 the median release from **99.63 to 53.44 GB** (46.37% smaller).
@@ -1066,6 +1072,21 @@ registration and 336 fresh salted openings. All 84
 mutations were rejected. The public interactive ledger
 is conditional. The concrete post-quantum gate remains
 unverified.
+
+## Comparing four-lane schedules
+
+The [benchmark driver](../../scripts/brr/e2e.py) uses two activation
+groups per layer with `--indexed --lanes 4`. The output head runs
+separately. The report records the choice in `four_lane_schedule`.
+
+| `--four-lane-schedule` | Registration ranges | Concurrent groups per process |
+| --- | ---: | --- |
+| `two-groups` (default) | 33 | Two per layer, one for the head |
+| `three-groups` | 33 | Three per layer, one for the head |
+| `four-owners` | 4 | Two per range, with the head in the last range |
+
+The last two options are experiments. The timings below apply to
+the recorded revisions. Neither experiment inherits those timings.
 
 ## Concurrent groups on H100 NVL, job 4774
 

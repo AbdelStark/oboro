@@ -1,5 +1,5 @@
 //! Safe slice-based operations on one private CUDA driver context.
-//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_120`, or `sm_120a`) at build
+//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_103a`, `sm_120`, or `sm_120a`) at build
 //! time to embed the compiled device image. Without it, opening a device returns
 //! [`DeviceError::Unavailable`]. The loader checks the embedded fatbin against
 //! its SHA-512 digest from the same trusted build. Authenticating the release
@@ -668,6 +668,13 @@ fn verify_image(bytes: &[u8], expected: &[u8; 64]) -> Result<(), DeviceError> {
     Ok(())
 }
 
+/// Borrow the raw words for a read-only driver input without staging a second copy.
+pub fn m31_words(values: &[oboro_core::M31]) -> &[u32] {
+    // SAFETY: M31 is repr(transparent) over u32. The shared slice keeps
+    // the same allocation, alignment, element count and borrow lifetime.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), values.len()) }
+}
+
 fn canonical(words: &[u32]) -> Result<(), DeviceError> {
     if words.iter().any(|&x| x >= PRIME) {
         return Err(DeviceError::Shape);
@@ -700,6 +707,17 @@ fn check_bytes<const N: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn m31_words_borrows_the_exact_slice() {
+        let values = [7, 0, 1, PRIME - 1, PRIME, u32::MAX].map(oboro_core::M31::new);
+        let rows = &values[1..];
+        let words = m31_words(rows);
+        assert_eq!(words.as_ptr(), rows.as_ptr().cast::<u32>());
+        assert_eq!(words, &[0, 1, PRIME - 1, 0, 1]);
+        assert_eq!(canonical(words), Ok(()));
+        assert!(m31_words(&rows[..0]).is_empty());
+    }
+
     #[test]
     fn host_geometry_and_buffer_cap_are_checked_before_launch() {
         for degree in [12, 16] {

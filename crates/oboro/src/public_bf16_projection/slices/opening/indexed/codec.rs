@@ -8,6 +8,53 @@ use oboro_ir::native_fp::input_slices::{GroupedInput, IndexedInputs};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+/// Hashes only the original public activation words. Each tile still
+/// validates those words and binds its own context and frame.
+#[cfg(feature = "proving")]
+pub struct IndexedActivationCache<'a, 'w> {
+    inputs: &'a IndexedInputs<'w>,
+    groups: Vec<std::sync::OnceLock<(usize, Vec<[u8; 64]>)>>,
+}
+
+#[cfg(feature = "proving")]
+impl<'a, 'w> IndexedActivationCache<'a, 'w> {
+    pub fn new(inputs: &'a IndexedInputs<'w>) -> Self {
+        let n = inputs
+            .rows()
+            .len()
+            .min(MAX_SESSION_REPLIES * MAX_REPLY_COHORTS);
+        Self {
+            inputs,
+            groups: (0..n).map(|_| std::sync::OnceLock::new()).collect(),
+        }
+    }
+
+    pub fn inputs(&self) -> &'a IndexedInputs<'w> {
+        self.inputs
+    }
+
+    // indexed_plans compared every word to the packed rows before emit.
+    // The same flat input may have different cohort cuts on another call.
+    fn hashes(
+        &self,
+        group: usize,
+        first: usize,
+        xs: &[Vec<u16>],
+    ) -> Result<std::borrow::Cow<'_, [[u8; 64]]>, OboroError> {
+        let cell = self
+            .groups
+            .get(group)
+            .ok_or_else(|| invalid("missing indexed group"))?;
+        let compute = || row_digests(xs, u16::to_le_bytes);
+        let (start, hashes) = cell.get_or_init(|| (first, compute()));
+        Ok(if *start == first && hashes.len() == xs.len() {
+            std::borrow::Cow::Borrowed(hashes)
+        } else {
+            std::borrow::Cow::Owned(compute())
+        })
+    }
+}
+
 /// Freshly encoded public frames. Only the issuer can use their retained
 /// values. Untrusted frames always go through the full independent decoder.
 #[cfg(feature = "proving")]
@@ -94,11 +141,29 @@ impl RegisteredTile<'_> {
     /// assignments. Do not publish a partial tile if a cohort needs a retry.
     pub fn try_resident_indexed_claims<'a, 'd>(
         &'a self,
-        mut session: oboro_cuda::IndexedSession<'d>,
+        session: oboro_cuda::IndexedSession<'d>,
         inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
         activations: &'a IndexedInputs<'_>,
         limits: &WireLimits,
     ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        self.try_shared_indexed_claims(
+            session,
+            inputs,
+            &IndexedActivationCache::new(activations),
+            limits,
+        )
+    }
+
+    /// Issue against a shared activation member. Claims and all transcript
+    /// challenges remain scoped to this tile.
+    pub fn try_shared_indexed_claims<'a, 'd>(
+        &'a self,
+        mut session: oboro_cuda::IndexedSession<'d>,
+        inputs: &'a [(PublicProjectionContext, &'a [Vec<u16>])],
+        cache: &IndexedActivationCache<'a, '_>,
+        limits: &WireLimits,
+    ) -> Result<Option<RetainedIndexed<'a, 'd>>, OboroError> {
+        let activations = cache.inputs;
         if !(1..=MAX_SESSION_REPLIES * MAX_REPLY_COHORTS).contains(&inputs.len()) {
             return Err(invalid("wrong indexed group count"));
         }
@@ -196,12 +261,19 @@ impl RegisteredTile<'_> {
         let depth = if inputs.len() <= cohorts { 0 } else { cohorts };
         let mut digests = Vec::with_capacity(inputs.len());
         let mut contexts = Vec::with_capacity(4);
+        let anchor = sha512(&self.anchor.canonical_payload());
+        let mut first = 0;
         let digest = |(bytes, rows): (Vec<u8>, &[GroupedInput<'_>])| {
             let (ctx, words) = &inputs[frames.len()];
             self.check_location(ctx)?;
             open_frame(&bytes, CLAIMS, VERSION, cap(&limits))?;
             let grids = rows.iter().map(GroupedInput::grid).collect::<Vec<_>>();
-            contexts.push(self.anchor.joint_context(ctx, words, &grids));
+            let hashes = cache.hashes(frames.len(), first, words)?;
+            first += words.len();
+            contexts.push(
+                self.anchor
+                    .joint_context_with_digests(ctx, &anchor, &hashes, &grids),
+            );
             frames.push(bytes);
             if contexts.len() == 4 || frames.len() == inputs.len() {
                 let hashes = frame_digests(&frames[digests.len()..], Vec::as_slice);
@@ -329,6 +401,101 @@ impl RegisteredTile<'_> {
     }
 }
 
+#[cfg(feature = "proving")]
+fn read_rank_prefix(
+    prefix: &[u8],
+    rows: usize,
+) -> Result<(Vec<u16>, [usize; INDEXED_RANKS]), OboroError> {
+    let mut r = WireCursor::new(prefix);
+    let mut ranks = vec![0; rows];
+    let mut counts = [0; INDEXED_RANKS];
+    let mut tmp = Vec::new();
+    for block in ranks.chunks_mut(packed::BLOCK_ROWS) {
+        if let Some(ones) = packed::read_binary(&mut r, block)? {
+            counts[0] += block.len() - ones;
+            counts[1] += ones;
+        } else {
+            packed::read_into(&mut r, block.len(), 1, &mut tmp)?;
+            for (dst, &v) in block.iter_mut().zip(&tmp) {
+                let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;
+                *counts
+                    .get_mut(rank)
+                    .ok_or_else(|| invalid("invalid resident mask directory"))? += 1;
+                *dst = rank as u16;
+            }
+        }
+    }
+    if r.remaining() != 0 {
+        return Err(invalid("invalid resident mask directory"));
+    }
+    Ok((ranks, counts))
+}
+
+#[cfg(all(test, feature = "proving"))]
+#[test]
+fn retained_ranks_match_the_canonical_decoder() {
+    fn compare(prefix: &[u8], rows: usize) {
+        let mut r = WireCursor::new(prefix);
+        let reference = packed::read(&mut r, rows, 1).ok().and_then(|v| {
+            let mut counts = [0; INDEXED_RANKS];
+            let mut ranks = Vec::new();
+            for x in v {
+                let rank = ((x << 1) ^ (x >> 31)) as u32 as usize;
+                *counts.get_mut(rank)? += 1;
+                ranks.push(rank as u16);
+            }
+            (r.remaining() == 0).then_some((ranks, counts))
+        });
+        assert_eq!(
+            read_rank_prefix(prefix, rows).ok(),
+            reference,
+            "{rows} rows, {prefix:?}"
+        );
+    }
+    for rows in [1, 7, 8, 24, 31, 32, 63, 64, 255, 256, 257, 512, 8192] {
+        let mut bytes = Vec::new();
+        for m in 1..=INDEXED_RANKS + 1 {
+            let ranks: Vec<_> = (0..rows)
+                .map(|i| {
+                    let r = ((i * 17 + 3) % m) as i32;
+                    (r >> 1) ^ -(r & 1)
+                })
+                .collect();
+            bytes.clear();
+            assert!(packed::write(&mut bytes, &ranks, 1, 1 << 20));
+            compare(&bytes, rows);
+            compare(&bytes[..bytes.len() - 1], rows);
+            bytes.push(0);
+            compare(&bytes, rows);
+        }
+    }
+    for n in 0..=256 {
+        let mut raw = vec![1; 33];
+        raw[1..].fill(0);
+        let mut sparse = vec![33, n as u8, 0];
+        for i in 0..n {
+            let index = (i * 113) % 256;
+            raw[1 + index / 8] |= 1 << (index % 8);
+            sparse.push(index as u8);
+        }
+        sparse[3..].sort_unstable();
+        compare(&raw, 256);
+        compare(&sparse, 256);
+        if n == 29 || n == 30 {
+            for bytes in [&mut raw, &mut sparse] {
+                for j in 0..bytes.len() {
+                    compare(&bytes[..j], 256);
+                    for i in 0..8 {
+                        bytes[j] ^= 1 << i;
+                        compare(bytes, 256);
+                        bytes[j] ^= 1 << i;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Only for device-issued bytes. Read the actual rank prefix and masks
 // for the terminal relation, without reconstructing the signed sums.
 #[cfg(feature = "proving")]
@@ -341,17 +508,9 @@ fn read_layout(
 ) -> Result<(Vec<u16>, Vec<u16>), OboroError> {
     let bad = || invalid("invalid resident mask directory");
     let prefix = encoded.get(..offsets[0] as usize).ok_or_else(bad)?;
-    let mut r = WireCursor::new(prefix);
-    let mut ranks = Vec::with_capacity(rows);
-    let mut counts = [0usize; INDEXED_RANKS];
-    let mut used = 0;
-    for v in packed::read(&mut r, rows, 1)? {
-        let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;
-        *counts.get_mut(rank).ok_or_else(bad)? += 1;
-        used = used.max(rank + 1);
-        ranks.push(rank as u16);
-    }
-    if r.remaining() != 0 || offsets[used..].iter().any(|&v| v != 0) {
+    let (ranks, counts) = read_rank_prefix(prefix, rows)?;
+    let used = counts.iter().rposition(|&n| n != 0).ok_or_else(bad)? + 1;
+    if offsets[used..].iter().any(|&v| v != 0) {
         return Err(bad());
     }
     let mut ids = Vec::with_capacity(used);
@@ -430,4 +589,29 @@ pub(super) fn read_position(
         visit(s, &members, &sums)?;
     }
     Ok(words)
+}
+
+#[cfg(all(test, feature = "proving"))]
+#[test]
+fn shared_row_hashes_respect_recuts_and_concurrent_readers() {
+    use std::borrow::Cow;
+    let rows = [0, 0x8000, 0x3f80, 0xbf80, 0x4100].map(|w| vec![w; 7]);
+    let data = IndexedInputs::pack(&rows.each_ref().map(Vec::as_slice)).unwrap();
+    let cache = IndexedActivationCache::new(&data);
+    let at = |first: usize, count: usize| {
+        let slice = &rows[first..first + count];
+        let cached = cache.hashes(0, first, slice).unwrap();
+        assert_eq!(cached.as_ref(), row_digests(slice, u16::to_le_bytes));
+        cached
+    };
+    std::thread::scope(|s| {
+        let left = s.spawn(|| at(0, 4));
+        let right = at(0, 4);
+        let other = left.join().unwrap();
+        assert!(std::ptr::eq(other.as_ref(), right.as_ref()));
+    });
+    assert!(matches!(at(1, 4), Cow::Owned(_)));
+    assert!(matches!(at(0, 3), Cow::Owned(_)));
+    assert!(matches!(at(0, 4), Cow::Borrowed(_)));
+    assert!(cache.hashes(5, 0, &rows).is_err());
 }

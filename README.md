@@ -4,13 +4,13 @@
 
 Oboro is a Rust research prototype for proving language model inference. A GPU runs Llama 3.1 8B Instruct and produces a public receipt. A CPU checks all 32 transformer blocks at every position without downloading the checkpoint.
 
-On one H100, generating and proving five 512-token replies took **105 seconds** after registration. Checking the **99.63 GB** receipt took **337 seconds** on a CPU. [What we measured](#what-it-costs)
+On one H100, the indexed prover generated and proved five 512-token replies in **67 seconds** after registration. A CPU checked the **53.44 GB** receipt in **209 seconds**. Both times are medians of two runs. [What we measured](#what-it-costs)
 
 [Architecture](docs/architecture.md) · [Measurements](docs/measurements/README.md) · [FlashProve and SASH](docs/comparison.md) · [Run locally](#run-locally) · [Documentation](docs/README.md)
 
 ## What the proof says
 
-The verifier takes an independently trusted fingerprint of the model registry and the exact prompt and reply token IDs. Acceptance means the supplied reply follows from that registered model under Oboro's arithmetic. A provider could compute the proof after sending the reply. The receipt cannot tell you which machine served it or whether the answer is true.
+The verifier takes an independently trusted fingerprint of the model registry and the exact prompt and reply token IDs. Indexed receipts also require an [independently enrolled catalog of weight bounds](docs/spec/01-statement-and-threat-model.md#public-llama-session). Acceptance means the supplied reply follows from that registered model under Oboro's arithmetic. A provider could compute the proof after sending the reply. The receipt cannot tell you which machine served it or whether the answer is true.
 
 **The measured system is public.** A receipt exposes intermediate values and parts of the weights. The registrar is trusted to commit the intended checkpoint. End-to-end zero knowledge and a concrete 128-bit post-quantum security proof remain [open research problems](docs/verification.md).
 
@@ -32,13 +32,13 @@ In these runs, one H100 handled five requests in a session. Each request had a 5
 
 | Format | GPU-s / reply | Receipt, GB | Verify, s |
 | :--- | ---: | ---: | ---: |
-| [All digit sums](docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write) | **21.01** | 99.63 | 337.45 |
-| [Indexed sums](docs/measurements/obpc-indexed-sessions.md#reusing-device-buffers-across-indexed-frames) | 42.29 | 53.44 | **309.40** |
+| [All digit sums](docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write) | 21.01 | 99.63 | 337.45 |
+| [Indexed sums](docs/measurements/obpc-indexed-sessions.md#eight-concurrent-workers-for-the-final-file-sync) | **13.45** | 53.44 | **209.01** |
 | [Rounding proof](docs/measurements/llama31-8b-h100-public-session.md#windowed-rounding) | 108.28 | **15.01** | 502.60 |
 
-GPU time includes staging, generation, proving and writing the archives to durable storage. Registration is separate. We report the median of two runs for each of the first two formats and one run for the rounding proof. Worker counts differed across formats. [Run records, hardware and accounting](docs/measurements/README.md#five-replies-on-one-h100)
+GPU time includes staging, generation, proving and writing the archives to durable storage. Registration is separate. We report the median of two runs for each of the first two formats and one run for the rounding proof. The runs used different revisions and worker counts. [Run records, hardware and accounting](docs/measurements/README.md#five-replies-on-one-h100)
 
-In the fastest run, the integer sums alone accounted for [97.34 GB](docs/measurements/README.md#where-the-bytes-go). For scale, the model's [8.03 billion parameters](docs/spec/01-statement-and-threat-model.md#model-geometry) occupy 16.06 GB in BF16. The indexed format nearly halves the receipt size by sending just enough information to determine rounding. The smallest format sends the rounded outputs and spends more GPU time proving them correct.
+Integer sums account for [97.34 GB](docs/measurements/README.md#where-the-bytes-go) of the 99.63 GB receipt. Indexed receipts reduce that to 51.14 GB by sending just enough information to determine rounding. For scale, the model's [8.03 billion parameters](docs/spec/01-statement-and-threat-model.md#model-geometry) occupy 16.06 GB in BF16. The smallest format sends the rounded outputs and spends more GPU time proving them correct.
 
 ## How this compares
 
