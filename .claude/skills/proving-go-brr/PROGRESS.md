@@ -13055,3 +13055,27 @@ comparison followed by driver attribution. Before a new
 kernel trial, rank the service reductions on that timeline.
 Any projection here uses
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Derive the product coordinates and the handoff
+
+The assignment now comes from the mix stream in the local
+receiver proof. Its product continuation still checks a
+provided point and coordinate list. Read the actual OBIO
+header, coefficients, pairs and terminal word. Derive the
+point and each coordinate in order from the same raw tape
+as the mix scan, with both pair words absorbed before each
+challenge. Split those draws by the model's low and high
+row dimensions and the 13 position bits. Construct the
+typed table for the resulting coordinates and feed it to
+the opening and terminal equations. No arithmetic check
+can be skipped at zero.
+
+Expect 336 points and 8,352 coordinates on the archived
+4349 openings. Require all 336 next messages, including
+the supplied predecessor states and counters, to match.
+Compare with the production product replay separately.
+Test rejected lengths, noncanonical words, reordered
+absorptions, false counters, changed answers with an
+unchanged successor, retry blocks and the final handoff.
+Changing only the suffix need not fail the prefix check.
+This is a receiver test. It changes no gate or timing.
