@@ -9457,3 +9457,22 @@ Only after device qualification test an explicit generator
 runtime tuple. Retain all original logit digests, captures,
 receipts and controls. A different board needs its own
 measured control before performance comparisons.
+
+### 2026-12-18 · Connect delayed reduction to the checked terminal
+
+The measurements on the five 2955 tiles justify checking the
+word arithmetic of `7841e7d`. The cost model is unchanged.
+Eliminating the entire non-activation terminal work in both
+4135 schedules buys at most 0.296 and 0.492 GPU-s/reply
+under the earlier replay assumptions. The following check has
+zero predicted effect on that queue.
+
+**Prediction.** Prove that the scatter into 64-bit rank
+totals never wraps for up to 8,192 canonical rows and that
+the reconstructed 16-limb result supplies the same final
+factor to the indexed opening check. In a separate finite
+test, compare all 1,281,680 wide totals and their reductions
+on the five recorded tiles with the candidate. Exercise the
+row cap and a rank permutation. Keep the receiver's challenge,
+ordering and table premises explicit. No claim about observed
+GPU time or a change to the security gate.
