@@ -9409,3 +9409,25 @@ changed labels, levels, lengths and counters to fail, and
 force wraparound at the counter boundary. This checks an
 implementation premise. It does not change the measured
 queue, the verifier, the budget or the open PQ status.
+
+### 2026-12-18 · Twenty recorded PCS samplers
+
+The five 2955 chains matched the prediction of 20 seeds, 2,815
+blocks and 22,500 raw choices. Repeats accounted for 4,352 of
+those choices. Python, the compiled byte reader and the Rust
+transcript matched all 18,148 distinct choices across the
+20 calls, every raw choice, counter and final digest, including
+the replay from a fresh archive. Checked 21 successful synthetic
+runs and 3,051 invalid tapes. [Record](../../../docs/measurements/llama31-8b-indexed-query-words-2955.json).
+
+The three byte modules rebuilt with the other 162 modules.
+Fresh replay and both export checkers passed. A successful
+read supplies the root, parameter frame, individual masked
+word reads and ordered set required by the four query plans.
+
+**Reflection.** Matching a plan loses evidence about the
+number of draws and the final link. Five synthetic changes
+to an unused final word kept all choices while changing the
+next link. Keep that whole digest bound. The prior chain,
+table agreement and compiled correspondence remain premises.
+No change to the GPU queue or PQ status.

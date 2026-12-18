@@ -2588,6 +2588,34 @@ proving the compiled Rust implements this model and locating that
 checkpoint across the native verifier remain separate obligations.
 The scope here excludes nonzero draws and proof of work.
 
+[IndexStream.lean](IndexStream.lean) reads a contiguous run of
+bytes starting at the indexed PCS root. Its input specifies the
+level, prior link and counter, the committed 64-byte value and
+a tape of exact preimages and whole hash answers. The reader
+requires the root, parameter announcement and every expansion
+event in order. It checks room for the entire counter advance
+and returns the untouched suffix. It retains all 1,500 draws
+at level zero and 1,000 at each later level, including repeats.
+
+[IndexEvents.lean](IndexEvents.lean) relates these bytes to
+`Kind.root`, `KeyAt` and the counters used by `ExpansionMasks`.
+The little-endian eight-byte reads masked at widths 19, 16, 12
+and 8 select exactly the digest bits of `ExpansionMasks.words`.
+The last block at level zero supplies four draws and the full
+512-bit link.
+
+[IndexReplay.lean](IndexReplay.lean) derives `QueryFrames.Blocks`
+and `Draw` from a successful scan on the recorded tape. Sorting
+and deduplicating the decoded natural numbers yields exactly
+the plan of typed indices. Given the earlier chain, inclusion
+of the tape and agreement with the expansion table on exposed
+addresses, `advance` extends the ordinary chain by two records,
+advances its counter over every consumed event and recovers
+the final whole digest. Thus the next level starts after the
+expansion. This is a local parser theorem. Establishing that
+every accepted compiled run supplies the tape and the right
+prior state remains necessary.
+
 ## Bounding one insertion
 
 [`HashDependencies.lean`](HashDependencies.lean) checks the
@@ -2923,6 +2951,7 @@ cp formal/MemberScan.lean formal/GroupVisits.lean formal/ReceiverPosition.lean f
 cp formal/VisitorFolds.lean formal/ReceiverPanel.lean formal/ReceiverDirectory.lean formal/VisitorMiddle.lean "$d/proof/"
 cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean formal/ReceiverSchedules.lean "$d/proof/"
 cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
+cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3099,6 +3128,9 @@ lean -DwarningAsError=true -o FieldStream.olean FieldStream.lean
 lean -DwarningAsError=true -o WireOctets.olean WireOctets.lean
 lean -DwarningAsError=true -o ChallengeFrames.olean ChallengeFrames.lean
 lean -DwarningAsError=true -o ChallengeReplay.olean ChallengeReplay.lean
+lean -DwarningAsError=true -o IndexStream.olean IndexStream.lean
+lean -DwarningAsError=true -o IndexEvents.olean IndexEvents.lean
+lean -DwarningAsError=true -o IndexReplay.olean IndexReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3868,6 +3900,18 @@ leanexport ChallengeReplay -- \
   ChallengeReplay.emitted ChallengeReplay.exact_result ChallengeReplay.suffix ChallengeReplay.round_iff \
   ChallengeReplay.consumed ChallengeReplay.draw >challenge-replay.ndjson
 leanchecker-paranoid --from-export challenge-replay.ndjson
+leanexport IndexStream -- \
+  IndexStream.first IndexStream.size IndexStream.consumed >index-stream.ndjson
+leanchecker-paranoid --from-export index-stream.ndjson
+leanexport IndexEvents -- \
+  IndexEvents.shape_eq IndexEvents.word IndexEvents.masked IndexEvents.frame \
+  IndexEvents.address IndexEvents.root_frame IndexEvents.root_check IndexEvents.name \
+  IndexEvents.seed_frame IndexEvents.index_frame >index-events.ndjson
+leanchecker-paranoid --from-export index-events.ndjson
+leanexport IndexReplay -- \
+  IndexReplay.expanded IndexReplay.ready IndexReplay.replay IndexReplay.ordered \
+  IndexReplay.advance >index-replay.ndjson
+leanchecker-paranoid --from-export index-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

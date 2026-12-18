@@ -4201,3 +4201,14 @@ local rank. Repeated real-input comparisons saved 14.95–17.84%
 by per-pair median on arm64. The x86 compiler and the GPU
 queue can change both effects. A middle sum by itself does
 not detect the balanced cross-rank shift in `nc32_27`.
+
+### PCS expansion words (2955 arm 2)
+
+The twenty calls requested 1,500, 1,000, 1,000 and 1,000
+draws per tile. The distinct counts summed over tiles were
+7,493, 4,965, 4,436 and 1,254. The expansion after level
+zero's seed consumes 188 blocks, even though only four
+of the final eight words supply choices. The full digest
+carries forward. At the final level the recorded expansion
+ended exactly at the end of the chain. Earlier levels had a
+following event which the byte reader left untouched.
