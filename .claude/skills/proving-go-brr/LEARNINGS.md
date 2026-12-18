@@ -4954,3 +4954,14 @@ change to a particular copy.
   189,168 index blocks, 1,344 roots, 1,344 index seeds,
   1,008 symbol digests and 4,032 round triples. This
   is 1,335,694 records with zero field retries.
+
+### 2026-12-18 · Count the digit pairs behind a smaller frame
+
+The [six-bit inventory](../../../docs/measurements/llama31-8b-indexed-radix-screen-4349.json)
+saves 3,014,303,843 claim bytes against the centered
+seven-bit control. Each saved byte costs an average
+of about 96,000 extra dense digit products. All three
+full grids still have 66,571,993,088 padded weight
+cells. The eight-bit grid with two guard bits passes
+the single-diagonal span check at K = 14,336 and fails
+it at 16,384. Keep that contraction cap explicit.

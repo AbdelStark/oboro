@@ -13323,3 +13323,35 @@ first complete tile matched byte for byte with the
 independent SHA-512 computation, including the state
 at which mixing starts. Inventory and archive replay
 remain in progress. This changes no production code.
+
+### 2026-12-18 · Count six-bit claims and dense products across every projection
+
+[Signed-digit screen](../../../docs/measurements/llama31-8b-indexed-radix-screen-4349.json)
+on the 4349 inputs. CPU byte estimates for 53,760 frames,
+excluding the recursive proofs, embedding and archive.
+All arithmetic matched the raw products and outputs.
+The receipts still use the original digits.
+
+| Grid | Claim bytes | Dense digit products | Gate |
+|---|---:|---:|---|
+| Original | 51,139,964,587 | 881,937,482,776,576 | unverified |
+| Centered and shifted | 43,803,247,160 | 881,937,482,776,576 | unverified |
+| Six bits | 40,788,943,317 | 1,171,428,339,613,696 | unverified |
+
+Each of the 336 shapes fit. Six bits beat the centered
+size on 327. The nine exceptions were eight value
+tiles and one up tile. The number of signed sums fell
+by 1,303,485,406. Both the original and centered control
+digests matched across the inventory. A fresh export
+reproduced the five-shape and 336-tile reports.
+
+**Reflection.** The short eight-bit forecast failed.
+Both six-bit ranges held on the full session, with
+6.88% fewer bytes at 32.82% more dense products.
+Even a serial 0.95 GB/s model gives only 0.635
+GPU-s/reply between the two alternatives before
+charging those extra products. It cannot reach 100×.
+Keep the centered grid ahead of six bits if revisiting
+the format. Look for a reduction that deletes reported
+sums without adding products. These estimates use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
