@@ -4993,3 +4993,11 @@ it at 16,384. Keep that contraction cap explicit.
   and the pin. The final reply word is outside the 1,023
   input positions but is inside the request digest. Changing
   it changed all 32 group hashes in each of the five requests.
+
+- The 4135 activation widths give 132.563 GB of raw i32
+  diagonal products for the 512 prompt positions per caller.
+  Retaining all early resident slabs simultaneously needs
+  604.483 GB under the current layout. Shortening a cut
+  can also exclude a shape from the fast path because the
+  weight upload still has to fit. Streaming one tile at a
+  time does not imply these simultaneous storage costs.

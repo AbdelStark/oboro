@@ -13596,3 +13596,34 @@ allocation. Keep geometric bounds separate in that case.
 No device measurements or protocol change.
 
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-18 · Reject simultaneous prompt-product retention on H100
+
+| Positions per request | Layouts admitted | Admitted layouts, GB | All-tile geometric floor, GB | i32 diagonals alone, GB |
+|---:|---:|---:|---:|---:|
+| 32 | 0 | 0 | 37.749 | 8.395 |
+| 128 | 272 | 138.915 | 150.995 | 33.336 |
+| 256 | 336 | 310.043 | 301.990 | 66.534 |
+| 512 | 336 | 604.483 | 603.980 | 132.563 |
+
+The c4bc5f4 prediction held for the all-tile bounds. The
+128 cut cannot run on all shapes. Even its admitted subset
+would exceed capacity. The 512 cut would exceed capacity
+even with only one i32 per diagonal. Contracting both
+pieces independently would upload another 46.232 GB of
+weight digits, before any work to combine their products.
+Keep the existing per-tile release.
+
+The 7.03 s in the prediction covers decode itself. In
+bf76a12 the field called `decode_and_finalize` ends before
+the final hashes. Subtracting elapsed prefill from the total
+generator instead gives an optimistic 9.09 s window, or
+1.82 GPU-s per reply. Earlier release of an indexed frame
+would require retaining less state or pricing recomputation.
+No challenge or proof material moved.
+
+All 3,024 cases matched the Rust and C planners and independent
+accounting. The fresh extraction repeated 1,008 shape, 8,064
+report and four C prefix or dimension controls. See
+`docs/measurements/llama31-8b-indexed-prompt-storage-4135.json`.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
