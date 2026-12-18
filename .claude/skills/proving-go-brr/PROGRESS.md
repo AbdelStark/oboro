@@ -13886,3 +13886,48 @@ certificate of the norm bounds. The independent computation
 caught every change. The tree assumption, rejected work
 and native correspondence are still separate. This does
 not advance the timing ladder or close the concrete PQ gate.
+### 2026-12-18 · Re-rank by serialized service and delete two padded reads
+
+Use `6310f6b`, a single directed decode change over
+fresh `origin/main` (`b2a6116`). The 5176 opening
+control spent 9.676 + 22.300 + 0.012 + 0.042 = 32.030
+GPU-s/reply on generation, issuance, durability and other
+work. First profile 9.560 + 22.090 + 0.012 + 0.046 =
+31.708. Both receivers rejected all 14 changes. Reserve
+the paired verdict until both reversed arms finish.
+
+The pre-registered driver split changes the ranking.
+In the first 21,120 calls, 250.68 of 285.38 summed
+packing seconds wait for the session mutex. Deleting
+packing **service** saves only 0.689 GPU-s/reply in a
+fixed-order replay. Base columns rank first at 4.181,
+then weight GEMV at 1.945, activation folding at 1.608
+and successor commitments at 1.488. Replaying the
+registered 5, 6 or 7 of 8 planes proportionally on
+the first two predicts 1.803 combined, about 5.7%
+of total. Erasing all on-lock service costs at most
+13.106 on that trace. Removing serialization while
+retaining all durations would save 8.485 in isolation,
+but assumes device bandwidth does not saturate. All are
+derived models, unsuitable as hardware claims. Preserve
+serialization and cut the two independently tested reads
+before changing queues or kernel shape. A different
+opening basis might eliminate the reread, but would need
+a new format argument. Durable SXM throughput and exact
+generation remain separate limits.
+
+On streamed **public indexed** receipts only, derive the
+plane prefix from registered dimensions. Check all omitted
+bytes even for a mutated source, keep the full challenge,
+and restore every selected column to full height with
+canonical zeros before authentication and reduction.
+Do not omit interior gaps. Compare every selected value
+and proof with fixed salts, exercise corrupted padding
+and root rejection. No changed registration, wire or
+receiver. On one B300 with four owners and two groups
+predict 0.6–1.8 GPU-s/reply lower issuance and verification
+within 5% in a mirrored full run, subject to the 14-shape
+device trial. If the device experiment loses, retain the
+control and reassess before booking a full run. Apply
+all 5,115 position checks, changes and the independent
+receiver. The concrete post-quantum gate remains open.
