@@ -12346,7 +12346,7 @@ and original output. The 800 centered frames would take
 651,752,649 bytes. Six, seven and eight bits price at
 617,676,040, 676,845,788 and 749,816,409 respectively.
 The eight-bit storage prediction failed. Its dense pair
-count falls 19.35% but the claim estimate grows 15.05%.
+count falls 19.34% but the claim estimate grows 15.05%.
 Six bits saved 5.23% and increased dense pairs by 36.10%.
 Both measures matter. The measured append timer overlaps
 openings. In 4135, publication exposed beyond that overlap
@@ -12362,3 +12362,29 @@ estimate if any position needs more than eight planes.
 Compare every frame of both controls, every unrounded
 integer and all original outputs. Even a match gives no
 end-to-end time credit.
+
+### 2026-12-18 · Build the base tree from the registration inputs
+
+The [weight replay](../../../docs/measurements/llama31-8b-indexed-weight-basis-4349.json)
+checked the padded signed planes. The receiver still accepts
+`WeightBasis.Complete`, a witness of a fully authenticated
+set of base columns. Supply a sufficient construction from
+the coded physical values, the registrar's salts, one hash
+callback and a matching registration root. Pair adjacent
+children from left to right with no sibling path supplied.
+Use the result in the end-to-end receiver. Keep the trust
+in honest registration, correct field operations and the
+registration records explicit.
+
+**Prediction before building.** A base layer has
+2^(18+1) = 524,288 columns. Expect 524,288 salted calls
+and 524,287 parent calls, exactly 352,321,200 over 336
+tiles. Prove coverage and counts and run one complete
+small-row tile twice with fresh CSPRNG salts. Match each
+CPU registration root independently and require different
+roots with fresh salts. Change a salt, source, field word,
+pair order, count and root. Keep salts and columns private
+to the local trial and remove the temporary bytes. This
+is a registration and proof check only. It has zero
+expected CO-9 effect and does not close the concrete PQ
+gate.
