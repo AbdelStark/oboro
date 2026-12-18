@@ -3170,6 +3170,12 @@ fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
     input_slice_opening::indexed::cross_layer();
 }
 
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_35_terminal_first_rank_cannot_include_the_padded_rows() {
+    input_slice_opening::indexed::padded_first_rank();
+}
+
 #[test]
 fn nc32_39_directed_decode_rejects_rounded_away_products_on_both_sides_of_a_tie() {
     use oboro::ir::native_fp::{verify_public_bf16_dot, NativeFpError};
