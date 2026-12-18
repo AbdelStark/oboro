@@ -14147,3 +14147,17 @@ batch peaks and three exact same-shape allocation pairs.
 Exercise changed telemetry and mismatched payloads.
 A free prefill would remove 12.984 of 48.022 seconds
 on this control. No session or security credit.
+
+### 2026-12-18 · Derive the panel hashes from the original rows
+
+| Corpus | Per-panel and row calls | Prefix calls including initialization | Handoffs | Gate |
+|---|---:|---:|---:|---|
+| 4349 | 1,880,256 | 111,216 | 336 | unverified |
+
+The prediction in 4e0f85a held. Every counter and digest
+matched through the first mixing coordinate. The altered
+inputs changed all 1,008 handoffs and all 1,344 malformed
+shapes failed. The fresh extraction reproduced the rows,
+claims and hashes. See
+`docs/measurements/llama31-8b-indexed-panel-hashes-4349.json`.
+No change to the security or timing gates.

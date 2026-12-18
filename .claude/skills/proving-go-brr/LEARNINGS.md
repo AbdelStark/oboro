@@ -5103,3 +5103,8 @@ storage. Compare their immutable payloads across all
 arms and validate the peak separately against the
 batch report and matching repeat. Do not ignore a
 changed payload length. [Failed job](../../../docs/measurements/llama31-8b-b300-prefill-5201.json).
+
+- The last prefix event on every public tile is 330. The
+  transcript already contains 331 calls at that point,
+  including the initial domain call. Compare both the input
+  to event 331 and its answer to test the handoff to mixing.
