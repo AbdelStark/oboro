@@ -12890,3 +12890,29 @@ arithmetic and the native verifier-only Batch at
 comparison, fresh reproduction and measurement record
 remain part of this iteration. No speed or concrete
 security claim follows from the sample.
+
+### 2026-12-18 · Prove what the public zero-row shortcut preserves
+
+The [complete host replay](../../../docs/measurements/llama31-8b-indexed-digit-suffix-4349.json)
+priced the guard at 0.288 s for both reads if checked
+once, or 0.576 s for two independent scans. The saving
+on the device is still unknown. On the 4774 model it
+is at most 0.87 GPU-s/reply at linear scaling. The
+437 s of summed handoff time in the second arm of 5077 makes
+a direct subtraction inappropriate.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before proof.** A suffix starting at the
+registered digit count times high stride contributes
+zero to the full contraction for every challenge.
+Extending selected columns with exactly the missing
+physical zeros should reconstruct each entire leaf
+message, including the row count and salt. Prove
+both statements from the registered source in Lean,
+with equality of the whole call log as well as root.
+Prove separately that a bitwise OR check accepts
+exactly an all-zero byte string. Test the executable
+check at the actual suffix lengths, at empty length
+and under single-byte changes. This does not select
+an issuer change before the overlap profile or change
+the wire, binding assumption or security budget.
