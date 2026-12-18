@@ -4502,3 +4502,18 @@ On 4349 this needs no additional bytes. On 2955 it detects
 four changed expansion responses that preserve all four
 sets. A canonical changed terminal still needs the terminal
 state digest and coefficient tests.
+
+### Carry row grids across a public replay
+
+The 225 projection slots contain 129 distinct inputs.
+For each slot, store 5,115 records of 69 bytes each,
+then the 64-byte whole-input SHA-512 digest. One record
+contains the signed little-endian i32 exponent, one byte
+of digit count and the SHA-512 digest of the little-endian
+BF16 row. Each request has 31 full groups of 32 rows
+and one final group of 31 rows. The group context also
+includes the registry, request, slot, tile offset and
+descriptor. Within a cohort the row number starts at zero.
+This reproduces the 137,879,280 context input bytes with
+no saved capture. Retain the raw inputs separately for
+the first recursive weight vector.

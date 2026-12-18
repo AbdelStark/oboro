@@ -10769,3 +10769,26 @@ digest by testing the dot and the requested code symbols.
 On all 336 tiles expect 1,344 barriers, 1,008 symbol digests
 and 4,032 interlevel rounds. Independent local CPU work,
 no change to protocol, CO-9 time or milestone status.
+
+### 2026-12-18 · Reconstructing the 336 public callers
+
+[All input records](../../../docs/measurements/llama31-8b-indexed-archive-inputs-4349.json)
+matched in two complete CPU runs, including an archive
+rebuild with the restored fixture. One intermediate run
+stopped at projection 133 when the temporary shards were
+no longer present. The completed rerun started from zero.
+All 225 files matched byte for byte. All 336 input/output
+streams, 53,760 original frames, full logit digests and
+feedback choices also matched.
+
+The panel replay matched 336 descriptors, 53,760 groups,
+53,760 contexts and 1,718,640 row uses. It rejected 2,352
+substitutions with rehashed histories and 7,056 other
+changes. A separate raw check matched 25,575 sample rows.
+The repeated 4807 observer supplies the full logs.
+The original 4349 allocation remains failed.
+
+**Reflection.** This derives the external caller inputs
+on the recorded traces. The short reader uses row and frame
+pins. Its assumptions still need a general argument linking
+the implementation to those inputs. No CO-9 credit.
