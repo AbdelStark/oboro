@@ -11009,3 +11009,21 @@ the ceiling for removing all backend lifetimes on D at
 fixed lifetimes. Next measure the generation trace, the
 three-group schedule and four longer-lived owners. Keep
 the unchanged panel staging after job 4851.
+
+#### Generator preflight after 4888
+
+4887 failed creating its work directory before building.
+4888 on a fresh allocation passed D's 29 tests. At 1,024
+keys, request 2, the wide path requested fallback on word
+2,131. All flash outputs, all probabilities and all
+resolved wide results matched the host bit for bit.
+
+My compiler check incorrectly required a zero stack on X.
+The scatter and SwiGLU paths have the same 160-byte stack
+on both builds, including the out-of-line exact dot path.
+Both report zero bytes of spill loads and stores. Pin the
+160 bytes on both builds, verify both spill counters on
+both, and reject each changed value before measuring.
+Predict 80 registers on D and 78 on X. Retain the same
+source, schedule, performance forecast and arithmetic
+checks. There are no timings from 4887 or 4888.
