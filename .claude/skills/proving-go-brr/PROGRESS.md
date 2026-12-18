@@ -10031,3 +10031,46 @@ It still needs the actual registered metadata and hash
 records. It says nothing about whether the implementation
 produced such a history. The 336-tile test remains a
 separate empirical question. No security or time credit.
+
+### 2026-12-18 · Reuse the authenticated activation words
+
+The previous NVL comparison saved 3.375 s of prover
+time per batch at C versus B, but the independent
+receiver took 2.385 s longer. Correct that separately
+before assigning any net win. The model already derives
+grids and four-way SHA-512 row hashes for 129 immutable
+activation members in the second pass. Indexed openings
+currently receive just the words and compute them again.
+
+The checked stream split covers 336 tiles but only
+129 different inputs. In each of 32 layers they
+serve three QKV tiles, one output tile, four Gate and
+Up tiles and two Down tiles. The vocabulary uses 16.
+The payload hashed at every tile is 20,783,431,680 B.
+Once per member is 8,757,534,720 B. Excluding the entry
+tile, 20,741,529,600 B can be removed from the receiver's
+repeated hashing on top of its existing shared pass.
+At 0.5–1.5 GB/s per core this represents 13.8–41.5 CPU-s,
+or 0.92–2.77 wall seconds if perfectly spread over 15
+busy cores. Removing the whole receiver saves zero CO-9.
+
+**Prediction before building.** On the exact same public
+receipt, expect 1–5 s lower median receiver wall, less CPU
+work, and matching verified bytes. Keep all release checks.
+Use the private, immutable activation owner, verify every
+cohort and location as before, rebuild the context for each
+new tile and group, and preserve both distinct frame hashes
+and their rereads. Cover misordered cohorts and signed zero.
+
+Separately, share only the input digests inside each
+prover group. The two tile workers must never mix slots,
+offsets, caller or frame hashes. On the full retained path
+the repeated 12,025,896,960 B are 16.72% of the combined
+input and frame bytes. At identical per-byte cost and
+with hashing on the critical path throughout the entire
+claims timer, scaling the 7.075 zero-cost ceiling gives
+1.183 GPU-s/reply. Packing and unpacking overlap hashing,
+so expect only 0–0.4. Check the original 53,760-frame pin,
+fresh salts, receiver output, all external mutations and
+the full negative suite. No credit from CPU-only tests.
+All estimates are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
