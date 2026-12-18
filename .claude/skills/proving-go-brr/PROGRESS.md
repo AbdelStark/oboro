@@ -9685,3 +9685,37 @@ Nanoda passed. The exports had 910, 9,130 and 21,398
 declarations. The native run on all 336 tiles still needs
 the new event files. This is a local check only. No timing
 or PQ milestone.
+
+### 2026-12-18 · Price independent activation groups inside one owner
+
+Two four-lane controls on this board gave 122.785 and
+124.330 seconds from first dispatch to last exit. Replaying
+the 33 measured worker reports gives 122.731 and 124.243.
+The second observation is the first A of 4656. Its official
+checks are still running. No paired speed claim yet.
+
+Keep the four device processes. Within a retained whole layer,
+allow two separate groups to execute together. A group owns
+its activation schedule, its two tile workers and its single
+product permit. Never put two members of a shared activation
+into different groups. Keep the head alone. With four lanes
+this gives at most eight live product tables and sixteen
+4,096-row stride units. Retain the same budget checks, wiping,
+SHA-512 bindings, release barriers and synchronous error
+reporting. Test with two unequal input vectors having exactly
+the same dot products, frame and rounded outputs. Swapping the
+two openings must fail in both directions.
+
+**Prediction before building.** In the two fixed-range models,
+overlapping only separate whole groups saves at most 9.40 and
+9.45 GPU-s/reply from A. Keeping the two-worker tail overlap
+gives ceilings of 11.95 and 12.14 against A, allowing a 10%
+tail premium and 10 ms per tile. Giving back half the new
+overlap for the shared driver reduces the ceilings to 8.44
+and 8.57. The incremental saving at that point is about
+3.7 over the modeled tail overlap alone. Backends and launch
+calls serialize within an owner. Expect 1–3 GPU-s/reply
+against 7841e7d on NVL. Reject a wall-clock win that shifts
+the workload into the receiver. Test with alternating pairs.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The 4656 timings must be evaluated before scheduling that test.
