@@ -4418,3 +4418,16 @@ baselines.
   each salted preimage and trailing packed bits are
   different checks. The recorded successors restore
   without padding in the 16 × 16 extension layout.
+
+### 2026-12-18 · Job 4811, repeated input hashes
+
+Borrowing graph-owned SHA-512 row hashes removed
+20,741,529,600 B of repeated hashing per session. The
+five-reply receiver used 28.12 fewer CPU seconds and
+3.695 fewer wall seconds at the median of two orders.
+The input owner checks the exact row slice and cut.
+Keep the pre-absorption frame scan and the post-challenge
+reread. The input hash, the frame digest used by the
+transcript and the four-part reread check serve different
+purposes. Source, timings and controls are in
+[the CPU record](../../../docs/measurements/llama31-8b-indexed-receiver-price-4811.json).

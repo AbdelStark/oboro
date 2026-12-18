@@ -10439,3 +10439,32 @@ stack, spill or local-memory warning, no change to the launch,
 arithmetic or layout and zero H100 speedup. If this fails,
 inspect register pressure before running device tests. Keep
 the original compiler and runtime checks.
+
+### 2026-12-18 · Job 4811, verify the same 4349 release four times
+
+[CPU receiver record](../../../docs/measurements/llama31-8b-indexed-receiver-price-4811.json) ·
+`7841e7d` → `efada8b` · mi355-1 with 16 CPUs allocated,
+15 allowed and no accelerator. Each reading covers the same
+five replies, both registration pins and 161 retained parts.
+
+| Order | Revision | Wall s | Native s | Verdict |
+|---:|:---|---:|---:|:---|
+| 1 | 7841e7d | 189.87 | 182.07 | accept |
+| 2 | efada8b | 183.82 | 179.42 | accept |
+| 3 | efada8b | 184.88 | 180.58 | accept |
+| 4 | 7841e7d | 186.22 | 182.01 | accept |
+
+Median wall fell from 188.045 to 184.350 s (1.96%).
+The paired savings were 6.05 s and 1.34 s. Median native
+time fell 2.04 s, CPU time fell 28.12 s and maximum child
+RSS rose 47,050 KiB at the median. Four honest output
+streams matched exactly. The new build rejected every one
+of 14 changed inputs. Both sets of 238 controls passed.
+The archived reader rejected 60 changed reports, extra
+diagnostics and 54 timing edits. Its fresh reanalysis
+matched the record.
+
+The predicted 1–5 s median saving held on this shared host.
+Keep both orders visible. The observed spread is large.
+This run only measured the receiver. CO-9 remains
+unverified, with no ranking or milestone change.
