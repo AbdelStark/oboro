@@ -403,6 +403,101 @@ impl RegisteredTile<'_> {
     }
 }
 
+#[cfg(feature = "proving")]
+fn read_rank_prefix(
+    prefix: &[u8],
+    rows: usize,
+) -> Result<(Vec<u16>, [usize; INDEXED_RANKS]), OboroError> {
+    let mut r = WireCursor::new(prefix);
+    let mut ranks = vec![0; rows];
+    let mut counts = [0; INDEXED_RANKS];
+    let mut tmp = Vec::new();
+    for block in ranks.chunks_mut(packed::BLOCK_ROWS) {
+        if let Some(ones) = packed::read_binary(&mut r, block)? {
+            counts[0] += block.len() - ones;
+            counts[1] += ones;
+        } else {
+            packed::read_into(&mut r, block.len(), 1, &mut tmp)?;
+            for (dst, &v) in block.iter_mut().zip(&tmp) {
+                let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;
+                *counts
+                    .get_mut(rank)
+                    .ok_or_else(|| invalid("invalid resident mask directory"))? += 1;
+                *dst = rank as u16;
+            }
+        }
+    }
+    if r.remaining() != 0 {
+        return Err(invalid("invalid resident mask directory"));
+    }
+    Ok((ranks, counts))
+}
+
+#[cfg(all(test, feature = "proving"))]
+#[test]
+fn retained_ranks_match_the_canonical_decoder() {
+    fn compare(prefix: &[u8], rows: usize) {
+        let mut r = WireCursor::new(prefix);
+        let reference = packed::read(&mut r, rows, 1).ok().and_then(|v| {
+            let mut counts = [0; INDEXED_RANKS];
+            let mut ranks = Vec::new();
+            for x in v {
+                let rank = ((x << 1) ^ (x >> 31)) as u32 as usize;
+                *counts.get_mut(rank)? += 1;
+                ranks.push(rank as u16);
+            }
+            (r.remaining() == 0).then_some((ranks, counts))
+        });
+        assert_eq!(
+            read_rank_prefix(prefix, rows).ok(),
+            reference,
+            "{rows} rows, {prefix:?}"
+        );
+    }
+    for rows in [1, 7, 8, 24, 31, 32, 63, 64, 255, 256, 257, 512, 8192] {
+        let mut bytes = Vec::new();
+        for m in 1..=INDEXED_RANKS + 1 {
+            let ranks: Vec<_> = (0..rows)
+                .map(|i| {
+                    let r = ((i * 17 + 3) % m) as i32;
+                    (r >> 1) ^ -(r & 1)
+                })
+                .collect();
+            bytes.clear();
+            assert!(packed::write(&mut bytes, &ranks, 1, 1 << 20));
+            compare(&bytes, rows);
+            compare(&bytes[..bytes.len() - 1], rows);
+            bytes.push(0);
+            compare(&bytes, rows);
+        }
+    }
+    for n in 0..=256 {
+        let mut raw = vec![1; 33];
+        raw[1..].fill(0);
+        let mut sparse = vec![33, n as u8, 0];
+        for i in 0..n {
+            let index = (i * 113) % 256;
+            raw[1 + index / 8] |= 1 << (index % 8);
+            sparse.push(index as u8);
+        }
+        sparse[3..].sort_unstable();
+        compare(&raw, 256);
+        compare(&sparse, 256);
+        if n == 29 || n == 30 {
+            for bytes in [&mut raw, &mut sparse] {
+                for j in 0..bytes.len() {
+                    compare(&bytes[..j], 256);
+                    for i in 0..8 {
+                        bytes[j] ^= 1 << i;
+                        compare(bytes, 256);
+                        bytes[j] ^= 1 << i;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Only for device-issued bytes. Read the actual rank prefix and masks
 // for the terminal relation, without reconstructing the signed sums.
 #[cfg(feature = "proving")]
@@ -415,17 +510,9 @@ fn read_layout(
 ) -> Result<(Vec<u16>, Vec<u16>), OboroError> {
     let bad = || invalid("invalid resident mask directory");
     let prefix = encoded.get(..offsets[0] as usize).ok_or_else(bad)?;
-    let mut r = WireCursor::new(prefix);
-    let mut ranks = Vec::with_capacity(rows);
-    let mut counts = [0usize; INDEXED_RANKS];
-    let mut used = 0;
-    for v in packed::read(&mut r, rows, 1)? {
-        let rank = ((v << 1) ^ (v >> 31)) as u32 as usize;
-        *counts.get_mut(rank).ok_or_else(bad)? += 1;
-        used = used.max(rank + 1);
-        ranks.push(rank as u16);
-    }
-    if r.remaining() != 0 || offsets[used..].iter().any(|&v| v != 0) {
+    let (ranks, counts) = read_rank_prefix(prefix, rows)?;
+    let used = counts.iter().rposition(|&n| n != 0).ok_or_else(bad)? + 1;
+    if offsets[used..].iter().any(|&v| v != 0) {
         return Err(bad());
     }
     let mut ids = Vec::with_capacity(used);

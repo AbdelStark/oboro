@@ -3154,6 +3154,12 @@ fn nc32_30_torn_download_rejects_a_changed_final_byte_after_an_unequal_split() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_32_same_binary_ranks_cannot_use_an_overlong_sparse_block() {
+    input_slice_opening::indexed::noncanonical_binary_ranks();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

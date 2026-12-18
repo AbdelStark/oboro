@@ -1368,6 +1368,7 @@ pub(crate) fn session_tail() {
 enum Fault {
     Rank(usize),
     Claims,
+    Sparse,
     Directory(usize, u32),
     StaleInput,
 }
@@ -1388,6 +1389,9 @@ fn reject_resident(fault: Fault, why: &str) {
             layout[0] = [13, 2, 8, 0, 0, 0, 0, 0, 0, 0];
             if let Fault::Directory(i, v) = self.0 {
                 layout[0][i] = v;
+            } else if matches!(self.0, Fault::Sparse) {
+                self.1.splice(16..18, [33, 1, 0, 1]);
+                layout[0][..3].copy_from_slice(&[15, 4, 10]);
             }
             Ok(Some(&self.1[16..]))
         }
@@ -1410,7 +1414,7 @@ fn reject_resident(fault: Fault, why: &str) {
                     out[18] += F::ONE;
                     out[19] -= F::ONE;
                 }
-                Fault::Directory(..) | Fault::StaleInput => {
+                Fault::Directory(..) | Fault::Sparse | Fault::StaleInput => {
                     panic!("invalid input reached the fold")
                 }
             }
@@ -1459,6 +1463,38 @@ fn reject_resident(fault: Fault, why: &str) {
         matches!(err, OboroError::Verify(VerifyError::MalformedPayload {reason}) if reason == why),
         "{err:?}"
     );
+}
+
+pub(crate) fn noncanonical_binary_ranks() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let inputs = [vec![vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0]]];
+    let mut frames = [mixed(1)];
+    let limits = WireLimits::default();
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    let proof = tile
+        .prove_indexed_opening(
+            &[&c],
+            &[vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]],
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    tile.verify_indexed_opening(&[&c], &proof, &limits).unwrap();
+    // Exactly the same one at row 1 in an overlong sparse block.
+    frames[0] = envelope(b"OBIC", &[&[33, 1, 0, 1][..], &frames[0][18..]].concat());
+    let c = cohorts(&f, &tile, &inputs, &frames);
+    assert!(matches!(
+        tile.verify_indexed_opening(&[&c], &proof, &limits),
+        Err(oboro::OboroError::Verify(
+            oboro::VerifyError::MalformedPayload {
+                reason: "invalid OBPC PFOR-Index header"
+            }
+        ))
+    ));
+    reject_resident(Fault::Sparse, "noncanonical OBPC binary block");
 }
 
 pub(crate) fn resident_rank_shift() {
