@@ -364,7 +364,52 @@ fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
 }
 
 #[cfg(feature = "cuda")]
+fn check_wide_scratch(gpu: &oboro_cuda::CudaKernelBackend) {
+    const WIDTH: usize = 1 << 18;
+    const ROWS: usize = 1024;
+    // The aligned source, twiddles, output, indices and FFT workspace.
+    const EXACT: usize = 2_424_166_400;
+    let mut digits = vec![0i8; WIDTH * ROWS];
+    let mut indices: Vec<_> = (0..1500).collect();
+    indices[1499] = 2 * WIDTH - 1;
+    let arena = gpu.hbm_arena();
+    let before = arena.usage();
+    for cap in [EXACT - 256, 3 << 30] {
+        assert_eq!(gpu.enable_scratch_arena(cap).unwrap(), cap);
+        let held = arena.usage();
+        assert_eq!(held.live_bytes, before.live_bytes + cap as u64);
+        // No capacity remains for a separate allocation if any one slice misses.
+        let block = arena.reserve(held.cap_bytes - held.reserved_bytes).unwrap();
+        for sign in [1i8, -1] {
+            for (i, row) in digits.chunks_exact_mut(WIDTH).enumerate() {
+                row[0] = if i % 2 == 0 { sign } else { -sign };
+            }
+            let columns = gpu.circle_source_columns(&digits, WIDTH, 2 * WIDTH, &indices);
+            if cap < EXACT {
+                assert!(matches!(columns, Err(CudaError::HbmBudgetExceeded { .. })));
+                break;
+            }
+            let columns = columns.unwrap();
+            assert_eq!(columns.len(), indices.len() * ROWS);
+            for (i, x) in columns.into_iter().enumerate() {
+                let v = if i % 2 == 0 { sign } else { -sign };
+                assert_eq!(x, M31::from_i64(i64::from(v)));
+            }
+        }
+        drop(block);
+        gpu.release_scratch_arena().unwrap();
+        let after = arena.usage();
+        assert_eq!(after.reserved_bytes, before.reserved_bytes);
+        assert_eq!(after.live_bytes, before.live_bytes);
+        assert_eq!(after.unconfirmed_bytes, before.unconfirmed_bytes);
+    }
+}
+
+#[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
+    if gpu.sm() == 103 {
+        check_wide_scratch(gpu);
+    }
     check_diagonals(gpu);
     {
         // Charge every remaining byte. Even one extra per-call allocation must fail.

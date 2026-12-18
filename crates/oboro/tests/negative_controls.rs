@@ -3195,3 +3195,23 @@ fn nc32_39_directed_decode_rejects_rounded_away_products_on_both_sides_of_a_tie(
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn nc32_41_wide_scratch_cannot_be_charged_twice_with_one_byte_missing() {
+    use oboro_cuda::{CudaError, HbmArena};
+    let arena = HbmArena::new(275_040 << 20);
+    assert_eq!(arena.cap_bytes(), 32_000_000_000);
+    let size = 3 << 30;
+    let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
+    let first = arena.reserve(size).unwrap();
+    let held = arena.usage();
+    assert!(matches!(
+        arena.clone().reserve(size),
+        Err(CudaError::HbmBudgetExceeded { .. })
+    ));
+    assert_eq!(arena.usage(), held);
+    drop(first);
+    drop(pressure);
+    assert_eq!(arena.usage().reserved_bytes, 0);
+}
