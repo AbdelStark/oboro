@@ -13207,3 +13207,28 @@ opening read. A changed byte beyond this prefix still
 passed this check, as expected. The suffix has its own
 checks. A fresh archive run and the comparison against the
 arithmetic reader remain open in this iteration.
+
+### 2026-12-18 · Build panel answers and transcript initialization from the message bytes
+
+The checked prefix still comes with 5,596 supplied panel
+answers and 331 initial transcript records per tile.
+Generate them instead from the registered tile, five
+caller pins, raw frame bytes and each row's exponent,
+digit count and input bytes. Use the same hash callback
+as the opening paths. Keep the 31-position tail on every
+reply, validate the causal prefix and hand only the
+remaining tape to the mix scan. Check lengths without
+hashing the large inputs twice. The layout and the
+native implementation stay fixed.
+
+Predict byte equality for all 1,880,256 panel calls and
+111,216 transcript records, including the 336 initial
+domain hashes. Compare the 336 counters and digests at
+the first sampled coordinate with the historical chains.
+An altered input or frame must change its digest, the
+affected context or claim, and the final handoff.
+Swapping neighboring panels must fail to reproduce the
+original chain even with matching position counts. Test
+the short tail, reordering and omitted rows independently.
+This is a receiver correspondence test. No timing or
+concrete PQ credit.
