@@ -13979,3 +13979,41 @@ extent and order. Keep framing failure separate from
 root mismatch. Test the registration link on the same
 raw table under fresh test salts separately. No new
 timing or soundness credit.
+
+### 2026-12-18 · Register source 4 from the raw BF16 table
+
+[CPU replay](../../../docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json).
+Prediction `bdb6928`. The table belongs to the public
+4349 model. Each run enrolls a fresh root. The timed
+session is unchanged.
+
+| Input | Rows | SHA-512 messages | Bytes per message |
+| --- | ---: | ---: | ---: |
+| Public vocabulary | 128,256 | 128,256 | 16,512 |
+| Tail | 2,816 | 2,816 | 16,512 |
+| Parent pairs | | 131,071 | 129 |
+
+The predicted 2,181,169,023 bytes matched in each
+registration. Rust, Lean with the local SHA-512 callback
+and Python agreed on every answer. A fresh extraction
+repeated the comparison with a different root. The
+private index and randomizers stayed in temporary
+scratch. Every path agreed at 5,115 input positions
+(1,352 distinct tokens) in each trial. The native
+receiver rejected all 30,690 path changes per run,
+including an index relabeled to agree with the token.
+Both live endpoints and three excluded indices behaved
+as specified. The historical pin rejected each new root.
+
+The mathematical registration now supplies the exact
+embedding rows to the same fixed-source reply theorem.
+Both exports passed fresh kernel replay, the paranoid
+checker and Nanoda. All 244 modules compiled from
+source with warnings as errors. Supplement
+`embedding-inputs-4349.tar.gz` has SHA-256 `ff116977e46e7fcf9c79da1de6e8d7e64f97c41881526a1225e0b2d351d46ba9`.
+
+**Reflection.** The count prediction held. Registering
+a fresh table cannot establish which sibling bytes
+the timed receiver parsed. Check the original public
+members independently. No performance or concrete
+PQ credit.

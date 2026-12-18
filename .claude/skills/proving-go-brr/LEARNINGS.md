@@ -5058,3 +5058,17 @@ model input calls include registry and catalog hashing.
 Include both again when charging the receiver's seven
 shared calls. No embedding tree or projection tree is
 included in that 294.
+
+### Source 4 registration from bytes (4349)
+
+The 1,050,673,152-byte BF16 tensor gives 128,256 live
+rows. Register the 2,816 padded rows too. Each gets
+its own salt and absolute index. For this shape the
+131,072 leaves and 131,071 parents consume 262,143
+SHA-512 calls on 2,181,169,023 bytes, charged once
+per enrollment. Both fresh trees matched every node
+in Rust, Lean and Python. Each had 5,115 accepted
+embedding paths with 1,352 distinct tokens and 30,690
+rejected changes. Retain the original release bytes
+to check the original pin. Fresh enrollment can only
+check a newly pinned table. [Details](../../../docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json).

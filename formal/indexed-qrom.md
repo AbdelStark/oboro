@@ -1998,6 +1998,27 @@ support for the actual tape, the fixed files, trusted tree
 registration and the other hypotheses of that experiment.
 The count excludes rejected work and the embedding tree.
 
+[EmbeddingStream.lean](EmbeddingStream.lean) goes one step
+further for source 4. A single 1,050,673,152-byte array
+supplies the 128,256 vocabulary rows in order. It reads
+4,096 little-endian BF16 words per row and excludes both
+signs of exponent 255. The other 2,816 rows are zero.
+Each salted leaf has the full 32-bit cell encoding.
+
+[EmbeddingInputs.lean](EmbeddingInputs.lean) instantiates
+the full-tree argument on those same words, with no
+separate row table. Matching the enrolled root and
+recording the 262,143 hash calls gives the registration
+required by the reply program. `EmbeddingInputs.served`
+appends the model and session ledgers to those calls,
+proves replay and the combined allowance, and applies the
+fixed-model conclusion at exactly those embedding rows.
+It still requires the layer traces, their accepted paths
+and the other hypotheses of the fixed-source experiment.
+The count concerns the mathematical registration. Duplicate
+hardware checks, rejected prefixes and path reading are
+separate work.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3686,6 +3707,7 @@ cp formal/SessionInputs.lean "$d/proof/"
 cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
 cp formal/FixedModel.lean "$d/proof/"
 cp formal/ModelInputs.lean "$d/proof/"
+cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3942,6 +3964,8 @@ lean -DwarningAsError=true -o TileInputs.olean TileInputs.lean
 lean -DwarningAsError=true -o SessionScan.olean SessionScan.lean
 lean -DwarningAsError=true -o FixedModel.olean FixedModel.lean
 lean -DwarningAsError=true -o ModelInputs.olean ModelInputs.lean
+lean -DwarningAsError=true -o EmbeddingStream.olean EmbeddingStream.lean
+lean -DwarningAsError=true -o EmbeddingInputs.olean EmbeddingInputs.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5010,6 +5034,12 @@ leanexport ModelInputs -- \
   ModelInputs.rowView ModelInputs.count ModelInputs.pinned ModelInputs.admitted \
   ModelInputs.allowance ModelInputs.served >model-inputs.ndjson
 leanchecker-paranoid --from-export model-inputs.ndjson
+leanexport EmbeddingStream -- \
+  EmbeddingStream.live EmbeddingStream.padded EmbeddingStream.extent >embedding-stream.ndjson
+leanchecker-paranoid --from-export embedding-stream.ndjson
+leanexport EmbeddingInputs -- \
+  EmbeddingInputs.leaf EmbeddingInputs.registration EmbeddingInputs.served >embedding-inputs.ndjson
+leanchecker-paranoid --from-export embedding-inputs.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_embedding_inputs",
+  "prediction_commit": "bdb6928aad842e29b3ebbdf4c47ac44b868a2f71",
+  "host_test": "Lean registration theorem and full CPU tree and path comparisons on the 4349 embedding and public token lists",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 244,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "EmbeddingStream",
+        "declarations": 2082,
+        "exported": [
+          "EmbeddingStream.live",
+          "EmbeddingStream.padded",
+          "EmbeddingStream.extent"
+        ],
+        "export_sha256": "7a76fa482175c75281a05c3b840528d318d80f947900b7ec0f07f89c01fcdddc",
+        "leanchecker_fresh_s": 138.84
+      },
+      {
+        "module": "EmbeddingInputs",
+        "declarations": 30334,
+        "exported": [
+          "EmbeddingInputs.leaf",
+          "EmbeddingInputs.registration",
+          "EmbeddingInputs.served"
+        ],
+        "export_sha256": "d93b265d744fa6eac749c2af08ee688a2dfd716be3b51061237188e989abc39d",
+        "leanchecker_fresh_s": 997.76
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "embedding-inputs-4349.tar.gz",
+  "bundle_sha256": "ff116977e46e7fcf9c79da1de6e8d7e64f97c41881526a1225e0b2d351d46ba9",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Read all shards using the pinned Rust checkpoint reader. Register source 4 with the CPU backend and a fresh random salt per leaf. Re-encode the temporary registry with only its embedding root changed. Require a different registry pin.",
+    "Check every returned row with the saved index reader and ModelRegistry::check_embedding, including six changed cases at all 5,115 input positions, and exercise both boundary rows. Token 1,024 in each request is the final prediction, never an input.",
+    "Independently parse the model tensor. Python checks the full raw digest, hashes 4,096 little-endian 32-bit cells per leaf and every parent, and checks all returned row digests and every sibling in order. Change both ends of a word row, its index, salt and source at each of five leaves, including two padding leaves.",
+    "Compile the same Lean source for word reading and complete registration. The CommonCrypto callback returns SHA-512. Check every answer against the Rust index in leaf-first level order, the two frame lengths, the pinned raw digest, empty input and a nonfinite word. Delete all salts, paths and transient data at the end of each run.",
+    "The combined accepted-session theorem derives the table in the layer program. It adds 262,143 logical queries to the prior enrollment and session ledgers. Repeated CPU backend checks, rejected inputs and embedding path queries are separate."
+  ],
+  "examples": {
+    "runs": [
+      {
+        "boundaries": 2,
+        "calls": 262143,
+        "changed_leaf": 25,
+        "checked": 5115,
+        "excluded_tokens": 3,
+        "leaves": 131072,
+        "live_rows": 128256,
+        "padded_rows": 2816,
+        "parents": 131071,
+        "paths_changed": 30690,
+        "paths_sha512": "37c56ea00e128504b7f04e5cd1d02c3386e2fa12c9e2008afc57ce150c8b959b853d622837d85d63fa52d47978a164fc5ffb795ab58e48f057b4d2443b75a7b7",
+        "preimage_bytes": 2181169023,
+        "raw": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+        "registry": "109dc578c42e0775e53fd2640fe4b2adfb314dfa41bfca994bd3223a99892c1e4ffb031f4372d1c179dea0f7213c7845fb9f35e2efc9dfbe698ecb12b52eeee4",
+        "root": "471f375a1e58b00a2762ff08c5f1520bf3e38257532dd03f4af8629735b13972903f87defc712f7f44cc136c9227b6a565ac446972f718d37f0d1bc103b0cc2f",
+        "unique": 1352,
+        "wrong_registry": 1
+      },
+      {
+        "boundaries": 2,
+        "calls": 262143,
+        "changed_leaf": 25,
+        "checked": 5115,
+        "excluded_tokens": 3,
+        "leaves": 131072,
+        "live_rows": 128256,
+        "padded_rows": 2816,
+        "parents": 131071,
+        "paths_changed": 30690,
+        "paths_sha512": "c5b9c95774c2b90eb1113c69b560da83b4db3695766a9fe195b874aaba0569ab4063005bb27772925c1281eb4f25a6e3c7dcf850bb09af9364f80aa88d4d7769",
+        "preimage_bytes": 2181169023,
+        "raw": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+        "registry": "682ff7bb5a06021346dc9258eba0cd69ec675517fa43c296d31620afd5db945ddd84aaa15ffb17788c235d729311efead8cd95d6b4c4d6b1eb6a35bf6a10a353",
+        "root": "b1770cf17fd3ad035b54b0efed0cf240c1ebb578cb30a8de3ab66316b8655a51ff803df0800e249b9a62c1be1b1c0511e63cabacc28b73bab8469eecf7c9ef39",
+        "unique": 1352,
+        "wrong_registry": 1
+      }
+    ],
+    "bytes_in_tensor": 1050673152,
+    "width": 4096,
+    "source_id": 4,
+    "depth": 17,
+    "leaf_bytes": 16512,
+    "parent_bytes": 129,
+    "leaf_answer_bytes": 8388608,
+    "lean_rejections_per_run": 2
+  },
+  "model_inputs_report": "docs/measurements/llama31-8b-indexed-model-inputs-4349.json",
+  "original_registry_sha512": "083c1999c535ff4d759639e402d95e0115ee195e2c1038fd2439acaf29f168708a7286fe3dd9c1a45f6b20488ee0bb1ba5d96f9eb7d5a354d799363ff704fecf",
+  "session_report": "docs/measurements/llama31-8b-indexed-tile-inputs-4349.json",
+  "theorem": "EmbeddingInputs.served",
+  "status": "All three calculations matched on each new enrollment. Conditions include the recorded root, fixed projected weights, supported oracle history and layer traces. These runs exercise fresh roots with historical token lists. The historical session is not rerun under a changed root. This is a CPU registration test, with no CO-9 or complete implementation claim."
+}
