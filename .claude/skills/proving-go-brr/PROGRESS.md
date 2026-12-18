@@ -13514,3 +13514,29 @@ also rejected six arithmetic changes and ten malformed
 inputs. Details in
 `docs/measurements/llama31-8b-indexed-terminal-loop-4349.json`.
 No change to the security or timing gates.
+
+### 2026-12-18 · Derive a bounded session from raw tile inputs
+
+The seven shared strings are checked. The per-tile theorem
+still exposes intermediate parser results, schedules and
+three kinds of history inclusion to its caller. Combine the
+deterministic reads into a single mathematical checker for
+the recorded public experiment. Its caller supplies the
+enrollment and manifest, shared pins, worker split, original
+panel inputs, opening bytes, registration salts, one ordered
+transcript tail per tile and a single hash callback.
+Keep the history explicit. Do not select a challenge,
+schedule, link, equation or path just because some choice
+would succeed. Failure at any step must give no release.
+
+Predict the assembled session costs exactly seven shared
+calls plus one registration, row, transcript, path and
+barrier log per tile, before any implementation re-reads.
+For 4349 expect 13,568,729 calls excluding registration
+and shared inputs, plus 352,321,200 registration calls
+and seven shared calls. Check the arithmetic against the
+separate replay records. Reject a swapped tile, stale
+context, omitted level and off-by-one transcript endpoint.
+Keep failures, extra implementation work and actual native
+registration separate. This does not close the concrete
+gate or predict a GPU speedup.
