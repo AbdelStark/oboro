@@ -8,6 +8,9 @@
 
 #[cfg(oboro_hopper_image)]
 mod driver;
+/// Timing of serialized device calls for public issuer profiling.
+#[doc(hidden)]
+pub mod driver_profile;
 mod hbm;
 mod indexed_claims;
 pub use hbm::{HbmArena, HbmBudgetGuard, HbmUsage};

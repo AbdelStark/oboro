@@ -125,12 +125,15 @@ impl Driver {
     // corrupted result retires the device before another proof can use it.
     fn resident_step(
         &self,
+        code: u32,
         slot: &mut Option<usize>,
         reserve: Option<u64>,
         out: &mut [[u32; 16]],
         invoke: impl FnOnce(*mut c_void, &mut Slab, *mut u32, usize) -> c_int,
     ) -> Result<(), DeviceError> {
+        let pending = std::time::Instant::now();
         let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
+        let _service = crate::driver_profile::held(code, pending);
         if session.failed {
             return Err(DeviceError::Launch);
         }
@@ -196,6 +199,7 @@ impl Driver {
         let reserve = matches!(op, Op::Build | Op::ProductPrefix).then_some(bytes);
         let mut out = Redacted::new([[0u32; 16]; N]);
         self.resident_step(
+            96 + op as u32,
             slot,
             reserve,
             out.expose_secret_mut(),
@@ -257,31 +261,37 @@ impl Driver {
         } else {
             None
         };
-        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
-            // SAFETY: the planner bounded every column's row count, each slice
-            // was checked above, and the shim checks all remaining lengths
-            // before a copy. Nothing borrows these pointers beyond this call.
-            unsafe {
-                oboro_hopper_unified(
-                    raw,
-                    &mut slab.base,
-                    slab.ticket.bytes() as usize,
-                    shape.as_ptr(),
-                    op as u32,
-                    round,
-                    cells.as_ptr().cast(),
-                    cells.len(),
-                    ptrs.as_ptr(),
-                    columns.len(),
-                    input.as_ptr().cast(),
-                    input.len(),
-                    dst,
-                    len,
-                    (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
-                    account_change,
-                )
-            }
-        })
+        self.resident_step(
+            112 + op as u32,
+            slot,
+            reserve,
+            out,
+            |raw, slab, dst, len| {
+                // SAFETY: the planner bounded every column's row count, each slice
+                // was checked above, and the shim checks all remaining lengths
+                // before a copy. Nothing borrows these pointers beyond this call.
+                unsafe {
+                    oboro_hopper_unified(
+                        raw,
+                        &mut slab.base,
+                        slab.ticket.bytes() as usize,
+                        shape.as_ptr(),
+                        op as u32,
+                        round,
+                        cells.as_ptr().cast(),
+                        cells.len(),
+                        ptrs.as_ptr(),
+                        columns.len(),
+                        input.as_ptr().cast(),
+                        input.len(),
+                        dst,
+                        len,
+                        (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                        account_change,
+                    )
+                }
+            },
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -335,7 +345,7 @@ impl Driver {
         } else {
             None
         };
-        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
+        self.resident_step(80 + op as u32, slot, reserve, out, |raw, slab, dst, len| {
             // SAFETY: dense columns have the padded length checked above.
             // For indexed input C checks the complete directory and every
             // product length before copying. The pointer and length arrays
@@ -399,7 +409,7 @@ impl Driver {
             ),
             IndexedStep::Expand(powers, scales) => (3, buffer(powers), buffer(scales), empty),
         };
-        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
+        self.resident_step(64 + code, slot, reserve, out, |raw, slab, dst, len| {
             let (dst, bytes) = payload.unwrap_or((dst.cast(), 64 * len));
             // SAFETY: the planner bounds every lane and descriptor relative
             // to B. C checks all host slice sizes and the slab geometry.
@@ -427,7 +437,9 @@ impl Driver {
     }
 
     pub(crate) fn release_resident(&self, index: usize) -> Result<(), DeviceError> {
+        let pending = std::time::Instant::now();
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        let _service = crate::driver_profile::held(128, pending);
         session.release_resident_locked(index)
     }
 }

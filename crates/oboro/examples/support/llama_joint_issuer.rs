@@ -346,7 +346,10 @@ impl RegisteredSlot<'_> {
         let limits = WireLimits::default();
         let (_, k) = self.joint_shape(cohorts)?;
         static CLOCK: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-        let now = || CLOCK.get_or_init(Instant::now).elapsed().as_nanos();
+        let origin = *CLOCK.get_or_init(Instant::now);
+        let now = || origin.elapsed().as_nanos();
+        #[cfg(feature = "cuda")]
+        oboro::cuda::driver_profile::begin(origin);
         let (mut wait, mut acquired, mut released) = (0, 0, 0);
         profile::take();
         let begin = now();
@@ -554,7 +557,18 @@ impl RegisteredSlot<'_> {
         profile::add(profile::TILE, scope);
         let end = now();
         let trace = profile::take();
+        #[cfg(feature = "cuda")]
+        let events = oboro::cuda::driver_profile::finish();
         if released > 0 {
+            #[cfg(feature = "cuda")]
+            {
+                use std::fmt::Write as _;
+                let mut line = format!("driver {slot} {row_offset} {}", events.len());
+                for [op, request, locked, done] in events {
+                    write!(&mut line, " {op}/{request}/{locked}/{done}").unwrap();
+                }
+                eprintln!("{line}");
+            }
             let measures = profile::names()
                 .iter()
                 .enumerate()
