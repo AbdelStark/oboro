@@ -13079,3 +13079,26 @@ absorptions, false counters, changed answers with an
 unchanged successor, retry blocks and the final handoff.
 Changing only the suffix need not fail the prefix check.
 This is a receiver test. It changes no gate or timing.
+
+### 2026-12-18 · Derive the three fold records and terminal barrier
+
+The archived field and product scans determine the input to
+the first interlevel challenge. The old draw reader takes the
+three step records and terminal root as arguments. Derive
+them from the remaining public tape instead. Read the
+root barrier first. Replay ordered indices and count weights
+using the sorted distinct plan. Then read the symbol digest,
+the full weight sequence and the four triples and samples
+at each level. Finish at the terminal root with no unused
+records. A barrier value from a tape still needs the
+independent equation and commitment checks.
+
+Predict 1,335,694 fold records including 1,134,766
+nonterminal weights, 4,032 round triples and 1,512,000
+raw indices. Compare all fields, indices, states and
+counters against the separate event archive. An omitted,
+duplicated, reordered or misframed record must fail.
+Test a retry, an answer change propagated to the next
+frame, and the final answer which has no following
+message. A hash replay remains necessary. This changes
+no production logic, format or milestone.
