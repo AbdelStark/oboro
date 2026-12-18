@@ -1476,6 +1476,36 @@ on the registered shape, the segment split, the source,
 root, draws and the log membership. It does not derive
 those inputs from the Rust binary.
 
+[PathCount.lean](PathCount.lean) removes the supplied
+sibling count. It pairs adjacent children in the ordered
+plan, maps each surviving index to its parent, and recurs
+for exactly the tree depth. A completed walk with one root
+uses one more sibling than the number of parents minus the
+number of distinct leaves. This follows by counting the two
+inputs of every parent, including unpaired children.
+
+[ParcelStream.lean](ParcelStream.lean) uses that count and
+the number of distinct draws to find the salt and packed
+cell boundaries. [ParcelReplay.lean](ParcelReplay.lean)
+proves that the two runs of digests and the checked packed
+payload reassemble to the input byte array. A successful
+read supplies the existing `CompactPaths.Accepted` relation
+for the exact `SuffixWire.Plan` derived from the query list.
+
+[SuffixStream.lean](SuffixStream.lean) consumes one complete
+OBIO opening, including its little-endian extent, the
+canonical field prefix, three successor roots, four compact
+parcels, three interlevel vectors and the terminal vector.
+[SuffixReplay.lean](SuffixReplay.lean) derives the typed
+`OpeningWire.decode` and `SuffixWire.body` reads and four
+authenticated parcels on the same bytes. Each later path
+is bound to the preceding root from that opening. It takes
+the base shape, product round count, source, initial root,
+raw draws and membership of the logged calls as premises.
+The check accepts different canonical algebraic answers
+and a permutation that preserves the query plan. The
+algebraic and transcript checks still have to bind them.
+
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
 reduction and 64 terminal coefficients. Its code consumes
@@ -3135,6 +3165,7 @@ cp formal/PanelStream.lean formal/PanelMessages.lean formal/PanelBindings.lean f
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/PanelArchive.lean "$d/proof/"
 cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
+cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3339,6 +3370,11 @@ lean -DwarningAsError=true -o PathStream.olean PathStream.lean
 lean -DwarningAsError=true -o PathReplay.olean PathReplay.lean
 lean -DwarningAsError=true -o CellStream.olean CellStream.lean
 lean -DwarningAsError=true -o CellReplay.olean CellReplay.lean
+lean -DwarningAsError=true -o PathCount.olean PathCount.lean
+lean -DwarningAsError=true -o ParcelStream.olean ParcelStream.lean
+lean -DwarningAsError=true -o ParcelReplay.olean ParcelReplay.lean
+lean -DwarningAsError=true -o SuffixStream.olean SuffixStream.lean
+lean -DwarningAsError=true -o SuffixReplay.olean SuffixReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4207,6 +4243,26 @@ leanexport CellReplay -- \
   CellReplay.restore CellReplay.blocks CellReplay.sibling_order CellReplay.transport \
   CellReplay.accepted CellReplay.full CellReplay.successor >cell-replay.ndjson
 leanchecker-paranoid --from-export cell-replay.ndjson
+leanexport PathCount -- \
+  PathCount.shorter PathCount.consumed PathCount.layer PathCount.walk \
+  PathCount.exact_counts >path-count.ndjson
+leanchecker-paranoid --from-export path-count.ndjson
+leanexport ParcelStream -- \
+  ParcelStream.confirmed >parcel-stream.ndjson
+leanchecker-paranoid --from-export parcel-stream.ndjson
+leanexport ParcelReplay -- \
+  ParcelReplay.rejoin ParcelReplay.bytes ParcelReplay.size ParcelReplay.recovered \
+  ParcelReplay.accepted ParcelReplay.successor >parcel-replay.ndjson
+leanchecker-paranoid --from-export parcel-replay.ndjson
+leanexport SuffixStream -- \
+  SuffixStream.split SuffixStream.started SuffixStream.rooted SuffixStream.fields \
+  SuffixStream.parcel SuffixStream.stepped SuffixStream.finished SuffixStream.checked >suffix-stream.ndjson
+leanchecker-paranoid --from-export suffix-stream.ndjson
+leanexport SuffixReplay -- \
+  SuffixReplay.scalar SuffixReplay.vector SuffixReplay.rooted SuffixReplay.parcel \
+  SuffixReplay.step SuffixReplay.suffix SuffixReplay.pairs SuffixReplay.fields \
+  SuffixReplay.header SuffixReplay.front SuffixReplay.checked >suffix-replay.ndjson
+leanchecker-paranoid --from-export suffix-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

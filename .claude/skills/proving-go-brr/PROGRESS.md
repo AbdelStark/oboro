@@ -10604,3 +10604,22 @@ hardware, then isolate the group, transfer and retained
 rank work. Profile repeated process setup and decode
 before tuning lane order. Keep the H100 scoreboard separate.
 [Queue assumptions](../../../docs/measurements/llama31-8b-b300-lane-price-4822.json).
+
+### 2026-12-18 · Deriving the four compact path lengths
+
+[Opening replay](../../../docs/measurements/llama31-8b-indexed-opening-splits-4349.json)
+matched all predicted counts. Given the raw draws the
+compiled reader consumed all 2,202,817,473 bytes from 336
+complete files without a segment table. A clean rebuild
+from the archive reproduced every vector. Five new Lean
+modules passed fresh kernel replay and two independent
+export checkers. All 195 modules compiled with warnings
+as errors. No wire or clock change.
+
+**Reflection.** The proof now derives the four path
+splits, three successor roots and typed payloads together.
+Forty of 44 changes failed. Reordering draws within the
+same plan and three canonical field changes deliberately
+survive the syntax check. Connect the exact draw order and
+verified field answers next. The concrete post-quantum gate
+remains open.

@@ -4469,3 +4469,13 @@ samples averaged 30.9% during issuance, so spare memory
 alone gives no prediction of throughput. Decode and
 finalization account for 100.648 of the generator's
 114.565 seconds. No host attention fallback was reported.
+
+### Deriving the compact opening boundaries
+
+Across job 4349, 7,267,086 parents and 1,219,069 distinct
+leaves in 1,344 paths imply exactly 6,049,361 siblings.
+Count inputs to each parent, subtract all non-root nodes,
+and sum over levels. Repeated draws contribute no extra
+leaf. This determines all variable lengths before reading
+the payloads. Sorted distinct plans discard order, so the
+transcript checker must still account for every raw draw.
