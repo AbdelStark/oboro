@@ -220,11 +220,12 @@ impl RegisteredTile<'_> {
         &self,
         replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
+        prepared: Option<&[CohortDigests]>,
         visit: impl Fn(&mut D, usize, F, DiagonalGroups, &[usize], &[[u32; 16]]) -> Result<(), OboroError>
             + Sync,
     ) -> Result<(Batch<'a>, TileOutputs, Vec<D>), OboroError> {
         let a = self.anchor;
-        let (mut batch, bound) = self.indexed_challenges(replies, limits, None)?;
+        let (mut batch, bound) = self.indexed_challenges(replies, limits, prepared)?;
         let limbs: Vec<_> = batch
             .alpha
             .iter()
@@ -331,6 +332,43 @@ impl RegisteredTile<'_> {
         Ok((batch, words, partials))
     }
 
+    // The second pass already derived these grids and SHA-512 row hashes
+    // from the exact graph inputs. Never accept prehashed claims from the caller.
+    fn replay_digests(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        shared: &SharedCohortActivations,
+        limits: &WireLimits,
+    ) -> Result<Vec<CohortDigests>, OboroError> {
+        let n = shared.activations().len();
+        if n != replies.iter().map(|r| r.len()).sum::<usize>() {
+            return Err(invalid("wrong indexed reply group count"));
+        }
+        let anchor = sha512(&self.anchor.canonical_payload());
+        let all: Vec<_> = replies.iter().flat_map(|r| r.iter()).enumerate().collect();
+        let parts = joint::ordered_chunks(&all, cohort_workers(n), |chunk| {
+            let mut contexts = Vec::with_capacity(chunk.len());
+            for &(i, c) in chunk {
+                self.check_location(&c.context)?;
+                check_cohort(c.activations, self.anchor.k, limits)?;
+                open_frame(c.frame, CLAIMS, VERSION, cap(limits))?;
+                let hashes = shared.hashes(i, c.activations)?;
+                let grids = &shared.grids()[i];
+                if grids.iter().any(|g| g.len() > MAX_PLANES) {
+                    return Err(invalid("unsupported activation width"));
+                }
+                contexts.push(
+                    self.anchor
+                        .joint_context_with_digests(&c.context, &anchor, hashes, grids),
+                );
+            }
+            Ok(contexts
+                .into_iter()
+                .zip(frame_digests(chunk, |(_, c)| c.frame)))
+        })?;
+        Ok(parts.into_iter().flatten().collect())
+    }
+
     /// Check the entire public batch, including the original row assignment,
     /// against a single registered source. Return words only after the PCS.
     pub fn verify_indexed_opening(
@@ -338,6 +376,16 @@ impl RegisteredTile<'_> {
         replies: &[&[Cohort<'_>]],
         opening: &[u8],
         limits: &WireLimits,
+    ) -> Result<TileOutputs, OboroError> {
+        self.verify_indexed_replay(replies, opening, limits, None)
+    }
+
+    pub(crate) fn verify_indexed_replay(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        opening: &[u8],
+        limits: &WireLimits,
+        shared: Option<&SharedCohortActivations>,
     ) -> Result<TileOutputs, OboroError> {
         let cap = cap(limits);
         let limits = opening_limits(limits)?;
@@ -347,8 +395,15 @@ impl RegisteredTile<'_> {
             max_obp_bytes: r.remaining().saturating_sub((COEFFICIENTS + 1) * EXT_BYTES),
             ..limits
         })?;
-        let (mut batch, outputs, _) =
-            self.indexed_batch(replies, &limits, |_: &mut (), _, _, _, _, _| Ok(()))?;
+        let digests = shared
+            .map(|s| self.replay_digests(replies, s, &limits))
+            .transpose()?;
+        let (mut batch, outputs, _) = self.indexed_batch(
+            replies,
+            &limits,
+            digests.as_deref(),
+            |_: &mut (), _, _, _, _, _| Ok(()),
+        )?;
         let encoded = r.read_exact(batch.word_count() * EXT_BYTES)?;
         let body = r.remaining_bytes();
         let (wire, restored) = wire::compact_budgets(&limits, cap, opening, body);
@@ -511,4 +566,81 @@ fn ranked_dot_matches_dense_rows_with_padding_and_cancellation() {
             .collect();
         assert_eq!(p.mask_dot(&weights, &masks), F::dot(&weights[..n], &dense));
     }
+}
+
+#[test]
+fn shared_indexed_contexts_keep_location_order_and_signed_zero() {
+    let a = Bf16ProjectionAnchor {
+        root: [1; 64],
+        raw_sha512: [2; 64],
+        weight_grid: Bf16DigitGrid::from_words(&[0x3f80]).unwrap(),
+        rows: 1,
+        k: 2,
+        low_output_bits: 0,
+        levels: vec![],
+        source_ids: vec![],
+    };
+    let mut tile = RegisteredTile {
+        anchor: &a,
+        registry: [3; 64],
+        pin: [4; 64],
+        slot: 1,
+        offset: 2,
+        norms: vec![],
+    };
+    let owner = SharedCohortActivations::new(
+        [0, 0x8000, 0x3e00, 0x3f80, 0xbf80]
+            .map(|w| vec![vec![w, 0x3f80]; 4])
+            .into(),
+    )
+    .unwrap();
+    let ctx = PublicProjectionContext {
+        registry_sha512: tile.registry,
+        request_sha512: [5; 64],
+        source_slot: 1,
+        output_row_offset: 2,
+    };
+    let frame = b"OBIC\x01\0\0\0\x01\0\0\0\0\0\0\0x";
+    let mut cs: Vec<_> = owner
+        .activations()
+        .iter()
+        .map(|xs| Cohort {
+            context: ctx,
+            activations: xs,
+            frame,
+        })
+        .collect();
+    let limits = WireLimits::default();
+    let run = |t: &RegisteredTile<'_>, cohorts: &[Cohort<'_>]| {
+        t.replay_digests(&[&cohorts[..2], &cohorts[2..]], &owner, &limits)
+    };
+    let first = run(&tile, &cs).unwrap();
+    assert_ne!(first[0].0, first[1].0);
+    for (i, c) in cs.iter().enumerate() {
+        let fresh = a.joint_context(&ctx, c.activations, &owner.grids()[i]);
+        assert_eq!(first[i], (fresh, sha512(frame)));
+    }
+    cs.swap(0, 1);
+    assert!(run(&tile, &cs).is_err());
+    cs.swap(0, 1);
+    assert!(run(&tile, &cs[..4]).is_err());
+    tile.offset += 1;
+    assert!(run(&tile, &cs).is_err());
+    for c in &mut cs {
+        c.context.output_row_offset += 1;
+    }
+    let next = run(&tile, &cs).unwrap();
+    assert!(first
+        .iter()
+        .zip(next)
+        .all(|(a, b)| a.0 != b.0 && a.1 == b.1));
+    let wide = SharedCohortActivations::new(vec![vec![vec![1, 0x3f80]]]).unwrap();
+    let over = [Cohort {
+        context: cs[0].context,
+        activations: &wide.activations()[0],
+        frame,
+    }];
+    assert!(tile.replay_digests(&[&over], &wide, &limits).is_err());
+    cs[4].frame = &frame[..16];
+    assert!(run(&tile, &cs).is_err());
 }

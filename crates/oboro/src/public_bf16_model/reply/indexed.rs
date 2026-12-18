@@ -105,19 +105,21 @@ impl IndexedSession<'_> {
             }
         }
         let opening = openings.next_bounded_tile(0, 0, limits.max_obp_bytes.min(32 << 20))?;
-        self.verify_frames((0, 0), &activations, &frames, &opening, limits)?;
-        Ok(activations)
+        let shared = SharedCohortActivations::new(activations)?;
+        self.verify_frames((0, 0), &shared, &frames, &opening, limits)?;
+        Ok(shared.into_activations())
     }
 
     pub(super) fn verify_frames(
         &self,
         location: (usize, usize),
-        activations: &[Vec<Vec<u16>>],
+        shared: &SharedCohortActivations,
         frames: &[(PublicProjectionContext, Vec<u8>, [u8; 64])],
         opening: &[u8],
         limits: &WireLimits,
     ) -> Result<(), OboroError> {
         let (slot, tile) = location;
+        let activations = shared.activations();
         let mut cohorts = Vec::with_capacity(frames.len());
         for ((context, frame, digest), inputs) in frames.iter().zip(activations) {
             // The RFC 0023 transcript checks its own reads. This also pins
@@ -135,7 +137,7 @@ impl IndexedSession<'_> {
             return Err(invalid("wrong indexed reply group count"));
         }
         let replies = Cohort::split_replies(&cohorts, &self.groups)?;
-        self.slots[slot][tile].verify_indexed_opening(&replies, opening, limits)?;
+        self.slots[slot][tile].verify_indexed_replay(&replies, opening, limits, Some(shared))?;
         Ok(())
     }
 }

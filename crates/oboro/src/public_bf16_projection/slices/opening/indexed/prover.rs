@@ -33,6 +33,7 @@ impl RegisteredTile<'_> {
         let (batch, _, partials) = self.indexed_batch(
             replies,
             &limits,
+            None,
             |fold: &mut RowFold, p, lambda, s, members, limbs| {
                 let d = s.width();
                 let full = products

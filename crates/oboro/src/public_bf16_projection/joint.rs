@@ -30,12 +30,36 @@ struct Layout {
 /// Precomputed per-cohort activation metadata shared across every tile and
 /// member slot (`Q`/`K`/`V`, `Gate`/`Up`, multi-tile `lm_head`) of a session pass.
 pub(crate) struct SharedCohortActivations {
-    pub(crate) activations: Vec<Vec<Vec<u16>>>,
-    pub(crate) grids: Vec<Vec<Bf16DigitGrid>>,
-    pub(crate) row_digests: Vec<Vec<[u8; 64]>>,
+    activations: Vec<Vec<Vec<u16>>>,
+    grids: Vec<Vec<Bf16DigitGrid>>,
+    row_digests: Vec<Vec<[u8; 64]>>,
 }
 
 impl SharedCohortActivations {
+    pub(crate) fn activations(&self) -> &[Vec<Vec<u16>>] {
+        &self.activations
+    }
+
+    pub(crate) fn into_activations(self) -> Vec<Vec<Vec<u16>>> {
+        self.activations
+    }
+
+    pub(crate) fn grids(&self) -> &[Vec<Bf16DigitGrid>] {
+        &self.grids
+    }
+
+    pub(super) fn hashes(&self, i: usize, rows: &[Vec<u16>]) -> Result<&[[u8; 64]], OboroError> {
+        if self
+            .activations
+            .get(i)
+            .is_some_and(|xs| std::ptr::eq(rows, xs.as_slice()))
+        {
+            Ok(&self.row_digests[i])
+        } else {
+            Err(invalid("wrong indexed replay activation"))
+        }
+    }
+
     pub(crate) fn new(activations: Vec<Vec<Vec<u16>>>) -> Result<Self, OboroError> {
         let mut grids = Vec::with_capacity(activations.len());
         let mut digests = Vec::with_capacity(activations.len());
@@ -524,7 +548,7 @@ impl Bf16ProjectionAnchor {
         Ok(prefix)
     }
 
-    fn joint_context_with_digests(
+    pub(super) fn joint_context_with_digests(
         &self,
         context: &PublicProjectionContext,
         anchor_digest: &[u8; 64],
