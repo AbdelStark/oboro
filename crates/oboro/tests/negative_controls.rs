@@ -3142,6 +3142,12 @@ fn nc32_29_cached_activation_hashes_reject_a_sign_change_on_the_final_zero() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_30_torn_download_rejects_a_changed_final_byte_after_an_unequal_split() {
+    input_slice_opening::indexed::torn_panel_download();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

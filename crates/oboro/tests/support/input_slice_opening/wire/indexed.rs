@@ -462,6 +462,46 @@ pub(crate) fn stale_registered_tree() {
 
 /// Move one whole position between two cohorts. The concatenated
 /// activation words and claims payload are unchanged.
+pub(crate) fn torn_panel_download() {
+    use oboro::cuda::IndexedPanel;
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = vec![0x4480, 0x3f80, 0xbf80, 0, 0, 0, 0];
+    let groups = [vec![x.clone()], vec![x; 2]];
+    let body = mixed(1)[16..].repeat(3);
+    let mut download = IndexedPanel::from_bytes(&body);
+    let mut frames = [envelope(b"OBIC", &[0; 13]), envelope(b"OBIC", &[0; 26])];
+    download.read_exact(&mut frames[0][16..]).unwrap();
+    // An overrun must not consume the next position or touch the destination.
+    let mut guard = [127; 27];
+    assert!(download.read_exact(&mut guard).is_err());
+    assert_eq!(guard, [127; 27]);
+    assert_eq!(download.remaining(), 26);
+    download.read_exact(&mut frames[1][16..]).unwrap();
+    assert_eq!(download.remaining(), 0);
+    assert!(download.read_exact(&mut [0]).is_err());
+    let good = cohorts(&f, &tile, &groups, &frames);
+    let products = vec![vec![0, 8, 2, 8, 0, 8, 0, 8, 0, 8]; 3];
+    let proof = tile
+        .prove_indexed_opening(
+            &[&good],
+            &products,
+            &CpuReferenceGpuBackend,
+            TileSource::Materialized(&f.source),
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    tile.verify_indexed_opening(&[&good], &proof, &limits)
+        .unwrap();
+    *frames[1].last_mut().unwrap() ^= 1;
+    let torn = cohorts(&f, &tile, &groups, &frames);
+    assert!(tile
+        .verify_indexed_opening(&[&torn], &proof, &limits)
+        .is_err());
+}
+
 pub(crate) fn panel_boundary(split: bool) {
     let f = fixture(1);
     let tile = tile(&f);
@@ -481,6 +521,8 @@ pub(crate) fn panel_boundary(split: bool) {
 
     enum Fault<'a> {
         Clean,
+        Short,
+        Extra,
         Corrupt,
         Retry(&'a Cell<bool>),
     }
@@ -521,7 +563,12 @@ pub(crate) fn panel_boundary(split: bool) {
                 Fault::Retry(_) if self.call == 3 => return Ok(None),
                 _ => {}
             }
-            Ok(Some(&self.data[..13 * n]))
+            let end = match self.fault {
+                Fault::Short => 13 * n - 1,
+                Fault::Extra => 13 * n + 1,
+                _ => 13 * n,
+            };
+            Ok(Some(&self.data[..end]))
         }
         fn fold(&mut self, _: &[F], _: usize) -> Result<Vec<F>, CudaError> {
             unreachable!()
@@ -551,7 +598,7 @@ pub(crate) fn panel_boundary(split: bool) {
             split,
             call: 0,
             fault,
-            data: mixed(1)[16..].repeat(34),
+            data: mixed(1)[16..].repeat(35),
         })
     };
     let issued = tile
@@ -559,9 +606,11 @@ pub(crate) fn panel_boundary(split: bool) {
         .unwrap()
         .unwrap();
     assert_eq!(&issued.frames()[..], &frames);
-    assert!(tile
-        .try_resident_indexed_claims(packed(Fault::Corrupt), &inputs, &prepared, &limits)
-        .is_err());
+    for fault in [Fault::Corrupt, Fault::Short, Fault::Extra] {
+        assert!(tile
+            .try_resident_indexed_claims(packed(fault), &inputs, &prepared, &limits)
+            .is_err());
+    }
     if split {
         assert!(tile
             .try_resident_indexed_claims(packed(Fault::Retry(&closed)), &inputs, &prepared, &limits)

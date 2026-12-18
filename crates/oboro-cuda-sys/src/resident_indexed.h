@@ -3,7 +3,7 @@
 struct indexed_shape {
     uint32_t quad[4], header[4], words, k, planes, lanes;
 };
-enum indexed_op { INDEX_CONTRACT, INDEX_PACK, INDEX_FOLD, INDEX_EXPAND };
+enum indexed_op { INDEX_CONTRACT, INDEX_PACK, INDEX_FOLD, INDEX_EXPAND, INDEX_DOWNLOAD };
 
 int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
                          const struct indexed_shape *q, uint32_t op,
@@ -59,20 +59,28 @@ int oboro_hopper_indexed(void *handle, CUdeviceptr *base, size_t capacity,
         break;
     }
     case INDEX_PACK: {
-        if (!nx || nx % 72 || nx > OBIC_RESIDENT_POSITIONS * 72u || ny || nz) goto done;
-        uint32_t n = nx / 72;
-        // Bound the row pitch separately from the per-mask offset directory.
+        if (!nx || nx % 72 || nx > OBIC_RESIDENT_POSITIONS * 72u || ny != 4 || nz) goto done;
+        uint32_t n = nx / 72, pitch;
+        memcpy(&pitch, y, sizeof(pitch));
         size_t offsets = 4u * OBIC_MASKS * n;
-        if (bytes <= offsets || bytes % n) goto done;
-        size_t slots = bytes - offsets;
-        if (slots / n > (1u << 20) || nx + bytes + slots > p.scratch) goto done;
-        uint32_t pitch = slots / n;
-        CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + bytes, w };
-        size_t sizes[5] = { 4ull * words, nx, bytes, slots, p.table };
+        if (pitch < 8 || pitch > (1u << 20) || bytes != 4u * n + offsets) goto done;
+        size_t slots = (size_t)n * pitch, raw = slots + offsets;
+        if (nx + raw + slots > p.scratch) goto done;
+        CUdeviceptr buffers[5] = { b, a, a + nx, a + nx + raw, w };
+        size_t sizes[5] = { 4ull * words, nx, raw, slots, p.table };
+        // Only return the directory. Rust bounds the compact payload before any read.
         if (s->h2d(a, x, nx) != CUDA_SUCCESS ||
             dispatch(s, INDEXED_CLAIMS, buffers, sizes, rows, n, pitch, 0) != CUDA_SUCCESS ||
-            download_obic(s, buffers[2], buffers[3], slots, n, pitch, out) != CUDA_SUCCESS ||
-            s->d2h((uint8_t *)out + slots, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
+            s->d2h(out, buffers[2], 4u * n) != CUDA_SUCCESS ||
+            s->d2h((uint8_t *)out + 4u * n, buffers[2] + slots, offsets) != CUDA_SUCCESS) goto done;
+        break;
+    }
+    case INDEX_DOWNLOAD: {
+        size_t at;
+        if (nx != sizeof(at) || ny || nz || !bytes) goto done;
+        memcpy(&at, x, sizeof(at));
+        if (at > p.scratch || bytes > p.scratch - at ||
+            s->d2h(out, a + at, bytes) != CUDA_SUCCESS) goto done;
         break;
     }
     case INDEX_FOLD: {

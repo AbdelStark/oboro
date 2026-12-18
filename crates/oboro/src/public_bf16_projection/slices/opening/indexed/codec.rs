@@ -224,21 +224,23 @@ impl RegisteredTile<'_> {
                     .collect();
                 let mut layout = [[0; INDEXED_RANKS + 1]; 8 * MAX_POSITIONS];
                 let mut layout = &mut layout[..bounds.len()];
-                let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
+                let Some(mut download) = session.pack_panel(self.anchor.rows, &bounds, layout)?
+                else {
                     return Ok(false);
                 };
                 for (xs, rows, plans) in panel {
                     let (frame_layout, next) = layout.split_at_mut(xs.len());
                     layout = next;
-                    let start = remaining;
+                    let mut left = download.remaining();
                     for meta in frame_layout.iter() {
-                        remaining = remaining
-                            .get(meta[0] as usize..)
+                        left = left
+                            .checked_sub(meta[0] as usize)
                             .ok_or_else(|| invalid("wrong resident position length"))?;
                     }
-                    let len = start.len() - remaining.len();
+                    let len = download.remaining() - left;
                     let mut bytes = wire::begin_frame(CLAIMS, VERSION, len, cap)?;
-                    bytes.extend_from_slice(&start[..len]);
+                    bytes.resize(HEADER_BYTES + len, 0);
+                    download.read_exact(&mut bytes[HEADER_BYTES..])?;
                     emit(PackedFrame {
                         inputs: xs,
                         rows,
@@ -247,7 +249,7 @@ impl RegisteredTile<'_> {
                         bytes,
                     })?;
                 }
-                if !remaining.is_empty() {
+                if download.remaining() != 0 {
                     return Err(invalid("trailing resident claims"));
                 }
             }

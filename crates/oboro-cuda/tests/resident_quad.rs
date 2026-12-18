@@ -511,12 +511,33 @@ fn check_indexed_contractions(rows: usize, count: usize, bytes: u64) {
     for chunk in positions.chunks(limit) {
         let descriptors: Vec<_> = chunk.iter().map(|pos| (pos.bounds, pos.exponent)).collect();
         let mut layout = vec![[0; 10]; chunk.len()];
-        again.extend_from_slice(
-            panel
-                .pack(rows, &descriptors, &mut layout)
+        if meta.len() + chunk.len() == count {
+            let mut short = panel
+                .pack_panel(rows, &descriptors, &mut layout)
                 .unwrap()
-                .unwrap(),
-        );
+                .unwrap();
+            assert!(short.remaining() > 1);
+            short.read_exact(&mut [0]).unwrap();
+            drop(short);
+            assert!(panel.fold(&alpha, k).is_err());
+        }
+        let mut transfer = panel
+            .pack_panel(rows, &descriptors, &mut layout)
+            .unwrap()
+            .unwrap();
+        let size = layout.iter().map(|m| m[0] as usize).sum::<usize>();
+        assert_eq!(transfer.remaining(), size);
+        let mut body = vec![77; size + 1];
+        assert!(transfer.read_exact(&mut body).is_err());
+        assert!(body.iter().all(|&b| b == 77));
+        let cut = layout[0][0] as usize;
+        transfer.read_exact(&mut body[..cut]).unwrap();
+        assert_eq!(transfer.remaining(), size - cut);
+        transfer.read_exact(&mut body[cut..size]).unwrap();
+        assert_eq!(transfer.remaining(), 0);
+        assert!(transfer.read_exact(&mut body[size..]).is_err());
+        assert_eq!(body[size], 77);
+        again.extend_from_slice(&body[..size]);
         meta.extend(layout);
     }
     assert_eq!(again, concatenated);

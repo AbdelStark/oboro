@@ -45,7 +45,9 @@ pub mod gemv_tc;
 mod indexed_quad;
 pub mod lazy_m31;
 pub mod promotion;
-pub use indexed_quad::{IndexedProducts, IndexedQuadPosition, IndexedSession, INDEXED_RANKS};
+pub use indexed_quad::{
+    IndexedPanel, IndexedProducts, IndexedQuadPosition, IndexedSession, INDEXED_RANKS,
+};
 mod resident_gkr;
 mod resident_product;
 mod resident_quad;
