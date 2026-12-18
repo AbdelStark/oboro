@@ -10468,3 +10468,31 @@ The predicted 1–5 s median saving held on this shared host.
 Keep both orders visible. The observed spread is large.
 This run only measured the receiver. CO-9 remains
 unverified, with no ranking or milestone change.
+
+### 2026-12-18 · Binary ranks on 800 frames from job 2955
+
+[Three CPU builds](../../../docs/measurements/llama31-8b-indexed-binary-ranks-2955.json) ·
+`a084f40` → `356b7a1`. Every one of 116,540,160 ranks
+matched the separate C++ reader. All 800 frame hashes
+matched the corresponding positions in the 4349 stream.
+A single Apple M4 Max thread decoded the same 11,595,213
+prefix bytes. Warm each shape once, then alternate order.
+
+| Build | General ms | Binary shortcut ms | Reduction | Paired wins |
+|:---|---:|---:|---:|---:|
+| First | 395.775 | 150.477 | 61.98% | 8/8 |
+| Fresh input archives | 381.105 | 146.629 | 61.53% | 8/8 |
+| Fresh trial archive | 366.808 | 137.837 | 62.42% | 8/8 |
+
+All five shapes improved on every pair. The 20–45%
+prediction understated the benefit on this CPU. Each
+binary block also skips the general histogram and mode
+selection. The receiver still uses the general reader.
+NC32.32 rejects an overlong sparse block encoding the
+same five ranks at both entry points. All 242 negative
+controls, 11 examples and 94 verifier library tests
+passed. Local fast CI took 440 s, full CI 1,036 s.
+
+No GPU trial, whole-issuer estimate from these timings,
+or milestone. The proposed end-to-end benefit is still
+untested.

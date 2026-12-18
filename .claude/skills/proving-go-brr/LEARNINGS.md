@@ -4431,3 +4431,16 @@ reread. The input hash, the frame digest used by the
 transcript and the four-part reread check serve different
 purposes. Source, timings and controls are in
 [the CPU record](../../../docs/measurements/llama31-8b-indexed-receiver-price-4811.json).
+
+### 2026-12-18 · Decode rank codes directly in the retained issuer
+
+In the [2955 sample](../../../docs/measurements/llama31-8b-indexed-binary-ranks-2955.json)
+308,862 of 455,235 blocks contain only ranks zero and one,
+including 8,066 all-zero blocks. A rank already is the
+ZigZag code. For a nonempty binary block with at least
+one one, raw wins the tie at
+`ones + 2 == ceil(rows/8)`. Retain that rule for short
+tails. Check zero, padding, strictly increasing sparse
+positions and bounds. Fall back to the canonical reader
+on other tags. The isolated 61–62% saving covers only
+rank decoding and does not price the rest of the session.
