@@ -4212,3 +4212,13 @@ of the final eight words supply choices. The full digest
 carries forward. At the final level the recorded expansion
 ended exactly at the end of the chain. Earlier levels had a
 following event which the byte reader left untouched.
+
+### Terminal limbs from the rank and ID arrays
+
+The joined 16-limb result equals the field sum for each
+local rank. At most 8,192 terms are charged even when the
+padded vector is longer than the array of ranks. A worker
+can renumber its IDs without moving the local accumulator.
+Match the multiplier only through the rewritten table entry.
+A global sum cannot check the assignment to a rank.
+[Replay evidence](../../../docs/measurements/llama31-8b-indexed-rank-words-2955.json).

@@ -9476,3 +9476,22 @@ on the five recorded tiles with the candidate. Exercise the
 row cap and a rank permutation. Keep the receiver's challenge,
 ordering and table premises explicit. No claim about observed
 GPU time or a change to the security gate.
+
+### 2026-12-18 · Terminal checks using local UInt64 sums
+
+The five openings gave the expected 1,281,680 wide totals
+and exactly as many reduced words. All matched in compiled
+Lean and Rust, including a rebuild from the archived probe.
+The largest observed sum was 8,657,210,064,529. A synthetic
+8,192-row rank reached the integer bound. A reassignment
+preserved the aggregate and changed the separate totals as
+intended. Ten invalid traces were rejected.
+[Record](../../../docs/measurements/llama31-8b-indexed-rank-words-2955.json).
+
+**Reflection.** `ReceiverTerminal.checked` connects the recorded
+rank writes and remapped IDs to the final factor. Bounds from
+the decoded position suffice for each update. No change to
+proof bytes or the measured critical path. The arithmetic
+argument still needs the session trace, ordered subdivision
+and challenges to agree with the executable receiver. The
+concrete PQ gate stays open.

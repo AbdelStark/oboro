@@ -662,6 +662,31 @@ model uses ordinary finite-map lookup and insertion laws
 and the worker order. It does not verify the BTreeMap
 implementation, thread scheduler or compiled control flow.
 
+[RankWords.lean](RankWords.lean) treats one limb of the
+terminal rank sums. `scatter` adds the widened UInt32 at
+the UInt16 row rank. `read` applies to any initial array
+entry when the final integer sum fits. Nonnegativity keeps
+every intervening word in range. From a zero array and
+8,192 canonical inputs, `total` bounds each word by
+$8192(2^{31}-2)=17{,}592{,}186{,}028{,}032<2^{44}$.
+
+[RankLimbs.lean](RankLimbs.lean) reduces each word through
+`MersenneWords.new64` and rejoins the sixteen components.
+`distribute` exchanges the sums over ranks and rows.
+`padded` uses only the live prefix of the weight vector.
+[ReceiverTerminal.lean](ReceiverTerminal.lean) connects
+this calculation to the stored ranks and the worker's
+rewritten IDs. `resolve` rules out out-of-bounds updates
+and missing multipliers on every live row. A zero sum
+cannot hide a wrong lookup in this argument. `checked`
+supplies the terminal factor required by the opening under
+the recorded session, source digit bound, ordered partition,
+table construction and padded height hypotheses. The
+[field word replay](../docs/measurements/llama31-8b-indexed-rank-words-2955.json) checks
+a finite sample of the arithmetic against the candidate
+receiver at `7841e7d`. Challenges and weights are supplied.
+Machine execution and compiler correspondence remain open.
+
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
 earlier equal ranks gives the append index for the
@@ -2952,6 +2977,7 @@ cp formal/VisitorFolds.lean formal/ReceiverPanel.lean formal/ReceiverDirectory.l
 cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean formal/ReceiverSchedules.lean "$d/proof/"
 cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
 cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
+cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3131,6 +3157,9 @@ lean -DwarningAsError=true -o ChallengeReplay.olean ChallengeReplay.lean
 lean -DwarningAsError=true -o IndexStream.olean IndexStream.lean
 lean -DwarningAsError=true -o IndexEvents.olean IndexEvents.lean
 lean -DwarningAsError=true -o IndexReplay.olean IndexReplay.lean
+lean -DwarningAsError=true -o RankWords.olean RankWords.lean
+lean -DwarningAsError=true -o RankLimbs.olean RankLimbs.lean
+lean -DwarningAsError=true -o ReceiverTerminal.olean ReceiverTerminal.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -3912,6 +3941,16 @@ leanexport IndexReplay -- \
   IndexReplay.expanded IndexReplay.ready IndexReplay.replay IndexReplay.ordered \
   IndexReplay.advance >index-replay.ndjson
 leanchecker-paranoid --from-export index-replay.ndjson
+leanexport RankWords -- \
+  RankWords.limit RankWords.size RankWords.read RankWords.total >rank-words.ndjson
+leanchecker-paranoid --from-export rank-words.ndjson
+leanexport RankLimbs -- \
+  RankLimbs.word RankLimbs.exact RankLimbs.distribute RankLimbs.padded >rank-limbs.ndjson
+leanchecker-paranoid --from-export rank-limbs.ndjson
+leanexport ReceiverTerminal -- \
+  ReceiverTerminal.aligned ReceiverTerminal.length ReceiverTerminal.read ReceiverTerminal.assemble \
+  ReceiverTerminal.resolve ReceiverTerminal.position_sum ReceiverTerminal.final_factor ReceiverTerminal.checked >receiver-terminal.ndjson
+leanchecker-paranoid --from-export receiver-terminal.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
