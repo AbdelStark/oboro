@@ -4907,3 +4907,13 @@ by occupied high rows gives the packed wire count instead.
 The bitwise OR scan was 19.73 times as fast as individual
 tests in the local release build. Host architecture and
 cache state can change that ratio.
+
+### 2026-12-18 · Separate a zero suffix from a valid prefix
+
+[DigitSuffix](../../../formal/DigitSuffix.lean) checks
+the whole matrix if the retained signed bytes match
+the registered source and the suffix guard passes.
+The guard cannot authenticate the prefix. After coding
+only kept rows, fill the omitted physical rows before
+forming the leaf preimage. This preserves the row count,
+the salt, every hash input and the complete call log.

@@ -1773,6 +1773,30 @@ equal lengths and the terminal factor equation. The
 recursive check still follows for a zero factor. No
 division by the factor occurs.
 
+[SuffixGuard.lean](SuffixGuard.lean) checks that the
+row count times width agrees with the byte array size,
+that the kept row count and width are positive and that
+the kept count fits. Its OR reduction returns zero exactly
+when every remaining byte is zero. This includes the case
+where the last row is retained. The implementation must
+check machine-size products before constructing slices.
+
+[DigitSuffix.lean](DigitSuffix.lean) sets the retained
+row count to the registered digit count times the full
+high stride. It keeps unoccupied high rows in each
+retained plane. `checked` needs the retained signed bytes
+to encode the registered digits and the suffix guard to
+accept. It then recovers the full matrix. With arbitrary
+E16 row weights, `gemv` proves that contracting just the
+retained rows gives the same field value for each column.
+`exactCells` proves that filling the omitted rows with zeros
+after row-wise Circle evaluation restores every original
+physical column. `leaf` and `root` give equality of every
+salted preimage and of the complete tree result including
+its call log. These are identities for the reference
+operations. The native implementation and the origin of
+the retained bytes still need their own checks.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -3467,6 +3491,7 @@ cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/
 cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
 cp formal/ProductLoop.lean "$d/proof/"
+cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3708,6 +3733,8 @@ lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
 lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
 lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
+lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
+lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4715,6 +4742,14 @@ leanexport ProductLoop -- \
   ProductLoop.product ProductLoop.halve ProductLoop.powers ProductLoop.start \
   ProductLoop.update ProductLoop.steps ProductLoop.checked >product-loop.ndjson
 leanchecker-paranoid --from-export product-loop.ndjson
+leanexport SuffixGuard -- \
+  SuffixGuard.combined SuffixGuard.scanned SuffixGuard.checked SuffixGuard.omitted >suffix-guard.ndjson
+leanchecker-paranoid --from-export suffix-guard.ndjson
+leanexport DigitSuffix -- \
+  DigitSuffix.fits DigitSuffix.guarded DigitSuffix.contraction DigitSuffix.column \
+  DigitSuffix.padded DigitSuffix.gemv DigitSuffix.exactCells DigitSuffix.leaf \
+  DigitSuffix.root DigitSuffix.checked >digit-suffix.ndjson
+leanchecker-paranoid --from-export digit-suffix.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

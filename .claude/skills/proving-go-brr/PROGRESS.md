@@ -12945,3 +12945,30 @@ failure after the terminal check. The CPU replay is
 a correspondence test only. It earns neither CO-9 time
 nor security credit. Public statement, trust, bounds,
 generation and stored proof bytes stay fixed.
+
+### 2026-12-18 · Preserve every contraction, salt and padded row
+
+[Proof and guard replay](../../../docs/measurements/llama31-8b-indexed-digit-suffix-proof-4349.json)
+from the registered 4349 dimensions. The retained count
+is the number of logical digits times the dyadic high
+stride. The omitted bytes must pass a full suffix check.
+Matching the retained signed digits to the authenticated
+data remains an explicit premise.
+
+| Row shapes | Tail lengths | Rejected inputs | Gate |
+|---:|---:|---:|---|
+| 8 | 7 | 332 | unverified |
+
+The executable Lean scan rejected all 255 nonzero bytes
+one at a time, 32 changes to real-size synthetic tails
+and 45 malformed shapes. It accepted empty tails.
+The clean rerun matched. All 229 modules and the finite
+checks passed. Fresh Lean replay, leanchecker-paranoid
+and nanoda accepted both exports.
+
+**Reflection.** The proof gives equality under any E16
+row weights, for every physical column and every salt.
+It covers both the root and the complete registration
+hash log. No CUDA change follows yet. The four-owner
+profile will tell us what fraction of device calls
+is actually spent waiting for other work.
