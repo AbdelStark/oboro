@@ -10860,3 +10860,24 @@ round. The words of those fields and the log membership
 are still premises. Continue the independent 336-tile
 run and join the existing product and opening theorems
 at the exact same digest and event number.
+
+### 2026-12-18 · One opening, one caller directory, one event sequence
+
+The reader consumed 3,199,630 events and 2,202,817,473
+opening bytes. The arithmetic comparison on the small
+archive also showed why parsing alone cannot attest the
+last coefficient. The typed results currently expose
+different interfaces for the preceding product, the
+recursive checks and the archived receipt. Join them
+on one checked byte array, one tile of the enrolled
+image and one event counter. Keep field equalities,
+registered contents and actual logged hash answers
+explicit at that boundary.
+
+**Prediction before building.** On each of the 336
+openings the previous product output and counter must
+be the exact inputs of the fold scan. A changed initial
+digest or counter at this join must fail, as must a
+truncated suffix or a leftover event. Expect a clean
+Lean rebuild and both independent export checks. This
+is a proof and replay diagnostic, zero CO-9 effect.
