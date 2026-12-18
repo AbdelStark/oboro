@@ -10703,3 +10703,28 @@ must fail. Rebuild from the 4349 checkpoint and the
 five-tile sample. This is a local public replay, with
 zero predicted CO-9 effect. It cannot certify the
 implementation or the concrete post-quantum gate.
+
+### 2026-12-18 · Five-way decode on SM 10.3
+
+The first 4822 profile spent 100.648 of 318.77 seconds in
+decode and finalization. In the source the full five-way
+FP64 MMA path is guarded by `__CUDA_ARCH__ == 900` at
+both the definition and the call. The B300 therefore uses
+the general row decoder. NVIDIA's [PTX ISA 8.8](https://docs.nvidia.com/cuda/archive/12.9.1/parallel-thread-execution/index.html#warp-level-matrix-instructions-mma)
+lists the FP64 m16n8k16 form from SM 9.0 with FP64 fused
+multiply-add precision. This permits testing its existing
+enclosure for SM 10.3. It says nothing about throughput.
+
+**Prediction before building.** On D only, admit 1030 at
+the same two sites. Keep the 256-aligned inner length,
+five rows, upward norms, explicit round-to-nearest sum,
+exact lattice fallback and the general path for all tails.
+Test the full-length midpoint and sticky controls at both
+4,096 and 14,336, verify no spills in either instantiation
+and compare D X X D from fresh model loads. Expect a
+10–40% reduction in decode and finalization, with no change
+to any token, logit, grid, KV or capture pin. At 4822 rates
+25% would save 5.032 GPU-s/reply before interactions.
+Recheck on a full issued session before crediting any
+benefit. No H100 change or cross-board estimate.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
