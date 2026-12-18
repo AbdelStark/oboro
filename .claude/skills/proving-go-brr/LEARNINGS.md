@@ -4189,3 +4189,15 @@ next draw repeats the label. Compare both chain and tail as
 well as the Ext16 bytes. A legitimate all-zero field is valid
 in these ordinary draws. These tests exclude nonzero draws
 and grinding. See the [sampler replay](../../../docs/measurements/llama31-8b-indexed-field-sampler-2955.json).
+
+### Indexed rank sums, two CPU exports (2955 arm 2)
+
+A local rank has at most 8,192 weights. Each of sixteen
+independent limb sums is at most 17,592,186,028,032, strictly
+below 2^44. Reduce each sum before multiplying by the
+tile-wide schedule entry. The bound is for additions only.
+The resulting scratch doubles from 64 to 128 bytes per
+local rank. Repeated real-input comparisons saved 14.95–17.84%
+by per-pair median on arm64. The x86 compiler and the GPU
+queue can change both effects. A middle sum by itself does
+not detect the balanced cross-rank shift in `nc32_27`.

@@ -9365,3 +9365,27 @@ the modulus and a wrong terminal with separately bound ranks.
 Keep the complete factor equality and recursive opening.
 Require exact agreement in every element and every order.
 No session timing or GPU credit from a local comparison.
+
+### 2026-12-18 · Delay reduction of terminal row weights
+
+On the Apple M4 Max the local median saving was **16.40%**
+over 120 paired comparisons. Both fresh exports won all 60
+pairs. The median for all five tiles fell from 442.18 to
+363.34 ms and from 442.89 to 375.53 ms. Each test included
+25,575 answers and 116,540,160 row assignments. The new
+receiver at `7841e7d` accepted all five openings. All operands,
+terminal answers and checked output hashes matched the
+reference byte for byte. [Machine record](../../../docs/measurements/llama31-8b-indexed-rank-sums-2955.json).
+
+The new `nc32_27` transfers opposite cross products between
+two ranks, leaves the claimed sum unchanged and uses a valid
+opening of the unchanged second factor. Both versions rejected
+at the terminal relation. All 238 release negative controls,
+93 verifier library tests and 11 issuer tests passed.
+
+**Reflection.** The first export saved 17.84% and the second
+14.95%, on the lower edge of the 15–45% forecast. These are
+CPU measurements. Even eliminating the entire terminal shape
+after activation folding has a small queue effect. Keep this
+separate from the two-worker trial. The latter can hide other
+work as well. No new board timing or PQ milestone.
