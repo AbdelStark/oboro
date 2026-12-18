@@ -12746,3 +12746,33 @@ checks and fresh kernel replays passed.
 call per tile. The budget forecast held. Inventory other
 work and failed sessions before using the bound in a
 concrete gate. No change to the proof bytes or score.
+
+### 2026-12-18 · Run the product acceptance arithmetic on recorded field words
+
+The length proof now covers every accepted product
+message. The receiver still takes the middle test and
+a final equality on a zipped list as separate premises.
+Use the same 29-term power table, 16-lane dot batches
+and four-product tail, two absorbed words per round,
+reconstructed middle ordinate, halving and terminal
+factor check as the public receiver. Check both lengths
+before any zip. A zero terminal factor must still pass
+through the recursive verifier.
+
+**Prediction before coding.** Prove that a successful
+arithmetic check implies both equalities in the receipt
+theorem. Make the arithmetic executable, replay the
+recorded opening words, and compare the first sum and
+every update with an independent computation. Recompute
+the middle and terminal factor from actual input and
+claim data. Do not recover the factor by dividing the
+final claim by its reported value. Expect all 336 starts
+and 8,352 updates from job 4349 to agree. Change the
+middle, a coordinate, either transmitted ordinate, the
+factor and the terminal independently, test mismatched
+list lengths, and exercise the zero factor explicitly.
+
+This is receiver correspondence work. It changes no
+production arithmetic, clocks, proof or gate. In parallel
+the 5131 comparison is measuring the 33-owner schedules.
+The four-owner nested profile is still unmeasured.
