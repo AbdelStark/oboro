@@ -1054,9 +1054,10 @@ class DeviceTests(unittest.TestCase):
         ).reshape(t, 4096)
         np.testing.assert_array_equal(self.host(out)[:, :4096], want)
 
-        # Decode mode across tile & softmax boundaries via device `at`, matching attention_wide.
+        # Decode across tile and softmax boundaries. Keep an independent host cache.
         shape = (requests, 2, 8, capacity, 128)
-        keys_d, values_d = self.dev(self.words(shape, 2)), self.dev(self.words(shape, 2))
+        keys_h, values_h = self.words(shape, 2), self.words(shape, 2)
+        keys_d, values_d = self.dev(keys_h), self.dev(values_h)
         q_d = self.dev(self.words((requests, 4096), 2))
         k_d = self.dev(self.words((requests, 1024), 2))
         v_d = self.dev(self.words((requests, 1024), 2))
@@ -1083,11 +1084,18 @@ class DeviceTests(unittest.TestCase):
             for b in range(requests):
                 qh = self.host(q_d)[b].reshape(32, 128)
                 kh = self.host(k_d)[b].reshape(8, 128)
-                qr_w = qh if n == 1 else kv.rotate(ops, qh, rope_host[n - 1])
-                kr_w = kh if n == 1 else kv.rotate(ops, kh, rope_host[n - 1])
-                att_in = self.dev(
-                    np.concatenate([qr_w.reshape(-1), kr_w.reshape(-1), self.host(v_d)[b]])
+                vh = self.host(v_d)[b].reshape(8, 128)
+                cache = SimpleNamespace(
+                    length=n - 1,
+                    keys=keys_h[b, 1:2].swapaxes(1, 2),
+                    values=values_h[b, 1:2].swapaxes(1, 2),
                 )
+                ctx, qr, kr, _, probs = kv.attend_one(ops, 0, cache, rope_host[n - 1], qh, kh, vh)
+                np.testing.assert_array_equal(self.host(q_rot_d)[b], qr.ravel(), (n, b))
+                np.testing.assert_array_equal(self.host(keys_d[b, 1, :, n - 1]), kr, (n, b))
+                np.testing.assert_array_equal(self.host(values_d[b, 1, :, n - 1]), vh, (n, b))
+                np.testing.assert_array_equal(self.host(out_d)[b], ctx.ravel(), (n, b))
+                att_in = self.dev(np.concatenate([qr.ravel(), kr.ravel(), vh.ravel()]))
                 want_row = torch.full((4098,), 7, dtype=torch.int16, device="cuda")
                 self.k.attention_wide(
                     p(att_in), p(k_ref[b, 1]), p(v_ref[b, 1]), p(scale), p(exp), p(work_ref),
@@ -1097,7 +1105,17 @@ class DeviceTests(unittest.TestCase):
                     want_row[:4096].view(8, 4, 128).copy_(
                         v_d[b].view(8, 1, 128).expand(8, 4, 128)
                     )
-                np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
+                if n > 1:
+                    np.testing.assert_array_equal(
+                        self.host(work_ref)[:, :n], probs.reshape(32, n), (n, b)
+                    )
+                # The wide path can request host fallback for an ambiguous value dot.
+                wide = self.host(want_row)
+                unresolved = wide[:4096] == 0x7FFF
+                self.assertEqual(int(wide[4096:].view(np.uint32)[0]), int(unresolved.any()), (n, b))
+                if unresolved.any():
+                    print(f"wide fallback at {(n, b)} words {np.flatnonzero(unresolved)}", file=sys.stderr)
+                np.testing.assert_array_equal(wide[:4096][~unresolved], ctx.ravel()[~unresolved], (n, b))
 
     def test_flash_attention_decode_request_and_group_order(self):
         p, torch = self.gen.ptr, self.torch
