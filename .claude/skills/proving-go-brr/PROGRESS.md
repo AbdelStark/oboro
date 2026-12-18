@@ -13725,3 +13725,31 @@ overlap and include waiting for the same device lock.
 Measure both sides of that lock on Y before changing
 packing or digit reads. Then compare the three fixed
 prefill schedules. Keep the 16-lane H100 test separate.
+
+### 2026-12-18 · Fix the model before sampling the oracle
+
+The joint receiver now has 336 checked tiles on a common
+history. The adaptive probability statement, however, fixes
+336 sources before choosing the oracle. The session reader
+builds them using an image whose salted roots depend on
+that oracle. Substituting that image directly under an
+expectation would change the quantifiers. This work checks
+the public security gate and has zero direct CO-9 upside.
+
+**Prediction before proof and replay.** For a fixed collection
+of raw BF16 weight files, scanning their grids alone should
+determine exactly the source at every valid enrollment,
+including all padded entries. Prove this identity before
+applying the adaptive bound. Recover the same files,
+pins, requests and receipts from a successful session
+and transfer the result for all supported subhistories
+under the existing hypotheses. No union bound on salts.
+
+Compare the six retained cohorts 4135, 4349, 4902, 5077,
+5131 and 5167. Expect all 27 enrollments to have distinct
+registry pins and the same 225 raw projection hashes,
+grids and 336 padded weight layouts, with source data
+unchanged by a root mutation. Require the registered
+pin to reject that mutation. Detect changes to scanned
+data, file digests and dimensions independently. Keep
+the native execution and concrete PQ obligations open.
