@@ -743,20 +743,37 @@ the local arithmetic checks. The final counter advances
 by the full suffix length. The terminal level uses its
 own barrier, coefficient and coded-column comparisons.
 
-[ReceiverProduct.lean](ReceiverProduct.lean) builds the
-`ReceiptLog.Received` used by the archive argument. The
-mixing, product and recursive readers share one tape
-from counter 330 to the last expansion. The product
-history is the exact prefix up to terminal absorption.
-Both comparisons use the same session and opening.
-The middle uses the ordered partial sums. The last factor
-uses the actual collected worker ID maps. The result gives
-the original panels, exact encoding, final counter, actual
-anchor and verified tile under the stated log conditions.
-The statement assumes successful byte reads, the session,
-worker ordering, arithmetic comparisons and the recorded
-inputs to each level. Correspondence with native execution
-remains open.
+[PrefixStream.lean](PrefixStream.lean) starts at the
+indexed domain separator. It checks lengths, tags, labels,
+counters and data for initialization and the first 330
+framed calls. The root, norm, context and claims fields
+carry exactly 64 bytes. This checks their framing only.
+The receiver must still bind each digest to the right
+input.
+
+[PrefixEvents.lean](PrefixEvents.lean) proves that each
+accepted byte operation supplies the corresponding
+grammar event, including its whole preimage.
+[PrefixReplay.lean](PrefixReplay.lean) recovers the first
+331 records and the exact list of 160 requests covering
+5,115 positions. Initialization does not increment the
+counter. The digest of the final claims event starts
+the mixing reader.
+
+[ReceiverProduct.lean](ReceiverProduct.lean) constructs
+`ReceiptLog.Received` from a single tape. Initialization,
+the 330 framed inputs, mixing, product and recursive
+readers run in order. The product history ends at
+terminal absorption. Both comparisons use the same
+session and opening. The middle uses ordered partial
+sums and the last factor uses the collected worker ID
+maps. The result gives the original panels, exact
+encoding, actual anchor and verified tile under the
+stated log conditions. The total tape length is the
+final counter plus one. The statement assumes successful
+byte reads, the session, worker ordering, arithmetic
+comparisons and recorded inputs to each level.
+Correspondence with native execution remains open.
 
 [RankedRows.lean](RankedRows.lean) treats the other
 output of that pass. `occurrence` proves that counting
@@ -3052,6 +3069,7 @@ cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/
 cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
 cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
 cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/FoldLevel.lean "$d/proof/"
+cp formal/PrefixStream.lean formal/PrefixEvents.lean formal/PrefixReplay.lean "$d/proof/"
 cp formal/ReceiverProduct.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3244,6 +3262,9 @@ lean -DwarningAsError=true -o FoldStream.olean FoldStream.lean
 lean -DwarningAsError=true -o FoldReads.olean FoldReads.lean
 lean -DwarningAsError=true -o FoldEvents.olean FoldEvents.lean
 lean -DwarningAsError=true -o FoldLevel.olean FoldLevel.lean
+lean -DwarningAsError=true -o PrefixStream.olean PrefixStream.lean
+lean -DwarningAsError=true -o PrefixEvents.olean PrefixEvents.lean
+lean -DwarningAsError=true -o PrefixReplay.olean PrefixReplay.lean
 lean -DwarningAsError=true -o ReceiverProduct.olean ReceiverProduct.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4065,6 +4086,16 @@ leanchecker-paranoid --from-export fold-events.ndjson
 leanexport FoldLevel -- \
   FoldLevel.level FoldLevel.finish FoldLevel.complete >fold-level.ndjson
 leanchecker-paranoid --from-export fold-level.ndjson
+leanexport PrefixStream -- \
+  PrefixStream.start >prefix-stream.ndjson
+leanchecker-paranoid --from-export prefix-stream.ndjson
+leanexport PrefixEvents -- \
+  PrefixEvents.initial PrefixEvents.schedule PrefixEvents.labels PrefixEvents.payload \
+  PrefixEvents.one >prefix-events.ndjson
+leanchecker-paranoid --from-export prefix-events.ndjson
+leanexport PrefixReplay -- \
+  PrefixReplay.parsed PrefixReplay.checked >prefix-replay.ndjson
+leanchecker-paranoid --from-export prefix-replay.ndjson
 leanexport ReceiverProduct -- \
   ReceiverProduct.compact ReceiverProduct.consumed ReceiverProduct.receive >receiver-product.ndjson
 leanchecker-paranoid --from-export receiver-product.ndjson

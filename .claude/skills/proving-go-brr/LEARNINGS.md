@@ -4290,3 +4290,12 @@ For the five 2955 samples, 18,148 total selections minus
 level has no symbol or row challenge. A length comparison
 alone misses duplicate or reordered plans. Check the
 sorted indices, terminal digest and unused tape together.
+
+- The indexed transcript starts with a domain hash outside
+  the framed counter. A complete tape ending at counter N
+  has N + 1 records. After 330 framed calls consume exactly
+  331 records and start mixing at the last claims digest.
+  Checking all the addresses and rehashing does not bind
+  a replacement 64-byte field to its intended input. On
+  five 2955 tiles seven such replacements passed framing.
+  Keep the raw preimage and registered-state checks.

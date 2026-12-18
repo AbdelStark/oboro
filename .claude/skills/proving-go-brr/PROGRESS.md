@@ -9855,3 +9855,22 @@ field size, event order or counter must fail. A different
 64-byte digest of the right shape still needs the separate
 preimage check. The timing ceiling of this verification
 work is zero. Keep the first device trial unchanged.
+
+### 2026-12-18 · One recorded tape from initialization to the last draw
+
+The [compiled receiver check](../../../docs/measurements/llama31-8b-indexed-full-tape-2955.json)
+matched the prediction on all five tiles. It read five domain
+addresses, 1,650 additional frames and 800 panels covering
+25,575 positions. All 47,624 framed addresses, 22,500 raw
+indices and 18,148 distinct columns retained their pins or
+plans. A second build reproduced all 1,477 outputs, including
+nine accepted variants and 1,463 rejections. Seven correctly
+sized replacement digests with rebuilt chains passed this
+framing check as expected. Input authentication is separate.
+
+All 181 modules built cleanly. The four affected modules
+passed fresh kernel replay, leanchecker-paranoid and Nanoda.
+The receiver now derives the initial history from bytes
+and carries the same remainder and counter through the
+opening. Native equivalence and the full implementation
+gate remain open. No timing credit or milestone.
