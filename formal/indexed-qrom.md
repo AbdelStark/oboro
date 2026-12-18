@@ -1687,6 +1687,30 @@ of these computed columns against the enrolled root remains a
 premise. The construction uses the ordinary digest layout for
 column binding. It leaves the challenge layout unchanged.
 
+[QueryStream.lean](QueryStream.lean) regenerates the eight
+path logs with a hash callback. The first step for each level
+uses the actual draws to compute its span, sibling count,
+salts and compact column payload. The reader restores every
+omitted cell, hashes the salted leaves and walks the parent
+pairs in order. It feeds the results into the same suffix
+check. Each call carries its input size bound and the equality
+of its answer to the callback. The callback also validates
+the supplied panel and transcript records.
+
+[QueryReplay.lean](QueryReplay.lean) uses one inclusion of
+the combined record in the verifier history to derive all
+ten inclusions used by the receiver. This is coverage of
+queries, with sequencing still checked inside the transcript
+and the four walks. It does not impose a new order between
+independent calls. At most one parent is needed per live
+node at each depth. Sorting and deduplication never increase
+the draw count. Thus an accepted opening uses at most
+$1500(19+1)+1000(16+1+12+1+8+1)=69{,}000$
+leaf and parent calls, or 23,184,000 across all tiles. This
+bound excludes other calls and rejected attempts. A pure
+callback specifies the required local responses. Its use
+does not establish the binding or oracle implementation.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1699,8 +1723,8 @@ re-encoding, the final event count under the history
 conditions, and verification for each consistent retained
 database. The receiver constructs its own descriptor,
 compact layout, worker chunks, products, schedule table
-and remapped IDs. No external query plan or separate
-decoded suffix is supplied. The product and barrier tests,
+and remapped IDs. It derives the query plans, four pairs
+of path logs and the decoded suffix from the same checks. The product and barrier tests,
 the pinned files, authenticated columns and logged addresses
 still have to be established.
 
@@ -3375,6 +3399,7 @@ cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/
 cp formal/OrderedCohorts.lean "$d/proof/"
 cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
 cp formal/WeightBasis.lean "$d/proof/"
+cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -3607,6 +3632,8 @@ lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
 lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
 lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
 lean -DwarningAsError=true -o WeightBasis.olean WeightBasis.lean
+lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
+lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -4579,6 +4606,14 @@ leanexport WeightBasis -- \
   WeightBasis.placed WeightBasis.unused WeightBasis.lifted WeightBasis.embedded \
   WeightBasis.outside WeightBasis.unique WeightBasis.registered WeightBasis.restored >weight-basis.ndjson
 leanchecker-paranoid --from-export weight-basis.ndjson
+leanexport QueryStream -- \
+  QueryStream.joined QueryStream.played QueryStream.responses QueryStream.appended \
+  QueryStream.generated >query-stream.ndjson
+leanchecker-paranoid --from-export query-stream.ndjson
+leanexport QueryReplay -- \
+  QueryReplay.split QueryReplay.recorded QueryReplay.upper QueryReplay.parents \
+  QueryReplay.plan QueryReplay.part QueryReplay.bound >query-replay.ndjson
+leanchecker-paranoid --from-export query-replay.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson

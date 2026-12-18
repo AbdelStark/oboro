@@ -12229,3 +12229,28 @@ saves 0.640. Do not add these to encoder savings.
 
 No measured board improvement or milestone. Twenty-two
 changed cases failed and the fresh extraction matched.
+### 2026-12-18 · Regenerate all 8,486,155 leaf and parent queries
+
+[Query replay](../../../docs/measurements/llama31-8b-indexed-query-stream-4349.json) ·
+The prediction held. Without any supplied path log, the
+compiled reader matched all 3,348,003,470 preimage bytes
+and 543,113,920 answer bytes. The recovered output pins
+equal the earlier 336-opening pins. Five separate sample
+tiles rejected 40 modified responses across the four
+levels. The previous 39 of 40 body and transcript changes
+still fail here. The canonical terminal edit remains for
+the terminal equation. Fresh extraction matched both sets.
+
+`QueryStream` reconstructs each walk from the raw opening,
+callback and ordered draws. `ReceiptStream.receive` now
+uses one inclusion of the combined query record.
+`QueryReplay.bound` caps the leaf and parent calls of
+an accepted opening at 69,000. All 220 modules built.
+The finite checks, three fresh replays and both independent
+export checkers passed.
+
+The next remaining gap in this path is deriving the
+recorded recursive tests from executed field operations.
+An idealized callback does not prove equivalence of the
+production verifier to the oracle game. No CO-9 effect,
+security promotion or milestone.

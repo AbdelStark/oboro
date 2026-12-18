@@ -4768,3 +4768,20 @@ two-sided split at about 1.41 GPU-s/reply, substantially
 more than the earlier encoder-only estimate. Neither
 estimate measures a new implementation. The corresponding
 NVL and B300 waits all stayed below 0.19 seconds for five.
+### 2026-12-18 · Separate the supplied opening from its replay evidence
+
+The [reader comparison](../../../docs/measurements/llama31-8b-indexed-query-stream-4349.json)
+can reproduce the prior record without receiving the
+expected path logs. Hash salted leaf inputs built from
+the restored columns. Consume siblings only at missing
+children in the sorted frontier. Append parents by depth.
+For each layer the next frontier has no more nodes than
+the previous one. Thus four accepted walks cost at most
+69,000 calls including leaves. The observed 8,486,155
+calls across all tiles count neither transcript events
+nor other queries.
+
+The external callback in the test uses CommonCrypto.
+The Lean modules quantify over the callback and retain
+the membership check for the resulting combined history.
+This separates the parser from assumptions on the oracle.
