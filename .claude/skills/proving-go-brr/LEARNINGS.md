@@ -4164,3 +4164,17 @@ wrong ID substitutions all failed the comparison. A new
 lookup must preserve both key components and remap each
 worker's entries. This check covers the selected public
 receipts and establishes no verifier speedup.
+
+### Re-centering lowers sample size, moving the unit alone does not
+
+[Five-tile raw comparison](../../../docs/measurements/llama31-8b-indexed-digit-choices-2955.json). Moving the
+binary unit down while retaining the same count of magnitude
+digits added 4.94%. With centered lower digits on both sides,
+the same shift saved an extra 25,838,168 bytes over centering.
+Summed absolute digits at most 254 and peak absolute digit at
+most 127 also bound the new convolution. The old two-nonzero
+argument would no longer suffice. A direct 128-bit replay from
+raw word pairs matched every unrounded dot. The selected sample
+includes a rare ninth rank. Check the complete workload before
+choosing a basis or announcing a wire saving. No production
+routine changed.

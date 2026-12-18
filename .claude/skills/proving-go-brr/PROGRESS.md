@@ -9254,3 +9254,52 @@ the two-sided saving. Complete all 16 combinations. Recheck
 the original integers, outputs and the exact sizes from the
 unmodified packer. This diagnostic can identify a cheaper
 registration path. No inference or proof format changes.
+
+### 2026-12-18 · Recompute all selected diagonals from the checkpoint
+
+[CPU size comparison](../../../docs/measurements/llama31-8b-indexed-digit-choices-2955.json) on all five
+archived projections, `evidence_class: "cpu_host_surrogate"`.
+Reconstructed the complete 800 original frames byte for byte.
+A separate loop over the raw dyadics checked 584,617,820,160
+products without digit decomposition. All 17 treatments gave
+the same 116,540,160 exact dots after adjusting the integer
+unit. All 85 output hashes and every packer round trip matched.
+
+| Weights / inputs | Frame bytes | Saved | Positions over nine masks |
+| --- | ---: | ---: | ---: |
+| Original | 759,915,347 | — | 0 |
+| Original / centered | 726,302,693 | 4.42% | 0 |
+| Original / centered and shifted | 712,916,772 | 6.18% | 0 |
+| Centered / centered | 677,590,817 | 10.83% | 0 |
+| Shifted / shifted | 797,473,155 | −4.94% | 0 |
+| Centered and shifted / centered | 654,844,839 | 13.83% | 0 |
+| Centered and shifted / centered and shifted | 651,752,649 | 14.23% | 0 |
+| Original with row norms | 712,230,579 | 6.28% | 943 |
+
+**Reflection.** Centering and the one-sided test both landed
+in range. The row estimate missed. Saving 6.28% before the
+extra 1,303,785 catalog bytes requires more bound evaluations
+and hit up to 12 masks. Centering and using spare bits together
+saved the most without changing the plane counts. This would
+change the authenticated data and needs its own review. No
+score, new proof, or security promotion.
+
+### 2026-12-18 · Test transfer to the full projection inventory
+
+Repeat the digit comparison locally across all 336 tiles.
+Take the fixed token streams as known inputs and independently
+check every feedback edge, full logit digest, block trace,
+state digest, raw capture, original claims digest and
+projection shape. This is replay of the public CPU workload,
+not a timed generation run. Stop the size comparison on any
+mismatch. Keep only the original, activation-only, and both
+centered and shifted choices for this pass.
+
+**Prediction.** The two-sided candidate should save 9–16%
+across the original 51,139,964,587 claim bytes. The one-sided
+candidate should save 3–8%. Check every mask count before
+estimating actual device fit. Even deleting all claim encoding
+only buys up to 1.910 GPU-s/reply in the 4135 fixed-service
+model. This test is about whether to pursue a wire change.
+Any candidate byte totals are analytical for a proposed
+layout. `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
