@@ -15638,3 +15638,27 @@ symbol payload in 6,104,498,304 input bytes. Check all
 336 per-tile pins, and distinguish malformed boundaries
 and modified payloads in a separate replay. This checks
 an implementation premise. The concrete PQ gate stays open.
+
+### 2026-12-19 · Reconcile the receipt calls with both native hash paths
+
+The typed 4349 history budgets 13,568,729 call records
+for receipts. That includes 1,880,256 panel inputs,
+336 initial transcript calls, 3,199,630 events, 8,486,155
+leaf and parent hashes, and 2,352 other commitments.
+A counted record is not a measurement of how often the
+native code invokes SHA-512. Cache construction and frame
+rereads can change the charge. Quantify the difference
+before using a mathematical record count as a native cost.
+
+**Prediction before instrumentation.** On each original
+tile, expect the digest multiset of both Rust openings,
+including their group and applicable cache construction,
+to cover every modeled receipt call with multiplicity.
+Expect fewer than 1.15 times the model on each complete
+route. Require a match for the four path levels and for
+the first and last state calls, and count rejected cases
+separately. Check that removing an occurrence, substituting
+an answer or donating one from an adjacent category does
+not pass. Keep setup explicitly separate. Same receiver
+functions, no wire change, CO-9 ceiling zero. This is a
+finite accounting test for the open implementation gate.
