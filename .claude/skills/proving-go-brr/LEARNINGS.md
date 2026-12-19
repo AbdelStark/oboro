@@ -5428,3 +5428,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   preparation. The isolated 4349 per-tile sum includes
   an extra 11,983,994,880 row bytes and 229,043,840
   request and group bytes under this accounting.
+
+- 5830. With capture deferred on both sides, the
+  directed fused attention saved 2.104 s of decode on
+  B300 across five requests. The wall time outside
+  the batch rose by 2.193 s. Keep both clocks and
+  both pair orders. Decode and the batch improved in
+  every pair, while only two wall times improved.

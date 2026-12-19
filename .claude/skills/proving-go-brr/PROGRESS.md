@@ -16759,3 +16759,40 @@ a representative series of history lengths, including
 the empty history and the longest prefix. Price any
 future receiver changes separately. No proof phase or
 verifier timing credit from a byte model.
+
+### 2026-12-19 · Attention after capture deferral · B300 5830
+
+**Prediction 08be2a9.** Y is 78c8c27, F is fdc188a.
+Both defer the transfer. Only F uses the directed
+fused inner products. Timings are seconds per five.
+
+| Arm | Build | Generate s | Prefill s | Decode and finish s |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Y | 42.86785 | 14.35273 | 26.05966 |
+| 1 | F | 40.39275 | 11.84217 | 23.99261 |
+| 2 | F | 40.17527 | 12.61578 | 24.01302 |
+| 3 | Y | 40.31389 | 11.99040 | 26.16903 |
+| 4 | F | 41.25281 | 12.27565 | 23.98698 |
+| 5 | Y | 40.53186 | 11.99707 | 26.12371 |
+| 6 | Y | 40.73752 | 12.25437 | 26.07943 |
+| 7 | F | 40.97936 | 12.07327 | 24.02193 |
+
+**Reflection.** Mean decode improved by 2.104 s
+(8.06%), inside 1.0–2.8 s. The Y-first and F-first
+means saved 2.062 and 2.146 s respectively. The
+inside batch clock improved in all four pairs by
+2.606 s on average. The wall time outside it rose
+from 1.566 to 3.759 s. This cost grew in all four
+pairs, unlike the standalone 5800 trial. The actual
+wall saving was 0.413 s (1.00%). Y-first saved
+1.117 s, F-first lost 0.291 s. Overall wall wins
+were two of four, with median saving −0.052 s.
+
+All tokens, complete logits digests, captures and
+final KV matched for every run. Both 31-test forward
+suites and the 245 issuer controls passed. A clean
+replay rejected 64 rehashed report changes and 66
+compiler changes. Use the complete wall on Hopper
+and keep the outside time visible. Generation only,
+unverified, no milestone.
+[Combined generation](../../../docs/measurements/llama31-8b-b300-deferred-fused-attention-5830.json).
