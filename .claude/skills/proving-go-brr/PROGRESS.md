@@ -15870,3 +15870,27 @@ that board, evidence from the 16-way memory trace and a
 fresh prediction against the measured service mix. At
 16 owners the extra reservation alone is 4,160 MiB.
 Use no simultaneous second board. No format change.
+
+### 2026-12-19 · The seven calls determine the arithmetic buffers
+
+**Prediction a95aea8.** All 6,102,858,624 bytes matched
+across the 336 opening calculations, compiled projection
+and independent slices. The 2,352 calls carried 1,639,680
+other input bytes including the terminal coefficient
+tails. All 672 tapes with a missing or extra call failed.
+The comparator rejected a missing byte, extra byte and
+changed payload byte for each of the seven positions.
+A fresh extraction repeated all results.
+
+The first driver counted terminal symbols in the seven
+buffers. They belong only in the older state pin. The
+next check still expected nine messages in the local
+pipe after adding a tenth for the comparison data. Fixing
+both checks preserved the original wire and state pins.
+BarrierPayload and BarrierAnswer passed both independent
+kernels, fresh replay and a 278-module build. This puts
+the raw arithmetic inside the exact preimage comparison.
+The replay still needs an account of repeated native hash
+calls outside the seven. No CO-9 change or concrete PQ
+credit. No milestone. See
+`docs/measurements/llama31-8b-indexed-barrier-payload-4349.json`.

@@ -5315,3 +5315,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   Recomputing a width from the shrinking array length at
   each fold changes the index map. Both native routes and
   independent point expansion agreed on 4349.
+
+- Use 209 bytes before a transition state, 14 before a
+  symbol list and 115 before the final 81-element state.
+  Terminal coefficients follow for another 4,096 bytes.
+  The arithmetic pin also includes the last symbol list.
+  That list does not enter a fourth symbol commitment.
+  Compare the complete calls to identify each supplied
+  field without assuming digest injectivity.

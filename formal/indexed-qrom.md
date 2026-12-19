@@ -968,6 +968,28 @@ on both paths. It includes the newly expanded row vector
 and the post-round value. The proof does not check the
 machine instructions for either transpose.
 
+[BarrierPayload.lean](BarrierPayload.lean) reads the arithmetic
+part of seven already checked preimages. Each transition
+has a 209-byte prefix and each symbol list has a 14-byte
+prefix. The terminal state occupies 81 field elements
+after 115 bytes and before the 4,096 coefficient bytes.
+The projection needs the seven calls in order. It does
+not validate the omitted headers or the answers. On
+successful `CausalTape.issue`, `issued` recovers the
+four original states and three response lists.
+
+[BarrierAnswer.lean](BarrierAnswer.lean) gives the other
+direction. A successful `BarrierChain.run` produces
+three successive stages. `recovered` identifies the same
+projection with their state and response bytes, followed
+by the next state at the terminal call. `viaFull` allows
+the full transpose calculation for each next state.
+`registered` shows the projection of each accepted
+report's seven calls gives the exact arithmetic buffers
+in the corresponding proposal. These identities use
+the equality of complete calls and no injectivity of
+a hash. They do not prove machine-code correspondence.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4007,6 +4029,7 @@ cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
 cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
 cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
 cp formal/StateWeights.lean "$d/proof/"
+cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4298,6 +4321,8 @@ lean -DwarningAsError=true -o ColumnIssue.olean ColumnIssue.lean
 lean -DwarningAsError=true -o ColumnBinding.olean ColumnBinding.lean
 lean -DwarningAsError=true -o ColumnSymbols.olean ColumnSymbols.lean
 lean -DwarningAsError=true -o StateWeights.olean StateWeights.lean
+lean -DwarningAsError=true -o BarrierPayload.olean BarrierPayload.lean
+lean -DwarningAsError=true -o BarrierAnswer.olean BarrierAnswer.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5479,6 +5504,14 @@ leanexport StateWeights -- \
   StateWeights.paired StateWeights.agree StateWeights.domain StateWeights.fits \
   StateWeights.next StateWeights.stored >state-weights.ndjson
 leanchecker-paranoid --from-export state-weights.ndjson
+leanexport BarrierPayload -- \
+  BarrierPayload.suffix_eq BarrierPayload.emitted BarrierPayload.finalBytes BarrierPayload.issued \
+  BarrierPayload.same >barrier-payload.ndjson
+leanchecker-paranoid --from-export barrier-payload.ndjson
+leanexport BarrierAnswer -- \
+  BarrierAnswer.pair BarrierAnswer.viaFull BarrierAnswer.recovered BarrierAnswer.supplied \
+  BarrierAnswer.registered >barrier-answer.ndjson
+leanchecker-paranoid --from-export barrier-answer.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
