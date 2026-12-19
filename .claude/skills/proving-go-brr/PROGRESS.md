@@ -16938,3 +16938,32 @@ receiver still has to supply the marks in actual order,
 the complete bodies and the registration premises.
 No concrete PQ or timing credit.
 [Shared selection](../../../docs/measurements/llama31-8b-indexed-shared-selection.json).
+
+### 2026-12-19 · Check one observation for each physical reader
+
+The shared-session bound currently needs both a global
+permutation and 336 local order checks, with an explicit
+table of shared bytes. Requiring all three obscures which
+data an actual receiver needs to expose. Replaying all the
+isolated panels would duplicate 1,160,570 calls. Reducing
+the receiver's evidence does not change the 13.452 GPU-s
+per reply measured on bf76a12. The six-run SXM test is
+in progress and its release time still sets the priority
+for the prover.
+
+**Prediction before construction.** From a marked sequence
+of native visits and the 336 isolated plans, reconstruct
+both group lists and all 130 input lists. Check only the
+chronological group, cache and tile projection against
+each plan, each plan's panel and row counts, and the
+original setup and native inclusion. Derive agreement of
+every repeated use and the entire 468-job permutation,
+including multiplicities, with no supplied ownership
+table of bytes. Require coverage even for the separate
+entry, all paired slots and the vocabulary. Expect to
+recover the same count and conditional bound. Use
+identical values in different jobs to test deletion,
+tag changes, duplication and cross-job ordering. Compare
+permitted changes of unrelated order with a receiver
+that serializes everything. This only tests the shape
+of the argument and does not discharge correspondence.
