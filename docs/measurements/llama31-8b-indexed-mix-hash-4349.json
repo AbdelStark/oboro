@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_mix_hash",
+  "prediction_commit": "b5f32d3094b068373cec9b3facf6ab6c98264d22",
+  "host_test": "User host with compiled Lean, CommonCrypto and Python SHA-512",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 254,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FieldHash",
+        "declarations": 1819,
+        "exported": [
+          "FieldHash.generated",
+          "FieldHash.later",
+          "FieldHash.recovered"
+        ],
+        "export_sha256": "8c00c14734ee421ce2733c4d4350da8dee61c253035bb833315b7b6b24304dcd",
+        "leanchecker_fresh_s": 54.24
+      },
+      {
+        "module": "MixHash",
+        "declarations": 1876,
+        "exported": [
+          "MixHash.generated",
+          "MixHash.monotone",
+          "MixHash.recovered"
+        ],
+        "export_sha256": "7861f6abb49c5f55e43c71f85a739a6f1d1d47238a198b179c4a041855945ae0",
+        "leanchecker_fresh_s": 54.067
+      },
+      {
+        "module": "MixPrefix",
+        "declarations": 8719,
+        "exported": [
+          "MixPrefix.encoded",
+          "MixPrefix.consumed",
+          "MixPrefix.recovered",
+          "MixPrefix.product"
+        ],
+        "export_sha256": "052ed5df1416fad02a55f31f6d5bd3f0dfc05b12d5e51b71dc358a4a0866fc7b",
+        "leanchecker_fresh_s": 395.44
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "mix-hash-4349.tar.gz",
+  "bundle_sha256": "4bf8ccf1344a29c15e8df616d6129be623c34643198136141571796c24d171ef",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Derive the counter-330 panel digest for each of the 336 original recorded histories from the observer replay. Recompute and verify each event hash before extracting the scheduled calls.",
+    "Give the compiled generator only the 64-byte starting digest plus low and total row-bit counts. Set 5114 noninitial positions and 14 noninitial group weights. Feed each SHA-512 answer back as the new state. Compare every frame and answer byte, every accepted 16-limb value, next counter and last digest to the historical replay.",
+    "Test synthetic rejection and counter cases separately. Include an entire failed draw, a partially used next block and a final draw that completes the field before reading all words. Check the transition to the next label and the exact unread suffix. Rebuild the generator and repeat from a fresh extraction."
+  ],
+  "examples": {
+    "counts": {
+      "events": 3199630,
+      "positions": 1718304,
+      "retries": 0,
+      "rows": 3984,
+      "starts": 4704,
+      "tiles": 336
+    },
+    "sha512": "e1a7d6b4f013e0ac78ebc189053a022d351b5bd212db4e74ba093c1c75577b997e16c768e08cda17a819339785799469ad5190aa6e98496345ea62a4f96f6e01",
+    "sizes": {
+      "event_bytes": 347193392,
+      "expected": 457743728,
+      "inputs": 22176,
+      "values": 110527488
+    },
+    "mix_fields": 1726992,
+    "controls": 17
+  },
+  "mix_reader": "docs/measurements/llama31-8b-indexed-mix-inputs-4349.json",
+  "result": "FieldHash.draw counts every attempt against one budget. MixHash.walk replays its own emitted records. MixPrefix.product recovers exactly the consumed prefix of a replayable accepted start if the shared budget covers the advance.",
+  "status": "CPU replay of the field and mixing segment. The later product, fold and recursive stages remain separate and the concrete PQ gate remains open. No timing credit or milestone."
+}

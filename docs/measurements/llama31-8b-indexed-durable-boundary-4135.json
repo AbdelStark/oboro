@@ -1,0 +1,324 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_durable_boundary",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_jobs": [
+    3363,
+    3368,
+    3406,
+    3463,
+    3471,
+    3484,
+    3510,
+    3547,
+    3687,
+    3882,
+    3960,
+    4135,
+    4349,
+    4656,
+    4774,
+    4822,
+    4858,
+    4902
+  ],
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "durable-boundary-4135.tar.gz",
+  "bundle_sha256": "be6182e718e0e7ee95c124a8f627ef8580a28e80f49ab3b9752c050fd3345069",
+  "fresh_extraction_checked": true,
+  "source_nodes": [
+    "b300-cc-1",
+    "h100-nvl-vm-2",
+    "h100-sxm-1"
+  ],
+  "result_sha512": "0e5545a52fe6b2a9afade287e04a5347d6bc21f0b28078d7fe96669ed71c1086b008c5e4410e8904e988f30032391b0dcdab1361f2a25588b9eb0d7aa86d275a",
+  "method": [
+    "Replayed sampled counters for 57 retained runs. Excluded the unretained arms in 3368. Separated the three boards and excluded the earlier NVL post-run observer failure from the SXM model. The first 24 SXM runs through job 3547 train the forward comparison. The last 13 are held out by job. The second comparison leaves out the entire target job in turn.",
+    "Reconstruct the unique one-second sample windows for generation and issuance from CPU, dirty-page and cgroup counters, with a check at every fifth sample. Bracket the end of release using the centisecond clocks. Check first-dispatch and last-report mtimes where present. Use only samples strictly past the latest possible lane end and no later than release. The other three alignments are sensitivity checks.",
+    "Durations in the descriptive tables are seconds for all five. Size and time triples are minimum, median and maximum. Lane end through publication includes shutdown, trailers, file sync and directory sync. A success needs a wait above four seconds with a fall of at least 3 decimal GB of node-wide dirty bytes and fewer than two job CPUs busy. The two-second observer measures visible bytes and has no access to storage service times.",
+    "The fitted rate is the median of archive bytes divided by combined lane and final seconds. Predict the held-out combined time as bytes divided by this rate. Compare a constant median duration and the exact lane duration assuming perfect overlap. File sizes barely change across runs.",
+    "Sensitivity values ending in _s are modeled savings in GPU-seconds per reply except wall_s_per_reply, the source price. The latest pair is bf76a12, arms 0 and 3 of 4135. Use the larger of lane time and proportional byte service, taking observed lanes plus shutdown plus files for the starting service. Charge trailers and directories unchanged. Compare unchanged lanes and 25% shorter lanes. The no-pressure case holds the final wait fixed. Charge up to 511 padding bytes per claim and 10,239 padding bytes per claim archive. Exclude implementation costs and any new opening bytes.",
+    "Model inputs mb and bb are the alternate activation and two-sided digit schedules from the 4135 inventory. No change to a wire field, workload, verifier, production timing or gate."
+  ],
+  "boards": {
+    "b300-cc-1": {
+      "above_4s": 0,
+      "arms": 11,
+      "effective_gb_s": [
+        0.25309517866425624,
+        0.32706853269397046,
+        0.4677069127316967
+      ],
+      "final_s": [
+        0.0646595,
+        0.06546592799999999,
+        0.103602726
+      ],
+      "jobs": [
+        4822,
+        4858,
+        4902
+      ],
+      "lanes_s": [
+        114.189815976,
+        163.318671878,
+        211.071372257
+      ],
+      "max_end_bracket_s": 0.9758277318906039,
+      "middle_gb_s": 0.3312587402689715,
+      "middle_minus_dirty_gb_s": 0.3253608243453037,
+      "peak_dirty_gb": [
+        1.067790336,
+        1.189081088,
+        1.605414912
+      ],
+      "proof_bytes": [
+        53437460480,
+        53437829120,
+        53438187520
+      ],
+      "successes": 0,
+      "total_s": [
+        114.255079635,
+        163.38344419700002,
+        211.136031757
+      ]
+    },
+    "h100-nvl-vm-2": {
+      "above_4s": 0,
+      "arms": 9,
+      "effective_gb_s": [
+        0.429505013375147,
+        0.5189604031354388,
+        0.700811128841517
+      ],
+      "final_s": [
+        0.07790069399999999,
+        0.10358445200000001,
+        0.18097194500000002
+      ],
+      "jobs": [
+        4349,
+        4656,
+        4774
+      ],
+      "lanes_s": [
+        76.143281932,
+        102.890173785,
+        124.339093557
+      ],
+      "max_end_bracket_s": 0.9605709130410105,
+      "middle_gb_s": 0.5485005412373367,
+      "middle_minus_dirty_gb_s": 0.5418093073193215,
+      "peak_dirty_gb": [
+        1.68800256,
+        2.177695744,
+        8.944377856
+      ],
+      "proof_bytes": [
+        53437675520,
+        53437859840,
+        53438187520
+      ],
+      "successes": 0,
+      "total_s": [
+        76.25129687699999,
+        102.970977202,
+        124.41762330099999
+      ]
+    },
+    "h100-sxm-1": {
+      "above_4s": 26,
+      "arms": 37,
+      "effective_gb_s": [
+        0.8973296544279601,
+        0.9681870285854047,
+        1.0484454335741766
+      ],
+      "final_s": [
+        2.432267646,
+        5.544791340000001,
+        9.873637659999998
+      ],
+      "jobs": [
+        3363,
+        3368,
+        3406,
+        3463,
+        3471,
+        3484,
+        3510,
+        3547,
+        3687,
+        3882,
+        3960,
+        4135
+      ],
+      "lanes_s": [
+        42.445864307,
+        50.066310438,
+        57.119552375
+      ],
+      "max_end_bracket_s": 0.9489003150374629,
+      "middle_gb_s": 1.1080110183392404,
+      "middle_minus_dirty_gb_s": 1.0344432871547296,
+      "peak_dirty_gb": [
+        4.371820544,
+        7.634624512,
+        11.1833088
+      ],
+      "proof_bytes": [
+        53437368320,
+        53437818880,
+        53438453760
+      ],
+      "successes": 25,
+      "total_s": [
+        50.96860236,
+        55.193694299,
+        59.551820021
+      ],
+      "wait_conservative": {
+        "cgroup_block_gb": 0,
+        "measured": 26,
+        "median_busy_cpus": 0.07114550903512651,
+        "median_dirty_drop_gb": 5.494679552,
+        "passes": 25
+      },
+      "wait_first_possible": {
+        "cgroup_block_gb": 0,
+        "measured": 26,
+        "median_busy_cpus": 0.0738256587734652,
+        "median_dirty_drop_gb": 5.494679552,
+        "passes": 26
+      },
+      "wait_go": {
+        "cgroup_block_gb": 0,
+        "measured": 24,
+        "median_busy_cpus": 0.07127995268781884,
+        "median_dirty_drop_gb": 5.695111168,
+        "passes": 24
+      },
+      "wait_mid": {
+        "cgroup_block_gb": 0,
+        "measured": 26,
+        "median_busy_cpus": 0.07268670417214677,
+        "median_dirty_drop_gb": 5.494679552,
+        "passes": 25
+      }
+    }
+  },
+  "forward": {
+    "constant_clock": {
+      "median_abs_pct": 3.730329765905016,
+      "n": 13,
+      "within_10": 12,
+      "worst_abs_pct": 10.555084775528467
+    },
+    "rate_model": {
+      "median_abs_pct": 3.730325485235997,
+      "n": 13,
+      "within_10": 12,
+      "worst_abs_pct": 10.555461545971333
+    },
+    "zero_final_wait": {
+      "median_abs_pct": 14.96480371118728,
+      "n": 13,
+      "within_10": 2,
+      "worst_abs_pct": 18.776348016997556
+    }
+  },
+  "other_jobs": {
+    "constant_clock": {
+      "median_abs_pct": 2.0997995153402504,
+      "n": 37,
+      "within_10": 37,
+      "worst_abs_pct": 8.885135886233474
+    },
+    "rate_model": {
+      "median_abs_pct": 2.099193007060185,
+      "n": 37,
+      "within_10": 37,
+      "worst_abs_pct": 8.88480204602109
+    },
+    "zero_final_wait": {
+      "median_abs_pct": 10.06480795838801,
+      "n": 37,
+      "within_10": 18,
+      "worst_abs_pct": 18.776348016997556
+    }
+  },
+  "saturated_sensitivity": {
+    "all_sxm": {
+      "all_final_s": 1.108958268,
+      "bb_25pct_s": 1.5153481437339962,
+      "bb_goal_gb_s": 6.261609704991511,
+      "bb_high_s": 1.1073951166,
+      "bb_low_s": 1.1073951166,
+      "bb_s": 1.1073951166,
+      "mb_25pct_s": 0.6862924572112206,
+      "mb_goal_gb_s": 6.806799560203736,
+      "mb_high_s": 0.6861775168660884,
+      "mb_low_s": 0.6742591712244191,
+      "mb_s": 0.6802183440452538,
+      "no_pressure_25pct_s": 2.5033155219000003,
+      "required_gb_s_for_goal": 7.2581078275042445,
+      "saturated_25pct_s": 0,
+      "wall_s_per_reply": 13.953999999999999
+    },
+    "latest": {
+      "all_final_s": 1.7237636497,
+      "bb_25pct_s": 1.4346089071439472,
+      "bb_goal_gb_s": 6.261621527062818,
+      "bb_high_s": 1.4180323720822692,
+      "bb_low_s": 1.406824301355912,
+      "bb_s": 1.4124283367190897,
+      "mb_25pct_s": 0.649726121414482,
+      "mb_goal_gb_s": 6.806811382275043,
+      "mb_high_s": 0.6554181617389077,
+      "mb_low_s": 0.6440340810900572,
+      "mb_s": 0.649726121414482,
+      "no_pressure_25pct_s": 2.1479902984,
+      "required_gb_s_for_goal": 7.258119649575551,
+      "saturated_25pct_s": 0,
+      "wall_s_per_reply": 13.623999999999999
+    },
+    "max_abs_padding_delta": 29109600,
+    "paired_revision": {
+      "all_final_s": 1.7237636497,
+      "bb_25pct_s": 1.4124283367190897,
+      "bb_goal_gb_s": 6.261642389541596,
+      "bb_high_s": 1.4180323720822692,
+      "bb_low_s": 1.406824301355912,
+      "bb_s": 1.4124283367190897,
+      "mb_25pct_s": 0.6396806686634648,
+      "mb_goal_gb_s": 6.806832244753821,
+      "mb_high_s": 0.6452847040266441,
+      "mb_low_s": 0.6340766333002861,
+      "mb_s": 0.6396806686634648,
+      "no_pressure_25pct_s": 2.141340191325,
+      "required_gb_s_for_goal": 7.25814051205433,
+      "saturated_25pct_s": 0,
+      "wall_s_per_reply": 13.452
+    },
+    "raw_claim_byte_deltas": {
+      "bb": 7336717427,
+      "mb": 3322757118
+    }
+  },
+  "tests": {
+    "changed_inputs_rejected": 22,
+    "ordered_claim_digest_frames_per_arm": 53760
+  },
+  "status": "Descriptive replay and conditional timing model. A constant clock fits almost equally well. The samples cannot attribute dirty pages to the job or identify a Ceph throughput limit. The current proof volume would need more than 7 GB/s to fit the target even if all other work were free."
+}

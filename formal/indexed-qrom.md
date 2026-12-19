@@ -36,10 +36,11 @@ classical authentication and replay queries and answers in private
 records throughout the experiment. Assume at most $q=2^{101}$
 total calls, including $2^{100}$ adversarial calls and at most
 $2^{20}$ adaptive sessions. This fits an allowance per session
-of $2^{79}$ other classical calls plus 336 transcript counters
-of 64 bits each. Initial digests count in the former. The allowance
-must include all trusted setup and aborts. It is an assumption on
-total oracle use, not a time estimate.
+of $2^{79}$ other classical calls plus at most $2^{64}$ calls
+for each of 336 accepted transcripts. The latter allowance
+includes the initial digest. Each accepted event increments
+a 64-bit counter without overflow. The total must include
+all trusted setup and aborts. It is an assumption on oracle use.
 
 The verifier in this argument performs the specified checks exactly.
 In particular assume the registered layout, field arithmetic, Circle
@@ -590,10 +591,18 @@ combined lanes with up to four additional scalar chunks.
 decoded result for lists of arbitrary length, including
 the empty list. It requires the vector blocks and tail
 to cover the original pairs in order and each scalar
-chunk to contain at most four pairs. These models assume
-the loads, stores and index arithmetic implement that
-split and the field coordinates. Compiled code and the
-other specialized kernels still need separate checks.
+chunk to contain at most four pairs.
+
+[WordSlices.lean](WordSlices.lean) constructs both block
+sizes from the actual pair count and proves coverage and
+in-bounds indexing. Split off complete groups of 16,
+then complete groups of four from the remainder. A final
+nonempty group of one to three pairs contributes once.
+`exactDot` identifies the result with the ordered field
+sum for any length. At 15 starts the split has no vector
+blocks and scalar lengths 4, 4, 4 and 3. The worker
+calculation uses that split. Compiled loads, stores and
+specialized kernels still require their own checks.
 
 [SignedRows.lean](SignedRows.lean) treats the two signed
 folds in [the public receiver](../crates/oboro/src/public_bf16_projection/joint.rs).
@@ -687,6 +696,23 @@ a finite sample of the arithmetic against the candidate
 receiver at `7841e7d`. Challenges and weights are supplied.
 Machine execution and compiler correspondence remain open.
 
+[FirstRank.lean](FirstRank.lean) checks an equivalent
+terminal calculation. Compute the sum $L$ of the live
+row weights once. For each position omit the updates to
+rank zero. Every other rank keeps the same integer sum
+in each limb and the same bound below $2^{44}$. The
+receiver's rank table places each live row in exactly
+one rank. Subtracting the other rank sums from $L$
+therefore leaves exactly the rank-zero weight. The
+subtraction takes place in the extension field. No
+inverse, noncancellation or frequency assumption is
+needed. The padded weights can be nonzero and are
+excluded from $L$. For positive height, `checked`
+supplies the same opening relation as
+`ReceiverTerminal.checked`. This is a proof about
+the modeled computation. It does not certify the
+compiled receiver.
+
 [MixStream.lean](MixStream.lean) checks a complete list
 of byte assignments against the live field sampler in
 order. It compares all 64 bytes of each result. A retry
@@ -699,6 +725,830 @@ prefix when a suffix remains. `sent` takes the fixed
 order, starting at counter 330, through all the row
 coordinates, 5,114 position challenges and fourteen group
 starts. The exact counter includes every retry block.
+
+[MixInputs.lean](MixInputs.lean) reads the values directly.
+For any vector, returning it with a given state and suffix
+is equivalent to passing the byte checker on its canonical
+encoding. Index the vector by row, position and group start
+in that order. On a successful read these lookups give
+exactly the vector that was read. Conversely, rebuilding
+an assignment from the ordered values of any assignment
+recovers it pointwise. `ReceiptStream.receive` uses that
+one array for the middle coefficient and the terminal factor.
+
+[FieldHash.lean](FieldHash.lean) and [MixHash.lean](MixHash.lean)
+construct the entire mix prefix from the panel digest, labels
+and a hash callback. Every retry advances the counter and
+debits the same budget. A full block ends a draw immediately.
+The next label starts with an empty buffer. In both directions
+the proofs preserve the exact unread suffix. A successful
+walk on a replayable tape determines the generated calls,
+provided the budget covers the counter advance.
+
+[MixPrefix.lean](MixPrefix.lean) lifts this to Ext16 values.
+For every accepted product start with a replayable log, the
+generated prefix through the last group weight is precisely
+the consumed log. The counter equals 330 plus its length.
+Appending a different suffix leaves those values and the
+cursor unchanged. This construction covers the mix segment.
+It does not generate the later product and fold calls.
+
+[CallPair.lean](CallPair.lean) composes a record producer
+and a reader. `Agrees` requires each generated record to
+carry the specified hash answer, the counter to advance by
+the number of records and the reader to leave an arbitrary
+suffix untouched. The reverse implication uses the original
+log and a bound on the total advance. It recovers exactly
+the consumed records including retries.
+[ProductHash.lean](ProductHash.lean) applies this rule to
+the polynomial, point, ordered pairs, coordinates and final
+absorb. [ProductPrefix.lean](ProductPrefix.lean) starts at
+the last panel digest and reads the raw opening header and
+field words. `loaded` gives the existing table reader's
+result, including both intermediate and final cursors.
+`reconstructed` recovers the two segments from any accepted
+replayable log with room for its calls. The fold reader
+still takes the remaining tape.
+
+[IndexHash.lean](IndexHash.lean) generates each seed and
+index block after its own level commitment. It keeps all
+eight draws per digest except the last four on the first
+level. [FoldHash.lean](FoldHash.lean) uses the sorted unique
+indices to set the number of weights. The original draws
+remain available to the path reader. Each round absorbs
+its three 64-byte values before drawing a challenge.
+[FoldPayload.lean](FoldPayload.lean) recovers the exact
+payloads in the framed messages. [FoldPrefix.lean](FoldPrefix.lean)
+starts at the product handoff with four barrier digests,
+three symbol digests and twelve round messages. A successful
+generation leaves no unused calls on the fold tape.
+The reverse direction recovers all calls of a replayable
+accepted scan within budget. The seven input digests still
+require the separate state checks in BarrierChain.
+
+[FoldBody.lean](FoldBody.lean) reads all twelve triples
+at offsets determined by the generated draws and the column
+shape. It checks the remaining length after the 64 terminal
+coefficients. The path validator must still verify the
+contents of each crossed parcel.
+[ReceiptHash.lean](ReceiptHash.lean) starts at counter 330,
+uses the original opening for both stages and charges the
+whole mix and product prefix before starting the fold. A
+matching replayable tape with the prescribed state digests
+and layout is unique. The converse construction reproduces
+it exactly when the budget covers the final counter.
+The four barrier and three symbol digests remain separate
+inputs. These are subject to the algebraic state checks.
+Matching the generated transcript alone cannot authenticate
+a path or its payload.
+
+[PanelSeal.lean](PanelSeal.lean) checks that the 331
+header calls end at exactly the state used for the next
+mix. Appending any suffix leaves the parsed prefix
+unchanged. [SessionHash.lean](SessionHash.lean) reads the
+dimensions from the registered tile and hashes its
+descriptor. It assembles the panels from packets and
+derives the product table for the given worker, then
+uses the resulting state and original opening bytes to
+construct the remaining events. No event tape arrives
+with an offer. The receiver still checks all 336 tiles,
+including every path and the four barrier and three
+symbol digests. Given the existing registration and
+catalog conditions, successful checks give the same
+ordered ledger, replay, per-session bound and archive
+session, now with the raw bytes fixed by the offers.
+The ledger counts the represented oracle calls once.
+Evaluating these definitions with redundant recomputation
+would need a separate accounting of actual calls.
+[ProjectionOrder.lean](ProjectionOrder.lean) fixes the
+order of decoder reads. Each of 32 groups visits eight
+stripes, with 32 positions in a full group and 31 in the
+last group. A four-layer stripe has 40 tiles and the final
+stripe has another 16 vocabulary tiles. The resulting
+343,728 addresses per reply are exhaustive and contain
+no duplicates. The reader decodes the BF16 input words
+from the actual panel and checks their full re-encoding.
+The existing ordered comparison of edges and answers
+still runs on the resulting plan.
+
+[OrderedReader.lean](OrderedReader.lean) combines the
+registered transcript, model and decoder checks. Given
+the fixed-source event, a successful registration on
+the offered packets, bodies and state digests, and a
+successful scan with all embedding path calls present,
+it derives the five aligned layer results with the
+original model, histories and openings. The statements
+do not take external transcript tapes, projection plans
+or decoder traces. They retain the hash history, salts,
+rotary table, unary ranges and successful native-to-model
+input interpretation as separate obligations. Counts are
+for the recorded mathematical execution only.
+[BarrierHash.lean](BarrierHash.lean) gives each state-dependent
+hash a separate input. `request` takes the old and new roots and
+the state before selecting a column. `respond` takes the distinct
+symbol count and the ordered symbol values. `terminalHash` takes
+the last state and coefficient block. `stage` and `closed` prove
+equivalence to accepting the recorded calls, including the input
+length checks and byte order.
+
+[CausalDraw.lean](CausalDraw.lean) derives all seven pins.
+`start` takes the successor root from the opening and emits
+indices before it sees the symbols. `reply` locates the four
+messages, commits the symbol values and derives weights and
+coordinates. `joined` relates both operations to the same
+two checked calls and the original fold reader. `ended`
+checks the last coefficient block and exhaustion. `recovered`
+reduces a complete generated run to `FoldBody.build` with
+the computed pins, identical draw lists and identical tape.
+State and symbol bytes remain arguments of these pure functions.
+They still have to come from checked arithmetic and paths.
+
+The 4349 CPU replay uses the compiled definitions in both
+directions. The independent field program receives the
+registered row inputs, product challenges, authenticated
+columns and fold messages as they become available. The
+compiled reader receives state and symbol bytes. Only after
+each opening completes does the comparison use the earlier
+state record, ordered draws and transcript. This checks one
+implementation trace. It does not prove a refinement of
+the native receiver.
+
+[CausalTape.lean](CausalTape.lean) records each of the
+seven actual preimages together with the generated answer.
+`issued` proves that replay of these calls succeeds, that
+there are exactly seven, and that the original fold reader
+constructs the same transcript with the generated digests.
+It uses the running predecessor root at each turn.
+
+[CausalReceipt.lean](CausalReceipt.lean) starts at registered
+rows, frames and the opening. The proposal includes candidate
+state and symbol bytes. The reader computes their digests.
+It checks exact equality of the seven full messages and
+answers against those in the arithmetic receiver's report.
+`registered` recovers the ordered reader with the generated
+offers and the same tiles, reports and session history.
+In particular the seven calls occur in the existing ledger.
+This is a logical identification of calls. It does not count
+the cost of executing two readers in a test.
+
+[ColumnPacket.lean](ColumnPacket.lean) connects a batch of
+columns sent to the field computation to the same part of
+the original opening that the path reader checks. For a
+level, take the actual ordered draws. Recreate the leaf and
+parent calls with QueryStream. Check that very parcel against
+the previous root, preserving salts, the compact stream,
+the order of siblings and all padding checks. Emit a four-byte
+count, then each four-byte index and its complete restored
+words. This is a local exchange with the arithmetic program.
+It makes no change to the proof bytes.
+
+`ColumnPacket.checked` proves that the addresses are exactly
+`FoldStream.plan` of the draws. The emitted words come from
+the same successful unpacking as every leaf request. The
+ordered walk consumes the path to the single node at index
+zero with the old root. `consumed` gives the same unread
+suffix as `SuffixStream.part` and replay of all level calls.
+`size` fixes the length including every restored zero row.
+
+[ColumnIssue.lean](ColumnIssue.lean) links that exchange to
+the state-dependent draws. The first three requests use the
+new root and current state to generate indices, then the
+previous root to check the selected columns. `joined` uses
+the very same draws and cursor in `FoldBody.level` after
+the reply. `finished` locates the last packet after the
+4,096 coefficient bytes on the terminal draw. This verifies
+the input to the arithmetic calculation. It does not assert
+that arbitrary response bytes equal the result of performing
+that calculation.
+
+[ColumnBinding.lean](ColumnBinding.lean) connects the
+authenticated batch to the field reader. Given successful
+packet generation and a history containing the generated
+leaf and parent records, `bound` recovers the segment and
+the accepted compact path in that history. It uses the
+exact prefix at the packet cursor. For slot `i`, `ordered`
+identifies the integer index with the corresponding entry
+of the ordered, distinct draw list. `restored` identifies
+every transmitted or padded M31 entry with the corresponding
+coordinate of the physical row obtained by looking up that
+index. `packed` gives the little-endian 32-bit image of
+the row, including zeros restored outside the live grid.
+
+[ColumnSymbols.lean](ColumnSymbols.lean) uses these rows
+directly. The first symbol sums over the eight digits and
+the high row coordinates. Each cell has coefficient
+`z^digit * eqRow hi u`. The shape extends missing digits
+by zero. In later levels, read sixteen extension values
+in coefficient order from the 256 words. Apply the equality
+weights at the four new coordinates. For the typed index
+list in the same order, `base` and `successor` prove the
+corresponding `LinkedSuffix.Reads` judgments for these
+values. The base case uses the registered-matrix premises
+of `ParcelInputs.Registered`. The successor uses the
+pointer to the previous root. This identifies the
+mathematical responses. An external program returning
+bytes still has to implement these equations and the
+specified encoding.
+
+[StateWeights.lean](StateWeights.lean) checks both ways to
+update the running weights. `four` pairs adjacent rows at a
+fixed low-column width using the first coordinate first.
+`paired` identifies the four steps with one equality-weighted
+sum. Add the entire scattered Circle transpose before these
+steps. By `agree`, the result equals the reduced running
+weights plus the smaller transpose of the adjusted mixing
+weights. The argument works for an arbitrary finite index
+family and the indicated dimensions. `fits` checks the
+three shapes in `BarrierChain.run`.
+
+For an actual accepted stage, `next` applies this identity
+to its indices, weights, mixing coefficients and four
+coordinates. `stored` identifies the serialized next state
+on both paths. It includes the newly expanded row vector
+and the post-round value. The proof does not check the
+machine instructions for either transpose.
+
+[BarrierPayload.lean](BarrierPayload.lean) reads the arithmetic
+part of seven already checked preimages. Each transition
+has a 209-byte prefix and each symbol list has a 14-byte
+prefix. The terminal state occupies 81 field elements
+after 115 bytes and before the 4,096 coefficient bytes.
+The projection needs the seven calls in order. It does
+not validate the omitted headers or the answers. On
+successful `CausalTape.issue`, `issued` recovers the
+four original states and three response lists.
+
+[BarrierAnswer.lean](BarrierAnswer.lean) gives the other
+direction. A successful `BarrierChain.run` produces
+three successive stages. `recovered` identifies the same
+projection with their state and response bytes, followed
+by the next state at the terminal call. `viaFull` allows
+the full transpose calculation for each next state.
+`registered` shows the projection of each accepted
+report's seven calls gives the exact arithmetic buffers
+in the corresponding proposal. These identities use
+the equality of complete calls and no injectivity of
+a hash. They do not prove machine-code correspondence.
+
+[CheckedStages.lean](CheckedStages.lean) extracts the
+barrier computation from a successful tile check. Its
+source and initial row dimension are those of the tile
+location. The old root comes from the registered descriptor.
+Its arithmetic table uses the weight source and the actual
+panels in the report. The resulting seven calls are that
+same report's barrier list. `all` obtains this for each
+of the 336 reports of an accepted model read.
+
+[ProposalAudit.lean](ProposalAudit.lean) combines that
+computation with both projections in BarrierAnswer.
+`registered` starts with a successful `CausalReceipt.register`.
+For every tile there is a linked execution of the three
+successive batches with the initial registered weights and
+its own terminal check. The four state buffers and three
+response buffers in the corresponding proposal agree
+exactly with those from these stages.
+
+[SessionGuarantee.lean](SessionGuarantee.lean) fixes the
+public projection weight words outside the random-oracle expectation.
+The correct-history predicate quantifies over registrations
+for these files and over proposals, including all their
+candidate arithmetic bytes. The successful registration
+must give the tile bounds and the arithmetic matches
+together with one faithful aligned session. For the
+specified interpreter, a successful ordered scan with
+embedding records in that history gives the five decoder
+audits, the ordered inference results and the ledger
+bound of `OrderedReader.served`. The latter includes 92,070
+embedding path records. The request size check is 31
+groups of 32 positions and one of 31 in each reply.
+
+Failure on any selected subhistory implies failure in
+`FixedModel`. Therefore `bound` transfers its strict
+$2^{-179}$ upper bound to this predicate under the same
+adaptive experiment and total query cap. No extra
+probability term per stage, tile or reply is used.
+This is the mathematical reader with its precise success
+conditions. Application of this result to a deployed
+verifier requires an implementation argument and an
+account of its complete oracle access, including aborts.
+
+[AttemptCounts.lean](AttemptCounts.lean) checks a separate
+budget for physical invocations. Each row partitions a tape
+into up to five adapter request pins and five native bins.
+The bins are SHA finalization, Q44 leaves and parents, and
+embedding leaves and parents. Each bin has strictly fewer
+than $2^{64}$ entries. The maximum row total is
+$5+5(2^{64}-1)=5\cdot2^{64}$. The check allows one setup
+of at most $2^{79}$ queries and at most $2^{20}$ rows.
+It charges an aborted row in full. With the two reserved
+queries and at most $2^{100}$ adversarial calls this fits
+the same $2^{101}$ limit. The row check ignores the decision
+bit deliberately. The theorem `paid` also requires the
+complete list of addressed calls and answers to be a
+permutation of a subsequence of the selected history.
+Thus duplicate requests need duplicate physical records,
+including across aborted and retried invocations.
+
+[AttemptReplay.lean](AttemptReplay.lean) uses
+`Interleaved.genuine` on branches of nonzero weight.
+For each covered run, every input is shorter than
+$2^{64}$ bytes. Its recorded answer is exactly the
+64-byte representation of the same oracle's response
+at the byte address. This includes failed attempts.
+At an acceptance use the registration and the history
+through that invocation. The prefix predicate uses a
+subhistory and does not itself enforce the operational
+chronology of an implementation. The event also includes
+a wrong replay of any charged record, even on an abort.
+The strict $2^{-179}$ bound follows under the preceding
+experiment. The event depends on the sampled oracle,
+so the comparison uses nonzero branch weights separately
+for each oracle.
+
+Counters alone cannot witness this premise. It requires
+the preimages, answers and their occurrence coverage.
+Incomplete abort logs, wraparound or uncharged calls
+are outside this application. The checked predicate is
+for the mathematical receiver. A native correspondence
+argument and the operational query cap are still required.
+
+[CallOrder.lean](CallOrder.lean) starts with one setup
+tape and a sequence of invocations. Each entry is either
+a request pin or a call from one of the five native paths.
+Require that the ordered list of addresses and answers
+be a **subsequence** of the measured oracle history.
+This is stricter than the permutation condition above.
+It allows other measured calls in between. Partitioning
+by tag preserves each occurrence. The count check on
+these bins gives the same cap, including failed attempts.
+
+[DecisionCut.lean](DecisionCut.lean) chooses one set of
+consecutive, disjoint segments of the measured history
+for the whole run. The segments for a prefix contain
+every call in that prefix in order. The remaining segments
+contain the suffix in order. This works simultaneously
+for all boundaries. On every live branch, every prefix
+replays against the same oracle. The event that any
+prefix fails the mathematical reader guarantee on its
+own ordered record has probability below $2^{-179}$
+in the same experiment. The chronological subsequence
+is an explicit premise. A multiset match on an observed
+execution does not establish it. Nor does the proof
+check a production logger, its labels or the verifier.
+
+A small executable test exercises an intervening call,
+a repeated answer in a rejected attempt, a later acceptance
+and both sides of their common cut. After building
+`CallOrder` in the reproduction directory, run
+
+```sh
+cat > CheckOrder.lean <<'LEAN'
+import CallOrder
+
+open CallOrder AttemptCounts FieldStream
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def abortRow : Batch :=
+  ⟨false,[(none,msg 1),(some 2,msg 2),(some 0,msg 3),(some 2,msg 2)]⟩
+
+private def goodRow : Batch :=
+  ⟨true,[(none,msg 1),(some 1,msg 4),(some 4,msg 5),(some 3,msg 6)]⟩
+
+private def expected : List Request :=
+  [msg 0,msg 1,msg 2,msg 3,msg 2,msg 1,msg 4,msg 5,msg 6]
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "chronology check")
+
+def main : IO Unit := do
+  let a := bins abortRow
+  let b := bins goodRow
+  let t := trace [msg 0] [abortRow,goodRow]
+  expect (!a.accepted && b.accepted)
+  expect (a.bins 2 == [msg 2,msg 2] && a.bins 0 == [msg 3])
+  expect (b.bins 1 == [msg 4] && b.bins 4 == [msg 5] && b.bins 3 == [msg 6])
+  expect (b.pins == [msg 1] && a.pins == [msg 1])
+  expect (a.report.cost == 4 && b.report.cost == 4 && t == expected)
+  let extra := [msg 0,msg 1,msg 2,msg 7,msg 3,msg 2,msg 1,msg 4,msg 5,msg 6,msg 7]
+  expect (t.isSublist extra)
+  expect (!(t.isSublist (extra.erase (msg 2))))
+  expect (!(t.isSublist [msg 0,msg 1,msg 2,msg 2,msg 3,msg 1,msg 4,msg 5,msg 6]))
+  let cut := extra.take 5
+  let p := trace [msg 0] [abortRow]
+  expect (!(p.isSublist cut))
+  expect (p.isSublist (extra.take 6))
+  expect (sequence goodRow |>.isSublist (extra.drop 6))
+  expect (!(sequence goodRow |>.isSublist (extra.drop 7)))
+  IO.println "chronological and duplicate checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckOrder.lean
+```
+
+[MeasuredStep.lean](MeasuredStep.lean) works with the actual step
+indices in the interleaved experiment. The receiver supplies
+the raw inputs and indices. The measured branch supplies
+every answer. At each selected index, check the measurement
+bit (including the special first call), the byte length bound
+and equality with the full oracle address. A repeated input
+may occur at two strictly increasing indices. Neither a
+repeated index nor a second copy of the digest suffices.
+
+The check splits setup and invocations at a specified
+exclusive step limit. Its first scan ends before the limit
+and the second starts there. Unrelated measured calls stay
+in the physical history. Sorting the selected **indices**
+is unnecessary. The strict scan proves that each list of
+calls is a subsequence of its own interval. The two
+intervals concatenate to exactly the measured log. The
+budget check includes both successful and failed calls.
+
+[ActualCut.lean](ActualCut.lean) uses this construction
+for every checked cut. It applies the conditional bound
+to both the physical history before that cut and the
+receiver's extracted history. The event quantifies over
+all passing cuts on the branch at once. There is no
+factor for guessing a cut. Its mass is below $2^{-179}$
+under the same assumptions as SessionGuarantee. This
+still requires an implementation to supply the complete
+calls, authentic step labels, correct classification
+and a reduction of acceptance to the checked reader.
+The construction does not infer steps from returned
+hashes, timestamps or a sorted call inventory.
+
+After building `MeasuredStep` the following example tests
+three legal cuts. It includes a failed attempt with a
+duplicate input, an empty attempt and a gap in the
+measured indices. It also checks the cut on both sides,
+an unmeasured call, an out-of-range limit, duplicate
+and reversed steps, a changed byte and six adapter pins.
+
+```sh
+cat > CheckSteps.lean <<'LEAN'
+import MeasuredStep
+
+open MeasuredStep CallOrder
+open ChallengeReplay (key)
+
+private def word (i : Fin 13) :=
+  ByteArray.mk #[if i == 6 then 3 else i.val.toUInt8]
+
+private def t : Branch 13 :=
+  fun i => (key (word i),fun j => j.val == if i == 6 then 3 else i.val)
+
+private def tags : MeasurementBit.Tags 13 :=
+  fun i => i != 0 && i != 2 && i != 9
+
+private def r (i : Fin 13) : MeasuredStep.Read 13 := ⟨i,word i⟩
+
+private def first (x y : MeasuredStep.Read 13) : Invocation 13 :=
+  ⟨false,[(none,r 1),(some 2,x),(some 0,r 5),(some 2,y)]⟩
+
+private def last : Invocation 13 :=
+  ⟨true,[(none,r 7),(some 1,r 8),(some 4,r 10),(some 3,r 12)]⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "step check")
+
+def main : IO Unit := do
+  let early := [first (r 3) (r 6),⟨false,[]⟩]
+  let start := [r 0]
+  let verify := MeasuredStep.check t tags start
+  expect (verify [] (early ++ [last]) 1)
+  expect (verify early [last] 7)
+  expect (verify (early ++ [last]) [] 13)
+  expect (answer t (r 3) == answer t (r 6))
+  expect ((past t tags 7).length == 6 && (future t tags 7).length == 5)
+  expect (!(verify early [last] 6))
+  expect (!(verify early [last] 8))
+  expect (!(verify (early ++ [last]) [] 14))
+  expect (!(verify [first (r 2) (r 6)] [last] 7))
+  expect (!(verify [first (r 3) (r 3)] [last] 7))
+  expect (!(verify [first (r 6) (r 3)] [last] 7))
+  expect (!(verify [first ⟨3,word 1⟩ (r 6)] [last] 7))
+  let pins : Invocation 13 := ⟨false,[1,3,4,5,6,7].map fun i => (none,r i)⟩
+  expect (!(verify [pins] [] 8))
+  IO.println "step addresses, repeats and decision checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckSteps.lean
+```
+
+[EnrollmentCut.lean](EnrollmentCut.lean) separates setup from
+the accepting attempt. A subpermutation of the setup tape
+must pay for all 294 model inputs and the embedding tree,
+counting repeated calls. These model inputs already include
+the registry and catalog. The current attempt must have
+accepted and its adapter bin must be exactly the five request
+calls, in order, even when two of them agree. An earlier
+attempt cannot supply a missing pin.
+
+The parts of a receipt include the local model, embedding,
+session and tile checks. For each of 336 tiles they include
+successful causal issuance and the exact list of seven barrier
+calls. Given these parts, the charged calls and the fixed-file
+invariant, `assemble` derives success of the single combined
+registration. The tile checks still include local coverage
+and arithmetic premises. They are required for every admissible
+choice of enrollment and manifest proofs.
+
+[SessionEntry.lean](SessionEntry.lean) applies this construction
+at any passing step cut with a current invocation. It supplies
+the invariant, including functionality and absence of an
+authentication alias, from the same fixed-source event. This
+works on the selected history and on the whole past of the
+cut, with the local premises interpreted on each history.
+The earlier served-result conclusion still holds. The bound
+remains conditional on the experiment and the supplied checks.
+Mapping a production run to these premises remains separate.
+
+Check the five adapter pins with the reproduction environment
+below.
+
+```sh
+cat > CheckPins.lean <<'LEAN'
+import EnrollmentCut
+
+open EnrollmentCut CallOrder
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def issue (accepted : Bool) (ns : List UInt8) : Batch :=
+  ⟨accepted,ns.flatMap fun i => [(none,msg i),(some 0,msg 5)]⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "adapter pin check")
+
+def main : IO Unit := do
+  let ns := [1,2,3,4,5]
+  let good := ns.map msg
+  let rejected := issue false [1,2,3,4,6]
+  expect (pins (issue true ns) good)
+  expect (pins (issue true [1,2,2,4,5]) ([1,2,2,4,5].map msg))
+  expect (!(pins (issue false ns) good))
+  expect (!(pins (issue true [1,2,3,4]) good))
+  expect (!(pins (issue true [1,2,3,5,4]) good))
+  expect (!(pins (issue true [1,2,3,4,5,6]) good))
+  expect (!(pins (issue true [1,2,3,4,4]) good))
+  let shifted : Batch := ⟨true,rejected.steps⟩
+  expect (!(pins shifted good))
+  expect (!(pins (issue true [1,2,3,4]) (good.take 4)))
+  IO.println "adapter pin placement checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckPins.lean
+```
+
+[PanelSchedule.lean](PanelSchedule.lean) resolves a panel into
+its row, group, context and frame calls. Each call here includes
+both input bytes and returned bytes. The two schedules hash the
+request before each group. Given 160 panels, the direct schedule
+reads the anchor 160 times and the shared schedule reads it once.
+Both read each frame again.
+
+[ReceiptSchedule.lean](ReceiptSchedule.lean) checks exact ordered
+equality to the supplied schedule. Event segments specify where
+the second frame reads, seven commitments and path runs enter.
+Their projections must match the corresponding report tapes.
+The proof counts each occurrence. A direct tile adds 479 to the
+non-registration receipt length, a shared tile 320. Repeated
+inputs, even with repeated answers, require separate positions.
+
+A single sequence of marked native calls must be a subsequence
+of the native part of the current attempt. Each position carries
+one of 336 tags. Filtering in order recovers each tile schedule.
+No adapter call or additional use of the same position can pay
+another bill. All the bills together, including the extra reads,
+form a subpermutation of the native calls. These theorems do not
+infer a correct marking, the insertion points or the reader
+decision from the counts. They take the matched plan and
+individual reports as inputs. Enrollment stays separate.
+
+Exercise both schedules and the full panel count using the
+reproduction environment below.
+
+```sh
+cat > CheckBill.lean <<'LEAN'
+import ReceiptSchedule
+
+open PanelSchedule ReceiptSchedule CallOrder
+open FieldStream (Block Tape)
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def row (n : UInt8) : PanelStream.Row := ⟨0,1,(msg n).1,(msg n).2⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "receipt schedule check")
+
+def main : IO Unit := do
+  let b := (msg 5).2
+  let d : PanelStream.Tile := ⟨b,b,[b],0,0,b,b,3,4,0,0,1,1,1,b⟩
+  let m : PanelStream.Panel := ⟨b,b,(msg 6).1,(msg 6).2,[row 1,row 1]⟩
+  let n : PanelStream.Panel := ⟨b,b,(msg 7).1,(msg 7).2,[row 2]⟩
+  let p : Plan := ⟨d,fun _ => msg 8,[msg 9],[⟨[m,n],[msg 10]⟩],[msg 11],
+    [.events [msg 12],.barrier (msg 13),.events [msg 14],.path [msg 15]]⟩
+  let g := [msg 8,(PanelStream.group d 0,b),msg 8,(PanelStream.group d 1,b)]
+  let c := context d m
+  let e := context d n
+  let a := anchor d
+  let endCalls := [msg 10,msg 11,msg 6,msg 7,msg 12,msg 13,msg 14,msg 15]
+  let left := g ++ [msg 9,a,msg 1,msg 1,c,a,msg 2,e,msg 6,msg 7] ++ endCalls
+  let right := [msg 1,msg 1,msg 2] ++ g ++ [a,c,e,msg 6,msg 7,msg 9] ++ endCalls
+  expect (check p .direct left)
+  expect (check p .shared right)
+  expect (!(check p .direct right))
+  expect (!(check p .shared left))
+  expect (!(check p .shared right.tail))
+  expect (!(check p .direct (left.eraseIdx 9)))
+  expect (!(check p .shared (right.eraseIdx 15)))
+  for (r,actual) in [(Route.direct,left),(Route.shared,right)] do
+    expect (!(check p r (actual.drop 2 ++ actual.take 2)))
+    expect (!(check p r (actual.take (actual.length-3) ++ [msg 14,msg 13,msg 15])))
+    expect (!(check p r (actual.take (actual.length-2) ++ [msg 15,msg 14])))
+    let marks : List Mark := (0,msg 1)::(1,msg 1)::(actual.map fun x => (2,x))
+    expect (select marks 0 == [msg 1] && select marks 1 == [msg 1])
+    expect (check p r (select marks 2))
+    expect (!(check p r (select ((2,msg 1)::marks) 2)))
+  let many : Plan := { p with cohorts := List.replicate 5 ⟨List.replicate 31 m ++ [n],[msg 10]⟩ }
+  let base := (receipt many).length
+  expect ((expected many .direct).length == base + 479)
+  expect ((expected many .shared).length == base + 320)
+  expect (!(check many .direct ((expected many .direct).eraseIdx 0)))
+  expect (!(check many .shared ((expected many .shared).eraseIdx 0)))
+  IO.println "tagged receipt schedule checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckBill.lean
+```
+
+[PaidSelection.lean](PaidSelection.lean) isolates a bill without
+requiring an accepted report in order to state its charges.
+The bill specifies setup, one registration tape per tile, the
+336 plans and their routes. Its upfront tape must fit in setup.
+One marked subsequence of the native calls must reproduce every
+ordered plan. This gives both the native cost with repeated calls
+and a subsequence paying the reference receipts alone.
+
+The selection drops unused setup and native calls. Its adapter
+visits stay in place with their original order, values and
+multiplicities. Even a native call equal to an adapter call cannot
+stand in for it. No calls from earlier attempts enter this
+selection. The original costs, including every abort, still count
+in the budget. The sequence may admit several valid selections.
+
+[SelectedEntry.lean](SelectedEntry.lean) applies the guarantee to
+**every** such selection within a checked cut. It shows inclusion
+in the selected prefix and in the whole past, with order. It
+derives the earlier reader conclusion on this smaller history and
+preserves the full result on both larger histories. With the
+enrollment tape fixed, the checks on the component reports on
+the smaller history suffice to assemble the combined registration
+using the original acceptance flag. The bill does not itself
+decide registration or guarantee local arithmetic. To use the bill
+for a specific report one must supply matching registrations and
+plans. The implication is conditional on those checks.
+
+Test the selection predicate on a small example with a repeated
+call and an identical message in both bins.
+
+```sh
+cat > CheckSelection.lean <<'LEAN'
+import PaidSelection
+open PaidSelection CallOrder
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+def verify (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "selection mismatch")
+
+def main : IO Unit := do
+  let a := msg 1
+  let b := msg 2
+  let c := msg 3
+  let p : Visit := (none,a)
+  let x : Visit := (some 0,a)
+  let y : Visit := (some 1,b)
+  let z : Visit := (some 2,c)
+  let t : Visit := (none,b)
+  let start := [b,a,c,a]
+  let v : Batch := ⟨true,[x,p,z,y,x,t,x]⟩
+  let ok := check [a,b,a] [a,a,b] start v
+  let w : Batch := ⟨true,[x,p,y,x,t]⟩
+  verify (ok [b,a,a] w)
+  verify (ok [b,a,a] ⟨true,[p,y,x,t,x]⟩)
+  verify (!(ok [b,a] w))
+  verify (!(ok [a,a,b] w))
+  verify (!(ok [b,a,c] w))
+  verify (!(ok [b,a,a] {w with accepted := false}))
+  verify (!(ok [b,a,a] ⟨true,[x,y,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[p,y,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,y,p,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,p,y,z,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,p,z,y,x,t]⟩))
+  let short : Batch := ⟨true,[x,p,y,t]⟩
+  verify (!(check [a,b,a] [a,a,b] start short [b,a,a] w))
+  verify (!(check [c] [a,a,b] [b,a] v [c] w))
+  verify (!(check [a,b,a] [a,a,b] start ⟨true,[x,t,y,x,p]⟩ [b,a,a] w))
+  IO.println "local subsequence checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckSelection.lean
+```
+
+[SessionSchedule.lean](SessionSchedule.lean) handles sharing
+between openings. It uses the registry slot map to select one of
+two request and group walks and one of 130 row preparations.
+Entry uses its own group and row labels. The other tiles use
+the second walk and one of the 129 owners in the graph. The
+first input thus appears twice, once on either side of the
+entry check. A tile sees that walk, its row preparation and its
+own body in that order. Labels are part of the test even when
+two calls have exactly the same input and output.
+
+A single sequence of marked native calls pays for these jobs.
+Its multiset must be exactly the tagged footprint. This permits
+concurrent bodies while requiring each tile to see its complete
+inputs first. Removing all other jobs preserves the multiplicity
+of every call needed for that tile. A row instance can serve
+several tiles assigned to one owner. It cannot cover another
+owner or a repeated position in the same list. Compared with 336
+isolated shared schedules, the footprint saves 206 × 5,115 row
+visits and 334 × 320 request and group visits. Relative to the
+reference receipts, which omit 320 reads per tile, this is a
+difference of 1,053,050.
+
+[SharedSelection.lean](SharedSelection.lean) extracts the ordered
+footprint from the current invocation. It keeps all adapter
+visits and the original decision and identifies both histories
+in which the extracted visits occur before that decision. Each
+tile's receipt is individually covered there. Combined
+registration still needs the checks on the components, including
+the supplied enrollment and proposals. The guarantee still
+charges the entire original history, including any calls outside
+the footprint. The marks, complete paired bytes and actual
+execution order are premises, not consequences of matching
+observed counts.
+
+Check the owner map and both walks, then distinguish equal
+messages from different jobs or on opposite sides of the body.
+
+```sh
+cat > CheckShared.lean <<'LEAN'
+import SessionSchedule
+open SessionSchedule CallOrder
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+def verify (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "shared schedule mismatch")
+
+def main : IO Unit := do
+  let mut expected := #[]
+  for k in [:32] do
+    for m in #[1,1,1,2,3,3,3,3,4,4] do
+      expected := expected.push (4*k+m)
+  expected := expected.set! 0 0
+  expected := expected ++ Array.replicate 16 129
+  verify ((List.finRange 336).map (fun i => (owner i).val) == expected.toList)
+  verify ((List.finRange 336).map (fun i => (walk i).val) == 0::List.replicate 335 1)
+  let a := msg 1
+  let b := msg 2
+  let g : Mark := (.groups 1,a)
+  let f : Mark := (.groups 0,a)
+  let r : Mark := (.cache 1,a)
+  let e : Mark := (.cache 0,a)
+  let x : Mark := (.tile 1,b)
+  let y : Mark := (.tile 2,b)
+  let z : Mark := (.tile 0,b)
+  let t : Mark := (.tile 3,b)
+  let valid := [f,e,e,z,g,r,t,r,x,y]
+  for i in [0,1,2] do verify (matchesVisits i [a] [a,a] [b] valid)
+  let ok := matchesVisits 1 [a] [a,a] [b]
+  verify (ok [g,r,r,y,x])
+  for bad in [[r,g,r,x],[g,r,x,r],[g,r,r,y],[g,e,r,x],[f,r,r,x],[g,r,r,x,x],
+      [g,r,x],[g,r,r,r,x],[g,g,r,r,x],[g,r,r,(.tile 1,a)],
+      [g,(.cache 1,b),r,x],[(.groups 1,b),r,r,x],[g,r,r],[x,g,r,r]] do
+    verify (!ok bad)
+  IO.println "all owner, walk and label checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckShared.lean
+```
+
+[ProductInputs.lean](ProductInputs.lean) reads exactly the
+product prefix of the declared OBIO body. The header and
+each 64-byte scalar must be canonical. Its returned payload
+and remainder agree with the bit reader. It samples the
+point after the polynomial, and each coordinate after both
+round values. The last event it absorbs is the terminal value.
+Split the coordinates into low row, high row and position
+segments and retain the unused transcript tail.
+
+[ProductTable.lean](ProductTable.lean) transports the decoded
+model along the verified lengths. The resulting typed table
+has the sampled point and coordinates and the original model
+data. The receiver uses its report in the recursive check.
+The product event check follows from reading this prefix and
+accepting the same bytes in the suffix reader.
 
 [ProductStream.lean](ProductStream.lean) scans the
 polynomial, point challenge, pairs of round values and
@@ -759,6 +1609,18 @@ grammar event, including its whole preimage.
 5,115 positions. Initialization does not increment the
 counter. The digest of the final claims event starts
 the mixing reader.
+
+[PanelInputs.lean](PanelInputs.lean) starts with the raw
+position inputs and their exponent and digit count, the frame
+bytes, enrolled descriptor fields and caller pins. It computes
+the descriptor hash, each reply group, each row digest, each
+context and each claim digest. Starting with the domain string
+it builds the 330 message frames and their answers up to the
+first field draw. `PanelInputs.generated` gives replay for
+the resulting log from the message size guard and replay of
+only the suffix. This avoids a second hash of the rows and
+frames. The original parser still checks the complete prefix,
+including the 31-position tail of each reply.
 
 [PanelStream.lean](PanelStream.lean) checks the two enrollment
 addresses against the tile root and norm pin. It rebuilds
@@ -1542,18 +2404,56 @@ terminal vector length. [BarrierMessages.lean](BarrierMessages.lean)
 identifies the resulting bytes with the typed messages,
 including the old and new roots.
 
+[BarrierBuffer.lean](BarrierBuffer.lean) appends each component
+in forward order. It proves equality with the canonical
+little-endian encoding for every list and every prefix.
+The checker accepts a list only when the hash callback
+reproduces every response within the input size limit.
+
+[FoldSums.lean](FoldSums.lean) reads the batch weights in
+order and the four row challenges as canonical Ext16 values.
+Each of the four absorbed triples must match the corresponding
+three opened values. The code adds symbol products to the
+incoming value from left to right. The sum equals both
+`PcsLevel.running` and the 16-pair dot with its scalar tail.
+The first two ordinates must add to that running value.
+The receiver uses first and second differences, with
+componentwise halving and two field multiplications.
+`FoldSums.evaluated` proves agreement with polynomial evaluation.
+`FoldSums.checked` gives the two original encodings and row
+equation from a single successful execution.
+
+[TerminalLoop.lean](TerminalLoop.lean) checks the last 64 coefficients.
+The running product uses the coefficient-first order in
+`TerminalClaim::queries`. `TerminalLoop.doubled` justifies
+the optimized doubling formula on norm-one points.
+After 22 doublings, the nine-bit multiplication ladder
+computes the odd-coset point for each index below 256.
+The evaluator splits the low bit first and combines the
+halves as even plus the current twiddle times odd. It starts
+with y and x and uses $2x^2-1$ for each successor.
+`TerminalLoop.strideFold` identifies this recursion with
+the generator dot. `TerminalLoop.checked` proves that its
+Boolean test is equivalent to the running equation and
+all sampled row constraints. Authentication and the final
+hash input remain separate requirements.
+
 [BarrierLevel.lean](BarrierLevel.lean) fixes the vector in
 each state message to the weights of that same recursive
 state. It starts with the high output equality weights
 times the powers of the polynomial point, padding the
 unused digit rows with zero. Each later row vector uses
 the four challenges of the preceding reduction.
-[BarrierReplay.lean](BarrierReplay.lean) takes the
-logged answers, typed arithmetic and byte encodings of
-those computed fields to discharge the barrier and
-symbol premises of `DrawReplay`. The two terminal tests
-remain explicit. This does not establish that a native
-implementation computes those fields correctly.
+The state, symbol and coefficient bytes are constructed
+from the field values. [BarrierReplay.lean](BarrierReplay.lean)
+counts the three pairs and one terminal call, checks their
+answers against the same callback as the paths and proves
+membership in the verifier history. The receiver can append
+these seven calls to its checked record. This grouping
+describes coverage. It preserves the order of the draws.
+The level records require successful execution of the
+fold and terminal tests on the same inputs.
+Correspondence with all native executions remains open.
 
 [GridBytes.lean](GridBytes.lean) reads exactly two
 little-endian bytes per BF16 word from the row that
@@ -1582,8 +2482,7 @@ below $2^{32}$, including on the escape path.
 through the strided block stores and inverse ZigZag map.
 Each signed entry lies in $[-2^{31},2^{31})$, so converting
 the whole array to `Int32` and back is the identity.
-The structural record of rank and mask reads remains
-explicit. No separate native array witness is needed.
+The rank and mask reads determine those arrays.
 
 [GridReplay.lean](GridReplay.lean) proves that the
 result matches `GridScan.scan` and that the words recover
@@ -1598,6 +2497,196 @@ hypothesis about matching activation preimages from
 the receipt theorem. Registration, arithmetic and hash
 premises remain explicit.
 
+[SignedBlocks.lean](SignedBlocks.lean) reads a nonempty
+matrix from the signed columns and proves the block trace
+for its strided stores. [VisitStream.lean](VisitStream.lean)
+decodes the OBIC header and groups each position's row
+indices by rank. Each bucket is reversed once to recover
+the exact encounter order. Masks must fit the width
+deduced from the weight grid and the current input row.
+
+[VisitReplay.lean](VisitReplay.lean) proves that a
+successful scan supplies the complete ordered frame
+trace required above. Rank and mask reads, memberships
+and signed columns are derived from the bytes. This
+structural check leaves canonical mode selection to
+the Rust decoder. Arithmetic tests on those signed
+values and the actual hash answers remain premises.
+
+[OrderedCohorts.lean](OrderedCohorts.lean) assigns
+position coefficients before splitting the panels.
+Only position zero has the distinguished coefficient.
+The global index runs through all 5,115 positions,
+including across the five request boundaries. For a
+nonempty list of $n$ cohorts and $w$ workers the
+chunk capacity is $1+\lfloor (n-1)/w \rfloor$.
+The 160 panels give capacities 160, 80, 54 or 40.
+
+The proof first shows that appending results in launch
+order recovers every reading. Splitting the coefficient
+list at the length of each parsed panel preserves its
+zip with the records. The same ordered chunks therefore
+give all the per-position terms. Adding each partial
+from zero and adding the partials in order gives exactly
+the middle coefficient of the sequential specification.
+These facts do not require equal panel or worker lengths.
+Commutativity of addition alone would not ensure that
+the coefficients still accompany the right rows.
+
+[RegistryStream.lean](RegistryStream.lean) reads the raw weight digest,
+little-endian exponent, digit count and root directly from the
+569,653-byte OBLR image. The tile ordinal fixes the projection,
+row offset, extent, source identifier and level heights. At level
+zero the live high rows are exactly the indices whose first low
+row lies below the extent. Their count is the ceiling of the extent
+divided by the low stride.
+
+[RegistryReplay.lean](RegistryReplay.lean) identifies those bytes
+with the fields of the enrolled bit image. Source placement and
+enrollment fix the widths and digit bounds. The coordinate lengths
+cover the live rows and give a physical column of exactly two
+raised to the registered first height. All frozen projections have
+five to eight digits, so their padded digit height is eight. The
+calculation for later levels is unchanged. The raw image still has
+to meet the enrollment checks and agree with the installed sources.
+
+[WeightBasis.lean](WeightBasis.lean) fixes the matrix before any
+opening. It selects live rows by the registered tile ordinal,
+uses the whole tensor grid and fills missing rows and K coordinates
+with zero. The resulting source satisfies the registration used by
+the archive. Its signed digits embed into the weight table at any
+receiver coordinates. All unused digit planes and high rows vanish
+even after Circle encoding, so removing those cells and restoring
+them with the compact reader is an identity. The construction uses
+the ordinary digest layout for column binding and leaves the
+challenge layout unchanged.
+
+[QueryStream.lean](QueryStream.lean) regenerates the eight
+path logs with a hash callback. The first step for each level
+uses the actual draws to compute its span, sibling count,
+salts and compact column payload. The reader restores every
+omitted cell, hashes the salted leaves and walks the parent
+pairs in order. It feeds the results into the same suffix
+check. Each call carries its input size bound and the equality
+of its answer to the callback. The callback also validates
+the supplied panel and transcript records.
+
+[FoldInputs.lean](FoldInputs.lean) reads all four barriers
+from the tape left by the product check. Each read validates
+the whole framed message including the previous answer and
+sequence number. The ordered draws determine the number of
+weights through the sorted distinct indices. The reader
+also takes the symbol digest, the weights, and four
+three-value rows and challenges at each nonterminal level.
+It requires the tape to end after the last block of indices.
+`FoldInputs.checked` gives the original query check for
+those reconstructed values and the same paths. Hash replay
+is a separate requirement, including for the final answer.
+Agreement of the barrier values with the computed commitments
+and symbols still comes from the barrier checks below.
+
+[RootStream.lean](RootStream.lean) constructs the initial tree
+from those full columns and the registrar's salts. The complete
+level pairs adjacent children in order and has no sibling input.
+[RootTree.lean](RootTree.lean) proves that each step is a valid
+authentication layer and accounts for every call. The base has
+524,288 salted leaves and 524,287 parents.
+[RootReplay.lean](RootReplay.lean) derives full authentication
+of the computed columns from a match with the registered root
+and inclusion of the resulting calls in the oracle history.
+These are registration facts. A verifier need not repeat the
+registration. Honesty of the registrar and correspondence of
+the native column arithmetic remain assumptions.
+
+[QueryReplay.lean](QueryReplay.lean) uses one inclusion of
+the combined record in the verifier history to derive all
+ten inclusions used by the receiver. This is coverage of
+queries, with sequencing still checked inside the transcript
+and the four walks. It does not impose a new order between
+independent calls. At most one parent is needed per live
+node at each depth. Sorting and deduplication never increase
+the draw count. Thus an accepted opening uses at most
+$1500(19+1)+1000(16+1+12+1+8+1)=69{,}000$
+leaf and parent calls, or 23,184,000 across all tiles. This
+bound excludes other calls and rejected attempts. A pure
+callback specifies the required local responses. Its use
+does not establish the binding or oracle implementation.
+
+[StreamCount.lean](StreamCount.lean) proves that each accepted
+field sample consumes one record for each counter increment.
+This includes the rejected blocks. The last index read enforces
+the strict bound on the final counter. The domain initialization
+costs one additional call. Together these give at most $2^{64}$
+transcript calls without assuming that distinct inputs have
+different hashes.
+
+[ReceiptCount.lean](ReceiptCount.lean) counts one descriptor,
+three calls per panel and one per row use, giving
+$1 + 3\cdot160 + 5115 = 5596$ records. The path bound and
+the seven recursive calls bring this part of the receipt to
+at most 74,603 calls outside the transcript. Charge the full
+registration tree again on each tile even when registration
+is shared. The resulting allowance outside the transcripts
+is $336(1048575 + 74603) = 377387808$ calls. The session and
+total lemmas allow a different cost for every tile in every
+session. All other calls must fit in the remaining
+$2^{79} - 377387808$ per session. This includes other setup
+costs, additional native hashing and failed attempts.
+The calculation counts occurrences even for repeated inputs.
+It bounds the specified records on acceptance and leaves the
+remaining oracle use as an explicit premise.
+
+[ProductLoop.lean](ProductLoop.lean) runs the arithmetic
+check on the decoded product. It forms 29 pairs in wire
+order by repeatedly multiplying by the point. The initial
+dot uses one 16-element block and tail lengths 4, 4, 4
+and 1. Each round reconstructs the missing ordinate from
+the current sum and the transmitted value at zero. It
+uses the value at two, halves the second difference by
+limb and evaluates the quadratic at the next coordinate.
+The multiplication uses the 63-coordinate profile.
+The reader rejects a missing or surplus pair or coordinate.
+Success is equivalent to the middle coefficient check,
+equal lengths and the terminal factor equation. The
+recursive check still follows for a zero factor. No
+division by the factor occurs.
+
+[SuffixGuard.lean](SuffixGuard.lean) checks that the
+row count times width agrees with the byte array size,
+that the kept row count and width are positive and that
+the kept count fits. Its OR reduction returns zero exactly
+when every remaining byte is zero. This includes the case
+where the last row is retained. The implementation must
+check machine-size products before constructing slices.
+
+[DigitSuffix.lean](DigitSuffix.lean) sets the retained
+row count to the registered digit count times the full
+high stride. It keeps unoccupied high rows in each
+retained plane. `checked` needs the retained signed bytes
+to encode the registered digits and the suffix guard to
+accept. It then recovers the full matrix. With arbitrary
+E16 row weights, `gemv` proves that contracting just the
+retained rows gives the same field value for each column.
+`exactCells` proves that filling the omitted rows with zeros
+after row-wise Circle evaluation restores every original
+physical column. `leaf` and `root` give equality of every
+salted preimage and of the complete tree result including
+its call log. These are identities for the reference
+operations. The native implementation and the origin of
+the retained bytes still need their own checks.
+
+[BarrierChain.lean](BarrierChain.lean) packs the 512 bits of
+each registered or decoded root back into its unique block.
+`BarrierChain.decoded` and `recovered` prove both inverse
+laws. At each of the first three levels the receiver checks
+the two preimages and the four arithmetic updates before
+using the resulting frame and samples to form the next
+reader. The terminal check produces one last call.
+`BarrierChain.recorded` turns success and membership of
+the resulting log into the four dependent records needed
+for the typed replay. This construction uses the mathematical
+row update. It does not assert machine-code equivalence.
+
 [ReceiptStream.lean](ReceiptStream.lean) connects the
 barrier scan to the exact product remainder. The registered
 tile, prefix and assignment are shared with the product
@@ -1606,11 +2695,181 @@ the inputs of the fold scan. The result contains both an
 archivable receipt and its `PanelArchive.Read` evidence,
 so the five caller pins can be reused by
 `PanelArchive.assemble`. It also gives the canonical
-re-encoding, the final event count under the history
-conditions, and verification for each consistent retained
-database. No external plan or separate decoded suffix is
-supplied. The typed product and barrier tests, the model
-and logged addresses still have to be established.
+re-encoding, the final counter and transcript length,
+and verification for each consistent retained
+database. The receiver constructs its own descriptor,
+compact layout, worker chunks, products, schedule table
+and remapped IDs. It derives the query plans, four pairs
+of path logs and the decoded suffix from the same checks.
+The arithmetic test takes the reconstructed middle and
+factor, the decoded product and the transcript coordinates.
+Agreement with the native tests, pinned files, authenticated
+columns and logged addresses still has to be established.
+
+[SessionInputs.lean](SessionInputs.lean) checks seven byte
+strings against their external SHA-512 pins. It decodes the
+catalog using the pinned registry and the five requests using
+the frozen lengths and vocabulary. The indexed byte reads give
+the same bits as `WireOctets.view`. Given the enrollment, the
+weight manifest, the expected norm pin and the results of all
+336 tile checks with the same pins, `SessionInputs.session`
+constructs an `ArchiveTape.Session` with these exact bytes,
+decoded words and panels. The seven calls here are one shared
+pass. Repeated reads in an implementation still count.
+
+[TileInputs.lean](TileInputs.lean) checks a single recorded
+tile against the common history. Its external tile data are
+the worker split, raw frame and row packets, opening bytes,
+ordered transcript tail and enrollment salts. The receiver
+runs the parsers, remaps the schedules, recovers the complete
+base tree and checks the product, barrier and terminal
+equations. It uses the success equations of deterministic
+option reads, including the two typed suffix reads. No
+intermediate assignments or schedules are inputs. A failure
+returns no record. `TileInputs.accepted` gives the read,
+history inclusion, hash replay and per-tile bound on success.
+
+[SessionScan.lean](SessionScan.lean) collects the 336
+records against the same seven strings and callback.
+`SessionScan.received` at the registered norm pin gives the
+session with its actual input words, panel readings and
+opening bytes. The ledger groups the calls by tile for
+counting. It preserves multiplicity, including the first
+transcript call, and does not specify the runtime order
+between tiles. `SessionScan.many` includes the seven shared
+calls once per session and requires an explicit budget for
+every other call.
+
+These are mathematical checks on a recorded history with
+functional answers and no authentication alias. The history
+conditions, file manifest, enrollment, and recomputed catalog
+pin are explicit. This step does not bound work on rejected
+inputs, prove equivalence of the native code, or discharge the
+remaining experiment obligations.
+
+[FixedModel.lean](FixedModel.lean) fixes the raw projection
+files outside the random-oracle expectation. The scanned
+grids and padded sources depend only on those files.
+`FixedModel.source` proves equality with the source assembled
+from any image that satisfies the manifest. This equality is
+pointwise in the history. It allows registry roots, pins,
+requests and openings to depend on earlier oracle answers.
+
+`FixedModel.lift` obtains functionality and absence of an
+authentication alias from the public correctness event.
+For a successful session scan under the enrollment,
+manifest and recomputed catalog pin, the assembled session
+has the very same files, pins, tokens, panels and opening
+bytes. It satisfies both the integer and enclosed-edge
+conclusions for every receipt and the joint layer result
+for every supplied embedding registration and trace.
+`FixedModel.included` embeds failure on any supported
+subhistory in the previous adaptive error for that one
+fixed source. `FixedModel.bound` therefore preserves the
+strict $2^{-179}$ bound in the interleaved experiment.
+There is no enumeration or independence assumption on salts.
+
+This statement requires the fixed files. It does not choose
+them after seeing the oracle, charge unrecorded work, equate
+native code to this experiment or establish concrete PQ
+security for an implementation.
+
+[ModelInputs.lean](ModelInputs.lean) checks the projected
+tensors at their full row-major lengths. It derives the
+little-endian words, scans the grids, extracts each of the
+65 normalization rows from the same registry bytes, checks
+their finite exponents and binds all 291 ordered digests
+to the independent inventory pin. The catalog is compared
+to the exact norm triples recomputed from the padded source.
+The supplied norm digests are authenticated by the inventory
+string and the individual row calls. They are never accepted
+solely on the strength of the registry pin.
+
+`ModelInputs.admitted` derives the enrollment, weight
+manifest, embedding raw pin and recomputed catalog pin from
+these checks and the recorded ledger. `ModelInputs.served`
+applies the fixed-model conclusion to the combined reader.
+Its ledger charges the 294 calls here in addition to the
+session ledger. The registry and catalog occur in both.
+This is the accepted mathematical run. It still requires
+support for the actual tape, the fixed files, trusted tree
+registration and the other hypotheses of that experiment.
+The count excludes rejected work and the embedding tree.
+
+[EmbeddingStream.lean](EmbeddingStream.lean) goes one step
+further for source 4. A single 1,050,673,152-byte array
+supplies the 128,256 vocabulary rows in order. It reads
+4,096 little-endian BF16 words per row and excludes both
+signs of exponent 255. The other 2,816 rows are zero.
+Each salted leaf has the full 32-bit cell encoding.
+
+[EmbeddingInputs.lean](EmbeddingInputs.lean) instantiates
+the full-tree argument on those same words, with no
+separate row table. Matching the enrolled root and
+recording the 262,143 hash calls gives the registration
+required by the reply program. `EmbeddingInputs.served`
+appends the model and session ledgers to those calls,
+proves replay and the combined allowance, and applies the
+fixed-model conclusion at exactly those embedding rows.
+It still requires the layer traces, their accepted paths
+and the other hypotheses of the fixed-source experiment.
+The count concerns the mathematical registration. Duplicate
+hardware checks, rejected prefixes and path reading are
+separate work.
+
+[EmbeddingWire.lean](EmbeddingWire.lean) reads a 9,348-byte
+embedding payload at the expected input index. The little-endian
+index precedes 4,096 BF16 words, a 64-byte salt and 17 siblings.
+The parser hashes the absolute index and the M31 encoding of
+each raw word, then orders each pair by the next low index bit.
+It requires the final digest to equal the registry pin.
+[EmbeddingReplay.lean](EmbeddingReplay.lean) proves that a
+successful batch consumes one payload per index and produces
+a replayable transcript of 18 calls per occurrence. When its
+log is recorded, each decoded row satisfies the path predicate
+at that index and pin. The request theorem specializes this
+to the 1,023 inputs of a frozen reply, excluding the last
+output token. The result assumes an ordered payload list.
+It does not cover the archive container or prove that native
+execution consumes the decoded rows in the decoder.
+
+[DecoderEntry.lean](DecoderEntry.lean) maps the authenticated
+input payloads to 31 full groups of 32 and a final 31. Feedback
+starts from the prediction at index 511. The comparison ignores
+earlier predictions and requires the complete 512-token suffix.
+
+[DecoderObserved.lean](DecoderObserved.lean) runs the answer
+list through the grouped graph with the decoded words. It checks
+the output length, finite logits on decision rows and every
+feedback token. Given the recorded calls and a valid session
+answer for each question visited by this run, acceptance now
+constructs an `ArchiveSession.Trace`. The split, grouping,
+state list and winners need no separate witness.
+
+[ProjectionCheck.lean](ProjectionCheck.lean) reads each grouped
+integer and checks both its magnitude and the M31 span. It
+requires the lower and upper estimates to round to the same
+finite BF16 word. Success is equivalent to the receiver's
+`FrozenDecoder.Test` and the successful output is unique.
+[ProjectionRead.lean](ProjectionRead.lean) uses a tile number,
+a group, an in-group offset and a list of input words. It
+checks those words against the entry at the computed panel
+index, then evaluates all live rows in order. The returned
+edges use the registered weights and the padded input.
+`scan` feeds the resulting words to the graph and checks
+the complete ordered list of questions and answers. It
+derives the answer premise even for a supplied read plan.
+
+[DecoderSession.lean](DecoderSession.lean) joins all five
+traces to the registered model, requests and panels. It adds
+92,070 embedding calls to the complete ledger and proves the
+same per-session allowance. Its `served` theorem takes plans
+and successful scans. It requires no list of supplied BF16
+answers or per-query receipt assumptions. This is a semantic
+check with extensional edge equality. It is conditional on
+the fixed-model event, the public operators and tables, and
+the admitted registration and receipt readers. It does not
+show that the native decoder implements each operation.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3252,6 +4511,7 @@ cp formal/ClassicalQueries.lean formal/ReplayProbability.lean formal/PublicRecei
 cp formal/HistorySupport.lean "$d/proof/"
 cp formal/MeasurementBit.lean formal/Interleaved.lean formal/AdaptiveVerification.lean "$d/proof/"
 cp formal/MersenneWords.lean formal/WordDot.lean "$d/proof/"
+cp formal/WordSlices.lean "$d/proof/"
 cp formal/SignedRows.lean formal/TiledInput.lean "$d/proof/"
 cp formal/ScheduleDirectory.lean formal/RankedRows.lean "$d/proof/"
 cp formal/RankOffsets.lean formal/MaskIterator.lean "$d/proof/"
@@ -3263,6 +4523,7 @@ cp formal/ScheduleTable.lean formal/ScheduleRemap.lean formal/RankStores.lean fo
 cp formal/FieldStream.lean formal/WireOctets.lean formal/ChallengeFrames.lean formal/ChallengeReplay.lean "$d/proof/"
 cp formal/IndexStream.lean formal/IndexEvents.lean formal/IndexReplay.lean "$d/proof/"
 cp formal/RankWords.lean formal/RankLimbs.lean formal/ReceiverTerminal.lean "$d/proof/"
+cp formal/FirstRank.lean "$d/proof/"
 cp formal/MixStream.lean formal/MixReplay.lean "$d/proof/"
 cp formal/ProductStream.lean formal/ProductEvents.lean formal/ProductRounds.lean "$d/proof/"
 cp formal/FoldStream.lean formal/FoldReads.lean formal/FoldEvents.lean formal/FoldLevel.lean "$d/proof/"
@@ -3273,11 +4534,55 @@ cp formal/PanelArchive.lean "$d/proof/"
 cp formal/PathStream.lean formal/PathReplay.lean formal/CellStream.lean formal/CellReplay.lean "$d/proof/"
 cp formal/PathCount.lean formal/ParcelStream.lean formal/ParcelReplay.lean formal/SuffixStream.lean formal/SuffixReplay.lean "$d/proof/"
 cp formal/DrawStream.lean formal/ParcelInputs.lean formal/ParcelWork.lean formal/DrawReplay.lean "$d/proof/"
-cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/BarrierStream.lean formal/BarrierMessages.lean formal/BarrierBuffer.lean formal/BarrierLevel.lean formal/BarrierReplay.lean "$d/proof/"
+cp formal/BarrierChain.lean "$d/proof/"
 cp formal/GridBytes.lean "$d/proof/"
 cp formal/WordRange.lean formal/ColumnRange.lean formal/VisitRange.lean "$d/proof/"
 cp formal/GridReplay.lean "$d/proof/"
+cp formal/SignedBlocks.lean formal/VisitStream.lean formal/VisitReplay.lean "$d/proof/"
+cp formal/OrderedCohorts.lean "$d/proof/"
+cp formal/RegistryStream.lean formal/RegistryReplay.lean "$d/proof/"
+cp formal/WeightBasis.lean "$d/proof/"
+cp formal/RootStream.lean formal/RootTree.lean formal/RootReplay.lean "$d/proof/"
+cp formal/QueryStream.lean formal/QueryReplay.lean "$d/proof/"
+cp formal/StreamCount.lean formal/ReceiptCount.lean "$d/proof/"
+cp formal/ProductLoop.lean "$d/proof/"
+cp formal/FoldSums.lean "$d/proof/"
+cp formal/TerminalLoop.lean "$d/proof/"
+cp formal/MixInputs.lean "$d/proof/"
+cp formal/ProductInputs.lean formal/ProductTable.lean "$d/proof/"
+cp formal/FoldInputs.lean "$d/proof/"
+cp formal/PanelInputs.lean "$d/proof/"
+cp formal/SuffixGuard.lean formal/DigitSuffix.lean "$d/proof/"
 cp formal/ReceiptStream.lean "$d/proof/"
+cp formal/SessionInputs.lean "$d/proof/"
+cp formal/TileInputs.lean formal/SessionScan.lean "$d/proof/"
+cp formal/FixedModel.lean "$d/proof/"
+cp formal/ModelInputs.lean "$d/proof/"
+cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
+cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
+cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
+cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
+cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/proof/"
+cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/FoldPrefix.lean "$d/proof/"
+cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
+cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
+cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
+cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
+cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
+cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
+cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
+cp formal/StateWeights.lean "$d/proof/"
+cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
+cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.lean "$d/proof/"
+cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
+cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
+cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
+cp formal/EnrollmentCut.lean formal/SessionEntry.lean "$d/proof/"
+cp formal/PanelSchedule.lean formal/ReceiptSchedule.lean "$d/proof/"
+cp formal/PaidSelection.lean formal/SelectedEntry.lean "$d/proof/"
+cp formal/SessionSchedule.lean formal/SharedSelection.lean "$d/proof/"
+cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -3422,6 +4727,7 @@ lean -DwarningAsError=true -o Interleaved.olean Interleaved.lean
 lean -DwarningAsError=true -o AdaptiveVerification.olean AdaptiveVerification.lean
 lean -DwarningAsError=true -o MersenneWords.olean MersenneWords.lean
 lean -DwarningAsError=true -o WordDot.olean WordDot.lean
+lean -DwarningAsError=true -o WordSlices.olean WordSlices.lean
 lean -DwarningAsError=true -o SignedRows.olean SignedRows.lean
 lean -DwarningAsError=true -o TiledInput.olean TiledInput.lean
 lean -DwarningAsError=true -o ScheduleDirectory.olean ScheduleDirectory.lean
@@ -3460,6 +4766,7 @@ lean -DwarningAsError=true -o IndexReplay.olean IndexReplay.lean
 lean -DwarningAsError=true -o RankWords.olean RankWords.lean
 lean -DwarningAsError=true -o RankLimbs.olean RankLimbs.lean
 lean -DwarningAsError=true -o ReceiverTerminal.olean ReceiverTerminal.lean
+lean -DwarningAsError=true -o FirstRank.olean FirstRank.lean
 lean -DwarningAsError=true -o MixStream.olean MixStream.lean
 lean -DwarningAsError=true -o MixReplay.olean MixReplay.lean
 lean -DwarningAsError=true -o ProductStream.olean ProductStream.lean
@@ -3493,14 +4800,98 @@ lean -DwarningAsError=true -o ParcelWork.olean ParcelWork.lean
 lean -DwarningAsError=true -o DrawReplay.olean DrawReplay.lean
 lean -DwarningAsError=true -o BarrierStream.olean BarrierStream.lean
 lean -DwarningAsError=true -o BarrierMessages.olean BarrierMessages.lean
+lean -DwarningAsError=true -o QueryStream.olean QueryStream.lean
+lean -DwarningAsError=true -o BarrierBuffer.olean BarrierBuffer.lean
+lean -DwarningAsError=true -o ProductLoop.olean ProductLoop.lean
+lean -DwarningAsError=true -o FoldSums.olean FoldSums.lean
+lean -DwarningAsError=true -o TerminalLoop.olean TerminalLoop.lean
 lean -DwarningAsError=true -o BarrierLevel.olean BarrierLevel.lean
 lean -DwarningAsError=true -o BarrierReplay.olean BarrierReplay.lean
+lean -DwarningAsError=true -o BarrierChain.olean BarrierChain.lean
 lean -DwarningAsError=true -o GridBytes.olean GridBytes.lean
 lean -DwarningAsError=true -o WordRange.olean WordRange.lean
 lean -DwarningAsError=true -o ColumnRange.olean ColumnRange.lean
 lean -DwarningAsError=true -o VisitRange.olean VisitRange.lean
 lean -DwarningAsError=true -o GridReplay.olean GridReplay.lean
+lean -DwarningAsError=true -o SignedBlocks.olean SignedBlocks.lean
+lean -DwarningAsError=true -o VisitStream.olean VisitStream.lean
+lean -DwarningAsError=true -o VisitReplay.olean VisitReplay.lean
+lean -DwarningAsError=true -o OrderedCohorts.olean OrderedCohorts.lean
+lean -DwarningAsError=true -o RegistryStream.olean RegistryStream.lean
+lean -DwarningAsError=true -o RegistryReplay.olean RegistryReplay.lean
+lean -DwarningAsError=true -o WeightBasis.olean WeightBasis.lean
+lean -DwarningAsError=true -o RootStream.olean RootStream.lean
+lean -DwarningAsError=true -o RootTree.olean RootTree.lean
+lean -DwarningAsError=true -o RootReplay.olean RootReplay.lean
+lean -DwarningAsError=true -o QueryReplay.olean QueryReplay.lean
+lean -DwarningAsError=true -o StreamCount.olean StreamCount.lean
+lean -DwarningAsError=true -o ReceiptCount.olean ReceiptCount.lean
+lean -DwarningAsError=true -o MixInputs.olean MixInputs.lean
+lean -DwarningAsError=true -o ProductInputs.olean ProductInputs.lean
+lean -DwarningAsError=true -o ProductTable.olean ProductTable.lean
+lean -DwarningAsError=true -o FoldInputs.olean FoldInputs.lean
+lean -DwarningAsError=true -o PanelInputs.olean PanelInputs.lean
+lean -DwarningAsError=true -o SuffixGuard.olean SuffixGuard.lean
+lean -DwarningAsError=true -o DigitSuffix.olean DigitSuffix.lean
 lean -DwarningAsError=true -o ReceiptStream.olean ReceiptStream.lean
+lean -DwarningAsError=true -o SessionInputs.olean SessionInputs.lean
+lean -DwarningAsError=true -o TileInputs.olean TileInputs.lean
+lean -DwarningAsError=true -o SessionScan.olean SessionScan.lean
+lean -DwarningAsError=true -o FixedModel.olean FixedModel.lean
+lean -DwarningAsError=true -o ModelInputs.olean ModelInputs.lean
+lean -DwarningAsError=true -o EmbeddingStream.olean EmbeddingStream.lean
+lean -DwarningAsError=true -o EmbeddingInputs.olean EmbeddingInputs.lean
+lean -DwarningAsError=true -o EmbeddingWire.olean EmbeddingWire.lean
+lean -DwarningAsError=true -o EmbeddingReplay.olean EmbeddingReplay.lean
+lean -DwarningAsError=true -o DecoderEntry.olean DecoderEntry.lean
+lean -DwarningAsError=true -o DecoderObserved.olean DecoderObserved.lean
+lean -DwarningAsError=true -o ProjectionCheck.olean ProjectionCheck.lean
+lean -DwarningAsError=true -o ProjectionRead.olean ProjectionRead.lean
+lean -DwarningAsError=true -o DecoderSession.olean DecoderSession.lean
+lean -DwarningAsError=true -o FieldHash.olean FieldHash.lean
+lean -DwarningAsError=true -o MixHash.olean MixHash.lean
+lean -DwarningAsError=true -o MixPrefix.olean MixPrefix.lean
+lean -DwarningAsError=true -o CallPair.olean CallPair.lean
+lean -DwarningAsError=true -o ProductHash.olean ProductHash.lean
+lean -DwarningAsError=true -o ProductPrefix.olean ProductPrefix.lean
+lean -DwarningAsError=true -o IndexHash.olean IndexHash.lean
+lean -DwarningAsError=true -o FoldHash.olean FoldHash.lean
+lean -DwarningAsError=true -o FoldPayload.olean FoldPayload.lean
+lean -DwarningAsError=true -o FoldPrefix.olean FoldPrefix.lean
+lean -DwarningAsError=true -o FoldBody.olean FoldBody.lean
+lean -DwarningAsError=true -o ReceiptHash.olean ReceiptHash.lean
+lean -DwarningAsError=true -o PanelSeal.olean PanelSeal.lean
+lean -DwarningAsError=true -o SessionHash.olean SessionHash.lean
+lean -DwarningAsError=true -o ProjectionOrder.olean ProjectionOrder.lean
+lean -DwarningAsError=true -o OrderedReader.olean OrderedReader.lean
+lean -DwarningAsError=true -o BarrierHash.olean BarrierHash.lean
+lean -DwarningAsError=true -o CausalDraw.olean CausalDraw.lean
+lean -DwarningAsError=true -o CausalTape.olean CausalTape.lean
+lean -DwarningAsError=true -o CausalReceipt.olean CausalReceipt.lean
+lean -DwarningAsError=true -o ColumnPacket.olean ColumnPacket.lean
+lean -DwarningAsError=true -o ColumnIssue.olean ColumnIssue.lean
+lean -DwarningAsError=true -o ColumnBinding.olean ColumnBinding.lean
+lean -DwarningAsError=true -o ColumnSymbols.olean ColumnSymbols.lean
+lean -DwarningAsError=true -o StateWeights.olean StateWeights.lean
+lean -DwarningAsError=true -o BarrierPayload.olean BarrierPayload.lean
+lean -DwarningAsError=true -o BarrierAnswer.olean BarrierAnswer.lean
+lean -DwarningAsError=true -o CheckedStages.olean CheckedStages.lean
+lean -DwarningAsError=true -o ProposalAudit.olean ProposalAudit.lean
+lean -DwarningAsError=true -o SessionGuarantee.olean SessionGuarantee.lean
+lean -DwarningAsError=true -o AttemptCounts.olean AttemptCounts.lean
+lean -DwarningAsError=true -o AttemptReplay.olean AttemptReplay.lean
+lean -DwarningAsError=true -o CallOrder.olean CallOrder.lean
+lean -DwarningAsError=true -o DecisionCut.olean DecisionCut.lean
+lean -DwarningAsError=true -o MeasuredStep.olean MeasuredStep.lean
+lean -DwarningAsError=true -o ActualCut.olean ActualCut.lean
+lean -DwarningAsError=true -o EnrollmentCut.olean EnrollmentCut.lean
+lean -DwarningAsError=true -o SessionEntry.olean SessionEntry.lean
+lean -DwarningAsError=true -o PanelSchedule.olean PanelSchedule.lean
+lean -DwarningAsError=true -o ReceiptSchedule.olean ReceiptSchedule.lean
+lean -DwarningAsError=true -o PaidSelection.olean PaidSelection.lean
+lean -DwarningAsError=true -o SelectedEntry.olean SelectedEntry.lean
+lean -DwarningAsError=true -o SessionSchedule.olean SessionSchedule.lean
+lean -DwarningAsError=true -o SharedSelection.olean SharedSelection.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -4111,6 +5502,11 @@ leanexport WordDot -- \
   WordDot.one WordDot.many WordDot.rest_ok WordDot.final_word \
   WordDot.exact_dot >word-dot.ndjson
 leanchecker-paranoid --from-export word-dot.ndjson
+leanexport WordSlices -- \
+  WordSlices.size WordSlices.initial WordSlices.covered WordSlices.length \
+  WordSlices.rejoin WordSlices.lengths WordSlices.few WordSlices.small \
+  WordSlices.exactDot WordSlices.fifteen >word-slices.ndjson
+leanchecker-paranoid --from-export word-slices.ndjson
 leanexport SignedRows -- \
   SignedRows.signed SignedRows.narrow SignedRows.row SignedRows.exact \
   SignedRows.product SignedRows.chunk_live SignedRows.magnitude SignedRows.safe \
@@ -4292,6 +5688,10 @@ leanexport ReceiverTerminal -- \
   ReceiverTerminal.aligned ReceiverTerminal.length ReceiverTerminal.read ReceiverTerminal.assemble \
   ReceiverTerminal.resolve ReceiverTerminal.position_sum ReceiverTerminal.final_factor ReceiverTerminal.checked >receiver-terminal.ndjson
 leanchecker-paranoid --from-export receiver-terminal.ndjson
+leanexport FirstRank -- \
+  FirstRank.skip FirstRank.same FirstRank.bounded FirstRank.reduce \
+  FirstRank.remaining FirstRank.reconstruct FirstRank.terminal FirstRank.checked >first-rank.ndjson
+leanchecker-paranoid --from-export first-rank.ndjson
 leanexport MixStream -- \
   MixStream.count MixStream.step MixStream.length >mix-stream.ndjson
 leanchecker-paranoid --from-export mix-stream.ndjson
@@ -4409,12 +5809,19 @@ leanexport BarrierMessages -- \
   BarrierMessages.descriptor BarrierMessages.header BarrierMessages.transition BarrierMessages.symbols \
   BarrierMessages.terminal BarrierMessages.linked BarrierMessages.last >barrier-messages.ndjson
 leanchecker-paranoid --from-export barrier-messages.ndjson
+leanexport BarrierBuffer -- \
+  BarrierBuffer.packed BarrierBuffer.encoded BarrierBuffer.checked >barrier-buffer.ndjson
+leanchecker-paranoid --from-export barrier-buffer.ndjson
 leanexport BarrierLevel -- \
+  BarrierLevel.encoded BarrierLevel.stored BarrierLevel.room \
   BarrierLevel.sent BarrierLevel.lengths BarrierLevel.authenticated >barrier-level.ndjson
 leanchecker-paranoid --from-export barrier-level.ndjson
 leanexport BarrierReplay -- \
-  BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
+  BarrierReplay.calls BarrierReplay.equations BarrierReplay.checked >barrier-replay.ndjson
 leanchecker-paranoid --from-export barrier-replay.ndjson
+leanexport BarrierChain -- \
+  BarrierChain.decoded BarrierChain.recovered BarrierChain.pointer BarrierChain.recorded >barrier-chain.ndjson
+leanchecker-paranoid --from-export barrier-chain.ndjson
 leanexport GridBytes -- \
   GridBytes.load GridBytes.window GridBytes.length GridBytes.decoded GridBytes.checked >grid-bytes.ndjson
 leanchecker-paranoid --from-export grid-bytes.ndjson
@@ -4435,9 +5842,307 @@ leanexport GridReplay -- \
   GridReplay.row GridReplay.address GridReplay.aligned GridReplay.finite \
   GridReplay.calls GridReplay.accepted GridReplay.directory >grid-replay.ndjson
 leanchecker-paranoid --from-export grid-replay.ndjson
+leanexport SignedBlocks -- \
+  SignedBlocks.guarded SignedBlocks.across SignedBlocks.down SignedBlocks.trace >signed-blocks.ndjson
+leanchecker-paranoid --from-export signed-blocks.ndjson
+leanexport VisitStream -- \
+  VisitStream.insert VisitStream.fields >visit-stream.ndjson
+leanchecker-paranoid --from-export visit-stream.ndjson
+leanexport VisitReplay -- \
+  VisitReplay.gather_eq VisitReplay.before VisitReplay.decoded VisitReplay.rows \
+  VisitReplay.initial VisitReplay.verified VisitReplay.frames >visit-replay-all.ndjson
+leanchecker-paranoid --from-export visit-replay-all.ndjson
+leanexport OrderedCohorts -- \
+  OrderedCohorts.append OrderedCohorts.join OrderedCohorts.length OrderedCohorts.aligned \
+  OrderedCohorts.evaluated OrderedCohorts.serial OrderedCohorts.ordered OrderedCohorts.partials \
+  OrderedCohorts.exactSum >ordered-cohorts.ndjson
+leanchecker-paranoid --from-export ordered-cohorts.ndjson
+leanexport RegistryStream -- \
+  RegistryStream.roleBound RegistryStream.offsetBound RegistryStream.region RegistryStream.ceiling \
+  RegistryStream.fits RegistryStream.live >registry-stream.ndjson
+leanchecker-paranoid --from-export registry-stream.ndjson
+leanexport RegistryReplay -- \
+  RegistryReplay.bits RegistryReplay.block RegistryReplay.number RegistryReplay.matched \
+  RegistryReplay.same RegistryReplay.lengths RegistryReplay.room RegistryReplay.upper \
+  RegistryReplay.restored RegistryReplay.physical >registry-replay.ndjson
+leanchecker-paranoid --from-export registry-replay.ndjson
+leanexport WeightBasis -- \
+  WeightBasis.placed WeightBasis.unused WeightBasis.lifted WeightBasis.embedded \
+  WeightBasis.outside WeightBasis.unique WeightBasis.registered WeightBasis.restored >weight-basis.ndjson
+leanchecker-paranoid --from-export weight-basis.ndjson
+leanexport RootStream -- \
+  RootStream.accumulated RootStream.paired >root-stream.ndjson
+leanchecker-paranoid --from-export root-stream.ndjson
+leanexport RootTree -- \
+  RootTree.ordered RootTree.children RootTree.climbed RootTree.leaf \
+  RootTree.linked >root-tree.ndjson
+leanchecker-paranoid --from-export root-tree.ndjson
+leanexport RootReplay -- \
+  RootReplay.restored RootReplay.authenticated RootReplay.coverage >root-replay.ndjson
+leanchecker-paranoid --from-export root-replay.ndjson
+leanexport QueryStream -- \
+  QueryStream.joined QueryStream.played QueryStream.responses QueryStream.appended \
+  QueryStream.generated >query-stream.ndjson
+leanchecker-paranoid --from-export query-stream.ndjson
+leanexport QueryReplay -- \
+  QueryReplay.split QueryReplay.recorded QueryReplay.upper QueryReplay.parents \
+  QueryReplay.plan QueryReplay.part QueryReplay.bound >query-replay.ndjson
+leanchecker-paranoid --from-export query-replay.ndjson
+leanexport StreamCount -- \
+  StreamCount.sampled StreamCount.absorbed StreamCount.drawn StreamCount.mixed \
+  StreamCount.rounds StreamCount.product StreamCount.batch StreamCount.folded \
+  StreamCount.indexed StreamCount.level StreamCount.terminal StreamCount.panels \
+  StreamCount.consumed >stream-count.ndjson
+leanchecker-paranoid --from-export stream-count.ndjson
+leanexport ReceiptCount -- \
+  ReceiptCount.panels ReceiptCount.single ReceiptCount.session ReceiptCount.total >receipt-count.ndjson
+leanchecker-paranoid --from-export receipt-count.ndjson
+leanexport ProductLoop -- \
+  ProductLoop.product ProductLoop.halve ProductLoop.powers ProductLoop.start \
+  ProductLoop.update ProductLoop.steps ProductLoop.checked >product-loop.ndjson
+leanchecker-paranoid --from-export product-loop.ndjson
+leanexport FoldSums -- \
+  FoldSums.words FoldSums.read FoldSums.ordered FoldSums.accumulated \
+  FoldSums.start FoldSums.blocked FoldSums.evaluated FoldSums.steps \
+  FoldSums.checked >fold-native-sums.ndjson
+leanchecker-paranoid --from-export fold-native-sums.ndjson
+leanexport TerminalLoop -- \
+  TerminalLoop.doubled TerminalLoop.generatorAt TerminalLoop.ladder TerminalLoop.odd \
+  TerminalLoop.scale TerminalLoop.strideFold TerminalLoop.atPoint TerminalLoop.checked >terminal-loop.ndjson
+leanchecker-paranoid --from-export terminal-loop.ndjson
+leanexport MixInputs -- \
+  MixInputs.step MixInputs.checked MixInputs.atIndex MixInputs.ordered \
+  MixInputs.assigned MixInputs.unique >mix-inputs.ndjson
+leanchecker-paranoid --from-export mix-inputs.ndjson
+leanexport ProductInputs -- \
+  ProductInputs.read ProductInputs.decoded ProductInputs.drawn ProductInputs.paired \
+  ProductInputs.product ProductInputs.lengths ProductInputs.joined >product-inputs.ndjson
+leanchecker-paranoid --from-export product-inputs.ndjson
+leanexport ProductTable -- \
+  ProductTable.received >product-table.ndjson
+leanchecker-paranoid --from-export product-table.ndjson
+leanexport FoldInputs -- \
+  FoldInputs.weighted FoldInputs.rounded FoldInputs.linked FoldInputs.scanned \
+  FoldInputs.checked >fold-inputs.ndjson
+leanchecker-paranoid --from-export fold-inputs.ndjson
+leanexport PanelInputs -- \
+  PanelInputs.chained PanelInputs.messages PanelInputs.calls PanelInputs.generated >panel-hashes.ndjson
+leanchecker-paranoid --from-export panel-hashes.ndjson
+leanexport SuffixGuard -- \
+  SuffixGuard.combined SuffixGuard.scanned SuffixGuard.checked SuffixGuard.omitted >suffix-guard.ndjson
+leanchecker-paranoid --from-export suffix-guard.ndjson
+leanexport DigitSuffix -- \
+  DigitSuffix.fits DigitSuffix.guarded DigitSuffix.contraction DigitSuffix.column \
+  DigitSuffix.padded DigitSuffix.gemv DigitSuffix.exactCells DigitSuffix.leaf \
+  DigitSuffix.root DigitSuffix.checked >digit-suffix.ndjson
+leanchecker-paranoid --from-export digit-suffix.ndjson
 leanexport ReceiptStream -- \
   ReceiptStream.receive >receipt-stream.ndjson
 leanchecker-paranoid --from-export receipt-stream.ndjson
+leanexport SessionInputs -- \
+  SessionInputs.atBit SessionInputs.seen SessionInputs.model SessionInputs.count \
+  SessionInputs.each SessionInputs.decoded SessionInputs.pinned SessionInputs.checked \
+  SessionInputs.session >session-inputs.ndjson
+leanchecker-paranoid --from-export session-inputs.ndjson
+leanexport TileInputs -- \
+  TileInputs.bounded TileInputs.parents TileInputs.upper TileInputs.baseCalls \
+  TileInputs.matched TileInputs.accepted >tile-inputs.ndjson
+leanchecker-paranoid --from-export tile-inputs.ndjson
+leanexport SessionScan -- \
+  SessionScan.collected SessionScan.counted SessionScan.allowance SessionScan.history \
+  SessionScan.received SessionScan.many >session-scan.ndjson
+leanchecker-paranoid --from-export session-scan.ndjson
+leanexport FixedModel -- \
+  FixedModel.source FixedModel.faithful FixedModel.lift FixedModel.included \
+  FixedModel.bound >fixed-model.ndjson
+leanchecker-paranoid --from-export fixed-model.ndjson
+leanexport ModelInputs -- \
+  ModelInputs.rowView ModelInputs.count ModelInputs.pinned ModelInputs.admitted \
+  ModelInputs.allowance ModelInputs.served >model-inputs.ndjson
+leanchecker-paranoid --from-export model-inputs.ndjson
+leanexport EmbeddingStream -- \
+  EmbeddingStream.live EmbeddingStream.padded EmbeddingStream.extent >embedding-stream.ndjson
+leanchecker-paranoid --from-export embedding-stream.ndjson
+leanexport EmbeddingInputs -- \
+  EmbeddingInputs.leaf EmbeddingInputs.registration EmbeddingInputs.served >embedding-inputs.ndjson
+leanchecker-paranoid --from-export embedding-inputs.ndjson
+leanexport EmbeddingWire -- \
+  EmbeddingWire.depth EmbeddingWire.framed >embedding-wire.ndjson
+leanchecker-paranoid --from-export embedding-wire.ndjson
+leanexport EmbeddingReplay -- \
+  EmbeddingReplay.parents EmbeddingReplay.leaf EmbeddingReplay.rowRead EmbeddingReplay.fromCalls \
+  EmbeddingReplay.accepted EmbeddingReplay.many EmbeddingReplay.reply >embedding-replay.ndjson
+leanchecker-paranoid --from-export embedding-replay.ndjson
+leanexport DecoderEntry -- \
+  DecoderEntry.ordered DecoderEntry.sizes DecoderEntry.entered DecoderEntry.suffix \
+  DecoderEntry.atPosition >decoder-entry.ndjson
+leanchecker-paranoid --from-export decoder-entry.ndjson
+leanexport DecoderObserved -- \
+  DecoderObserved.fields DecoderObserved.answers DecoderObserved.trace >decoder-observed.ndjson
+leanchecker-paranoid --from-export decoder-observed.ndjson
+leanexport ProjectionCheck -- \
+  ProjectionCheck.same ProjectionCheck.accepted ProjectionCheck.unique >projection-check.ndjson
+leanchecker-paranoid --from-export projection-check.ndjson
+leanexport ProjectionRead -- \
+  ProjectionRead.checked ProjectionRead.order ProjectionRead.resolved >projection-read.ndjson
+leanchecker-paranoid --from-export projection-read.ndjson
+leanexport DecoderSession -- \
+  DecoderSession.received DecoderSession.allowance DecoderSession.served >decoder-session.ndjson
+leanchecker-paranoid --from-export decoder-session.ndjson
+leanexport FieldHash -- \
+  FieldHash.generated FieldHash.later FieldHash.recovered >field-hash.ndjson
+leanchecker-paranoid --from-export field-hash.ndjson
+leanexport MixHash -- \
+  MixHash.generated MixHash.monotone MixHash.recovered >mix-hash.ndjson
+leanchecker-paranoid --from-export mix-hash.ndjson
+leanexport MixPrefix -- \
+  MixPrefix.unpack MixPrefix.encoded MixPrefix.consumed MixPrefix.recovered \
+  MixPrefix.product >mix-prefix.ndjson
+leanchecker-paranoid --from-export mix-prefix.ndjson
+leanexport CallPair -- \
+  CallPair.linked CallPair.sent CallPair.taken CallPair.leading \
+  CallPair.trailing CallPair.empty >call-pair.ndjson
+leanchecker-paranoid --from-export call-pair.ndjson
+leanexport ProductHash -- \
+  ProductHash.width ProductHash.agreed ProductHash.product ProductHash.generated >product-hash.ndjson
+leanchecker-paranoid --from-export product-hash.ndjson
+leanexport ProductPrefix -- \
+  ProductPrefix.checked ProductPrefix.encoded ProductPrefix.consumed ProductPrefix.agreed \
+  ProductPrefix.recovered ProductPrefix.loaded ProductPrefix.reconstructed >product-prefix.ndjson
+leanchecker-paranoid --from-export product-prefix.ndjson
+leanexport IndexHash -- \
+  IndexHash.expands IndexHash.matched IndexHash.generated IndexHash.recovered >index-hash.ndjson
+leanchecker-paranoid --from-export index-hash.ndjson
+leanexport FoldHash -- \
+  FoldHash.weighted FoldHash.batch FoldHash.messages FoldHash.ordered \
+  FoldHash.agrees FoldHash.staged FoldHash.generated FoldHash.recovered >fold-hash.ndjson
+leanchecker-paranoid --from-export fold-hash.ndjson
+leanexport FoldPayload -- \
+  FoldPayload.width FoldPayload.absorbed FoldPayload.started FoldPayload.weighted \
+  FoldPayload.proper FoldPayload.rounded FoldPayload.level >fold-payload.ndjson
+leanchecker-paranoid --from-export fold-payload.ndjson
+leanexport FoldPrefix -- \
+  FoldPrefix.level FoldPrefix.consumed FoldPrefix.monotone FoldPrefix.recovered >fold-prefix.ndjson
+leanchecker-paranoid --from-export fold-prefix.ndjson
+leanexport FoldBody -- \
+  FoldBody.linked FoldBody.located FoldBody.consumed FoldBody.exhausted >fold-body.ndjson
+leanchecker-paranoid --from-export fold-body.ndjson
+leanexport ReceiptHash -- \
+  ReceiptHash.consumed ReceiptHash.suffix ReceiptHash.recovered ReceiptHash.unique >receipt-hash.ndjson
+leanchecker-paranoid --from-export receipt-hash.ndjson
+leanexport PanelSeal -- \
+  PanelSeal.parsed PanelSeal.extended PanelSeal.started >panel-seal.ndjson
+leanchecker-paranoid --from-export panel-seal.ndjson
+leanexport SessionHash -- \
+  SessionHash.generated SessionHash.received >session-hash.ndjson
+leanchecker-paranoid --from-export session-hash.ndjson
+leanexport ProjectionOrder -- \
+  ProjectionOrder.owner ProjectionOrder.covered ProjectionOrder.complete ProjectionOrder.lineAt \
+  ProjectionOrder.partAt ProjectionOrder.groupAt ProjectionOrder.unique ProjectionOrder.size \
+  ProjectionOrder.decoded ProjectionOrder.recovered ProjectionOrder.fixed ProjectionOrder.resolved >projection-order.ndjson
+leanchecker-paranoid --from-export projection-order.ndjson
+leanexport OrderedReader -- \
+  OrderedReader.registered OrderedReader.served >ordered-reader.ndjson
+leanchecker-paranoid --from-export ordered-reader.ndjson
+leanexport BarrierHash -- \
+  BarrierHash.asked BarrierHash.stage BarrierHash.closed >barrier-hash.ndjson
+leanchecker-paranoid --from-export barrier-hash.ndjson
+leanexport CausalDraw -- \
+  CausalDraw.joined CausalDraw.ended CausalDraw.completed CausalDraw.recovered >causal-draw.ndjson
+leanchecker-paranoid --from-export causal-draw.ndjson
+leanexport CausalTape -- \
+  CausalTape.played CausalTape.issued >causal-tape.ndjson
+leanchecker-paranoid --from-export causal-tape.ndjson
+leanexport CausalReceipt -- \
+  CausalReceipt.issued CausalReceipt.registered >causal-receipt.ndjson
+leanchecker-paranoid --from-export causal-receipt.ndjson
+leanexport ColumnPacket -- \
+  ColumnPacket.checked ColumnPacket.consumed ColumnPacket.size >column-packet.ndjson
+leanchecker-paranoid --from-export column-packet.ndjson
+leanexport ColumnIssue -- \
+  ColumnIssue.issued ColumnIssue.joined ColumnIssue.finished >column-issue.ndjson
+leanchecker-paranoid --from-export column-issue.ndjson
+leanexport ColumnBinding -- \
+  ColumnBinding.restored ColumnBinding.packed ColumnBinding.ordered ColumnBinding.bound >column-binding.ndjson
+leanchecker-paranoid --from-export column-binding.ndjson
+leanexport ColumnSymbols -- \
+  ColumnSymbols.size ColumnSymbols.located ColumnSymbols.identity ColumnSymbols.base \
+  ColumnSymbols.successor >column-symbols.ndjson
+leanchecker-paranoid --from-export column-symbols.ndjson
+leanexport StateWeights -- \
+  StateWeights.paired StateWeights.agree StateWeights.domain StateWeights.fits \
+  StateWeights.next StateWeights.stored >state-weights.ndjson
+leanchecker-paranoid --from-export state-weights.ndjson
+leanexport BarrierPayload -- \
+  BarrierPayload.suffix_eq BarrierPayload.emitted BarrierPayload.finalBytes BarrierPayload.issued \
+  BarrierPayload.same >barrier-payload.ndjson
+leanchecker-paranoid --from-export barrier-payload.ndjson
+leanexport BarrierAnswer -- \
+  BarrierAnswer.pair BarrierAnswer.viaFull BarrierAnswer.recovered BarrierAnswer.supplied \
+  BarrierAnswer.registered >barrier-answer.ndjson
+leanchecker-paranoid --from-export barrier-answer.ndjson
+leanexport CheckedStages -- \
+  CheckedStages.computed CheckedStages.all >checked-stages.ndjson
+leanchecker-paranoid --from-export checked-stages.ndjson
+leanexport ProposalAudit -- \
+  ProposalAudit.computed ProposalAudit.registered >proposal-audit.ndjson
+leanchecker-paranoid --from-export proposal-audit.ndjson
+leanexport SessionGuarantee -- \
+  SessionGuarantee.served SessionGuarantee.included SessionGuarantee.bound >session-guarantee.ndjson
+leanchecker-paranoid --from-export session-guarantee.ndjson
+leanexport AttemptCounts -- \
+  AttemptCounts.single AttemptCounts.sum AttemptCounts.budget AttemptCounts.one \
+  AttemptCounts.count AttemptCounts.paid AttemptCounts.earlier >attempt-counts.ndjson
+leanchecker-paranoid --from-export attempt-counts.ndjson
+leanexport AttemptReplay -- \
+  AttemptReplay.replay AttemptReplay.included AttemptReplay.bound >attempt-replay.ndjson
+leanchecker-paranoid --from-export attempt-replay.ndjson
+leanexport CallOrder -- \
+  CallOrder.partition CallOrder.perm CallOrder.recorded CallOrder.totalCalls \
+  CallOrder.split CallOrder.spanOrder CallOrder.initialPart CallOrder.segment >call-order.ndjson
+leanchecker-paranoid --from-export call-order.ndjson
+leanexport DecisionCut -- \
+  DecisionCut.included DecisionCut.bound >decision-cut.ndjson
+leanchecker-paranoid --from-export decision-cut.ndjson
+leanexport MeasuredStep -- \
+  MeasuredStep.agrees MeasuredStep.within MeasuredStep.ordered MeasuredStep.inside \
+  MeasuredStep.issued MeasuredStep.history MeasuredStep.full MeasuredStep.temporal \
+  MeasuredStep.clock MeasuredStep.scanned MeasuredStep.checked >measured-step.ndjson
+leanchecker-paranoid --from-export measured-step.ndjson
+leanexport ActualCut -- \
+  ActualCut.included ActualCut.bound >actual-cut.ndjson
+leanchecker-paranoid --from-export actual-cut.ndjson
+leanexport EnrollmentCut -- \
+  EnrollmentCut.gather EnrollmentCut.covered EnrollmentCut.current EnrollmentCut.session \
+  EnrollmentCut.reader EnrollmentCut.assemble >enrollment-cut.ndjson
+leanchecker-paranoid --from-export enrollment-cut.ndjson
+leanexport SessionEntry -- \
+  SessionEntry.complete SessionEntry.included SessionEntry.bound >session-entry.ndjson
+leanchecker-paranoid --from-export session-entry.ndjson
+leanexport PanelSchedule -- \
+  PanelSchedule.join PanelSchedule.put PanelSchedule.empty PanelSchedule.count \
+  PanelSchedule.parts PanelSchedule.scanned PanelSchedule.collected PanelSchedule.first \
+  PanelSchedule.opened >panel-schedule.ndjson
+leanchecker-paranoid --from-export panel-schedule.ndjson
+leanexport ReceiptSchedule -- \
+  ReceiptSchedule.split ReceiptSchedule.charges ReceiptSchedule.account ReceiptSchedule.distinct \
+  ReceiptSchedule.ordered ReceiptSchedule.exactBill ReceiptSchedule.lengths ReceiptSchedule.charged >receipt-schedule.ndjson
+leanchecker-paranoid --from-export receipt-schedule.ndjson
+leanexport PaidSelection -- \
+  PaidSelection.keep PaidSelection.charge PaidSelection.choose PaidSelection.checked \
+  PaidSelection.earlier >paid-selection.ndjson
+leanchecker-paranoid --from-export paid-selection.ndjson
+leanexport SelectedEntry -- \
+  SelectedEntry.assemble SelectedEntry.included SelectedEntry.bound >selected-entry.ndjson
+leanchecker-paranoid --from-export selected-entry.ndjson
+leanexport SessionSchedule -- \
+  SessionSchedule.present SessionSchedule.splitTape SessionSchedule.seen SessionSchedule.covered \
+  SessionSchedule.charge >session-schedule.ndjson
+leanchecker-paranoid --from-export session-schedule.ndjson
+leanexport SharedSelection -- \
+  SharedSelection.choose SharedSelection.earlier SharedSelection.assemble SharedSelection.included \
+  SharedSelection.bound >shared-selection.ndjson
+leanchecker-paranoid --from-export shared-selection.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

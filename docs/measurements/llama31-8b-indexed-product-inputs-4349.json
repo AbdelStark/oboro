@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_product_inputs",
+  "prediction_commit": "8566ee5965f325778e0987bf6e2f035f04d460d8",
+  "receiver_proof_commit": "d13cf0dcb1415269ac5aa45b951d5dbf1070ee24",
+  "host_test": "Lean and Python over archived public event streams and opening bytes",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 232,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "ProductInputs",
+        "declarations": 8606,
+        "exported": [
+          "ProductInputs.read",
+          "ProductInputs.decoded",
+          "ProductInputs.drawn",
+          "ProductInputs.paired",
+          "ProductInputs.product",
+          "ProductInputs.lengths",
+          "ProductInputs.joined"
+        ],
+        "export_sha256": "f9758ee8268d5b09ce8a9a9ce25557cd011e0cf43c983ea86632857859a4d990",
+        "leanchecker_fresh_s": 677.44
+      },
+      {
+        "module": "ProductTable",
+        "declarations": 17683,
+        "exported": [
+          "ProductTable.received"
+        ],
+        "export_sha256": "3942fa804143a03a58af3795a74fe2cca7bfb369db46fce544215b3e3b8e5b65",
+        "leanchecker_fresh_s": 680.5
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29203,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "8b1a6bdfa2210126185dfacdf3828580fbb1db257734b634df897a5ca23a3da4",
+        "leanchecker_fresh_s": 724.11
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "examples": {
+    "counts": {
+      "accepted": 341,
+      "coordinates": 8352,
+      "events": 3199630,
+      "high": 2096,
+      "low": 1888,
+      "mix": 1726992,
+      "opening_bytes": 2202817473,
+      "points": 336,
+      "position_bits": 4368,
+      "product_bytes": 1714176,
+      "rejected": 37,
+      "retries": 0,
+      "through_last_coordinate": 1863600,
+      "through_terminal": 1863936,
+      "tiles": 336
+    },
+    "product_sha512": "68a9543522b03d6f43aa6750ddecfe6fe9fe3b876346b4190584be61771661483d6e6a08be7dbb637ac3b7675cf9aa31d05777f72e9e9117b260e9d517490710",
+    "sha512": "d1ecc43310a317ac79af94d5c743938249eda97debbb95d728651b427d59c1d3555a99652e4f05727b29168e92f13b4e8c2d2f629fd7c28ae16e846da24fc5bb",
+    "rejected_real_variants": 34,
+    "synthetic_accepts": 4,
+    "synthetic_rejects": 3,
+    "untouched_suffix_changes_accepted": 1,
+    "independent_arithmetic_inputs_matched": 336
+  },
+  "local_bundle": "product-inputs-4349.tar.gz",
+  "bundle_sha256": "fb903d0753289521cd4bf61d98fa92092a8e81422b65f0b790720b0994ea256b",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recompute each recorded SHA-512 transcript, including the first 330 events. Require the recorded chain digest and each full opening hash. Python reads the prefix and all fields directly.",
+    "Run ProductInputs.start from state 330 with the complete opening and original tape through the first interlevel root. Compare the point, all sampled coordinates, state, sequence, and that remaining first frame and answer byte for byte.",
+    "Compare all 29 coefficients, point, ordered pairs, coordinates and terminal with the separately generated arithmetic inputs. Exercise repeated rejected limbs and an omitted draw. A change to an unopened suffix byte is intentionally outside this check."
+  ],
+  "status": "The generic receiver derives the product messages from the bytes and tape. Other receiver checks must still verify the rest of the proof. Neither this test nor the correspondence lemma is an implementation-level security or timing claim."
+}

@@ -1,0 +1,406 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "slot_one_generator_only",
+  "status": "COMPLETED",
+  "co9_gpu_s_per_reply": null,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "commits": {
+    "Y": "6310f6b6f0af7e8c0fed429333242c7300084cf0"
+  },
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5223,
+  "launch_manifest_sha256": "3c20eec87b64107c34c6804ca4f0049464190f60ed14f03daccbb665e42ebf41",
+  "log_sha256": "251572ea4f2cbd48f104d7ea5e27e8c38a80789490abb4e09f4a31b6513de69f",
+  "observations": [
+    {
+      "batch_s": 48.89181370299775,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 32.02245634899009,
+      "first_s": 4.213944741059095,
+      "index": 0,
+      "mode": 128,
+      "model_load_s": 18.805165618,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 16.12708842009306,
+      "report_sha256": "9ed028748df4d22b748f21b6735d74e4fd4050b2d4ff13f00e2ddacf04134e8c",
+      "wall_s": 50.397673133
+    },
+    {
+      "batch_s": 43.3071767949732,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.035784355946817,
+      "first_s": 5.639521920005791,
+      "index": 1,
+      "mode": 256,
+      "model_load_s": 16.144736945,
+      "peak_tensor_bytes": 46900624896,
+      "prefill_s": 11.63945803209208,
+      "report_sha256": "069051489ed6f50d7aac0be1b421cda81bc22bf641ac2cca320845662e4eeb09",
+      "wall_s": 49.067050627
+    },
+    {
+      "batch_s": 45.027009540004656,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.965975170955062,
+      "first_s": 11.979963073972613,
+      "index": 2,
+      "mode": 512,
+      "model_load_s": 17.453837096,
+      "peak_tensor_bytes": 31349220864,
+      "prefill_s": 12.316564896027558,
+      "report_sha256": "69537c722fc9bce83270546b6a5b518b397c137152e92624ac38fd50739f1c2c",
+      "wall_s": 46.442285506
+    },
+    {
+      "batch_s": 44.63151012104936,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 30.541203755070455,
+      "first_s": 12.904829471022822,
+      "index": 3,
+      "mode": 512,
+      "model_load_s": 16.183698585,
+      "peak_tensor_bytes": 31349220864,
+      "prefill_s": 13.286137954099104,
+      "report_sha256": "7540c161d042549ae28b7c842a740f06888b239e28b8122c94464847b28ec076",
+      "wall_s": 48.275704692
+    },
+    {
+      "batch_s": 45.01373052597046,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 32.25941868592054,
+      "first_s": 5.830399432918057,
+      "index": 4,
+      "mode": 256,
+      "model_load_s": 17.108396356,
+      "peak_tensor_bytes": 46900624896,
+      "prefill_s": 12.011911821900867,
+      "report_sha256": "c2b0733212cd0334885b3dce226af27703e8d242a11572cdefdf258006c2d517",
+      "wall_s": 46.444120559
+    },
+    {
+      "batch_s": 44.991426025051624,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 31.70463939907495,
+      "first_s": 3.29773405008018,
+      "index": 5,
+      "mode": 128,
+      "model_load_s": 15.454198203,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.544714611023664,
+      "report_sha256": "8a521c547d5598b81f2f80969ff8b3975883cacdf454f85971af3482f672c230",
+      "wall_s": 49.310903673
+    }
+  ],
+  "rejected_schedule_changes": 48,
+  "resources": {
+    "Y": {
+      "90": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "8fd234c218b821a1e2b6d036487615da69751870f06b3ff2bda1dd433a9ed381",
+        "ptxas_sha256": "1adc0e00abde43e0226e2f76b9f3bf56478232a479c3fbbf3a29bdfbe1dcd7c2"
+      },
+      "103": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "877a3159d88556860d42a591a6736ec814e8d5133c793c100393d615594b2f7d",
+        "ptxas_sha256": "405bc51602fabb71805030da58a1c13656fac9bd2fca3c6f34d116de38dafbd2"
+      }
+    }
+  },
+  "sacct": [
+    "5223",
+    "COMPLETED",
+    "0:0",
+    "694",
+    "00:45:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "128": {
+        "mean": 46.94161986402469,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 44.16045366047183,
+        "pair_percent_saved": [
+          11.422437592414648,
+          -0.049575003260438066
+        ],
+        "percent_saved": 5.924734194535752
+      },
+      "512": {
+        "mean": 44.82925983052701,
+        "pair_percent_saved": [
+          7.904808331453106,
+          0.7999655396605077
+        ],
+        "percent_saved": 4.499972603451974
+      }
+    },
+    "decode_s": {
+      "128": {
+        "mean": 31.86354787403252,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 31.647601520933677,
+        "pair_percent_saved": [
+          3.0811877211736505,
+          -1.749836293239082
+        ],
+        "percent_saved": 0.6777222484845469
+      },
+      "512": {
+        "mean": 31.25358946301276,
+        "pair_percent_saved": [
+          0.17637990483765353,
+          3.6696069283741473
+        ],
+        "percent_saved": 1.914282783044552
+      }
+    },
+    "first_s": {
+      "128": {
+        "mean": 3.7558393955696374,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 5.734960676461924,
+        "pair_percent_saved": [
+          -33.82999224115133,
+          -76.80017079534653
+        ],
+        "percent_saved": -52.694513062162464
+      },
+      "512": {
+        "mean": 12.442396272497717,
+        "pair_percent_saved": [
+          -184.29331208936728,
+          -291.324141821232
+        ],
+        "percent_saved": -231.28137180665084
+      }
+    },
+    "model_load_s": {
+      "128": {
+        "mean": 17.1296819105,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 16.6265666505,
+        "pair_percent_saved": [
+          14.147329127766273,
+          -10.703875615357926
+        ],
+        "percent_saved": 2.9370963373908654
+      },
+      "512": {
+        "mean": 16.8187678405,
+        "pair_percent_saved": [
+          7.185943210766144,
+          -4.720402653166356
+        ],
+        "percent_saved": 1.8150603824664047
+      }
+    },
+    "prefill_s": {
+      "128": {
+        "mean": 14.335901515558362,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 11.825684926996473,
+        "pair_percent_saved": [
+          27.826662017985537,
+          4.247229256651219
+        ],
+        "percent_saved": 17.510001626598925
+      },
+      "512": {
+        "mean": 12.80135142506333,
+        "pair_percent_saved": [
+          23.628093458692113,
+          -5.9102448008176545
+        ],
+        "percent_saved": 10.704245483478147
+      }
+    },
+    "wall_s": {
+      "128": {
+        "mean": 49.854288403,
+        "pair_percent_saved": [
+          0,
+          0
+        ],
+        "percent_saved": 0
+      },
+      "256": {
+        "mean": 47.755585593,
+        "pair_percent_saved": [
+          2.6402459147041757,
+          5.8136900775754725
+        ],
+        "percent_saved": 4.20967358521902
+      },
+      "512": {
+        "mean": 47.358995099,
+        "pair_percent_saved": [
+          7.8483536661736135,
+          2.099330784657305
+        ],
+        "percent_saved": 5.005172842563022
+      }
+    }
+  },
+  "local_bundle": "prefill-repeated.tar.gz",
+  "bundle_sha256": "acd4000d13d17525d90cb879dab925ee08eeafefab95b7485a9ab51e3aa297fd",
+  "prediction_commit": "cd75ec3e2c8bc872d66ff8e52b828ee307fe99c5",
+  "previous_generator_report": "docs/measurements/llama31-8b-b300-directed-decode-5129.json",
+  "method": [
+    "Pinned directed decode, one B300 with 15 generation CPUs and one observer. Vary only the width of equal prefill chunks in the same graph preparation and frozen generation code. One process per schedule, control at each end. No issuer or verifier timings.",
+    "First chunk lies inside prefill. Prefill and decode-and-finalize lie inside generation. Two observations per schedule. Pair each with the outer 128 control in its half. Percentages use unrounded timings. The mirrored setup is descriptive and cannot establish statistical significance.",
+    "Compare all digest fields and payload lengths across schedules. Within each arm require the per-request torch_peak_allocated_bytes to equal the batch peak_tensor_bytes. Mirror pairs must reproduce memory for the same shape. The historical all_pins_sha512 is taken from arm zero with its original 128 peak."
+  ],
+  "checks": {
+    "checked_generations": 6,
+    "requests_per_generation": 5,
+    "fresh_positions_per_generation": 5115,
+    "vocabulary_per_position": 128256,
+    "decisions_per_generation": 2560,
+    "empty_kv_start": true,
+    "host_attention_fallbacks": 0,
+    "per_request_capture_bytes": 5634258432,
+    "per_request_kv_bytes": 134086656,
+    "device_forward_tests_per_library": 30,
+    "issuer_negative_controls": 245,
+    "issuer_carry": 7,
+    "resident": 10,
+    "parity": 1,
+    "successor": 1,
+    "prover": 5,
+    "changed_pin_reports_rejected": 5,
+    "compiler_report_controls": {
+      "valid": 4,
+      "rejected": 26
+    },
+    "wide_attention_fixture_fallbacks_per_library": 1,
+    "sm90_compiled": true,
+    "sm90_executed": false,
+    "all_tokens_logits_kv_and_capture_pins_match": true,
+    "schedule_or_timing_changes_rejected": 48,
+    "invalid_arm_ordinals_rejected": 5,
+    "cross_arm_controls_rejected": 9
+  },
+  "prediction": "256 saves 5–20% on prefill over 128, beats 512 and keeps decode within 5%.",
+  "disposition": "Completed all six timed generations after correcting the allocator comparison. The 256 schedule won both prefill pairs in this repeat. The opposite order of 5201 varied substantially. The 512 schedule won on average wall time here, but lost in the earlier job. No schedule promotion or full-session credit.",
+  "original_prediction_commit": "90d972d6c085dfb9df5900dfda1ecd176e9c116d",
+  "failed_comparison_report": "docs/measurements/llama31-8b-b300-prefill-5201.json"
+}

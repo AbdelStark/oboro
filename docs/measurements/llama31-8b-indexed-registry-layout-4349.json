@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_registry_layout",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "registry-layout-4349.tar.gz",
+  "bundle_sha256": "1c5d40e741359266cba542a799099da26bc1176ba7fcf53f47bf4ca4e2b71473",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 217,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "RegistryStream",
+        "theorems": [
+          "RegistryStream.roleBound",
+          "RegistryStream.offsetBound",
+          "RegistryStream.region",
+          "RegistryStream.ceiling",
+          "RegistryStream.fits",
+          "RegistryStream.live"
+        ],
+        "declarations": 1620,
+        "export_sha256": "42ed35d596b56bac24565e0d43004c445f6b39417d385807e580257446b782c9",
+        "leanchecker_fresh_s": 52.755
+      },
+      {
+        "module": "RegistryReplay",
+        "theorems": [
+          "RegistryReplay.bits",
+          "RegistryReplay.block",
+          "RegistryReplay.number",
+          "RegistryReplay.matched",
+          "RegistryReplay.same",
+          "RegistryReplay.lengths",
+          "RegistryReplay.room",
+          "RegistryReplay.upper",
+          "RegistryReplay.restored",
+          "RegistryReplay.physical"
+        ],
+        "declarations": 17949,
+        "export_sha256": "7fc0ed8910b9db6134ca2243abc2a019f3c23267f1117eb1d4f16c1e57c37239",
+        "leanchecker_fresh_s": 610.2
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28829,
+        "export_sha256": "d7f3fb2362ba785e1bdc022ef09dfa497147a2e4d85b25252df50c7b1bacfe52",
+        "leanchecker_fresh_s": 628.4
+      }
+    ]
+  },
+  "examples": {
+    "anchors_sha512": "f46e72cf2f3efb41996025e044234783f5cf88f22285c503865f722f5a4010e1febcfa9a2edfbe435009af7fb2010542e18d82e400d716e025151007e5bf66cb",
+    "image_sha512": "083c1999c535ff4d759639e402d95e0115ee195e2c1038fd2439acaf29f168708a7286fe3dd9c1a45f6b20488ee0bb1ba5d96f9eb7d5a354d799363ff704fecf",
+    "metadata": {
+      "base_columns": 503262,
+      "contexts": 53760,
+      "descriptor_bytes": 66528,
+      "descriptors": 336,
+      "logical_cells": 264160760,
+      "omitted_high_tiles": 65,
+      "packed_base_bytes": 1023622945
+    },
+    "output_sha512": "1316d8aef57f3e093b6a8f3c331be48a9f76d59f780f9f967f21bf4ddb1022b8e9387269818822a93e5744aae0715105c4374f131d5140866cc4c37565c2b490",
+    "plan_bytes": 417984,
+    "rejected": {
+      "answer": 336,
+      "digit_height": 336,
+      "digits": 336,
+      "first_root": 1,
+      "frozen_digits": 2,
+      "grid": 336,
+      "image_extent": 2,
+      "k": 336,
+      "last_digest": 1,
+      "last_exponent": 1,
+      "last_root": 1,
+      "occupied": 336,
+      "outer_pin": 5,
+      "physical": 336,
+      "pin_extent": 2,
+      "raw": 336,
+      "result_extent": 2,
+      "root": 336,
+      "row_offset": 336,
+      "sent": 336,
+      "slot": 336,
+      "width": 336
+    },
+    "tiles": 336,
+    "rejection_total": 4385
+  },
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recompile the layout reader from source and read the 569,653-byte OBLR image for the public 4349 session. Pin its SHA-512 answer and the caller's norms and five token groups.",
+    "Check every assigned descriptor against the capture grid and the original ordered contexts and claim digests. Check the first-level sizes against the real compact opening boundaries. Include all tiles, including those without a high-row omission.",
+    "Run the changed-input suite on the reader and comparison. Replay the entire check with fresh extraction of all three inputs. Job 4349 failed after timing. This uses the checked public artifacts recovered in the independent replay."
+  ],
+  "status": "Layout is derived under enrollment and placement. Local changed-input checks do not replace the verifier. ReceiptStream.receive remains conditional on checked tapes, parsing and product arithmetic. Execution refinement and concrete noninteractive soundness remain open. No timing credit.",
+  "previous_draw_replay": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json"
+}

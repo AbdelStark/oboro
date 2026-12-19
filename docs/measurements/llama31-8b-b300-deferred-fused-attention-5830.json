@@ -1,0 +1,589 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "B300 fused attention with deferred capture generation",
+  "prediction_commit": "08be2a9138a80fec20ac5bf1bb21aa69c739ff44",
+  "co9_gpu_s_per_reply": null,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "commit": "fdc188a20fab88ebe14524aa75e20d16d562593c",
+  "control_commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5830,
+  "launch_manifest_sha256": "1c3663a8240c842aa8cfbcb5eb7e56037397f1c6a488112c94f3ccf99bbac79c",
+  "log_sha256": "9314156f9ea0c16f8e1ec7366c6aa29cda9b090d77bed7998f62de7bce0e85ce",
+  "observations": [
+    {
+      "batch_s": 41.219547798042186,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.059659800026566,
+      "index": 0,
+      "mode": "Y",
+      "model_load_s": 18.994124176,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 14.352733126026578,
+      "report_sha256": "47048860a7193ad3d6df99fd884fd072ac69991def690b0478f5de8546a2d7d4",
+      "wall_s": 42.867847233
+    },
+    {
+      "batch_s": 36.607633820036426,
+      "commit": "fdc188a20fab88ebe14524aa75e20d16d562593c",
+      "decode_s": 23.992605238920078,
+      "index": 1,
+      "mode": "F",
+      "model_load_s": 16.179347467,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.842167851980776,
+      "report_sha256": "c74df1a07536189369cbdfc6808637557a8a759b07cf948de7ef727e58805634",
+      "wall_s": 40.392748252
+    },
+    {
+      "batch_s": 37.360877083963715,
+      "commit": "fdc188a20fab88ebe14524aa75e20d16d562593c",
+      "decode_s": 24.01301576301921,
+      "index": 2,
+      "mode": "F",
+      "model_load_s": 16.913962987,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.615779737010598,
+      "report_sha256": "e2a609709bcde0c4959cdeb8ec9c7b9aa4252411cc675935f3870d14c6ad5019",
+      "wall_s": 40.175270024
+    },
+    {
+      "batch_s": 38.891507747001015,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.169025977957062,
+      "index": 3,
+      "mode": "Y",
+      "model_load_s": 16.604455434,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.99040149198845,
+      "report_sha256": "449873fb1bf7dccb858bf866dae8cfc1d83038be9498f5a29f50efd8c8cb6c69",
+      "wall_s": 40.313885812
+    },
+    {
+      "batch_s": 36.933917262009345,
+      "commit": "fdc188a20fab88ebe14524aa75e20d16d562593c",
+      "decode_s": 23.986984692979604,
+      "index": 4,
+      "mode": "F",
+      "model_load_s": 15.812333148,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.275651143980213,
+      "report_sha256": "b4cd8c509f51d54a22975551dc451fbd8d8ddacc34342acf70821ed149143a01",
+      "wall_s": 41.252814603
+    },
+    {
+      "batch_s": 38.93797222105786,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.123707216000184,
+      "index": 5,
+      "mode": "Y",
+      "model_load_s": 17.581591932,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.997066547046416,
+      "report_sha256": "de10a710523ae03a4c5d3d8b258eb8e57c5f3804103b22da2fd10d56858041f0",
+      "wall_s": 40.531857264
+    },
+    {
+      "batch_s": 39.13964573899284,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.079434892977588,
+      "index": 6,
+      "mode": "Y",
+      "model_load_s": 15.508301094,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.254367448040284,
+      "report_sha256": "fe7d1a663b79cbde1c980bdd00e84f94c2b118be1c40801c796fa7f785c52472",
+      "wall_s": 40.737515759
+    },
+    {
+      "batch_s": 36.86362661293242,
+      "commit": "fdc188a20fab88ebe14524aa75e20d16d562593c",
+      "decode_s": 24.021927738911472,
+      "index": 7,
+      "mode": "F",
+      "model_load_s": 15.851200182,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.073271185043268,
+      "report_sha256": "f79e8472eda610bc2ce3d11e4eeb623fa2f21de40c0cae18e31e7f38084be4b7",
+      "wall_s": 40.979359612
+    }
+  ],
+  "resources": {
+    "F": {
+      "90": {
+        "attention": {
+          "1": {
+            "fma_down": 13,
+            "fma_up": 13,
+            "loads": 0,
+            "registers": 62,
+            "smem": 4240,
+            "stack": 160,
+            "stores": 0
+          },
+          "4": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 48,
+            "smem": 16480,
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "40455851eb8e360f8425f058b7a52ec497c85c0797df3f430697d2fab9886c6d",
+        "ptxas_sha256": "2b994e2d606fc955685e0f3b3e8cde354a4f011324468de39c24486b438448f2"
+      },
+      "103": {
+        "attention": {
+          "1": {
+            "fma_down": 23,
+            "fma_up": 23,
+            "loads": 0,
+            "registers": 69,
+            "smem": 4240,
+            "stack": 160,
+            "stores": 0
+          },
+          "4": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 48,
+            "smem": 16480,
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "95ed1130c5ad790e7dcac61ce8c7bf1cf678433d8fb5539661b8a77fedb52ebf",
+        "ptxas_sha256": "16a1cd2044a6d6ecfccafdb5ab32473551d0f6dbc3acac1eadafd847a6de06ac"
+      }
+    },
+    "Y": {
+      "90": {
+        "attention": {
+          "1": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 62,
+            "smem": 4240,
+            "stack": 160,
+            "stores": 0
+          },
+          "4": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 48,
+            "smem": 16480,
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "e10e9c6e4950abf8b4a99945db2a97c2d9ce80315cd45fb8cf5f552d8a886f2c",
+        "ptxas_sha256": "e273691f7989b260a0380c1b8756e41a2f1f0f7efacbd356139c5d553ef733e3"
+      },
+      "103": {
+        "attention": {
+          "1": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 69,
+            "smem": 4240,
+            "stack": 160,
+            "stores": 0
+          },
+          "4": {
+            "fma_down": 0,
+            "fma_up": 0,
+            "loads": 0,
+            "registers": 48,
+            "smem": 16480,
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "e1ff412748b379a663e58e3af1fa97a017d0a17dc0b1776cc4d94631a06b3178",
+        "ptxas_sha256": "35fcd46c4944c9e3579161705c912e894d4c5fab80b2db577343c27cb9a300c1"
+      }
+    }
+  },
+  "sacct": [
+    "5830",
+    "COMPLETED",
+    "0:0",
+    "839",
+    "00:21:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "candidate_s": 36.94151369473548,
+      "control_s": 39.547168376273476,
+      "median_saved_s": 2.140037042554468,
+      "pair_saved_s": [
+        4.611913978005759,
+        2.276019126060419,
+        1.5306306630373,
+        2.004054959048517
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ]
+      ],
+      "percent_saved": 6.588726294500702,
+      "saved_s": 2.605654681537999,
+      "stock_first_saved_s": 3.443966552033089,
+      "trial_first_saved_s": 1.7673428110429086,
+      "wins": 4
+    },
+    "decode_s": {
+      "candidate_s": 24.00363335845759,
+      "control_s": 26.10795697174035,
+      "median_saved_s": 2.1018885420635343,
+      "pair_saved_s": [
+        2.067054561106488,
+        2.0575071540661156,
+        2.156010214937851,
+        2.1367225230205804
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ]
+      ],
+      "percent_saved": 8.060085343179136,
+      "saved_s": 2.1043236132827587,
+      "stock_first_saved_s": 2.062280857586302,
+      "trial_first_saved_s": 2.1463663689792156,
+      "wins": 4
+    },
+    "model_load_s": {
+      "candidate_s": 16.189210946,
+      "control_s": 17.172118159,
+      "median_saved_s": 0.7298756154999975,
+      "pair_saved_s": [
+        2.814776709,
+        -0.34289908799999935,
+        -0.3095075530000031,
+        1.769258783999998
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ]
+      ],
+      "percent_saved": 5.723855402688649,
+      "saved_s": 0.9829072130000007,
+      "stock_first_saved_s": 1.2359388105000004,
+      "trial_first_saved_s": 0.7298756154999975,
+      "wins": 2
+    },
+    "prefill_s": {
+      "candidate_s": 12.201717479503714,
+      "control_s": 12.648642153275432,
+      "median_saved_s": -0.048744166968390346,
+      "pair_saved_s": [
+        2.5105652740458027,
+        0.1810962629970163,
+        -0.6253782450221479,
+        -0.278584596933797
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ]
+      ],
+      "percent_saved": 3.533380645573758,
+      "saved_s": 0.4469246737717185,
+      "stock_first_saved_s": 1.3458307685214095,
+      "trial_first_saved_s": -0.45198142097797245,
+      "wins": 2
+    },
+    "wall_s": {
+      "candidate_s": 40.70004812275,
+      "control_s": 41.112776517,
+      "median_saved_s": -0.05161403250000163,
+      "pair_saved_s": [
+        2.475098981000002,
+        -0.241843853000006,
+        0.13861578800000274,
+        -0.7209573389999946
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ]
+      ],
+      "percent_saved": 1.0038932643708476,
+      "saved_s": 0.41272839425000285,
+      "stock_first_saved_s": 1.116627563999998,
+      "trial_first_saved_s": -0.2911707754999959,
+      "wins": 2
+    }
+  },
+  "method": [
+    "Frozen slot 1, five fresh requests, 512 prompt and 512 reply tokens. Four 128-position prefill chunks. All 5,115 positions, 2,560 decisions, capture, width stream and final key/value digests must match on every arm.",
+    "Fresh prepared process per run. Model loading is excluded from generation. Times are seconds per five requests. Positive savings favor the candidate. Keep every run, compare orders separately, and report unweighted means.",
+    "Y F F Y F Y Y F. F changes the one-head attention inner product from two directed sums of exact products to two directed binary64 fused multiply-add operations. The two CUDA images use the same generator, transfer schedule and lattice resolution. The unchanged Rust suites run once.",
+    "Generation only. No issuance, receipt checking or CO-9 claim.",
+    "Both Y and F transfer the previous capture after launching the next graph. This isolates the incremental change from F on the deferred schedule."
+  ],
+  "checks": {
+    "forward_suites": [
+      31,
+      31
+    ],
+    "issuer_negative_controls": 245,
+    "changed_compiler_reports_rejected": 66,
+    "changed_clocks_rejected": 0,
+    "changed_reports_rejected": 64
+  },
+  "local_bundle": "capture-fma.tar.gz",
+  "bundle_sha256": "5009a7da9ed2c3eaf2683aad5c31b471d85d1414ebfc5b204911cc250446382f",
+  "disposition": "Decode improved in all four pairings on the deferred capture path. Whole generation improved in two, with one control-first pair driving the mean. Diagnostic only, unverified for proof issuance, independent verification and Hopper.",
+  "wall_less_batch": {
+    "units": "seconds per five",
+    "per_arm": [
+      1.6482994349578135,
+      3.785114431963571,
+      2.814392940036285,
+      1.4223780649989877,
+      4.318897340990652,
+      1.5938850429421407,
+      1.5978700200071572,
+      4.115732999067582
+    ],
+    "Y_mean": 1.5656081407265248,
+    "F_mean": 3.7585344280145225,
+    "pair_saved_s": [
+      -2.1368149970057573,
+      -2.5178629790604248,
+      -1.3920148750372974,
+      -2.7250122980485116
+    ],
+    "scope": "Remainder between the clocks. No causal attribution."
+  }
+}

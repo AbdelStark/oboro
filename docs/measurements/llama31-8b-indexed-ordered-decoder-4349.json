@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_ordered_decoder",
+  "prediction_commit": "ef66e27d2bfb407cb2202dac34db2e70188c6714",
+  "host_test": "User host with a release Rust test source, compiled Lean schedule and Python enumeration",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 267,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "ProjectionOrder",
+        "declarations": 19738,
+        "exported": [
+          "ProjectionOrder.owner",
+          "ProjectionOrder.covered",
+          "ProjectionOrder.complete",
+          "ProjectionOrder.lineAt",
+          "ProjectionOrder.partAt",
+          "ProjectionOrder.groupAt",
+          "ProjectionOrder.unique",
+          "ProjectionOrder.size",
+          "ProjectionOrder.decoded",
+          "ProjectionOrder.recovered",
+          "ProjectionOrder.fixed",
+          "ProjectionOrder.resolved"
+        ],
+        "export_sha256": "eecd24df692ea4f9ddffe2ba6a0b8696dc483626c06defd80c1ad6f9ef87a9a0",
+        "leanchecker_fresh_s": 402.92
+      },
+      {
+        "module": "OrderedReader",
+        "declarations": 30744,
+        "exported": [
+          "OrderedReader.registered",
+          "OrderedReader.served"
+        ],
+        "export_sha256": "245f110f466124ce3d0936516d79b2b8dd4fe88326597e009f14ff2c49083dfd",
+        "leanchecker_fresh_s": 399.24
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "ordered-decoder-4349.tar.gz",
+  "bundle_sha256": "ed99f55c4ef5c500b2149bd9ed30447e0232dc9f5c9a24b496de68c646b962d3",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Check the original 4349 registry, prompt and generated token histories, embedding records and receiver output. Keep the 5176 registry solely as a negative control.",
+    "Compare all input and answer files to their recorded identities before reading answers. The projection files were rebuilt from the same public input grid and frame bytes in the separate decoder-layers check. Verify the input and answer digests against the 4349 records.",
+    "Run sequential and four-layer traversals using the production layer code in a test build. Require every projection input before returning an answer. Compare the full ordered record of tile and position pairs for each traversal to an independent enumeration. Also compare the striped traversal with the extracted Lean schedule.",
+    "Require both state and trace hashes after every block. Check every winner, digest of the complete vocabulary and feedback decision. Repeat the test from a fresh extraction using the checked response files."
+  ],
+  "examples": {
+    "activation_tables": 129,
+    "authenticated_positions": 5115,
+    "blocks_sha512": "a89010701574ad62ad933e1279a89baa717dc2cfb2ac6acf218ef058cd50efe1e11e3b2b68763f4188910eebb1739fe09023164b24c80b872c958e2141004135",
+    "cross_group_boundaries_per_path": 155,
+    "feedback_per_path": 2560,
+    "full_vocabulary_digests_per_path": 5115,
+    "lean_schedule_sha512": "7c2f2a6bcebb8ed459ce6b4fbb2f647aaf9bbdc06075b672c590b5a289bab71a10d87dd123040539fb61be35652fab961301709da66e362fea86a3b543d748ae",
+    "negative_controls": {
+      "comparison": 255,
+      "native": 14,
+      "order": 70
+    },
+    "order_sha512": [
+      "2e332cb508bbd81a62c279455f337fdbdc698cf945d45a8efd9f191c4f8d920483a86f289767b30942c1fb0daf7cb029d732414277695ce08a5e5cf96ee6a358",
+      "7c2f2a6bcebb8ed459ce6b4fbb2f647aaf9bbdc06075b672c590b5a289bab71a10d87dd123040539fb61be35652fab961301709da66e362fea86a3b543d748ae",
+      "a9b411b4172fe3dffde3000eac0fcafcb4c33fc61bbc7589d698687ef9386a6d9885510674d9fa75d2e05560f00855b8501edcaf507ec7436f4e347989a9fbbb",
+      "69d7b58f1fa9ed9525bcac467c214f05e4ccf3a54a47270bf9e37f4e257b01db733968a0c92c073f3df54c32f3cdfc3e31398a82683aecfc2d8d8cbd7304714d",
+      "a76fdeeab662d359355263b7ff3a52731e3c07c97be44e6e1275d0c8267f3c7fe79c3d5ebf43d56e319f4c61773a01947e1c8888348d98fdab7352c3bb9ceab0",
+      "4370ee4045318ad5864faa6284caa9fd794eec939977ea9ddd8bbbbafb789d6782b7fca9866eeee5b006ce5dd38cdcb03050e02cd1534a5f8098782ff662b801",
+      "2483400d7b354538bc6df9fa8aaaa553c632ec465b3b53f1ec4945c28039e9d33c4702f26de1e5279ab596acf29b26a1f54f61d00c0401a5ed3737372dd075e9",
+      "2ccb685ad8d9917e5df42511acd97a6e042e633d87297ac2145b53992b93bc5c8bbe8ba5485089b3decaaebbdc5dc426818966bbda99338f8e0712c0326b33e4",
+      "9e47260d99cac61e331b6cffc52b57419b131e5235c9ff99e2d4052663508d0768da190a2511ed256c395f8c90b751993db08612010932f0035d4334f0a64add",
+      "873366f9f952876dbffe8987e9025221f902f5c2dc3b1a761c3e2f2494c843bc2f604cf0c0826fdf5c81fdf1da5fe29a40da31b3ec1f4e71b0e60594a41f2744"
+    ],
+    "ordered_answer_index_sha512": "9b276a4dbc38b54778b4880771fa305864af4563a3c0bb48f36dcd1112508dfce22a87bbf474068c160e8add270319f6e6ba430f374c2c19a8b1ea98729adc2f",
+    "ordered_replays_sha512": [
+      "302326e751c317a7d36e06afe3bdd80afe1cea820d1b37924995e461a177cfa725cd0b3796e2eea60537ffaab18d66afe88ca59684af86568e10ae85c26743ab",
+      "3714bd5bcf348bba0c09b87b906c224dde7c16152e3b5ebdadd8cb9ba70730c3d831739740cd8009fe6ea1dafb3a495eabbe110811b2adf0a1566e21c59d74b7",
+      "90681560ed2ebdbf7dbbc14d67823f50101f94e015f28ccb86a6fcad60fb54f8ca31a1222b68e9ca0b3708a8696e305d0e6b34b6e312119e93cfe54628f56436",
+      "fa7e77d6a3342374c988a1dd02284cb47b9d1606085d1f55dc4beaf1a8f04fdeb1b4d02277dbe5a66378f7cd2e697c41bce36b44de5b582bfa1efc97073a478f",
+      "e021b24e120bbcaecd4466e1e9a5d7f0895d2d1662230cdd72e4ad7b3c4d20d79e1529e24cf74b9eb78fd58a61d598e7b9376f64b1b7d6f14c216991c68757b7"
+    ],
+    "panels": 53760,
+    "positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "projection_answers_bf16_per_path": 7695578880,
+    "projection_calls_per_path": 1150875,
+    "projection_inputs_bf16_per_path": 6390067200,
+    "registry_sha512": "083c1999c535ff4d759639e402d95e0115ee195e2c1038fd2439acaf29f168708a7286fe3dd9c1a45f6b20488ee0bb1ba5d96f9eb7d5a354d799363ff704fecf",
+    "states_per_path": 163680,
+    "steps_per_position": 32,
+    "tile_reads_per_path": 1718640,
+    "tiles": 336,
+    "token_bytes_sha512": "7cfa1fe3b88f360cedc090b2f2ad004e76e233bd64858a46d334d92339136c79dea33d10bb5bec2e212f458dcb639c2117bff1b633a7877620502eac2b0dce1a",
+    "traces_per_path": 163680,
+    "winners_per_path": 5115
+  },
+  "linked_answers_report": "llama31-8b-indexed-decoder-layers-5176.json",
+  "generated_projection_files_reused": true,
+  "registration_used_for_positive_checks": 4349,
+  "status": "CPU correspondence on the recorded session. Paths, projection responses and arithmetic have separate checks. The executable Lean test covers the order. The mathematical reader proof is conditional on its model, program and successful checks. No native refinement, concrete PQ claim, timing credit or milestone."
+}

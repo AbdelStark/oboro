@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_decoder_layers",
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "gpu": null,
+  "bound_gpus": 0,
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "source_job": 5176,
+  "source_arm": 3,
+  "source_commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "source": "docs/measurements/llama31-8b-b300-indexed-5176.json",
+  "prediction_commit": "e810e555ee9949365a743d20445ebc1b47a28339",
+  "same_tensor_registration": "docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json",
+  "original_token_report": "docs/measurements/llama31-8b-indexed-session-inputs-4349.json",
+  "host_test": "Rebuild the sequential and four-layer decoder histories from authenticated 5176 paths and independently regenerated 4349 projection answers. Compare every incoming BF16 activation before supplying an answer.",
+  "tools": {
+    "rust": "1.95.0",
+    "offline": true,
+    "generator": "Apple Clang and Python 3.11 or later"
+  },
+  "local_bundle": "decoder-layers-5176.tar.gz",
+  "bundle_sha256": "822cb0b4c6273b737f2abcf5e925bac424e0ccd9fccc1ea9cbd94fba464ba96f",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Check each 5176 arm 3 embedding path under the original registry. Start each history with the corresponding prompt and follow both production decoder traversals from the registry and embedding words.",
+    "For the same token inputs and weights rebuild each of the 336 projection outputs with integer arithmetic. Match all 53760 archived frame hashes and all complete output hashes. Test source checks projection ordinal, role, the exact BF16 input and output extent on each call. Recorded activation bytes never initialize a decoder state.",
+    "Match every layer state and trace to the pinned 5176 native log. Check all vocabulary digests, winners, autoregressive decisions and five ordered position hashes. Include changed activations, ordering, extents and an altered first down-projection answer followed by a valid retry. Count native and comparison controls separately.",
+    "Rebuild from a second extraction, regenerate all 7695578880 response words, replay both traversals and compare the entire summary."
+  ],
+  "examples": {
+    "activation_tables": 129,
+    "authenticated_positions": 5115,
+    "blocks_sha512": "a89010701574ad62ad933e1279a89baa717dc2cfb2ac6acf218ef058cd50efe1e11e3b2b68763f4188910eebb1739fe09023164b24c80b872c958e2141004135",
+    "cross_group_boundaries_per_path": 155,
+    "feedback_per_path": 2560,
+    "full_vocabulary_digests_per_path": 5115,
+    "negative_controls": {
+      "comparison": 255,
+      "native": 11
+    },
+    "ordered_answer_index_sha512": "9b276a4dbc38b54778b4880771fa305864af4563a3c0bb48f36dcd1112508dfce22a87bbf474068c160e8add270319f6e6ba430f374c2c19a8b1ea98729adc2f",
+    "ordered_replays_sha512": [
+      "302326e751c317a7d36e06afe3bdd80afe1cea820d1b37924995e461a177cfa725cd0b3796e2eea60537ffaab18d66afe88ca59684af86568e10ae85c26743ab",
+      "3714bd5bcf348bba0c09b87b906c224dde7c16152e3b5ebdadd8cb9ba70730c3d831739740cd8009fe6ea1dafb3a495eabbe110811b2adf0a1566e21c59d74b7",
+      "90681560ed2ebdbf7dbbc14d67823f50101f94e015f28ccb86a6fcad60fb54f8ca31a1222b68e9ca0b3708a8696e305d0e6b34b6e312119e93cfe54628f56436",
+      "fa7e77d6a3342374c988a1dd02284cb47b9d1606085d1f55dc4beaf1a8f04fdeb1b4d02277dbe5a66378f7cd2e697c41bce36b44de5b582bfa1efc97073a478f",
+      "e021b24e120bbcaecd4466e1e9a5d7f0895d2d1662230cdd72e4ad7b3c4d20d79e1529e24cf74b9eb78fd58a61d598e7b9376f64b1b7d6f14c216991c68757b7"
+    ],
+    "panels": 53760,
+    "positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "projection_answers_bf16_per_path": 7695578880,
+    "projection_calls_per_path": 1150875,
+    "projection_inputs_bf16_per_path": 6390067200,
+    "states_per_path": 163680,
+    "steps_per_position": 32,
+    "tiles": 336,
+    "token_bytes_sha512": "7cfa1fe3b88f360cedc090b2f2ad004e76e233bd64858a46d334d92339136c79dea33d10bb5bec2e212f458dcb639c2117bff1b633a7877620502eac2b0dce1a",
+    "traces_per_path": 163680,
+    "winners_per_path": 5115
+  },
+  "status": "CPU check of the recorded graphs and answers. Opening validation was exercised in the separate receiver report. The test source is not a verifier for arbitrary answers. No implementation-wide PQ claim, timing credit or milestone.",
+  "path_report": "docs/measurements/llama31-8b-indexed-embedding-paths-5176.json",
+  "normalized_rows_report": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json",
+  "frame_report": "docs/measurements/llama31-8b-indexed-product-join-4349.json",
+  "entry_report": "docs/measurements/llama31-8b-indexed-decoder-entry-5176.json",
+  "receiver_report": "docs/measurements/llama31-8b-indexed-receiver-join-4349.json"
+}

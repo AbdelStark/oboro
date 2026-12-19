@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_first_rank_identity",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "commit": "6435238c9a3910cffdc83140753719003a867c1b",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 213,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FirstRank",
+        "theorems": [
+          "FirstRank.skip",
+          "FirstRank.same",
+          "FirstRank.bounded",
+          "FirstRank.reduce",
+          "FirstRank.remaining",
+          "FirstRank.reconstruct",
+          "FirstRank.terminal",
+          "FirstRank.checked"
+        ],
+        "declarations": 19092,
+        "export_sha256": "cd98fba837118230bd967b0ad686e29354a8a8ec44e3921aadf394e6e96a0481",
+        "leanchecker_fresh_s": 477.84
+      }
+    ]
+  },
+  "examples": {
+    "006-000000": {
+      "local_ranks": 15577,
+      "rank_zero": 8138439,
+      "record_sha512": "6ba7b4c717ba379ddad89a2f53910a35636443fcb17425535fd9731d45bfee3bd5f0f0015d3a4b3f9e7dd9a21080357f2971395f9fa07eb500ddcc42e7946715",
+      "rows": 2048,
+      "words": 10475520
+    },
+    "008-000000": {
+      "local_ranks": 17148,
+      "rank_zero": 4214544,
+      "record_sha512": "1e48f5703d9545a87ac78602284d08ef9eb4d74549107891419620b5c155d9562cfb01b9ed69b25557bc6426e05d0476a428263112f1aa6eee7bbcebe8519650",
+      "rows": 1024,
+      "words": 5237760
+    },
+    "082-008192": {
+      "local_ranks": 17151,
+      "rank_zero": 28676574,
+      "record_sha512": "2f0848ae966cbdcd928f8103eef7885a81ad634cfdb8a7c0577eb188ebedb5a14f11f55db6b5fb6e13b11fc10cf00f715c7a51b79b5740a5208e9d351636dec7",
+      "rows": 6144,
+      "words": 31426560
+    },
+    "193-000000": {
+      "local_ranks": 15933,
+      "rank_zero": 29323028,
+      "record_sha512": "b7f85a47546dd509748d9937c4d251b406bad2f2784831c8a38a38c10cf9b3c23b51a46e697cc764f07cb6cfb12d673b51ca573fb938fce6904ed937b262bbb9",
+      "rows": 8192,
+      "words": 41902080
+    },
+    "224-122880": {
+      "local_ranks": 14296,
+      "rank_zero": 25793232,
+      "record_sha512": "98f9a380bc995a0668912833145eabcbc80e0ad858cd5f25815c8d85c3ea6d30c8f753bb622042ef8a23fbc2a7f7d8976f1d237b7f820d9263e1a88af101ceff",
+      "rows": 5376,
+      "words": 27498240
+    }
+  },
+  "examples_sha512": "bf813f2945b5b3e67d04571664da84b9f0d8fa7ce0ef07bedfd578f882914c06897c7241b19c2a800f0e5e8dd04ae38d41759db125829ba651eddea66fdcdbdd",
+  "method": [
+    "FirstRank.lean factors the weight of the live rows out of the position loop. Each other rank receives exactly the old sequence of contributions. Each limb sum is unchanged and strictly below 2^44. Recover rank zero with field subtraction after converting the other limb totals.",
+    "FirstRank.terminal uses the parsed rank bound, source shape, worker collection and nonempty height. It places no restriction on the number of zero ranks or on the values of padded weights. FirstRank.checked transports the accepted opening equation.",
+    "Independent of the proof, run both verifier-only builds on five original public openings from job 2955. Compare the complete padded weight inputs, decoded ranks, reconstructed multipliers and terminal answer records byte for byte between both builds and with the original reference digests. The reference archive is the earlier operand export. Its CPU timings are unrelated to this identity check.",
+    "nc32_35 exercises five live rows with a padded domain of eight. Including padded selector weights changes the terminal calculation. The invalid proof passes the intentionally unsliced control and fails on both checked branches."
+  ],
+  "status": "Model identity and finite receiver checks only. The compiled reader and the quantum game still require correspondence. No session timing, new security claim or milestone.",
+  "reference_commit": "129c5a63f0e9d044280a9cc3d4a8759d3c1605e5",
+  "reference_bundle": "terminal-ranks-2955.tar.gz",
+  "reference_bundle_sha256": "b0ddc728acd088db72a0b8ef41b032da54805faa93842d51a00a16db135d6e5c"
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_body_hash",
+  "prediction_commit": "e6b74b214a1f6800d1103463e33dec77097f4d04",
+  "host_test": "User host with compiled Lean, CommonCrypto and Python SHA-512",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 263,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FoldBody",
+        "declarations": 2808,
+        "exported": [
+          "FoldBody.linked",
+          "FoldBody.located",
+          "FoldBody.consumed",
+          "FoldBody.exhausted"
+        ],
+        "export_sha256": "954fc3742a627710b3e5aee907be5d40b79808d967615082a622c38a7983cec2",
+        "leanchecker_fresh_s": 52.11
+      },
+      {
+        "module": "ReceiptHash",
+        "declarations": 18110,
+        "exported": [
+          "ReceiptHash.consumed",
+          "ReceiptHash.suffix",
+          "ReceiptHash.recovered",
+          "ReceiptHash.unique"
+        ],
+        "export_sha256": "c3d38e15f65d20ecaa61c2fc9856da2e8d4c4781b1884dc3277fde8622ac0b7c",
+        "leanchecker_fresh_s": 373.96
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "body-hash-4349.tar.gz",
+  "bundle_sha256": "de5132e3ded1e4778a4224693e33bcfedb0a418f02a53d8ce16651c1fcb55a28",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Pin the complete event histories, all OBIO bytes and a separate directory of 1344 parcel boundaries. Recompute the product handoff aggregate and compare it to the independent product run.",
+    "Pass only the raw opening plus 517 bytes per tile. Those are five dimension bytes, the panel end digest and the seven recorded barrier and symbol digests. Draw the ordered queries to compute each compact span. Read the next three-field message at its resulting position. Match all record preimages and answers, the four starts and ends, final digest and final counter byte for byte.",
+    "On 008-000000, change dimensions, digests, polynomial, terminal, each of the twelve triples and extents and distinguish an invalid input from a regenerated different history. Show that the first byte of each path can change without altering this transcript segment when the seven digests stay fixed. Restore the original and repeat the complete replay from new archive extractions."
+  ],
+  "examples": {
+    "counts": {
+      "boundaries": 1344,
+      "compared": 632795034,
+      "diverged": 1,
+      "events": 3199630,
+      "opening_bytes": 2202817473,
+      "record_bytes": 632750682,
+      "records": 3088750,
+      "rejected": 32,
+      "sent": 2202991185,
+      "separate_path_checks": 4,
+      "tiles": 336
+    },
+    "product_cursors": "411535e2601105da3f48d19c6cdfc0c413cd451247b4dead296ae8f9a96d9908405ae2d3ad6040da6f2f0f1913ae8e1b371c615424fc1e77ca9bb1449a9f8ec8",
+    "sha512": "c13de72680d250d9cba5a5c934fa683bca7f4f790ef8d325072462902ae9fc9c3aaeead2a239ebe2c1987515ab1acd8e5c77a6f29f3f018e8532b13aa4e5f505",
+    "inputs_per_tile_besides_original_body": 517
+  },
+  "product_generator": "docs/measurements/llama31-8b-indexed-product-hash-4349.json",
+  "fold_generator": "docs/measurements/llama31-8b-indexed-fold-hash-4349.json",
+  "barrier_report": "docs/measurements/llama31-8b-indexed-barrier-chain-4349.json",
+  "result": "ReceiptHash.consumed and ReceiptHash.recovered connect the exact post-panel record stream to the original table load, fold scan and raw offsets. Uniqueness assumes fixed dimensions, body, panel digest, state digests and replayability within the counter budget.",
+  "status": "CPU receiver construction. Seven state digests per tile are supplied and all crossed path bytes require separate authentication. This alone is neither a complete verifier nor a PQ bound. No CO-9 or milestone credit."
+}

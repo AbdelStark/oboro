@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_terminal_loop",
+  "prediction_commit": "fd978ad7895d6d1d8c5db3c98aa5e6b595e723b1",
+  "receiver_proof_commit": "d33f0e9b6437118817866ee1fb022eda8b30c8e0",
+  "host_test": "Release Rust PCS routines, Lean and a full basis CPU replay",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 236,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "TerminalLoop",
+        "declarations": 17046,
+        "exported": [
+          "TerminalLoop.doubled",
+          "TerminalLoop.generatorAt",
+          "TerminalLoop.ladder",
+          "TerminalLoop.odd",
+          "TerminalLoop.scale",
+          "TerminalLoop.strideFold",
+          "TerminalLoop.atPoint",
+          "TerminalLoop.checked"
+        ],
+        "export_sha256": "7653825e67860c178c5e1f854027791062e480f5d14e74e32a40e68772de5243",
+        "leanchecker_fresh_s": 759
+      },
+      {
+        "module": "BarrierLevel",
+        "declarations": 18440,
+        "exported": [
+          "BarrierLevel.encoded",
+          "BarrierLevel.stored",
+          "BarrierLevel.room",
+          "BarrierLevel.sent",
+          "BarrierLevel.lengths",
+          "BarrierLevel.authenticated"
+        ],
+        "export_sha256": "a1bf9d88e35e978c5bab85c6d9626b973294cfb7c6e2d2f75a2571753b4321f3",
+        "leanchecker_fresh_s": 780.59
+      },
+      {
+        "module": "BarrierReplay",
+        "declarations": 20478,
+        "exported": [
+          "BarrierReplay.calls",
+          "BarrierReplay.equations",
+          "BarrierReplay.checked"
+        ],
+        "export_sha256": "73f59ad0054516f65ce653e8f16c7828e7eaa3c4d192f53700bb94f56cc89272",
+        "leanchecker_fresh_s": 797.98
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29355,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "5641373ecbff04febdaab978740c5014e5fc22547c40674e4fd17e9a5dade781",
+        "leanchecker_fresh_s": 844.5
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "terminal-loop-4349.tar.gz",
+  "bundle_sha256": "3c0192ff611c7d5a901f5d36f0202e3fedfee5db7c4904fa85cbea3572a3062d",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Decode the sixteen row weights, 64 coefficient weights, claimed sum, 64 coefficients, indices, symbols and complete opened columns. Check the ordered sum and each folded column against independent evaluation at the odd coset point.",
+    "Compare low-bit recursion with the full circle basis. Cover each of 256 indices with eight sparse vectors. Besides the original data, change one index, each of the first two coefficients and a symbol. Apply a two-coefficient adjustment that fixes the running sum, then check every authenticated column.",
+    "Count the five Rust column mutations per index and two dot mutations per tile separately from the Lean arithmetic and framing examples on tile 008-000000."
+  ],
+  "examples": {
+    "arithmetic_rejections": 6,
+    "bytes": 95178300,
+    "coefficients": 21504,
+    "columns_changed_by_dot_preserving_adjustment": 84303,
+    "indices": 84303,
+    "inputs_sha512": "cda44b4ce44ff8e05e4d2c11bc78b96d17dda292160645a8a78ff3df63e93da1b0a34c3841baa1706d1d3b61906a0b7fcc2245be6b287062cba33b05ce068963",
+    "native_column_rejections": 421515,
+    "native_dot_rejections": 672,
+    "positions_checked": 256,
+    "sparse_sha512": "5c8af648364ca926ab02f6751927a0c744872f1bf6cad78ec4f405295b45ca1b2b98c341385f26cede5f5f71bc49d5e1cce59837852ca2fbb3da83c464d7cca8",
+    "sparse_vectors": 2048,
+    "tiles": 336,
+    "wire_rejections": 10,
+    "words": 1348848
+  },
+  "barrier_report": "docs/measurements/llama31-8b-indexed-barrier-calls-4349.json",
+  "status": "Evidence for two arithmetic checks on the recorded public data. Path authentication and the final preimage remain separate obligations. No promotion for timing or concrete security."
+}

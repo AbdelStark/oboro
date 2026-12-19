@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "kind": "llama31_8b_public_indexed_decoder_entry",
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "evidence_class": "cpu_host_surrogate",
+  "job_id": null,
+  "gpu": null,
+  "bound_gpus": 0,
+  "measured_hardware_claims_permitted": false,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "source_job": 5176,
+  "source_arm": 3,
+  "source_commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "source": "docs/measurements/llama31-8b-b300-indexed-5176.json",
+  "prediction_commit": "4e46dc850fd9248c196bf5c1c421fbfe98151f95",
+  "same_tensor_registration": "docs/measurements/llama31-8b-indexed-embedding-inputs-4349.json",
+  "original_token_report": "docs/measurements/llama31-8b-indexed-session-inputs-4349.json",
+  "host_test": "Derive the entry activation from 5176's original public paths and regenerate the vocabulary logits from 4349's retained head input on the same tokens, weights and catalog.",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 249,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "DecoderEntry",
+        "declarations": 2264,
+        "exported": [
+          "DecoderEntry.ordered",
+          "DecoderEntry.sizes",
+          "DecoderEntry.entered",
+          "DecoderEntry.suffix",
+          "DecoderEntry.atPosition"
+        ],
+        "export_sha256": "63f2d80f3ee51c6d147eb2118d279aaf7b627a85f685e262b7b1f5e4966035f6",
+        "leanchecker_fresh_s": 146.54
+      },
+      {
+        "module": "DecoderObserved",
+        "declarations": 19919,
+        "exported": [
+          "DecoderObserved.fields",
+          "DecoderObserved.answers",
+          "DecoderObserved.trace"
+        ],
+        "export_sha256": "b8d28b90df5be1420f594b69804d8d76cedcd6d56d991f68908381cd1495066e",
+        "leanchecker_fresh_s": 738.97
+      },
+      {
+        "module": "DecoderSession",
+        "declarations": 30417,
+        "exported": [
+          "DecoderSession.received",
+          "DecoderSession.allowance",
+          "DecoderSession.served"
+        ],
+        "export_sha256": "01178f5ed8e893b836fe91af2318563df43ffc27538701e6270999fca05490fc",
+        "leanchecker_fresh_s": 600.58
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "decoder-entry-5176.tar.gz",
+  "bundle_sha256": "f4e40f62ad0ad6c593630bd5f82e8496bd4880b0711961efb6a1beaf2185b609",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Ordered groups and payloads from arm 3 of 5176. Recheck all paths under the original registry before use. Compare a direct call to production norm as used by indexed entry with the projection input from ReplaySequence and DerivedReplay. End each prefix at an empty first query reader and require the precise missing output error. No KV history is accepted. Compare each input to the earlier independently pinned query input.",
+    "Start separately at the retained input of slot 224 in 4349. Use the independent signed accumulator and original inventory arithmetic to recompute each of the 16 head tiles. Check both the 2560 ordered frame digests across these tiles and every output digest. Recombine the 128256 entries per vocabulary row. Reject nonfinite results. Run the native lowest_argmax and prove the selected coordinate is the first maximum under an independent signed integer comparison treating signed zeros as equal.",
+    "Check every observed vocabulary digest and winner against the archived 5176 receiver. Reconstruct the frozen compact positions JSON and compare all five published pins. Check each feedback decision with the production request and the compiled Lean checker. Change one winner in turn, retaining every earlier caller-supplied prompt word. Reject each wrong position from 511 through 1022 and accept ignored changes at earlier indices. Change a path order, drop a member and append a member on each request.",
+    "Fresh extraction rebuilds both programs and independent head values and repeats all checks on the same inputs."
+  ],
+  "theorem": "Assuming accepted enrollment, a fixed-model correct history, recorded path calls and archive-backed graph answers, the grouped scan constructs all five feedback traces. It includes the 92070 path calls in the per-session bound with the complete model and opening ledgers. All three new exports passed the kernel, paranoid and Nanoda checks.",
+  "examples": {
+    "feedback_checks": 2560,
+    "groups": 160,
+    "head_outputs": 656029440,
+    "ids": "d8ad3e2e220c735dc117b050a915d6a89ba1cbafd0b4e8fe80c6cb32708f539f51fd9ba80c9df910b415c1e758511fbc8cb059b5df0a83a25329b45bd1bc4762",
+    "logits_hash_list": "87599d12be0e87cf5626415a7d8e6f635a8ee2e8a0e4c6edc30b59ebb41e3ec8b8b309222ed1742a63b20f496b7b743d35cda990fe3c2b6ba22d2be6b8cf7323",
+    "negative_controls": {
+      "changed_position_pins": 25,
+      "lean_bad_groups": 15,
+      "lean_changed_feedback": 2560,
+      "lean_extents": 10,
+      "missing_projection_detection": 5115,
+      "rust_changed_feedback": 2560,
+      "rust_past_end": 5,
+      "rust_token_or_path": 10230
+    },
+    "normalized_head_input": "ba70850cdefeee915d28b758ccb7a4517ecd0b81d71a23fb4733c3ac631fffe785448791fc22fbfb06abc4cf39bd610c053f13dad4b2d7f09bcea346282e3642",
+    "ordered_inputs": "adb9396be500ec6c859f155abee506d24d3620db89085d14bdc53ef25ea80cc19702f747b3612dc953cd87896a48395f434efe2550bbc7a8219b207f8fca35f9",
+    "positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "prompt_predictions_without_feedback": 2555,
+    "query_activation": "aab35b52bc5798655d0c47de0040517f137d79759615ed66e6f8bca25a9d674b1e1a16f65e28488cf092701e44a2cd2e4ebcc258fb1c1510e79d4759b434794f",
+    "query_bytes": 41902080,
+    "raw_words": 20951040,
+    "rows_tied_at_maximum": 136,
+    "scored_positions": 5115,
+    "short_groups": 5
+  },
+  "status": "CPU evidence at the two ends of the decoder. Intermediate decoder layers, the general graph-answer link and implementation-wide concrete post-quantum security remain separate. No timing credit.",
+  "path_report": "docs/measurements/llama31-8b-indexed-embedding-paths-5176.json",
+  "normalized_rows_report": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json",
+  "frame_report": "docs/measurements/llama31-8b-indexed-product-join-4349.json"
+}

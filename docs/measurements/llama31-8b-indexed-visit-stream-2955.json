@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_visit_stream",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "visit-stream-4349.tar.gz",
+  "bundle_sha256": "4a708552ec32ab3f4e537b5648a6442b935383fb638390a33bee9ae3e0a4b8cd",
+  "commit": "129c5a63f0e9d044280a9cc3d4a8759d3c1605e5",
+  "previous_grid_check": "docs/measurements/llama31-8b-indexed-grid-bytes-4349.json",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 212,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "SignedBlocks",
+        "theorems": [
+          "SignedBlocks.guarded",
+          "SignedBlocks.across",
+          "SignedBlocks.down",
+          "SignedBlocks.trace"
+        ],
+        "declarations": 1807,
+        "export_sha256": "2c8879388ac9e21100b2deecb7f0f86cde3c02f5cd1683c4058d52d99afac504",
+        "leanchecker_fresh_s": 107.36
+      },
+      {
+        "module": "VisitStream",
+        "theorems": [
+          "VisitStream.insert",
+          "VisitStream.fields"
+        ],
+        "declarations": 2782,
+        "export_sha256": "8337604a076eba4e28e523d881d9910f04fdeeaf6bbd488e8512a6e379c4768e",
+        "leanchecker_fresh_s": 73.29
+      },
+      {
+        "module": "VisitReplay",
+        "theorems": [
+          "VisitReplay.gather_eq",
+          "VisitReplay.before",
+          "VisitReplay.decoded",
+          "VisitReplay.rows",
+          "VisitReplay.initial",
+          "VisitReplay.verified",
+          "VisitReplay.frames"
+        ],
+        "declarations": 9555,
+        "export_sha256": "c84875483e5bb079ed086e18731ba54177779f2cb5ec8cf8ed0a6b46c3ccefe6",
+        "leanchecker_fresh_s": 650.42
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28484,
+        "export_sha256": "5048afacf398001400e347da8e1d182cb57c518a2d74a948723506ba1418e56c",
+        "leanchecker_fresh_s": 649.62
+      }
+    ]
+  },
+  "examples": {
+    "tiles": 5,
+    "frames": 800,
+    "positions": 25575,
+    "words": 116540160,
+    "sums": 293258012,
+    "masks": 80105,
+    "bytes": 1406432788,
+    "frame_bytes": 759915347,
+    "rejected": 340,
+    "per_tile": {
+      "006-000000": {
+        "bytes": 148706904,
+        "frame_bytes": 81227391,
+        "masks": 15577,
+        "output_sha512": "ca0f20e74987434f804bfcda0bb452eb612afbe1a3ff0fccf3773902bc0bfbb935547bb85fdc0bda758baa6dcd3f2a17d1c181eb9548cdd2358ac52062e1d34c",
+        "rejected": 68,
+        "sums": 31923389,
+        "visits_sha512": "c9a01d11f16e1d277e995cd1257d270d4dc8988a59482c0ee869001b49471c12d3c43446b966f6f2583b74a1eca3bb3f1da42efc39373f1974e016b678f6c1da",
+        "words": 10475520
+      },
+      "008-000000": {
+        "bytes": 61417360,
+        "frame_bytes": 34775453,
+        "masks": 17148,
+        "output_sha512": "3acce5f4534da645a496d4890466740fe5c999e341b784725a8f4a090e63984709b6d05dfef32191f9b7678cca8780a5b0f731a22c4b7332c2b44b347c874f73",
+        "rejected": 68,
+        "sums": 12718312,
+        "visits_sha512": "a8b3a8ff8589314e429a366216ce98c045a4c4daa9613b1e7cacc8df8a9448ea91e9bd42bb443f0ecda7d2f71fde14f38800d35a4b400775330defee519d983b",
+        "words": 5237760
+      },
+      "082-008192": {
+        "bytes": 370579704,
+        "frame_bytes": 196313778,
+        "masks": 17151,
+        "output_sha512": "6fbf0749342a8b942545eb7ea6f8be4d07ad5d25a3cf9ab49b3695223e2cd53575ab846294816bc53c6ea1af65beecf4526b0f78aaf39a98ca15e950bb8f786c",
+        "rejected": 68,
+        "sums": 76914495,
+        "visits_sha512": "3c7233d3fce7ec187557abbcb01e0be801156a839184c551634e1e1c632acda4f8ce92cddfcbe28c9fa08fc6546e01ba1013af32b6aea1fa67366e92c49f48c1",
+        "words": 31426560
+      },
+      "193-000000": {
+        "bytes": 485615372,
+        "frame_bytes": 265209759,
+        "masks": 15933,
+        "output_sha512": "211894f077dbccf4b02b3801cd8e98007e16a49ee5fed1a954abf72c4182bd8e8fe4340cb0bcaae55879612a7835ba0dd20290f3ec62f5b949f953ae9389d50b",
+        "rejected": 68,
+        "sums": 100436870,
+        "visits_sha512": "9499eb071e2906ce486e6d933eff7943b8cd7ca2d63e87e2f9e0772f2dec5467ced632630ae50cab53e1ac3c09777298a1676c06b4cc7ac403b2a72c549dedd0",
+        "words": 41902080
+      },
+      "224-122880": {
+        "bytes": 340113448,
+        "frame_bytes": 182388966,
+        "masks": 14296,
+        "output_sha512": "c015643f15d04bff367a2d83d4eac1421f0d701298dfc9cb1a5a42ada39437958ead5b5b46a700acebcfadbed9ef7a461687ac9d1fe7756725564a6fc52ad396",
+        "rejected": 68,
+        "sums": 71264946,
+        "visits_sha512": "87b29fcbfbcbc37ef9c4292c1add2e67bd7dc3f591a2d2758b3aff85a21a32908d387f134b9dc91f84e6f2b818af2c8d3af901fc2ac6d168e9a7c6a883caa294",
+        "words": 27498240
+      }
+    },
+    "small_structural_rejections_per_invocation": 9
+  },
+  "examples_sha512": "a1ca066d9ceeed28d231e0302127166bea8a7cfc2b444d628655fae2fd14ae28ddbc60aa98c3db3426e6e6e91437b878350cfc55f92705b5b367acae83b31b63",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Compile the structural decoder and a test driver using the original 2955 sample. Read the actual OBIC bytes and the corresponding BF16 inputs. Check the descriptor of every position against the 4349 replay. Each frame hash and every BF16 output hash must match that second inventory. The structural reader does not consume panel hash placeholders.",
+    "Build a verifier-only Rust receiver with an appended test to export the masks, member lists and signed sums in callback order. Compare all fields, including the rank of each member and exact consumption of both streams, with the compiled Lean result. Hash the 160 consecutive pairs of a little-endian u64 length and its visitor bytes per tile using SHA-512.",
+    "On the first and last frame of each request change a member, swap members, change a sum and extend or truncate the comparison. On each tile’s first frame also change four comparison bytes separately, six header bytes, five frame or row extents and three input descriptors or rows. Nine synthetic structural cases include an over-wide mask accepted by the generic 15-bit limit. The rejection count on the recorded examples excludes these small controls."
+  ],
+  "status": "Successful VisitReplay.run determines the structured rank, mask, membership and signed column records in ReceiptStream.receive. Canonical encoding choice, field equalities, enrolled source, hash answers, call logs and their correspondence to all accepting Rust executions remain separate. This does not close the concrete PQ gate.",
+  "source_arm": 2,
+  "frame_cross_check_job": 4349,
+  "signed_range_check": "docs/measurements/llama31-8b-indexed-visit-range-host.json",
+  "earlier_receipt_check": "docs/measurements/llama31-8b-indexed-receipt-stream-4349.json"
+}

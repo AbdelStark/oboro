@@ -1,0 +1,773 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5072,
+  "launch_manifest_sha256": "e4335de43f2cbb946d399e76f0f2f06577380c95c27495892f5e5899edee84b2",
+  "log_sha256": "0eb75d99b75e5ab67b659253fcc4cfab5645d299c212adb174141cd373fa8544",
+  "observations": [
+    {
+      "batch_s": 111.11582380498294,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 95.0265550710028,
+      "index": 0,
+      "mode": "D",
+      "model_load_s": 18.077952,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 15.320068010943942,
+      "report_sha256": "87fe2df178f513229ad04dabad707c300b90c82ad4fb62b9b7dc11a3ea89bf48",
+      "wall_s": 113.901270271
+    },
+    {
+      "batch_s": 107.86004413990304,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 94.65509672590997,
+      "index": 1,
+      "mode": "T",
+      "model_load_s": 17.447614761,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.432566733914427,
+      "report_sha256": "802c7ae8113cb396ea09b3291f435b96fd99adbac388934605d2f176680f3e74",
+      "wall_s": 110.362188961
+    },
+    {
+      "batch_s": 108.3489711160073,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 95.02604543091729,
+      "index": 2,
+      "mode": "T",
+      "model_load_s": 17.328223321,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.46469569101464,
+      "report_sha256": "5246793fd0749ee87e26a907dce53dc2d6e8257009e6cf6c48ba67e19b44c990",
+      "wall_s": 110.266097862
+    },
+    {
+      "batch_s": 107.79865320003591,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 94.51179498701822,
+      "index": 3,
+      "mode": "D",
+      "model_load_s": 17.25942329,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.492582996957935,
+      "report_sha256": "54e7ef76c41a2ca6546b00a3f62547fa3a4ea5943cc36520b1669ffc7be439bd",
+      "wall_s": 110.256172335
+    }
+  ],
+  "profiles": [
+    {
+      "arm": 1,
+      "first_two_ms": [
+        {
+          "before_graph": 424.8515319824219,
+          "finish": 0.031642,
+          "graph": 159.98934936523438,
+          "launch": 4.709632,
+          "queue_copies": 18.375585,
+          "status": 0.8637120127677917,
+          "status_enqueue": 156.147989,
+          "step": 604.434381,
+          "transfer": 18.03766441345215,
+          "wait_previous": 0.000748,
+          "wait_status": 0.014822
+        },
+        {
+          "before_graph": 70.0634536743164,
+          "finish": 0.01495,
+          "graph": 159.9060516357422,
+          "launch": 4.385523,
+          "queue_copies": 19.753842,
+          "status": 0.694815993309021,
+          "status_enqueue": 156.220032,
+          "step": 250.916141,
+          "transfer": 19.309600830078125,
+          "wait_previous": 0.268667,
+          "wait_status": 0.007348
+        }
+      ],
+      "gap_to_next_graph_median_ms": 2.1796875,
+      "gap_to_next_graph_min_ms": 1.41015625,
+      "generated_s": 94.65509672590997,
+      "layers": {
+        "all": {
+          "ffn_fraction": 0.6377416075202015,
+          "mean_layer_ms": 5.033822293807235,
+          "mean_ms": {
+            "attention": 0.8844672031700611,
+            "down": 1.112360147966279,
+            "gate": 2.097917773657375,
+            "o": 0.3404063963227802,
+            "post": 0.05205279423130883,
+            "qkv": 0.49389647806270254,
+            "rms": 0.052721500396728516
+          },
+          "n": 144,
+          "projection_fraction": 0.803481044808615
+        },
+        "early": {
+          "ffn_fraction": 0.6567199791048897,
+          "mean_layer_ms": 4.888338756437103,
+          "mean_ms": {
+            "attention": 0.7391983320315679,
+            "down": 1.112477978070577,
+            "gate": 2.09779174791442,
+            "o": 0.3403584774997499,
+            "post": 0.051855824059910245,
+            "qkv": 0.49395700978736085,
+            "rms": 0.052699387073516846
+          },
+          "n": 72,
+          "projection_fraction": 0.8273946252080184
+        },
+        "late": {
+          "ffn_fraction": 0.619829417667839,
+          "mean_layer_ms": 5.179305831177367,
+          "mean_ms": {
+            "attention": 1.0297360743085544,
+            "down": 1.112242317861981,
+            "gate": 2.0980437994003296,
+            "o": 0.3404543151458104,
+            "post": 0.05224976440270742,
+            "qkv": 0.4938359463380443,
+            "rms": 0.052743613719940186
+          },
+          "n": 72,
+          "projection_fraction": 0.7809109001440733
+        },
+        "per_layer": {
+          "0": {
+            "ffn_fraction": 0.6350644816388747,
+            "mean_layer_ms": 5.054316486749384,
+            "mean_ms": {
+              "attention": 0.8838293453057607,
+              "down": 1.1121884054607816,
+              "gate": 2.0976284742355347,
+              "o": 0.34038931793636745,
+              "post": 0.05197155475616455,
+              "qkv": 0.515386663377285,
+              "rms": 0.052922725677490234
+            },
+            "n": 18,
+            "projection_fraction": 0.8043803492853097
+          },
+          "1": {
+            "ffn_fraction": 0.6382549084384357,
+            "mean_layer_ms": 5.029717445373535,
+            "mean_ms": {
+              "attention": 0.8847306304507785,
+              "down": 1.112702316708035,
+              "gate": 2.097539530860053,
+              "o": 0.3399876223670112,
+              "post": 0.051816860834757485,
+              "qkv": 0.4909066889021132,
+              "rms": 0.05203379525078668
+            },
+            "n": 18,
+            "projection_fraction": 0.8034519240348889
+          },
+          "10": {
+            "ffn_fraction": 0.638107119335501,
+            "mean_layer_ms": 5.030419879489474,
+            "mean_ms": {
+              "attention": 0.8839694129096137,
+              "down": 1.11224365234375,
+              "gate": 2.0977030860053167,
+              "o": 0.3403269449869792,
+              "post": 0.05153995090060764,
+              "qkv": 0.4906972249348958,
+              "rms": 0.053939607408311635
+            },
+            "n": 18,
+            "projection_fraction": 0.8033068819458169
+          },
+          "11": {
+            "ffn_fraction": 0.6379589909316035,
+            "mean_layer_ms": 5.032757229275173,
+            "mean_ms": {
+              "attention": 0.8851227230495877,
+              "down": 1.1122983296712239,
+              "gate": 2.0983943939208984,
+              "o": 0.3416769239637587,
+              "post": 0.05229017469618055,
+              "qkv": 0.49111896091037327,
+              "rms": 0.05185572306315104
+            },
+            "n": 18,
+            "projection_fraction": 0.8034340669058271
+          },
+          "20": {
+            "ffn_fraction": 0.6382894156207525,
+            "mean_layer_ms": 5.030181460910373,
+            "mean_ms": {
+              "attention": 0.8843964470757378,
+              "down": 1.1126022338867188,
+              "gate": 2.098109351264106,
+              "o": 0.33978568183051217,
+              "post": 0.05220328436957465,
+              "qkv": 0.49040264553493923,
+              "rms": 0.052681816948784724
+            },
+            "n": 18,
+            "projection_fraction": 0.8033308428171388
+          },
+          "21": {
+            "ffn_fraction": 0.6380205659575933,
+            "mean_layer_ms": 5.032317691379124,
+            "mean_ms": {
+              "attention": 0.8847885131835938,
+              "down": 1.1125844319661458,
+              "gate": 2.0981377495659723,
+              "o": 0.34000608656141496,
+              "post": 0.052440643310546875,
+              "qkv": 0.4910820855034722,
+              "rms": 0.05327818128797743
+            },
+            "n": 18,
+            "projection_fraction": 0.8031707458615025
+          },
+          "30": {
+            "ffn_fraction": 0.6380355827993441,
+            "mean_layer_ms": 5.031068589952257,
+            "mean_ms": {
+              "attention": 0.8842739529079862,
+              "down": 1.1120825873480902,
+              "gate": 2.0979181925455728,
+              "o": 0.34058380126953125,
+              "post": 0.052420722113715276,
+              "qkv": 0.491058349609375,
+              "rms": 0.05273098415798611
+            },
+            "n": 18,
+            "projection_fraction": 0.8033368773473476
+          },
+          "31": {
+            "ffn_fraction": 0.6382144246976393,
+            "mean_layer_ms": 5.029799567328559,
+            "mean_ms": {
+              "attention": 0.8846266004774306,
+              "down": 1.1121792263454862,
+              "gate": 2.097911410861545,
+              "o": 0.3404947916666667,
+              "post": 0.05173916286892361,
+              "qkv": 0.4905192057291667,
+              "rms": 0.052329169379340276
+            },
+            "n": 18,
+            "projection_fraction": 0.8034325385154835
+          }
+        },
+        "tail_mean_ms": {
+          "argmax": 0.24756240844726562,
+          "head": 8.817164103190104,
+          "status": 0.011300828721788194,
+          "widths": 0.046337127685546875
+        }
+      },
+      "loop_s": 94.496514315,
+      "measured_700_ms": {
+        "before_graph": 0.24969600141048431,
+        "finish": 0.513989,
+        "graph": 166.72901916503906,
+        "launch": 3.397764,
+        "queue_copies": 11.537043,
+        "status": 0.7475200295448303,
+        "status_enqueue": 164.085151,
+        "step": 180.619003,
+        "transfer": 11.25443172454834,
+        "wait_previous": 0.263024,
+        "wait_status": 0.239674
+      },
+      "overlapping_next_graph": 0,
+      "retry_steps": 0,
+      "steady": {
+        "before_graph": {
+          "mean_ms": 0.3732472457328339,
+          "median_ms": 0.37119999527931213,
+          "p95_ms": 0.5188800096511841
+        },
+        "finish": {
+          "mean_ms": 0.051942292730844795,
+          "median_ms": 0.018166,
+          "p95_ms": 0.43208
+        },
+        "graph": {
+          "mean_ms": 168.8603135804062,
+          "median_ms": 168.9246368408203,
+          "p95_ms": 176.98255920410156
+        },
+        "launch": {
+          "mean_ms": 3.3860575756385067,
+          "median_ms": 3.387947,
+          "p95_ms": 3.609407
+        },
+        "queue_copies": {
+          "mean_ms": 12.102540355599213,
+          "median_ms": 11.591912,
+          "p95_ms": 14.19747
+        },
+        "status": {
+          "mean_ms": 0.836714499825813,
+          "median_ms": 0.831167995929718,
+          "p95_ms": 1.0080640316009521
+        },
+        "status_enqueue": {
+          "mean_ms": 166.31642561493123,
+          "median_ms": 166.397429,
+          "p95_ms": 174.465779
+        },
+        "step": {
+          "mean_ms": 183.30232763064834,
+          "median_ms": 182.297134,
+          "p95_ms": 190.586839
+        },
+        "transfer": {
+          "mean_ms": 11.718667875338632,
+          "median_ms": 11.201727867126465,
+          "p95_ms": 13.761119842529297
+        },
+        "wait_previous": {
+          "mean_ms": 0.44348570333988213,
+          "median_ms": 0.333725,
+          "p95_ms": 1.182503
+        },
+        "wait_status": {
+          "mean_ms": 0.27728497445972494,
+          "median_ms": 0.13063,
+          "p95_ms": 0.957084
+        }
+      },
+      "steps": 511
+    },
+    {
+      "arm": 2,
+      "first_two_ms": [
+        {
+          "before_graph": 438.3733825683594,
+          "finish": 0.031961,
+          "graph": 160.0938262939453,
+          "launch": 4.671813,
+          "queue_copies": 19.046557,
+          "status": 0.7901440262794495,
+          "status_enqueue": 156.216343,
+          "step": 618.746564,
+          "transfer": 18.718048095703125,
+          "wait_previous": 0.00077,
+          "wait_status": 0.015361
+        },
+        {
+          "before_graph": 70.0117416381836,
+          "finish": 0.013271,
+          "graph": 160.06515502929688,
+          "launch": 4.650019,
+          "queue_copies": 18.377898,
+          "status": 0.7330560088157654,
+          "status_enqueue": 156.15281,
+          "step": 249.638271,
+          "transfer": 18.0914249420166,
+          "wait_previous": 0.249914,
+          "wait_status": 0.007399
+        }
+      ],
+      "gap_to_next_graph_median_ms": 2.156494140625,
+      "gap_to_next_graph_min_ms": 1.46875,
+      "generated_s": 95.02604543091729,
+      "layers": {
+        "all": {
+          "ffn_fraction": 0.6376751372676336,
+          "mean_layer_ms": 5.034193606115878,
+          "mean_ms": {
+            "attention": 0.8843777055541674,
+            "down": 1.1124774780538347,
+            "gate": 2.0977026207579508,
+            "o": 0.3406587855683433,
+            "post": 0.05216302888260947,
+            "qkv": 0.4939427799027827,
+            "rms": 0.05287120739618937
+          },
+          "n": 144,
+          "projection_fraction": 0.8034616823971645
+        },
+        "early": {
+          "ffn_fraction": 0.656611453749136,
+          "mean_layer_ms": 4.889012949541211,
+          "mean_ms": {
+            "attention": 0.7391432796915373,
+            "down": 1.1125440862443712,
+            "gate": 2.0976378139522343,
+            "o": 0.34053098658720654,
+            "post": 0.05202038586139679,
+            "qkv": 0.49426297119094265,
+            "rms": 0.05287342601352268
+          },
+          "n": 72,
+          "projection_fraction": 0.8273604303613755
+        },
+        "late": {
+          "ffn_fraction": 0.6198004111329397,
+          "mean_layer_ms": 5.179374262690544,
+          "mean_ms": {
+            "attention": 1.0296121314167976,
+            "down": 1.1124108698632982,
+            "gate": 2.0977674275636673,
+            "o": 0.34078658454948,
+            "post": 0.052305671903822154,
+            "qkv": 0.49362258861462277,
+            "rms": 0.05286898877885607
+          },
+          "n": 72,
+          "projection_fraction": 0.7809027240464401
+        },
+        "per_layer": {
+          "0": {
+            "ffn_fraction": 0.6347129721054631,
+            "mean_layer_ms": 5.056743046475781,
+            "mean_ms": {
+              "attention": 0.8839608894454108,
+              "down": 1.1123431258731418,
+              "gate": 2.0972372823291354,
+              "o": 0.34121599462297225,
+              "post": 0.053048908710479736,
+              "qkv": 0.5164728901452489,
+              "rms": 0.05246395534939236
+            },
+            "n": 18,
+            "projection_fraction": 0.804325878453547
+          },
+          "1": {
+            "ffn_fraction": 0.6380808670592254,
+            "mean_layer_ms": 5.031311909357707,
+            "mean_ms": {
+              "attention": 0.8846543100145128,
+              "down": 1.1127341058519151,
+              "gate": 2.097649759716458,
+              "o": 0.3402647442287869,
+              "post": 0.052380508846706815,
+              "qkv": 0.49093686209784615,
+              "rms": 0.05269161860148112
+            },
+            "n": 18,
+            "projection_fraction": 0.8032866068943342
+          },
+          "10": {
+            "ffn_fraction": 0.6382278571465289,
+            "mean_layer_ms": 5.029966990152994,
+            "mean_ms": {
+              "attention": 0.8837678697374132,
+              "down": 1.1126950581868489,
+              "gate": 2.0975699954562717,
+              "o": 0.3406626383463542,
+              "post": 0.05192142062717014,
+              "qkv": 0.49008538987901473,
+              "rms": 0.053264617919921875
+            },
+            "n": 18,
+            "projection_fraction": 0.8033875947455423
+          },
+          "11": {
+            "ffn_fraction": 0.6379113884337265,
+            "mean_layer_ms": 5.032456715901693,
+            "mean_ms": {
+              "attention": 0.8846806420220269,
+              "down": 1.112629148695204,
+              "gate": 2.097632302178277,
+              "o": 0.3419534895155165,
+              "post": 0.05266147189670139,
+              "qkv": 0.4906207190619575,
+              "rms": 0.05227894253200955
+            },
+            "n": 18,
+            "projection_fraction": 0.8033522964392905
+          },
+          "20": {
+            "ffn_fraction": 0.6381168932595696,
+            "mean_layer_ms": 5.030991448296441,
+            "mean_ms": {
+              "attention": 0.8844969007703993,
+              "down": 1.1126573350694444,
+              "gate": 2.097703297932943,
+              "o": 0.33992597791883683,
+              "post": 0.052227020263671875,
+              "qkv": 0.49066416422526044,
+              "rms": 0.053316752115885414
+            },
+            "n": 18,
+            "projection_fraction": 0.803211616770846
+          },
+          "21": {
+            "ffn_fraction": 0.6380466299539305,
+            "mean_layer_ms": 5.031929439968533,
+            "mean_ms": {
+              "attention": 0.8846545749240451,
+              "down": 1.1125653584798176,
+              "gate": 2.0980402628580728,
+              "o": 0.34025277031792533,
+              "post": 0.052085028754340276,
+              "qkv": 0.49096594916449654,
+              "rms": 0.05336549546983507
+            },
+            "n": 18,
+            "projection_fraction": 0.8032354962524252
+          },
+          "30": {
+            "ffn_fraction": 0.6381937919498435,
+            "mean_layer_ms": 5.0298266940646705,
+            "mean_ms": {
+              "attention": 0.8842408921983507,
+              "down": 1.1121292114257812,
+              "gate": 2.097874959309896,
+              "o": 0.3404473198784722,
+              "post": 0.050963507758246526,
+              "qkv": 0.4910854763454861,
+              "rms": 0.0530853271484375
+            },
+            "n": 18,
+            "projection_fraction": 0.8035141591913608
+          },
+          "31": {
+            "ffn_fraction": 0.6381259890023778,
+            "mean_layer_ms": 5.030322604709202,
+            "mean_ms": {
+              "attention": 0.8845655653211806,
+              "down": 1.1120664808485243,
+              "gate": 2.0979131062825522,
+              "o": 0.3405473497178819,
+              "post": 0.052016364203559026,
+              "qkv": 0.4907107883029514,
+              "rms": 0.052502950032552086
+            },
+            "n": 18,
+            "projection_fraction": 0.8033754577427406
+          }
+        },
+        "tail_mean_ms": {
+          "argmax": 0.24785995483398438,
+          "head": 8.817273881700304,
+          "status": 0.011653476291232638,
+          "widths": 0.04661771986219618
+        }
+      },
+      "loop_s": 94.869779041,
+      "measured_700_ms": {
+        "before_graph": 0.3142080008983612,
+        "finish": 0.483344,
+        "graph": 166.76332092285156,
+        "launch": 3.721735,
+        "queue_copies": 11.547196,
+        "status": 0.8055040240287781,
+        "status_enqueue": 163.85161,
+        "step": 181.457819,
+        "transfer": 11.27177619934082,
+        "wait_previous": 0.283328,
+        "wait_status": 0.705936
+      },
+      "overlapping_next_graph": 0,
+      "retry_steps": 0,
+      "steady": {
+        "before_graph": {
+          "mean_ms": 0.38931357187231774,
+          "median_ms": 0.37590399384498596,
+          "p95_ms": 0.5443840026855469
+        },
+        "finish": {
+          "mean_ms": 0.05201949508840865,
+          "median_ms": 0.018386,
+          "p95_ms": 0.443256
+        },
+        "graph": {
+          "mean_ms": 168.87815218402736,
+          "median_ms": 168.97996520996094,
+          "p95_ms": 176.99618530273438
+        },
+        "launch": {
+          "mean_ms": 3.705962326129666,
+          "median_ms": 3.702357,
+          "p95_ms": 3.891456
+        },
+        "queue_copies": {
+          "mean_ms": 12.821591449901769,
+          "median_ms": 13.404766,
+          "p95_ms": 14.272335
+        },
+        "status": {
+          "mean_ms": 0.8308088322753756,
+          "median_ms": 0.8147519826889038,
+          "p95_ms": 1.0230720043182373
+        },
+        "status_enqueue": {
+          "mean_ms": 166.0094993614931,
+          "median_ms": 166.075291,
+          "p95_ms": 173.930273
+        },
+        "step": {
+          "mean_ms": 184.04646430255403,
+          "median_ms": 184.99575,
+          "p95_ms": 192.504655
+        },
+        "transfer": {
+          "mean_ms": 12.452420043570587,
+          "median_ms": 13.023903846740723,
+          "p95_ms": 13.893823623657227
+        },
+        "wait_previous": {
+          "mean_ms": 0.44874530058939094,
+          "median_ms": 0.316034,
+          "p95_ms": 1.134491
+        },
+        "wait_status": {
+          "mean_ms": 0.268444304518664,
+          "median_ms": 0.113825,
+          "p95_ms": 0.928827
+        }
+      },
+      "steps": 511
+    }
+  ],
+  "resources": {
+    "D": {
+      "DecodeScatter": {
+        "loads": 0,
+        "mma": 0,
+        "registers": 80,
+        "stack": 160,
+        "stores": 0
+      },
+      "DecodeSwiglu": {
+        "loads": 0,
+        "mma": 0,
+        "registers": 80,
+        "stack": 160,
+        "stores": 0
+      }
+    }
+  },
+  "sacct": [
+    "5072",
+    "COMPLETED",
+    "0:0",
+    "771",
+    "00:35:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "candidate_s": 108.10450762795517,
+      "control_s": 109.45723850250943,
+      "pair_percent_saved": [
+        2.9300774215507364,
+        -0.5105053724096198
+      ],
+      "percent_saved": 1.2358532821228119
+    },
+    "decode_s": {
+      "candidate_s": 94.84057107841363,
+      "control_s": 94.76917502901051,
+      "pair_percent_saved": [
+        0.3908995173141694,
+        -0.5441124506943451
+      ],
+      "percent_saved": -0.075336784752289
+    },
+    "model_load_s": {
+      "candidate_s": 17.387919041,
+      "control_s": 17.668687645,
+      "pair_percent_saved": [
+        3.4867734962455876,
+        -0.39862300057187383
+      ],
+      "percent_saved": 1.589074466882956
+    },
+    "prefill_s": {
+      "candidate_s": 12.448631212464534,
+      "control_s": 13.906325503950939,
+      "pair_percent_saved": [
+        18.847835890590158,
+        0.22323090388982614
+      ],
+      "percent_saved": 10.482239115374202
+    },
+    "wall_s": {
+      "candidate_s": 110.3141434115,
+      "control_s": 112.07872130300001,
+      "pair_percent_saved": [
+        3.107148235993884,
+        -0.00900224158864038
+      ],
+      "percent_saved": 1.5744093713645713
+    }
+  },
+  "kind": "B300 generator decode timings at selected captured graph nodes",
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "decode-layers.tar.gz",
+  "bundle_sha256": "bd79b2a21eacf5faefac4ab7ee3f9c49f1e1bb5bbd03855fe941db89ad16d07e",
+  "method": {
+    "phase": "generate() duration after PreparedGenerator.ready() and before close()",
+    "reference": "docs/measurements/llama31-8b-public-512-generation-15.json",
+    "prefill_chunks": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "schedule": "D T T D in fresh processes. Same stock generator and library. T adds timing events only, with 37 external event markers on each parity inside graph capture.",
+    "pairing": "Adjacent D T and T D. Means of two runs. Positive percent_saved is faster. Require aggregate generation wall time and decode time within 5% of stock before attribution.",
+    "decode_s": "Decode and finalization. GPU stream interval reports for all 511 steps include two setup steps and 509 steady steps. The first interval on the compute stream follows the position enqueue. Other compute boundaries are after token enqueue, graph replay and status enqueue. Separate events bracket the copy stream's transfers.",
+    "events": "https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html",
+    "host": "All enqueue intervals are monotonic host wall time and can include device waits. The interval labeled status_enqueue runs from return of graph replay to after queuing the status copy and its event.",
+    "gap": "For all 508 successive steady step pairs, subtract the end of the earlier copy from the next replay's start using a common event origin. A negative value denotes overlap. All stream intervals can include idle time.",
+    "timing_credit": "No issuance, durability, receiver or CO-9 measurement.",
+    "layers": "Use layers 0,10,20,30 on even steps and 1,11,21,31 on odd steps. Read events after each selected step's existing status barrier, before replaying another step on that parity. Include positions p from 514 through 1022 with p mod 32 equal to 2 or 3, plus 700,701,1021 and 1022.",
+    "layer_fractions": "QKV, O, gate/up with SiLU and down comprise projection time. Gate/up and down comprise FFN. Divide summed intervals by total sampled layer time. Separate early and late samples at 768. Tail covers LM head, argmax, digit widths and status. Marks bracket operations, including their dependencies and gaps. No per-kernel attribution."
+  },
+  "checks": {
+    "device_forward_tests_per_library": 29,
+    "issuer_negative_controls": 239,
+    "checked_generations": 4,
+    "requests_per_generation": 5,
+    "fresh_positions_per_generation": 5115,
+    "vocabulary_per_position": 128256,
+    "decisions_per_generation": 2560,
+    "empty_kv_start": true,
+    "host_attention_fallbacks": 0,
+    "per_request_capture_bytes": 5634258432,
+    "per_request_kv_bytes": 134086656,
+    "all_tokens_logits_kv_and_capture_pins_match": true,
+    "changed_reports_rejected": 9,
+    "changed_timer_records_rejected": 15,
+    "synthetic_one_overlap": true,
+    "same_forward_library": true,
+    "layer_samples_per_timed_arm": 144,
+    "positions_within_graph_per_timed_arm": 36
+  },
+  "disposition": "Both arms exceed the predicted 65% projection and 50% feed-forward shares. Projection time is 80.35% of the sampled layers. Probe the common projection loop, particularly gate/up. Preserve the FP64 and exact fallback controls. No hardware extrapolation to H100.",
+  "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+  "forward_test_commit": "b65a7cd037a82e32f93124324596323a764a1b69",
+  "stock_transfer_within_tolerance": true,
+  "previous_stream_check": "docs/measurements/llama31-8b-b300-decode-streams-5060.json"
+}

@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_registered_weight_basis",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "weight-basis-4349.tar.gz",
+  "bundle_sha256": "41de75c26c1c5eef6214a9dbd5d212f39e7ae9977d560de8f4151e570049076f",
+  "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 218,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "WeightBasis",
+        "declarations": 22713,
+        "exported": [
+          "WeightBasis.placed",
+          "WeightBasis.unused",
+          "WeightBasis.lifted",
+          "WeightBasis.embedded",
+          "WeightBasis.outside",
+          "WeightBasis.unique",
+          "WeightBasis.registered",
+          "WeightBasis.restored"
+        ],
+        "export_sha256": "2a6de3645db11e63ced210e2663f68dcbca2c94ae1e188dc515fe3c3c98a42c9",
+        "leanchecker_fresh_s": 608.43
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 28897,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "ed6257d0e6089f3986c4b0b264a8e9809cea84daac963a4ab89eb08299e901a0",
+        "leanchecker_fresh_s": 634.34
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "examples": {
+    "counts": {
+      "actual_digit_coefficients": 44612714496,
+      "digit_padding": 17033068544,
+      "k_padding": 1619001344,
+      "live": 7504658432,
+      "physical_rows": 1638400,
+      "row_padding": 3307208704,
+      "rows": 1504512,
+      "tiles_with_missing_k": 64,
+      "tiles_with_missing_rows": 65,
+      "total_coefficients": 66571993088
+    },
+    "grid_changes_rejected": 336,
+    "grid_words": 1179648,
+    "grids_sha512": "026ec6ed842531895465de9aab56d48b38f93bc54c5991c3b6aa5deac352b957f6be9a66c9d63c67ed8873a6f263506308c3268d81d87f17621b03cfbd0b053e",
+    "layout_changes_rejected": 3696,
+    "layout_sha512": "4c86cff191dc65c12f4f0d8a168bf4d8b9886b0021daf31c8edace6d09cef84dbe69fd8a212b33a6fd2318eed931fdf0146439cb6d4430e5d621d96a40259b3e",
+    "padding_changes_rejected": 465,
+    "planes_sha512": "4fa08ed996d00afb904590c6d478a1ea1886fc298313aac0257b97291dd9e2d830dcee3fc8062b46e9d5a879bcff9476112990ab39b7862716a2a4343ed47510",
+    "registry_sha512": "083c1999c535ff4d759639e402d95e0115ee195e2c1038fd2439acaf29f168708a7286fe3dd9c1a45f6b20488ee0bb1ba5d96f9eb7d5a354d799363ff704fecf",
+    "roles": 225,
+    "starts_sha512": "1a900e23e613c77bc097a3d2c58a65a724f57e8a2e6c6662e57ed2ff75b4c08c7ad96139109bcfb152cfe97d95e82e317cec11bf5895153cca8f357195cf7634",
+    "tables": [
+      {
+        "digits": 7,
+        "grid": 85,
+        "sha512": "43f23530be22693766d3b86d41b524cb130fa3a69ac1be5ebb0e8c5468bfeb06df6dcebec87193c727126c94f11ebde2005419cfe8e9709ac788d02d3e6818f4",
+        "valid": 11008
+      },
+      {
+        "digits": 7,
+        "grid": 89,
+        "sha512": "366f7657879e69373c9a2d49f15b751e5e07744939822ca106daea205c96f57b4f236714d370ea5d07609b9a0ed3357d16d3e55f0cada3077e34b620e3a2f4e5",
+        "valid": 11008
+      },
+      {
+        "digits": 6,
+        "grid": 90,
+        "sha512": "675f2b29a1efae9cce4b4058582290fa4e48a627d56b2871549c06fc74fd6c1f98071401d9ca7e9c05a389642c5728c610bf534cbb533c062105c53e6d7c2451",
+        "valid": 9216
+      },
+      {
+        "digits": 7,
+        "grid": 90,
+        "sha512": "d7f0210ecc9ad948cacda6af073f2688af6d68073ec9d5f518314d6b3fa015ed7081533c0a8938aaa03e13a3a020669264145becb671df0af9142ff6fe540ac7",
+        "valid": 11008
+      },
+      {
+        "digits": 6,
+        "grid": 91,
+        "sha512": "625289205622b4794b3a367fc03b687e699bc5460bcd714edcf2049f7e9c4e63bbd6d5be0ddd5db1612556b5095b145b29e34915e7544df61870f23c4efb38f1",
+        "valid": 9216
+      },
+      {
+        "digits": 6,
+        "grid": 92,
+        "sha512": "291ca58789ee915eed15eeb36bd27607653b3fb205b1fa504e1036c904ca885e8dfb1590e860e837d0e8bcadbc3aa6d623b15916061c73bde7d55f224d2c77fb",
+        "valid": 9216
+      },
+      {
+        "digits": 6,
+        "grid": 93,
+        "sha512": "f56fae3bfcc7dd86c08bb16635c26a1c7a1adda8207034acc9b442989d07f944d66e1eb496a4714f843b64ad24b60636e62345589fa8639a69b958029e6cd48c",
+        "valid": 9216
+      },
+      {
+        "digits": 6,
+        "grid": 94,
+        "sha512": "d322c36ecd579b16616a0d602fd372957655036afa5dc888825c3dd88c6d6d92619e6557b7126e2f97c37acf7551be1c6dce899b60ed0da89192d89769238fe0",
+        "valid": 9216
+      },
+      {
+        "digits": 5,
+        "grid": 95,
+        "sha512": "5d66eaa46482af0fb4360cfe713270fb4e6de4555cc53d8a2132faec26100b1503dbec147cab4c685fae7aa0244a94e6acc522178f4f17403e846e2e91565663",
+        "valid": 7424
+      },
+      {
+        "digits": 6,
+        "grid": 95,
+        "sha512": "a8b475b87d32ec5d40fe9da351338bd4bdfd228f66eb06c6ac21e3465933c93c3c6e5ecbb027bb79c009a0c47a4f4b66922ddf5238b2b2cedad2b13a38d441f0",
+        "valid": 9216
+      },
+      {
+        "digits": 5,
+        "grid": 96,
+        "sha512": "fc737316314e646f60b06d372c6b6cbd6985144e2cbe0bfa50958d38c33c2838dba449a4e7218320971f41c3d9c9fcebadd146d794e2b7efbc3d5fdaa152c3cf",
+        "valid": 7424
+      },
+      {
+        "digits": 6,
+        "grid": 96,
+        "sha512": "7fe429f6e2bb655c9721a6e95504c2dd01af87aa79308dbfa3e5c52ce4c9115de55dcd91b90122d0b8331746d25652c415ff4e12c108e79ac73fe93de34feb2e",
+        "valid": 9216
+      },
+      {
+        "digits": 5,
+        "grid": 97,
+        "sha512": "3bfc13cbae35d31918360bc96bdcb8dfbdbac1a622c9541d8153283bf6e92549c8ae4a8c69f728a6da698ff8b8199429870919a6b3cb899d334f2f9534c0889b",
+        "valid": 7424
+      },
+      {
+        "digits": 6,
+        "grid": 97,
+        "sha512": "48ab2def60958425ceb5712c9b32cedbf79b67a3195a237c9caff9a758c1429ff1b995e5c53a5c31d67306df1272bdb182acfb3271ed970734b5cdebf911f323",
+        "valid": 9216
+      },
+      {
+        "digits": 5,
+        "grid": 98,
+        "sha512": "5a62ae5e055788591be415ca3a15ab3729eb7f53bc24c00052104a2d79dd0a7580ec2009ff5611ec3f0b6bbb6f9ebc545ab96ae477e874c077cd0899323093a3",
+        "valid": 7424
+      },
+      {
+        "digits": 5,
+        "grid": 99,
+        "sha512": "f374e3b565a1ce66fbf5ed8ba3c786da8dc2c8fbc5094f792c3a09a83bd342e5535cb83a9c6f9926bef55bc9f1c8c837cc4ad178bdbe8594c38b8616180357fe",
+        "valid": 7424
+      },
+      {
+        "digits": 5,
+        "grid": 100,
+        "sha512": "dad4dec0f5e7d3e87f0049057b3f8761c06f7bf50061ccfbd5b801782808d2151ce76483bc5a8fd1d76723ff0622e8c4fc6bc9ebb05246dcb5f041a3ec31de79",
+        "valid": 7424
+      },
+      {
+        "digits": 5,
+        "grid": 101,
+        "sha512": "bbb33bfa6927681e6f0df67d08a0c3d77042a66751ea4f240615da036d1afd49a81e4f0efaf5247137f2920abb2797560e04bbab9de60f9de284e39d7ce3924b",
+        "valid": 7424
+      }
+    ],
+    "tiles": 336
+  },
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recompile the recorded RegistryStream reader and extracted Lean BF16 split and digit definitions with Std. Use the recovered session pins from 4349. The original Slurm job failed after timing. This is a separate host replay.",
+    "Check the full Cartesian product of the 18 enrolled grids and 65,536 BF16 patterns against exact Python integer division and Rust validity and digits. Record all 1,638,400 physical row starts including absent rows.",
+    "A private Rust unit test recomputes all 225 full tensor SHA-512 digests and grids, reads checked registered tiles, calls the production Bf16ResidentSource::planes and compares every signed coefficient against table lookup and row placement. K padding is counted within live rows and used digits. Row padding is counted within used digits across all padded K. Digit padding covers the rest.",
+    "Each plane is hashed with SHA-512, then the eight ordered digests with SHA-512. Hash the resulting text records in ordinal order. Compare all panel records and the full report on fresh extraction. No raw weight data in the archive."
+  ],
+  "status": "Exact agreement before Circle encoding on the enrolled files. Theorem constructs the padded source, the public matrix and its codes. It requires authenticated complete columns and checked barrier, product and hash histories. This is neither a full codeword audit nor concrete noninteractive soundness. No timing credit.",
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "previous_layout_replay": "docs/measurements/llama31-8b-indexed-registry-layout-4349.json",
+  "count_correction": "The initial check incorrectly expected 7,695,578,880 live weights. That number counts output words, 1,504,512 rows times 5,115 positions. All 336 plane records matched on the next checked build and fresh rerun."
+}

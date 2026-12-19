@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_causal_fold",
+  "prediction_commit": "868d83aa6a89a25bdb3feda4317c96952af927c5",
+  "host_test": "User host with compiled Lean, CommonCrypto SHA-512, an independent C++ field program and Python comparison",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 269,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "BarrierHash",
+        "declarations": 739,
+        "exported": [
+          "BarrierHash.asked",
+          "BarrierHash.stage",
+          "BarrierHash.closed"
+        ],
+        "export_sha256": "83e35f4d148dcd8ee528c1f6dc7b9dea7c325c31aad6897dc6d32764aa7e8246",
+        "leanchecker_fresh_s": 44.728
+      },
+      {
+        "module": "CausalDraw",
+        "declarations": 2335,
+        "exported": [
+          "CausalDraw.joined",
+          "CausalDraw.ended",
+          "CausalDraw.completed",
+          "CausalDraw.recovered"
+        ],
+        "export_sha256": "112ee205ce51e61b089b1004240b672fc26d4878a338f6bc18f7a0eb1f2d477a",
+        "leanchecker_fresh_s": 47.134
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "causal-fold-4349.tar.gz",
+  "bundle_sha256": "37bc32c44edb4b9a1e58fddb0d781ee7930450f04af3a5ba3a1357394195e586",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Derive the descriptors and panel endpoints from registration, request and row inputs and the 160 frame digests per tile. The frame and row commitments have separate verification. The terminal scalar of the product is read from the opening.",
+    "Compute mix and product challenges in Lean. Send these to the independent arithmetic program along with each of 5115 row grids and the associated input file. Derive indices from the current state and the next root or terminal coefficients. Restore columns and recompute each path root before handing over the columns. Hash symbols before deriving weights and coordinates and sending them back. Check the terminal dot and every requested symbol.",
+    "Generate the complete fold from the collected state and symbol words and require an identical final cursor. Only then consult the recorded events, state summaries and path offsets. Compare every call, the full ordered draws and the digest of all four states and symbol vectors. Recompute the earlier session-hash comparison key with the reference digest bytes. Those 150528 bytes are excluded from the actual initial tile inputs.",
+    "On 008-000000 replay the honest handoff, change nineteen responses or opening fields one at a time, require earlier messages to remain intact and check the specific path or terminal failure. Change the comparison records independently. Repeat the whole test from a clean extraction."
+  ],
+  "examples": {
+    "context_sha512": "6c5e396268a15ab27ef5092dca64d66bdb0dea5d92c0b8fbb5bfc0569c474ba7cf8f24f43a9eff2c24d0d10e153ef4a1e99249f914c47966bf13ba348e1ccf5a",
+    "counts": {
+      "boundaries": 1344,
+      "compared": 659893434,
+      "contexts": 53760,
+      "descriptors": 336,
+      "earlier_reference_bytes": 2324996145,
+      "events": 3199630,
+      "header_bytes": 27010368,
+      "header_calls": 111216,
+      "indices": 1512000,
+      "initial_tile_bytes": 2324845617,
+      "opening_bytes": 2202817473,
+      "record_bytes": 632750682,
+      "records": 3088750,
+      "registration_and_tiles": 365889936,
+      "rejected_descriptors": 336,
+      "rejected_endpoints": 336,
+      "rejected_states": 2352,
+      "rejected_swaps": 2016,
+      "states": 2352,
+      "tiles": 336,
+      "unique_indices": 1219069,
+      "with_shared": 13568736
+    },
+    "ledger": {
+      "barriers": 2352,
+      "events": 3199630,
+      "initial": 336,
+      "leaves": 1219069,
+      "panels": 1880256,
+      "parents": 7267086,
+      "receipt": 13568729,
+      "retries": 0
+    },
+    "product_cursors": "411535e2601105da3f48d19c6cdfc0c413cd451247b4dead296ae8f9a96d9908405ae2d3ad6040da6f2f0f1913ae8e1b371c615424fc1e77ca9bb1449a9f8ec8",
+    "sha512": "9c8c9378896d1a8a6d2b5da3548c966a1f9b389c663db297f9fe93fe998de924573fb571d547b41c9c01b396b9563482ecd185194c7d3d7b5c8ba4176ed22e37",
+    "state_totals": "7af052ba4f441b91b70d83d8b9078230daa75971836006bb3daf74934ec0596de5f34d029b48af95b7eb52f954def98b1b4768e9345d18415189af90746bc450"
+  },
+  "stream_changes": {
+    "tile": "008-000000",
+    "path_refusals": 16,
+    "terminal_refusals": 3,
+    "changed_successful_answer": 0
+  },
+  "prior_comparison": "llama31-8b-indexed-session-hash-4349.json",
+  "status": "Public CPU correspondence on one recorded session. The definitions check the causal order and the equivalence to the original fold reader. State arithmetic and path data still need the independent checks. No proof of the compiled receiver, implementation-level PQ security, CO-9 result or milestone."
+}

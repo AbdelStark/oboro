@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "kind": "llama31_8b_public_indexed_receipt_count",
+  "gpu": null,
+  "job_id": null,
+  "local_bundle": "receipt-count-4349.tar.gz",
+  "bundle_sha256": "44fb04b885f7b5f987bb4dd5c14ce262ebe5a232286d5ec2f138978ede81b218",
+  "barrier_report": "docs/measurements/llama31-8b-indexed-barrier-calls-4349.json",
+  "path_report": "docs/measurements/llama31-8b-indexed-query-stream-4349.json",
+  "registration_report": "docs/measurements/llama31-8b-indexed-full-root-5077.json",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 226,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "StreamCount",
+        "declarations": 2648,
+        "exported": [
+          "StreamCount.sampled",
+          "StreamCount.absorbed",
+          "StreamCount.drawn",
+          "StreamCount.mixed",
+          "StreamCount.rounds",
+          "StreamCount.product",
+          "StreamCount.batch",
+          "StreamCount.folded",
+          "StreamCount.indexed",
+          "StreamCount.level",
+          "StreamCount.terminal",
+          "StreamCount.panels",
+          "StreamCount.consumed"
+        ],
+        "export_sha256": "69f426d4dd8d64e53c27c2252f754c66b590cd846a724a555b5656a2d67d732f",
+        "leanchecker_fresh_s": 109.63
+      },
+      {
+        "module": "ReceiptCount",
+        "declarations": 5086,
+        "exported": [
+          "ReceiptCount.panels",
+          "ReceiptCount.single",
+          "ReceiptCount.session",
+          "ReceiptCount.total"
+        ],
+        "export_sha256": "bac62d8e50b61a01cefafac7fa32b0dbe856fb16ced0e25e58b71f9c24b764d8",
+        "leanchecker_fresh_s": 637.39
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29085,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "3eed9a17cea7c4403c44ac4a99cab463a9a7f6e5a79451d7559827899c337ea4",
+        "leanchecker_fresh_s": 725.53
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "fresh_extraction_checked": true,
+  "full": {
+    "changed_rejected": 23,
+    "high": {
+      "events": 9552,
+      "leaves": 3656,
+      "parents": 21796,
+      "receipt": 40567
+    },
+    "level_leaves": [
+      503262,
+      333416,
+      298088,
+      84303
+    ],
+    "low": {
+      "events": 9493,
+      "leaves": 3598,
+      "parents": 21453,
+      "receipt": 40200
+    },
+    "records_sha512": "9df0379ae479fdcdc9aa58d60051ba098fc7b3259343ac0d641a6cce4d50bb9d1452c0365989bff97fd917f87f8050f5fdce886d4c5bb4f4f2a3b96da2515af0",
+    "tiles": 336,
+    "totals": {
+      "barriers": 2352,
+      "events": 3199630,
+      "initial": 336,
+      "leaves": 1219069,
+      "panels": 1880256,
+      "parents": 7267086,
+      "receipt": 13568729,
+      "retries": 0
+    }
+  },
+  "hypothesis": {
+    "expected_excluding_registration": 13568393,
+    "miss": 336,
+    "correction": "The observer starts after domain initialization. Include its SHA-512 call once for each tile."
+  },
+  "accepted_record_caps": {
+    "per_tile": {
+      "transcript_including_init": "18446744073709551616",
+      "panels": 5596,
+      "paths": 69000,
+      "barriers": 7,
+      "registration": 1048575
+    },
+    "besides_transcript": 377387808,
+    "other_per_session_assumption": "604462909807314209965280",
+    "sessions": 1048576
+  },
+  "method": "Count occurrences in the public parser, including retries, initialization and repeated addresses. Replay the chain from the domain digest. Recompute the four path censuses from the ordered draws and check each against the original transcript and multiproof. Charge the full base tree separately per tile in the bound.",
+  "status": "Counts the specified records on acceptance. Other hashing, failed attempts, any additional enrollment work and native implementation costs remain in an explicit allowance. No concrete non-interactive security or timing claim."
+}
