@@ -15124,3 +15124,36 @@ token, vocabulary pin, captured activation and final
 KV state. Compare the same physical H100 SXM only.
 Device events are diagnostic. Do not credit a full
 session, a security gate or a milestone.
+
+### 2026-12-19 · Transfer the two allocation changes to H100 NVL
+
+The old NVL node is drained. If another NVL node is
+available, measure the default there first. Do not mix
+nodes. The 4774 reference on VM 2 used 33 owners in
+groups of four. It spent 2.536 GPU-s/reply in generation
+and 15.230 in issuance, 17.840 total. Even deleting
+issuance would leave 2.610. The four-owner schedule won
+20.12% on B300 independently of the large-arena test.
+In the first 5316 comparison the allocation alone saved
+7.482 GPU-s/reply in issuance there. Test both effects
+independently on Hopper before assuming either transfers.
+
+Compare N H G G H N on a single NVL with one GPU and
+16 CPUs. N uses the default 33 owners on 6310f6b. H
+uses the four disjoint wide ranges on 9be7647. Both use
+32 MiB on SM90. G changes only the large-scratch cutoff
+to include SM90. Keep all narrower assignments at
+32 MiB, including the 16-lane SXM test. Four arenas add
+12,160 MiB to the old NVL peak of 48,282 MiB, within the
+measured 95,830 MiB. Verify the actual board and capacity.
+Require the same device parity, checked release and
+failure below the necessary size as for 5316.
+
+**Prediction before coding.** Expect 0.5–3.5 GPU-s/reply
+lower issuance H against N and another 0.5–3.5 G against
+H. Compare both orders, plus G against N. Keep mean
+verification within 5%. Reject all changed receipts,
+require 53,760 original frames, 5,115 vocabulary hashes
+and 2,560 decisions on each arm. These predictions are
+conditional on suitable hardware. Wait for 5316 and for
+the SXM comparison before allocation. No format change.
