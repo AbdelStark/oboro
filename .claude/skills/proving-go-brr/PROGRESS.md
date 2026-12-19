@@ -14965,3 +14965,33 @@ well as the full ones. This tests the graph on matched
 outputs, separately from the opening verifier. No timing
 or concrete security credit.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-decoder-layers-5176.json).
+
+### 2026-12-19 · Does shortening reads still help with a large arena?
+
+On B300 job 5230, shortening alone reduced issuance
+from 22.158 to 21.161 GPU-s/reply in the two orders.
+In job 5316 the first four wide owners each reported
+3,221,225,472 bytes. The first wide prove-to-verify
+interval was 136.384 s against a 163.11 s control.
+This is preliminary. Wait for the complete comparison
+and all independent checks before scheduling this test.
+
+Job 5214 put the full device work at a modeled 44.822 s
+per session with the large arena. Applying the measured
+12.83% median reduction to that work gives at most about
+1.15 s/reply in a serial model. Overlap, checking zeros
+and an unfavorable reverse order could erase it. Both
+changes act on the same calls, so adding the previous
+savings would overstate the case.
+
+**Prediction before combining.** If the arena alone wins,
+test U A V V A U. U shortens both reads on checked rows,
+A changes only scratch allocation, V includes both. Use
+the same generation and four disjoint processes as 5316.
+Expect V to save 0.1–0.7 GPU-s/reply in issuance over A
+and 2–5 over U, with verification within 5%. Compare V
+against each parent in each direction and on the means.
+If the prefix does not pay for itself against A in both
+directions, retain A for further B300 measurements.
+Require all gates including both added negative controls.
+Do not infer a Hopper result or change the proof format.
