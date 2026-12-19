@@ -16999,3 +16999,26 @@ also passed the sanitizer checks and 76 changed tables.
 These counts give no issuer or verifier timing. The 35.46%
 increase in plane pairs for six bits justifies keeping the
 seven-bit format while testing the live schedule.
+
+### 2026-12-19 · Consolidate the post-#341 branches into main
+
+This merge took the log, measurements and Lean files from
+`brr/resident-claims-16`, plus the code behind measured B300
+results: directed decode and rank zero (5167), checked digit
+tails and retained scratch (5230, 5510), aligned SM 10.3
+scratch with its service profile (5316, 5684), the driver
+profile (5176), deferred capture (5788, 5830), fused directed
+attention (5800) and the four-owner three-group option (5077).
+Every default stays as measured. All B300 rows remain
+unverified for post-quantum security.
+
+These branches stay unmerged, with their records kept here.
+Rebase them on main before you measure them.
+
+| Branch | Reason |
+|---|---|
+| `brr/bw-joined-panel-16` | 5067 rejected the joined transfer and kept staging |
+| `brr/first-rank-16` | superseded by the same change in `brr/directed-first-rank-16` |
+| `brr/hopper-wide-16`, `brr/hopper-strips-16` | prepared for the SXM strip trial; changes H100 defaults without an H100 measurement |
+| `brr/preload-splits-16`, `brr/shared-permit-16` | prepared, not yet measured |
+| `brr/resident-*-16` (Dec 17) | lost or diagnostic; results already logged above |
