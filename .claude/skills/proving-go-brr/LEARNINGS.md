@@ -5201,3 +5201,9 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   each product used three calls plus three per coordinate.
   Allow more for retries and count the terminal absorb before
   handing the digest to the fold reader.
+
+- Keep the 1,512,000 ordered draws of [4349](../../../docs/measurements/llama31-8b-indexed-fold-hash-4349.json)
+  through the path check. Sorting and deduplicating reduces
+  them to 1,219,069 columns, of which 84,303 are terminal.
+  Only the other 1,134,766 receive interlevel weights.
+  The final partial index block occurs only at level zero.

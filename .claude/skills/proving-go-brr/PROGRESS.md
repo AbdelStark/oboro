@@ -14706,3 +14706,22 @@ Check that a wrong layout, altered terminal, stale digest,
 short body or extra byte cannot match the original history.
 The test does not grant security credit, validate the seven
 digest preimages or improve CO-9.
+
+### 2026-12-19 · Rebuild the remaining PCS event tape
+
+| Source | Levels | Ordered draws | Unique columns | Weights | Coordinates | Calls | Gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 4349 | 1,344 | 1,512,000 | 1,219,069 | 1,134,766 | 4,032 | 1,335,694 | unverified |
+
+The 0ae6099 prediction held. Query events accounted for
+191,856 calls. The generator and the second reader matched
+all 358,757,594 expected bytes including 278,863,882 bytes
+of length-prefixed frames and answers. All 25 control
+checks and the fresh extraction passed. The four exports
+passed Lean replay, the paranoid checker and Nanoda.
+All 261 modules compiled cleanly.
+
+This step takes seven already computed digests per tile.
+Their state and column links are separate. No security
+credit or CO-9 change.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-fold-hash-4349.json).

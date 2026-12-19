@@ -770,6 +770,22 @@ result, including both intermediate and final cursors.
 replayable log with room for its calls. The fold reader
 still takes the remaining tape.
 
+[IndexHash.lean](IndexHash.lean) generates each seed and
+index block after its own level commitment. It keeps all
+eight draws per digest except the last four on the first
+level. [FoldHash.lean](FoldHash.lean) uses the sorted unique
+indices to set the number of weights. The original draws
+remain available to the path reader. Each round absorbs
+its three 64-byte values before drawing a challenge.
+[FoldPayload.lean](FoldPayload.lean) recovers the exact
+payloads in the framed messages. [FoldPrefix.lean](FoldPrefix.lean)
+starts at the product handoff with four barrier digests,
+three symbol digests and twelve round messages. A successful
+generation leaves no unused calls on the fold tape.
+The reverse direction recovers all calls of a replayable
+accepted scan within budget. The seven input digests still
+require the separate state checks in BarrierChain.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3800,6 +3816,7 @@ cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
 cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
 cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
 cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/proof/"
+cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/FoldPrefix.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4072,6 +4089,10 @@ lean -DwarningAsError=true -o MixPrefix.olean MixPrefix.lean
 lean -DwarningAsError=true -o CallPair.olean CallPair.lean
 lean -DwarningAsError=true -o ProductHash.olean ProductHash.lean
 lean -DwarningAsError=true -o ProductPrefix.olean ProductPrefix.lean
+lean -DwarningAsError=true -o IndexHash.olean IndexHash.lean
+lean -DwarningAsError=true -o FoldHash.olean FoldHash.lean
+lean -DwarningAsError=true -o FoldPayload.olean FoldPayload.lean
+lean -DwarningAsError=true -o FoldPrefix.olean FoldPrefix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5190,6 +5211,20 @@ leanexport ProductPrefix -- \
   ProductPrefix.checked ProductPrefix.encoded ProductPrefix.consumed ProductPrefix.agreed \
   ProductPrefix.recovered ProductPrefix.loaded ProductPrefix.reconstructed >product-prefix.ndjson
 leanchecker-paranoid --from-export product-prefix.ndjson
+leanexport IndexHash -- \
+  IndexHash.expands IndexHash.matched IndexHash.generated IndexHash.recovered >index-hash.ndjson
+leanchecker-paranoid --from-export index-hash.ndjson
+leanexport FoldHash -- \
+  FoldHash.weighted FoldHash.batch FoldHash.messages FoldHash.ordered \
+  FoldHash.agrees FoldHash.staged FoldHash.generated FoldHash.recovered >fold-hash.ndjson
+leanchecker-paranoid --from-export fold-hash.ndjson
+leanexport FoldPayload -- \
+  FoldPayload.width FoldPayload.absorbed FoldPayload.started FoldPayload.weighted \
+  FoldPayload.proper FoldPayload.rounded FoldPayload.level >fold-payload.ndjson
+leanchecker-paranoid --from-export fold-payload.ndjson
+leanexport FoldPrefix -- \
+  FoldPrefix.level FoldPrefix.consumed FoldPrefix.monotone FoldPrefix.recovered >fold-prefix.ndjson
+leanchecker-paranoid --from-export fold-prefix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
