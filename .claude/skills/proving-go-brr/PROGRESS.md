@@ -16332,3 +16332,28 @@ still has to identify the actual inputs, measured
 steps, bins and decisions and establish acceptance by
 the formal reader. No concrete gate or timing change.
 [Checked cuts](../../../docs/measurements/llama31-8b-indexed-actual-cut.json).
+### 2026-12-19 · Assemble the checked session at a paid acceptance
+
+A conditional result that starts at successful
+CausalReceipt.register still leaves the top-level
+guards to the implementation. For example, an
+arbitrary history might fail the functional or
+authentication condition before visiting a tile.
+Start instead from a checked step cut, fixed public
+files and the checks on the components.
+
+**Prediction.** Charge the 294 model identities and
+embedding enrollment calls in setup. Recover the
+registry and catalog pins from that ledger. Require
+exactly the five ordered request pins in the accepting
+invocation itself. From the embedding and model checks,
+the session input check, all 336 causal issuances and
+individual tile checks and the exact barrier lists,
+expect to derive a successful combined registration
+without assuming it. Obtain both global consistency
+conditions from the existing fixed-file bound.
+Expect the same conditional error below 2^-179 for
+all such decisions. Test a missing or permuted request
+pin, an aborted row and a pin from another invocation.
+The tile checks still include their own local log and
+arithmetic requirements. No timing or milestone credit.
