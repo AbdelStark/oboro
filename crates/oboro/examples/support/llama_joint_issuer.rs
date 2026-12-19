@@ -555,9 +555,21 @@ pub(super) struct RegisteredRange {
 }
 
 #[cfg(any(feature = "cuda", test))]
+fn indexed_scratch_bytes(sm: u32, slots: usize) -> usize {
+    // At most four disjoint ranges this wide. The largest base fetch
+    // needs 2,424,166,400 aligned bytes, including the FFT workspace.
+    if sm == 103 && slots > PROJECTION_COUNT / 5 {
+        3 << 30
+    } else {
+        // A 32-position OBIC frame needs at most 32,529,152 aligned bytes.
+        32 << 20
+    }
+}
+
+#[cfg(any(feature = "cuda", test))]
 fn ready_to_wait(reserved: u64, live: u64, unconfirmed: u64) -> Result<()> {
     if reserved != 0 || live != 0 || unconfirmed != 0 {
-        return Err("unreleased registration device buffers".into());
+        return Err("unreleased device buffers".into());
     }
     Ok(())
 }
@@ -1538,15 +1550,27 @@ pub(super) fn run_session(
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
     let planes = planes.as_deref().unwrap_or_default();
-    // A full 32-position OBIC frame needs at most 32,529,152 aligned bytes.
     #[cfg(feature = "cuda")]
     if matches!(session.format, SessionFormat::Indexed(..)) {
-        gpu.enable_scratch_arena(32 << 20)?;
+        gpu.enable_scratch_arena(indexed_scratch_bytes(gpu.sm(), slots.len()))?;
     }
     let result = prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts);
     #[cfg(feature = "cuda")]
     if matches!(session.format, SessionFormat::Indexed(..)) {
+        let capacity = gpu.scratch_arena_bytes();
         gpu.release_scratch_arena()?;
+        if capacity > 32 << 20 {
+            let usage = gpu.hbm_arena().usage();
+            ready_to_wait(
+                usage.reserved_bytes,
+                usage.live_bytes,
+                usage.unconfirmed_bytes,
+            )?;
+            eprintln!(
+                "scratch {} {} {capacity} {} {}",
+                slots.start, slots.end, usage.peak_reserved_bytes, usage.peak_live_bytes
+            );
+        }
     }
     result?;
     let closing = Instant::now();
@@ -2135,6 +2159,20 @@ mod tests {
             .verify_session_opening(&[view(0), view(1)], 2, &wrong[0].1, &limits)
             .is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn large_scratch_is_limited_to_four_disjoint_blackwell_ranges() {
+        for slots in 1..=PROJECTION_COUNT {
+            let large = indexed_scratch_bytes(103, slots) == 3 << 30;
+            assert_eq!(large, PROJECTION_COUNT / slots <= 4);
+            for sm in [90, 100, 120] {
+                assert_eq!(indexed_scratch_bytes(sm, slots), 32 << 20);
+            }
+        }
+        for slots in [60, 59, 60, 46] {
+            assert_eq!(indexed_scratch_bytes(103, slots), 3 << 30);
+        }
     }
 
     #[test]
