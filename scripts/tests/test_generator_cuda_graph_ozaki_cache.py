@@ -447,7 +447,8 @@ class GeneratorCudaGraphOzakiCacheHostTests(unittest.TestCase):
         self.assertIn("graph.release_prefill_cache()", py_src)
         self.assertIn("winners = self.forward(tokens, rows_at, cap, False, False)", py_src)
         self.assertIn("copy_stream = torch.cuda.Stream()", py_src)
-        self.assertIn("compute_done[parity].synchronize()", py_src)
+        self.assertIn("compute_stream.synchronize()", py_src)
+        self.assertIn("copy_stream.synchronize()", py_src)
 
 
 if __name__ == "__main__":

@@ -105,6 +105,89 @@ class CaptureTests(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         cls.gen = importlib.import_module("llama31-device-generate")
 
+    def test_decode_download_waits_for_next_launch_and_drains_in_order(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+
+        prefix, end = 699, 714
+        for profile, error in (("", None), ("1", None), ("", 706)):
+            transfers, outputs, pending = [], [], []
+            graph = Mock(host_contexts=0, decode_positions=range(end))
+            graph.decode_status = np.zeros(3, dtype=np.int32)
+            graph.step.return_value = (np.arange(1, prefix + 1), Mock())
+            graph.step.return_value[1].cpu.return_value.numpy.return_value = np.zeros((prefix, 1))
+
+            class Buffer(np.ndarray):
+                def copy_(self, src, non_blocking):
+                    if self.dtype == np.int32:
+                        self[:] = src
+                    else:
+                        pending.append((self, src))
+                        if self.dtype == np.int16:
+                            transfers.append((int(src[0, 0]), graph.position))
+
+                def numpy(buffer):
+                    self.assertFalse(pending)
+                    return buffer
+
+            def drain():
+                for dst, src in pending:
+                    dst[:] = src
+                pending.clear()
+
+            def launch(tokens, rows, cap, widths_dst):
+                pos = rows[0][1]
+                self.assertEqual(tokens.tolist(), [pos])
+                graph.position = pos
+                cap.fill(pos)
+                widths_dst.fill(pos % 256)
+                graph.decode_status[:] = [pos == error, pos in (702, 703), pos + 1]
+                return None, widths_dst
+
+            def resolved(rows, cap, widths, host_cap, host_widths):
+                pos = rows[0][1]
+                host_cap.fill(pos)
+                host_widths.fill(pos % 256)
+                return np.array([pos + 1])
+
+            def special(tokens, rows, cap, host, widths, status):
+                self.assertEqual(rows, [(0, 700)])
+                return resolved(rows, cap, None, host, widths).tolist()
+
+            graph.replay = launch
+            graph.resolve_decode_fallback = resolved
+            graph.step_decode_async = special
+            torch = graph.torch
+            torch.uint8, torch.long, torch.int16, torch.int32 = np.uint8, np.int64, np.int16, np.int32
+            torch.empty = lambda shape, **kw: np.zeros(shape, kw["dtype"]).view(Buffer)
+            torch.cuda.stream.return_value = nullcontext()
+            torch.cuda.Stream.return_value.synchronize = drain
+            torch.cuda.Event.return_value.synchronize = drain
+            sink = Mock()
+            sink.put.side_effect = lambda rows: outputs.append(int(rows[0, 0]))
+            with (patch.dict(os.environ, OBORO_GEN_PROFILE=profile),
+                  patch.object(self.gen.single, "STEPS", end),
+                  patch.multiple(self.gen, PREFILL=prefix, WORDS=1, SLOTS=[0],
+                                 Sink=lambda _: sink, put_prefill=Mock(),
+                                 profiled=lambda t, label, run: run(),
+                                 kv_checksums=lambda *_: [("", 0)], finish=lambda *args: args)):
+                def run():
+                    return self.gen.generate(graph, [range(prefix)], [Path(".")], 0, (prefix,))
+
+                if error:
+                    with self.assertRaises(ArithmeticError):
+                        run()
+                else:
+                    values = run()[0]()
+                    self.assertEqual(values[3], list(range(end + 1)))
+                    self.assertEqual([int(w[0, 0]) for w in values[5][1:]],
+                                     [p % 256 for p in range(prefix, end)])
+            self.assertEqual(outputs, list(range(prefix, error or end)))
+            self.assertEqual(transfers, [
+                (p, p if p == end - 1 or (profile and p == 699) else p + 1)
+                for p in outputs if p not in (702, 703) and not (profile and p == 700)
+            ])
+
     def test_sink_hashes_completed_extents_before_releasing_results(self):
         import hashlib
         import mmap
