@@ -15157,3 +15157,31 @@ require 53,760 original frames, 5,115 vocabulary hashes
 and 2,560 decisions on each arm. These predictions are
 conditional on suitable hardware. Wait for 5316 and for
 the SXM comparison before allocation. No format change.
+
+### 2026-12-19 · Rebuild both sides of the fold handoff
+
+**Prediction 868d83a.** On 4349 the compiled reader
+computed the registered header itself. It sent mix and
+product draws to the independent field program. Each
+new state determined the indices, each checked path
+supplied the columns and each symbol list determined
+the weights and four coordinates. The terminal dot
+and all selected terminal symbols agreed.
+
+All 2,352 previously supplied digests, 1,512,000
+ordered indices, 1,344 parcel boundaries and 3,088,750
+later calls matched. The state and symbol streams
+matched their original SHA-512 records on all 336 tiles.
+The earlier comparison includes 150,528 reference
+bytes. Exclude these from the new initial tile inputs,
+2,324,845,617 bytes. The arithmetic handoff is separate.
+The product terminal comes from the opening and still
+requires its own check.
+
+The 19 stream changes failed at 16 path checks and
+three terminal checks. All 5,040 comparison changes
+were detected. A second extraction reproduced the
+comparison. Both proofs passed the independent kernels
+and all 269 modules rebuilt. The native implementation
+and PQ gate remain open. No timing credit or milestone.
+See `docs/measurements/llama31-8b-indexed-causal-fold-4349.json`.

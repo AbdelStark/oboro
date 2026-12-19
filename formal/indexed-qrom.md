@@ -843,6 +843,36 @@ or decoder traces. They retain the hash history, salts,
 rotary table, unary ranges and successful native-to-model
 input interpretation as separate obligations. Counts are
 for the recorded mathematical execution only.
+[BarrierHash.lean](BarrierHash.lean) gives each state-dependent
+hash a separate input. `request` takes the old and new roots and
+the state before selecting a column. `respond` takes the distinct
+symbol count and the ordered symbol values. `terminalHash` takes
+the last state and coefficient block. `stage` and `closed` prove
+equivalence to accepting the recorded calls, including the input
+length checks and byte order.
+
+[CausalDraw.lean](CausalDraw.lean) derives all seven pins.
+`start` takes the successor root from the opening and emits
+indices before it sees the symbols. `reply` locates the four
+messages, commits the symbol values and derives weights and
+coordinates. `joined` relates both operations to the same
+two checked calls and the original fold reader. `ended`
+checks the last coefficient block and exhaustion. `recovered`
+reduces a complete generated run to `FoldBody.build` with
+the computed pins, identical draw lists and identical tape.
+State and symbol bytes remain arguments of these pure functions.
+They still have to come from checked arithmetic and paths.
+
+The 4349 CPU replay uses the compiled definitions in both
+directions. The independent field program receives the
+registered row inputs, product challenges, authenticated
+columns and fold messages as they become available. The
+compiled reader receives state and symbol bytes. Only after
+each opening completes does the comparison use the earlier
+state record, ordered draws and transcript. This checks one
+implementation trace. It does not prove a refinement of
+the native receiver.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3877,6 +3907,7 @@ cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/Fol
 cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
 cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
 cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
+cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4159,6 +4190,8 @@ lean -DwarningAsError=true -o PanelSeal.olean PanelSeal.lean
 lean -DwarningAsError=true -o SessionHash.olean SessionHash.lean
 lean -DwarningAsError=true -o ProjectionOrder.olean ProjectionOrder.lean
 lean -DwarningAsError=true -o OrderedReader.olean OrderedReader.lean
+lean -DwarningAsError=true -o BarrierHash.olean BarrierHash.lean
+lean -DwarningAsError=true -o CausalDraw.olean CausalDraw.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5311,6 +5344,12 @@ leanchecker-paranoid --from-export projection-order.ndjson
 leanexport OrderedReader -- \
   OrderedReader.registered OrderedReader.served >ordered-reader.ndjson
 leanchecker-paranoid --from-export ordered-reader.ndjson
+leanexport BarrierHash -- \
+  BarrierHash.asked BarrierHash.stage BarrierHash.closed >barrier-hash.ndjson
+leanchecker-paranoid --from-export barrier-hash.ndjson
+leanexport CausalDraw -- \
+  CausalDraw.joined CausalDraw.ended CausalDraw.completed CausalDraw.recovered >causal-draw.ndjson
+leanchecker-paranoid --from-export causal-draw.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

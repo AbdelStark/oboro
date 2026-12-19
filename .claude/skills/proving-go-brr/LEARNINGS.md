@@ -5246,3 +5246,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   including the vocabulary head. The earlier seven have
   40 each. Keep registration-specific paths with the
   original registry even when public words agree.
+
+- The four barrier and three symbol pins need no replay
+  oracle on 4349. One must still check the old root
+  against every reconstructed path. Altering the last
+  symbol batch changes the next weights and can already
+  fail terminal exhaustion when the new draw count
+  changes the expected byte length.
