@@ -14914,3 +14914,30 @@ Do not infer a CO-9 effect or transfer to sm90.
 This is a kernel diagnostic. The new layer profile
 and a positive comparison are prerequisites for any
 production edit.
+
+### 2026-12-19 · Generate the seven state hashes in causal order
+
+The registered transcript comparison supplied four
+barrier digests and three symbol digests per tile. The
+independent state replay read challenges from a saved
+trace. Join the two computations in both directions.
+At each step use only the already emitted state and raw
+opening to hash the next root, generate ordered indices
+and read the selected symbols. Hash those symbols before
+generating the weights and four coordinates. Feed these
+back to the state computation before advancing.
+
+**Prediction before coding.** Starting at the checked
+panel boundary, expect to regenerate all 2,352 previously
+supplied digests and 3,088,750 later transcript calls from
+the original 2,202,817,473 opening bytes, registration
+and activation data. Do not feed the implementation
+the event history, seven digests, selected indices,
+parcel offsets, terminal dot or later challenges.
+Compare the full histories and state requests separately
+after generation, including repeated draws. Exercise
+changed state, root, symbol and coefficient data.
+Keep membership and product verification independent.
+Prove the state-hash construction for the mathematical
+reader and test the arithmetic handoff on the CPU.
+This does not establish a native execution bound.
