@@ -15030,3 +15030,26 @@ intervals include setup. The first two charged CO-9
 times are 163.11 and 123.55 s for five replies.
 Issuance alone is 22.822 and 15.340 GPU-s/reply.
 Keep the original V predictions unchanged.
+
+### 2026-12-19 · Compare each actual hash input before compression
+
+The arithmetic replay and observer agree on the resulting
+digests. The remaining empirical comparison is the original
+byte stream at the verifier's SHA-512 update calls. On a
+private archive of 9647646, add test observers only at the
+two PCS barriers and interlevel symbols. Forward every update
+to the existing hasher, including accelerated updates, in its
+original order. Read every opening through both verifier
+entry points with the same model, activation checks and frame
+generator as 7cbb629.
+
+**Prediction before coding.** Expect each route to agree
+on all 2,352 calls and 6,104,498,304 input bytes. Compare
+them directly to the new causal reader in the tile's
+temporary directory. Check all outputs and the earlier
+40 receiver controls. Require changed state, symbol,
+coefficient, length and order to fail the comparison.
+Prove the handoff from generated pins to the checked
+transcript and its seven recorded hash calls. Keep the
+mathematical and executable claims separate. No change
+to the production hash, transcript, proof or timing.
