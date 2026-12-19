@@ -16144,3 +16144,27 @@ logical leaf and parent inputs at the compression interface.
 It does not characterize instruction order inside vector
 compression or prove correspondence for other executions.
 No production change or timing credit.
+
+### 2026-12-19 · First ordered check, 008-000000
+
+The prediction about identical order failed on this
+tile. All 81,287 observed occurrences matched their
+exact reference bytes and answers, including the two
+frame reads. After removing the direct reader's row
+calls and repeated anchors, the first 588 slots still
+differed. One route starts with seven transcript hashes,
+then checks contexts and frames by reply. The cached
+route computes all 160 contexts and all 160 frame hashes
+before the initial transcript. The transcript subsequences
+and paths themselves agreed. These are execution orders
+of the serial receiver experiment.
+
+**Follow-up prediction before the other tiles.** Keep
+the original comparison. Expect exactly 588 mismatches
+on each tile, all in this same prefix. Require the exact
+per-category order, identical input-row order between
+the cache and the direct reader, the entire common suffix
+and separate byte equality for all calls. Check both raw
+orders against distinct schedules. Keep the negative
+cases that hold the saved answer constant. A shared
+chronological record cannot be inferred by sorting.
