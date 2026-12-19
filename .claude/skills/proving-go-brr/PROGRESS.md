@@ -15594,3 +15594,26 @@ changes to a checked index, a field limb, a nonzero-weight
 cell and a computed response. Preserve the existing replay
 checks on all seven messages per tile. Finite agreement
 does not discharge the general implementation theorem.
+
+### 2026-12-19 · Compare the two native weight updates on the original draws
+
+The field response supplies one input to the next state.
+The prover expands all weights before fixing the high
+bits. The receiver can use a smaller transpose after fixing
+them. The native hash comparison observes only the receiver
+route. Check the two computations at every intermediate
+state, against the independent point expansion as well as
+each other. Use the fixed 4349 openings. No change to the
+wire format or to native code. This check can save zero
+CO-9 seconds. It targets the implementation gate.
+
+**Prediction before coding.** At all 1,008 transitions,
+the full update followed by four ordinary adjacent-row
+folds and the native reduced update should both match the
+C++ point expansion on every outgoing weight. Expect
+5,870,592 extension elements per path. Relate the two
+calculations and the actual next serialized state in Lean.
+Reject changes to the query index, mixing weight, row
+coordinate, incoming state and outgoing comparison on one
+fixed opening. Agreement on finite examples leaves the
+general correspondence and post-quantum gate open.
