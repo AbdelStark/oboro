@@ -14746,3 +14746,24 @@ tile before replay. Keep the 336 per-tile reports in their
 original order and check the ledger handoff. No format
 or runtime change. The state evaluations and machine
 implementation remain separate obligations.
+
+### 2026-12-19 · Recover the post-panel queries from OBIO
+
+| Job | Openings | Original bytes | Boundaries | Post-panel calls | Compared bytes | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| 4349 | 336 | 2,202,817,473 | 1,344 | 3,088,750 | 632,795,034 | unverified |
+
+The e6b74b2 prediction held. Per tile the generator read
+the opening and 517 extra bytes for dimensions, panel digest
+and seven recorded digests. It derived every field, index
+and compact span and reached the exact end of the body.
+Of 33 changes, 32 failed parsing or shape checks and one
+changed the reconstructed history. Four path mutations
+preserved the history with the digests fixed. The receiver
+still needs the full path and state checks.
+
+Both exports passed fresh Lean, paranoid kernel and Nanoda
+replay. All 263 modules compiled. Fresh extraction matched.
+Next bind the state derivation and use the registered
+geometry directly. No CO-9 or security credit.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-body-hash-4349.json).

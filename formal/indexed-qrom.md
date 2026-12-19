@@ -786,6 +786,22 @@ The reverse direction recovers all calls of a replayable
 accepted scan within budget. The seven input digests still
 require the separate state checks in BarrierChain.
 
+[FoldBody.lean](FoldBody.lean) reads all twelve triples
+at offsets determined by the generated draws and the column
+shape. It checks the remaining length after the 64 terminal
+coefficients. The path validator must still verify the
+contents of each crossed parcel.
+[ReceiptHash.lean](ReceiptHash.lean) starts at counter 330,
+uses the original opening for both stages and charges the
+whole mix and product prefix before starting the fold. A
+matching replayable tape with the prescribed state digests
+and layout is unique. The converse construction reproduces
+it exactly when the budget covers the final counter.
+The four barrier and three symbol digests remain separate
+inputs. These are subject to the algebraic state checks.
+Matching the generated transcript alone cannot authenticate
+a path or its payload.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3817,6 +3833,7 @@ cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.le
 cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
 cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/proof/"
 cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/FoldPrefix.lean "$d/proof/"
+cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4093,6 +4110,8 @@ lean -DwarningAsError=true -o IndexHash.olean IndexHash.lean
 lean -DwarningAsError=true -o FoldHash.olean FoldHash.lean
 lean -DwarningAsError=true -o FoldPayload.olean FoldPayload.lean
 lean -DwarningAsError=true -o FoldPrefix.olean FoldPrefix.lean
+lean -DwarningAsError=true -o FoldBody.olean FoldBody.lean
+lean -DwarningAsError=true -o ReceiptHash.olean ReceiptHash.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5225,6 +5244,12 @@ leanchecker-paranoid --from-export fold-payload.ndjson
 leanexport FoldPrefix -- \
   FoldPrefix.level FoldPrefix.consumed FoldPrefix.monotone FoldPrefix.recovered >fold-prefix.ndjson
 leanchecker-paranoid --from-export fold-prefix.ndjson
+leanexport FoldBody -- \
+  FoldBody.linked FoldBody.located FoldBody.consumed FoldBody.exhausted >fold-body.ndjson
+leanchecker-paranoid --from-export fold-body.ndjson
+leanexport ReceiptHash -- \
+  ReceiptHash.consumed ReceiptHash.suffix ReceiptHash.recovered ReceiptHash.unique >receipt-hash.ndjson
+leanchecker-paranoid --from-export receipt-hash.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

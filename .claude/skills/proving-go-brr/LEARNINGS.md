@@ -5207,3 +5207,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   them to 1,219,069 columns, of which 84,303 are terminal.
   Only the other 1,134,766 receive interlevel weights.
   The final partial index block occurs only at level zero.
+
+- The indexed body does not carry lengths for each compact
+  path. Generate all ordered draws before estimating the
+  next offset. The [4349 replay](../../../docs/measurements/llama31-8b-indexed-body-hash-4349.json)
+  used no external offsets. With all seven digests fixed,
+  changing the bytes inside a crossed parcel need not
+  change this tape. Never replace the separate leaf,
+  sibling, arithmetic or state checks with transcript equality.
