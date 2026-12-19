@@ -15784,3 +15784,27 @@ This leaves the other side of a transition, the outgoing
 weights, worth checking against both native routes.
 No timing or concrete PQ conclusion. No milestone.
 See `docs/measurements/llama31-8b-indexed-column-symbols-4349.json`.
+
+### 2026-12-19 · Bind native call counts and aborts to recorded attempts
+
+The session guarantee uses a selected history. A rejected
+attempt may already have hashed almost the entire session.
+A history subset alone also permits counting one entry many
+times. Neither concern is resolved by a successful replay.
+
+**Prediction before proving.** For one trusted enrollment
+of at most 2^79 calls and up to 2^20 invocations, including
+rejects, expect five checked 64-bit counts plus five pins
+per invocation to fit the existing 2^101 total alongside
+2^100 adversarial calls and the two reserved queries. Use
+actual byte records. Require a permutation of a subsequence
+of the measured entries for the whole run, preserving every
+duplicate across successes, aborts and registration.
+Recover each raw answer on live branches. Expect the
+conditional error bound below 2^-179 for a bad replay or
+a false mathematical result at any accepted prefix using
+one fixed source. Do not select only the successful traces
+when charging. Require coverage and no unseen work even
+on an abort. Check the boundary with native reports and
+changed counts separately. This isolates an implementation
+premise. No timing credit or gate change.
