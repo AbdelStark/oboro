@@ -5450,3 +5450,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   Keep byte count and arrival time as separate inputs
   to a release model. Do not extrapolate linearly
   through the end of the arrival schedule.
+
+- A single tagged shared session with exact order
+  and multiplicity needs 1,053,050 fewer calls than
+  the sum of the reference receipts. The
+  isolated shared schedules add 107,520. Individually
+  identical bytes do not justify merging the two
+  entry and replay labels.

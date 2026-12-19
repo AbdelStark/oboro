@@ -16914,3 +16914,27 @@ its resulting pace, and a fresh complete session
 before claiming an improvement. This is a byte-count
 simulation. It earns no GPU timing or milestone credit.
 [Publication trial](../../../docs/measurements/llama31-8b-indexed-volume-trial-5837.json).
+
+### 2026-12-19 · Charge once per input owner · Lean
+
+**Prediction 0f22cf6.** The proof gives the predicted
+differences of 1,160,570 versus isolated shared
+schedules and 1,053,050 versus the reference receipts.
+Both owner and walk checks covered all 336 tiles.
+Four complete views passed and 14 altered lists
+failed, including reassignment between jobs with the
+same message and reply. Both export checks and fresh
+kernel replays passed along with the clean 295-module
+build and the finite checks.
+
+**Reflection.** All tiles assigned to one owner see
+the same ordered rows. Count those positions once,
+without collapsing repetitions inside the list. The
+first tile has a separate owner and a separate group
+walk. The selected attempt keeps all adapter visits
+and the decision. Coverage for each receipt separately
+is sufficient for the component checks. The measured
+receiver still has to supply the marks in actual order,
+the complete bodies and the registration premises.
+No concrete PQ or timing credit.
+[Shared selection](../../../docs/measurements/llama31-8b-indexed-shared-selection.json).

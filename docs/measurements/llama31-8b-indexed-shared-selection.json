@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_shared_selection",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "0f22cf64bc6e3993511e676b2deec10a5ebd19e2",
+  "preceding_proof_commit": "a506ba7f4c0813502a84c4b9c77e8100e0507101",
+  "source_sha256": {
+    "formal/SessionSchedule.lean": "ecd875268939d4dce1c5c4657ea877fec10ac243cd6a60b7f81604b9e1a13cff",
+    "formal/SharedSelection.lean": "d38ceb26d6d96ba11a18b5aa451249d28b65d87c6d1c157c65aa1c325f472457"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 295,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "SessionSchedule",
+        "declarations": 2580,
+        "exported": [
+          "SessionSchedule.present",
+          "SessionSchedule.splitTape",
+          "SessionSchedule.seen",
+          "SessionSchedule.covered",
+          "SessionSchedule.charge"
+        ],
+        "export_sha256": "005468931ffde53f56b4890552cc3834cd8bfc917d2b008ce1a1184d8700e6dd",
+        "leanchecker_fresh_s": 588.47
+      },
+      {
+        "module": "SharedSelection",
+        "declarations": 39117,
+        "exported": [
+          "SharedSelection.choose",
+          "SharedSelection.earlier",
+          "SharedSelection.assemble",
+          "SharedSelection.included",
+          "SharedSelection.bound"
+        ],
+        "export_sha256": "07e061decc76c9f79ed6b751a9602eac3d0460b988ec89a816fe5942090bff31",
+        "leanchecker_fresh_s": 612.11
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "Every paid tagged session admits a physical selection before the decision. Each tile has coverage with multiplicity in this selection. The reference sum and the physical length differ by 1,053,050 calls under these hypotheses.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "footprint": {
+    "entry_row_preparations": 1,
+    "remaining_row_preparations": 129,
+    "group_preparations": 2,
+    "rows_per_preparation": 5115,
+    "pairs_per_group_preparation": 160,
+    "separate_shared_schedule_excess_calls": 1160570,
+    "reference_excess_calls": 1053050
+  },
+  "method": [
+    "Start from an upfront subpermutation, 336 plans and a single marked subsequence of the native calls. Check both group walks and 130 ordered row preparations before the corresponding tile bodies. Charge the permutation of the exact tagged operations.",
+    "Keep all adapter visits in order when extracting the subsequence of required native calls. Preserve the status of the invocation.",
+    "Apply temporal coverage to the physical selection and the fixed-source bound once to the joint failure event on all cuts and selections.",
+    "Check all 336 owner and walk indices and four valid and fourteen invalid labelled lists. Rebuild all modules, run finite checks and run both export kernel checks and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "The user of the theorem supplies a paid schedule, including its native marks, and must match its registrations and plans to use it for a particular receipt.",
+    "The isolated history still needs individual component checks. The result does not equate program acceptance with reference acceptance or measure costs at runtime.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

@@ -1455,6 +1455,85 @@ LEAN
 lean -DwarningAsError=true --run CheckSelection.lean
 ```
 
+[SessionSchedule.lean](SessionSchedule.lean) handles sharing
+between openings. It uses the registry slot map to select one of
+two request and group walks and one of 130 row preparations.
+Entry uses its own group and row labels. The other tiles use
+the second walk and one of the 129 owners in the graph. The
+first input thus appears twice, once on either side of the
+entry check. A tile sees that walk, its row preparation and its
+own body in that order. Labels are part of the test even when
+two calls have exactly the same input and output.
+
+A single sequence of marked native calls pays for these jobs.
+Its multiset must be exactly the tagged footprint. This permits
+concurrent bodies while requiring each tile to see its complete
+inputs first. Removing all other jobs preserves the multiplicity
+of every call needed for that tile. A row instance can serve
+several tiles assigned to one owner. It cannot cover another
+owner or a repeated position in the same list. Compared with 336
+isolated shared schedules, the footprint saves 206 × 5,115 row
+visits and 334 × 320 request and group visits. Relative to the
+reference receipts, which omit 320 reads per tile, this is a
+difference of 1,053,050.
+
+[SharedSelection.lean](SharedSelection.lean) extracts the ordered
+footprint from the current invocation. It keeps all adapter
+visits and the original decision and identifies both histories
+in which the extracted visits occur before that decision. Each
+tile's receipt is individually covered there. Combined
+registration still needs the checks on the components, including
+the supplied enrollment and proposals. The guarantee still
+charges the entire original history, including any calls outside
+the footprint. The marks, complete paired bytes and actual
+execution order are premises, not consequences of matching
+observed counts.
+
+Check the owner map and both walks, then distinguish equal
+messages from different jobs or on opposite sides of the body.
+
+```sh
+cat > CheckShared.lean <<'LEAN'
+import SessionSchedule
+open SessionSchedule CallOrder
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+def verify (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "shared schedule mismatch")
+
+def main : IO Unit := do
+  let mut expected := #[]
+  for k in [:32] do
+    for m in #[1,1,1,2,3,3,3,3,4,4] do
+      expected := expected.push (4*k+m)
+  expected := expected.set! 0 0
+  expected := expected ++ Array.replicate 16 129
+  verify ((List.finRange 336).map (fun i => (owner i).val) == expected.toList)
+  verify ((List.finRange 336).map (fun i => (walk i).val) == 0::List.replicate 335 1)
+  let a := msg 1
+  let b := msg 2
+  let g : Mark := (.groups 1,a)
+  let f : Mark := (.groups 0,a)
+  let r : Mark := (.cache 1,a)
+  let e : Mark := (.cache 0,a)
+  let x : Mark := (.tile 1,b)
+  let y : Mark := (.tile 2,b)
+  let z : Mark := (.tile 0,b)
+  let t : Mark := (.tile 3,b)
+  let valid := [f,e,e,z,g,r,t,r,x,y]
+  for i in [0,1,2] do verify (matchesVisits i [a] [a,a] [b] valid)
+  let ok := matchesVisits 1 [a] [a,a] [b]
+  verify (ok [g,r,r,y,x])
+  for bad in [[r,g,r,x],[g,r,x,r],[g,r,r,y],[g,e,r,x],[f,r,r,x],[g,r,r,x,x],
+      [g,r,x],[g,r,r,r,x],[g,g,r,r,x],[g,r,r,(.tile 1,a)],
+      [g,(.cache 1,b),r,x],[(.groups 1,b),r,r,x],[g,r,r],[x,g,r,r]] do
+    verify (!ok bad)
+  IO.println "all owner, walk and label checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckShared.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4502,6 +4581,7 @@ cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
 cp formal/EnrollmentCut.lean formal/SessionEntry.lean "$d/proof/"
 cp formal/PanelSchedule.lean formal/ReceiptSchedule.lean "$d/proof/"
 cp formal/PaidSelection.lean formal/SelectedEntry.lean "$d/proof/"
+cp formal/SessionSchedule.lean formal/SharedSelection.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4810,6 +4890,8 @@ lean -DwarningAsError=true -o PanelSchedule.olean PanelSchedule.lean
 lean -DwarningAsError=true -o ReceiptSchedule.olean ReceiptSchedule.lean
 lean -DwarningAsError=true -o PaidSelection.olean PaidSelection.lean
 lean -DwarningAsError=true -o SelectedEntry.olean SelectedEntry.lean
+lean -DwarningAsError=true -o SessionSchedule.olean SessionSchedule.lean
+lean -DwarningAsError=true -o SharedSelection.olean SharedSelection.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -6053,6 +6135,14 @@ leanchecker-paranoid --from-export paid-selection.ndjson
 leanexport SelectedEntry -- \
   SelectedEntry.assemble SelectedEntry.included SelectedEntry.bound >selected-entry.ndjson
 leanchecker-paranoid --from-export selected-entry.ndjson
+leanexport SessionSchedule -- \
+  SessionSchedule.present SessionSchedule.splitTape SessionSchedule.seen SessionSchedule.covered \
+  SessionSchedule.charge >session-schedule.ndjson
+leanchecker-paranoid --from-export session-schedule.ndjson
+leanexport SharedSelection -- \
+  SharedSelection.choose SharedSelection.earlier SharedSelection.assemble SharedSelection.included \
+  SharedSelection.bound >shared-selection.ndjson
+leanchecker-paranoid --from-export shared-selection.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
