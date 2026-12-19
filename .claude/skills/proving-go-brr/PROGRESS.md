@@ -15394,3 +15394,79 @@ is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }
 A peak per process is not a board peak. Run only after
 the SXM comparison, the isolated row experiment and
 the decode timing. This is diagnostic work.
+
+### 2026-12-19 · Reprice the directed decode graph on B300
+
+**Prediction b752a70.** [Job 5456](../../../docs/measurements/llama31-8b-b300-decode-profile-5456.json)
+on b300-cc-1, one GPU with 16 CPUs and 15 in the
+measured task set. Same generator and kernel library
+on 6310f6b. Use stock, timed, timed, stock in fresh
+processes. Times below are means in seconds for five
+replies after the generator is ready.
+
+| Phase | Stock | Timed | Change |
+|---|---:|---:|---:|
+| Generate | 47.314 | 48.076 | 1.61% |
+| Prefill | 13.534 | 12.882 | -4.82% |
+| Decode and finalize | 31.560 | 32.500 | 2.98% |
+
+All 5,115 positions, 2,560 decisions, five KV and
+activation pins passed on each run. The 30 forward
+tests and 245 controls passed. The audit rejected 28
+rehashed arm changes, 15 timer changes and 26 compiler
+report changes. Fresh extraction reproduced the report.
+The mean timed graph took 49.133 ms over 509 steady
+steps per run. Of 508 consecutive pairs, observed copy
+overlap with the next graph occurred 0 and 0 times.
+
+Sample four alternating layers in 36 positions per
+timed run. Each row is an interval between event marks
+including dependencies and any idle time.
+
+| Region | Mean ms |
+|---|---:|
+| QKV | 0.068 |
+| Attention | 0.888 |
+| Attention before 768 | 0.743 |
+| Attention from 768 | 1.033 |
+| O | 0.070 |
+| Gate and up with SiLU | 0.133 |
+| Down | 0.304 |
+| LM head once per step | 0.431 |
+| Argmax once per step | 0.243 |
+
+At 32 times the sampled layer average divided by the
+steady graph mean, attention is 57.85%, projections
+37.43% and gate/up plus down 28.44%. This last share
+is included in projections. Only the event intervals were
+measured. Estimated shares are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+The private replay `decode-directed.tar.gz` has SHA-256
+`5cf468836bc918aef8c44b504f0fff2972d987c57c73b09f60568c91dd942b5a`.
+No session timing or milestone. PQ remains open.
+
+The timing check passes on the two means. Generation
+wall time was 6.83% slower then 3.19% faster. Decode
+was 4.20% and 1.79% slower. Avoid precision beyond
+this diagnostic. The sampled layer mean times 32 is
+50.187 ms, already above the 49.133 ms steady graph.
+Selected steps and layer variation matter. Attention
+exceeded the 35–55% estimate. It doubled the combined
+gate/up and down time, and grew late as expected.
+
+**Rerank.** Taking the 24.801 s cost in 5316 for scale,
+free issuance leaves 9.712 GPU-s/reply. Keeping the
+51 GB of authenticated frames makes a sub-second issuer
+implausible without changing how they are produced.
+Reprice actual service after the arena change before
+trading frame count for more integer products.
+
+On the generator, attention extrapolates to 2.894
+GPU-s/reply over 509 steady steps. Even deleting that
+work would only give about 1.13× overall. Layer
+projections and the copy stream extrapolate to 1.872
+and 1.063 separately. Median copy-end to next graph
+gaps were 1.88 and 1.82 ms. Test attention first.
+The copy path still deserves a direct challenge to the
+enqueue sequence. Do not mix any of these estimates
+with the separately scheduled Hopper baseline.

@@ -5269,3 +5269,12 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   width, full query order and repeated indices intact.
   Put strip gathering inside the price and test each
   device independently. This is a one-process diagnostic.
+
+- 5456 on B300. After the five-request change, measured
+  mean attention time remained 0.888 ms/layer against
+  0.884 before, while gate/up plus down fell to 0.437.
+  The event sample extrapolates to 57.85% of steady
+  graph time in attention. Its 32-layer projection
+  overstates the whole graph. In each timed run none
+  of 508 adjacent copies overlapped the next graph.
+  Treat the sample as ranking evidence only.
