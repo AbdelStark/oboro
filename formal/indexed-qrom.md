@@ -2048,14 +2048,30 @@ answer for each question visited by this run, acceptance now
 constructs an `ArchiveSession.Trace`. The split, grouping,
 state list and winners need no separate witness.
 
+[ProjectionCheck.lean](ProjectionCheck.lean) reads each grouped
+integer and checks both its magnitude and the M31 span. It
+requires the lower and upper estimates to round to the same
+finite BF16 word. Success is equivalent to the receiver's
+`FrozenDecoder.Test` and the successful output is unique.
+[ProjectionRead.lean](ProjectionRead.lean) uses a tile number,
+a group, an in-group offset and a list of input words. It
+checks those words against the entry at the computed panel
+index, then evaluates all live rows in order. The returned
+edges use the registered weights and the padded input.
+`scan` feeds the resulting words to the graph and checks
+the complete ordered list of questions and answers. It
+derives the answer premise even for a supplied read plan.
+
 [DecoderSession.lean](DecoderSession.lean) joins all five
 traces to the registered model, requests and panels. It adds
 92,070 embedding calls to the complete ledger and proves the
-same per-session allowance. The graph-answer condition remains
-explicit. This result is conditional on the fixed-model event,
-the public operators and tables, and the admitted registration
-and receipt readers. It does not show that the native decoder
-implements each of those operations.
+same per-session allowance. Its `served` theorem takes plans
+and successful scans. It requires no list of supplied BF16
+answers or per-query receipt assumptions. This is a semantic
+check with extensional edge equality. It is conditional on
+the fixed-model event, the public operators and tables, and
+the admitted registration and receipt readers. It does not
+show that the native decoder implements each operation.
 
 [SuffixWire.lean](SuffixWire.lean) composes those four
 segments with three successor roots, twelve field words per
@@ -3748,6 +3764,7 @@ cp formal/ModelInputs.lean "$d/proof/"
 cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
 cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
 cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
+cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
 git init -q frontier
@@ -4010,6 +4027,8 @@ lean -DwarningAsError=true -o EmbeddingWire.olean EmbeddingWire.lean
 lean -DwarningAsError=true -o EmbeddingReplay.olean EmbeddingReplay.lean
 lean -DwarningAsError=true -o DecoderEntry.olean DecoderEntry.lean
 lean -DwarningAsError=true -o DecoderObserved.olean DecoderObserved.lean
+lean -DwarningAsError=true -o ProjectionCheck.olean ProjectionCheck.lean
+lean -DwarningAsError=true -o ProjectionRead.olean ProjectionRead.lean
 lean -DwarningAsError=true -o DecoderSession.olean DecoderSession.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
@@ -5099,6 +5118,12 @@ leanchecker-paranoid --from-export decoder-entry.ndjson
 leanexport DecoderObserved -- \
   DecoderObserved.fields DecoderObserved.answers DecoderObserved.trace >decoder-observed.ndjson
 leanchecker-paranoid --from-export decoder-observed.ndjson
+leanexport ProjectionCheck -- \
+  ProjectionCheck.same ProjectionCheck.accepted ProjectionCheck.unique >projection-check.ndjson
+leanchecker-paranoid --from-export projection-check.ndjson
+leanexport ProjectionRead -- \
+  ProjectionRead.checked ProjectionRead.order ProjectionRead.resolved >projection-read.ndjson
+leanchecker-paranoid --from-export projection-read.ndjson
 leanexport DecoderSession -- \
   DecoderSession.received DecoderSession.allowance DecoderSession.served >decoder-session.ndjson
 leanchecker-paranoid --from-export decoder-session.ndjson

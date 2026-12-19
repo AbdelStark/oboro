@@ -1,7 +1,7 @@
-import DecoderObserved
+import ProjectionRead
 
 /-! Derive all five feedback traces from the ordered replies and
-the observed answers at the same fixed model and tape. -/
+the checked panel answers at the same fixed model and tape. -/
 namespace DecoderSession
 open DecoderObserved (Scan run)
 open FrozenDecoder (Source)
@@ -82,8 +82,8 @@ theorem allowance (rs : Reports a p (weights w) h db ts hash)
   omega
 
 /-- No externally supplied split, group inputs, feedback evidence
-or decoder trace. The graph's actual answers still have to be
-accounted for by the recorded session. -/
+or decoder trace. The plan carries only addresses and input
+words. Read each answer and compare the resulting trace. -/
 theorem served (good : FixedModel.Correct (weights w) db)
     (registered : EmbeddingStream.check hash w.embedding salt
       (BarrierChain.block (ModelImage.embeddingRoot (model a h))) = true)
@@ -100,13 +100,12 @@ theorem served (good : FixedModel.Correct (weights w) db)
       FixedModel.Faithful s ∧
       ∃ reg : Registered db (ModelImage.embeddingRoot s.x) u,
         ∀ (rot : RotaryWords.Table) (ranges : List UnaryRuns.Range)
-          (members : Fin 5 → List ByteArray) (answers : Fin 5 → List ℕ)
+          (members : Fin 5 → List ByteArray) (plans : Fin 5 → List ProjectionRead.Request)
           (scans : Fin 5 → Scan ProjectionBlock.Vec (FourLayers.Four ProjectionBlock.History)),
           let ops := RmsRow.operators rot ranges
           let program' := program s ops u reg
-          (∀ b, run program' hash b (members b) (answers b) = some (scans b)) →
+          (∀ b, ProjectionRead.scan program' hash b (members b) (plans b) = some (scans b)) →
           (∀ b, log (scans b).paths ⊆ db) →
-          (∀ b q, q ∈ (scans b).queries → Answer s b q.1 q.2) →
           replay hash (tape ++ calls scans) = true ∧ log (tape ++ calls scans) ⊆ db ∧
           (tape ++ calls scans).length ≤ PublicReceiver.perSession ∧
           (calls scans).length = 92070 ∧
@@ -118,7 +117,8 @@ theorem served (good : FixedModel.Correct (weights w) db)
   obtain ⟨_,_,play,sub,_,s,img,files,rg,pin,data,correct,req,tok,body,panels,faithful,reg,
     result⟩ := EmbeddingInputs.served good registered seen ok
   refine ⟨s,img,files,rg,pin,data,correct,req,tok,body,panels,faithful,reg,?_⟩
-  intro rot ranges members answers scans ops program' accept known checked
+  intro rot ranges members plans scans ops program' accepted known
+  choose us accept checked using fun b => ProjectionRead.resolved (accepted b)
   obtain ⟨len,played,logHere,groups,traces,rel⟩ := received accept known checked
   have n := (EmbeddingInputs.registration registered seen).2.2.1
   refine ⟨?_,(QueryReplay.split _ _).mpr ⟨sub,logHere⟩,

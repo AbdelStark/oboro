@@ -14539,3 +14539,22 @@ that board were 4.21 GPU-s/reply for base fetches and 1.93
 for weight GEMV. Clock-derived projections use
 `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
 No B300 ratio implies an H100 result. No proof change.
+
+### 2026-12-19 · Bind the complete trace to addressed panel reads
+
+`ProjectionCheck.accepted` gives equivalence to the two
+bounds and two rounding tests. `ProjectionRead.order`
+requires the panel at the original ordinal, the input bits
+and every live output in order. `ProjectionRead.resolved`
+checks the resulting edge sequence against the actual
+queries. `DecoderSession.served` now takes the proposed
+addresses and inputs. It obtains the answer evidence from
+the checked scans. No new oracle calls. The finite checker
+and all 251 modules passed with warnings as errors. Fresh
+kernel replay passed for the three affected modules. The
+separate paranoid checker and Nanoda accepted exports of
+8,027, 19,812 and 30,455 declarations. The first 4,000
+sampled words agreed, including rejection of both changes
+per row. Full sample collection is in progress. This is a
+semantic graph check, with no executable equivalence claim
+for the full native receiver. The PQ gate remains open.
