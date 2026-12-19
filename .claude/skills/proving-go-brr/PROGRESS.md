@@ -15734,3 +15734,30 @@ and does not prove that the external calculation returns
 the correct symbol values. That connection remains the
 next step. No format, CO-9, PQ or milestone change.
 See `docs/measurements/llama31-8b-indexed-column-packet-4349.json`.
+
+### 2026-12-19 · Count the complete receiver, including aborts
+
+Tile replay covers native arithmetic and paths. It omits
+the receiver's session setup, five histories and decisions
+that terminate early. One 4349 tile had 40,404 receipt
+records and 320 extra calls with shared activations. The
+session separately authenticates 5,115 embeddings with
+17 siblings each. Measure the complete path on a fresh
+registry and openings using the A source from 5316.
+Preserve the issuer, receiver input and decision. Change
+only an isolated copy of the verifier to count finished
+SHA-512 calls and their input lengths. Keep the adapter's
+five request pins separate.
+
+**Prediction before instrumentation.** On one B300 job
+with 16 CPUs I expect 13.65 to 14.35 million native calls
+in an honest session, including 92,070 embedding calls,
+with at least one aborted attempt spending over half the
+honest total. Require counts for the honest decision and
+all 14 rejected attempts individually, nonempty Q44
+leaf and parent counters on acceptance, and the same
+frozen pins, forward checks and rejection suite. Exercise
+the single, four-way and Merkle paths independently. Give
+the count no timing credit. A measured workload does not
+establish a worst-case budget, correspondence theorem or
+concrete PQ gate. CO-9 ceiling zero.
