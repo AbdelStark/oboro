@@ -14684,3 +14684,25 @@ The next gap is deriving the fold messages and indices
 from the body. This step carries no CO-9 or concrete
 security credit.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-product-hash-4349.json).
+
+### 2026-12-19 · Rebuild the post-panel calls from OBIO
+
+Remove the twelve external messages from the fold generator.
+Use the actual ordered draws at each level to compute the
+compact parcel span. Start its four triples precisely there.
+Derive the next offset from the same cursor. Require the last
+parcel to exhaust the body. Keep the four barrier and three
+symbol digests as separate inputs whose preimages depend on
+the registered evaluation and folded state.
+
+**Prediction before coding.** Starting at counter 330 with
+the registered geometry, final panel digest, seven digests
+and each original OBIO, reconstruct the mix, product, all
+four query runs and all three fold rounds without receiving
+offsets or field answers. On 4349 predict all 3,088,750 calls
+after the panels and all 1,344 body boundaries agree, with
+no trailing bytes. Preserve the full tape for comparison.
+Check that a wrong layout, altered terminal, stale digest,
+short body or extra byte cannot match the original history.
+The test does not grant security credit, validate the seven
+digest preimages or improve CO-9.
