@@ -14511,3 +14511,31 @@ Keep the warm capture, exact path, all five histories,
 KV and activation pins, parity and original forward tests.
 Device events are diagnostic. Do not mix in H100 times,
 claim a proving speedup or alter either pending full trial.
+
+### 2026-12-19 · Fit the source transform into a shared H100 budget
+
+One process in 5214 benefited from 3 GiB of scratch. The
+4135 H100 high sample plus the gross increase across 16
+owners would reach 125,329 MiB, beyond the 81,559 MiB
+device. A 128-row strip at the same width and 1,500 indices
+needs 304,861,184 aligned bytes including index, result
+and twiddle buffers. A 292 MiB arena covers those and
+all weight GEMVs. Adding the extra 260 MiB sixteen times
+would put that sample at 80,849 MiB. This is a fit estimate
+with 710 MiB to spare. It supplies no admission guarantee.
+Check actual occupancy before trying the full H100 schedule.
+
+**Prediction before coding.** Replay all 14 CPU-checked
+shapes on B300. Use unchanged full digits, GEMV and
+challenge order. Divide the source into at most 128 rows
+per call, restore column-major query order including
+duplicates, and compare the entire result. Price extra
+transfers, wipes, CPU work and launches. Test whole and
+striped on 32 and 292 MiB in both orders. Expect a median
+25–45% lower combined device-path wall for 292 MiB striped
+against 32 MiB whole, and at least 15% for 292 MiB striped
+against 292 MiB whole. The 5176 fixed-service ceilings on
+that board were 4.21 GPU-s/reply for base fetches and 1.93
+for weight GEMV. Clock-derived projections use
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+No B300 ratio implies an H100 result. No proof change.
