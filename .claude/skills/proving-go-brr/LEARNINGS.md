@@ -5187,3 +5187,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   [14-shape endpoint sample](../../../docs/measurements/llama31-8b-indexed-projection-answers-4349.json)
   comes within 17,113 of that threshold. Its mask count and
   slack are observations, never a new enforced bound.
+
+- Use one call budget across every field draw. A partial
+  block can change the next counter without finishing its
+  label. On the final block discard candidates after the
+  sixteenth accepted limb. The following label starts at
+  the new digest and counter with no inherited limbs.
+  [Mix reconstruction](../../../docs/measurements/llama31-8b-indexed-mix-hash-4349.json).

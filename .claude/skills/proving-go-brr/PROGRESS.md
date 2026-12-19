@@ -14602,3 +14602,21 @@ the actual panel at the original ordinal. These numerics
 take the ungrouped bounds as input and do not establish
 end-to-end PQ security. No timing credit or milestone.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-projection-answers-4349.json).
+
+### 2026-12-19 · Rebuild the mix from the last panel digest
+
+| Source | Tiles | Mix values | Repeated draws | Boundary checks | Gate |
+|---|---:|---:|---:|---:|---|
+| 4349 | 336 | 1,726,992 | 0 | 17 | unverified |
+
+The b5f32d3 prediction held. Each of the 336 input files
+contained 66 bytes. The field words, queries and answers,
+last digests and counters matched all 457,743,728 expected
+bytes. The synthetic checks included a full rejection and
+a partial block followed by a retry. The next label still
+started with an empty buffer. All 254 modules compiled.
+The three exports passed fresh kernel replay, the paranoid
+checker and Nanoda. The repeated CPU run also passed. The
+later product and fold suffixes remain separate. No CO-9
+or security credit.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-mix-hash-4349.json).

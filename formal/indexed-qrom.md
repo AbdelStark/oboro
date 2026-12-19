@@ -736,6 +736,23 @@ an assignment from the ordered values of any assignment
 recovers it pointwise. `ReceiptStream.receive` uses that
 one array for the middle coefficient and the terminal factor.
 
+[FieldHash.lean](FieldHash.lean) and [MixHash.lean](MixHash.lean)
+construct the entire mix prefix from the panel digest, labels
+and a hash callback. Every retry advances the counter and
+debits the same budget. A full block ends a draw immediately.
+The next label starts with an empty buffer. In both directions
+the proofs preserve the exact unread suffix. A successful
+walk on a replayable tape determines the generated calls,
+provided the budget covers the counter advance.
+
+[MixPrefix.lean](MixPrefix.lean) lifts this to Ext16 values.
+For every accepted product start with a replayable log, the
+generated prefix through the last group weight is precisely
+the consumed log. The counter equals 330 plus its length.
+Appending a different suffix leaves those values and the
+cursor unchanged. This construction covers the mix segment.
+It does not generate the later product and fold calls.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3764,6 +3781,7 @@ cp formal/ModelInputs.lean "$d/proof/"
 cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
 cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
 cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
+cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4030,6 +4048,9 @@ lean -DwarningAsError=true -o DecoderObserved.olean DecoderObserved.lean
 lean -DwarningAsError=true -o ProjectionCheck.olean ProjectionCheck.lean
 lean -DwarningAsError=true -o ProjectionRead.olean ProjectionRead.lean
 lean -DwarningAsError=true -o DecoderSession.olean DecoderSession.lean
+lean -DwarningAsError=true -o FieldHash.olean FieldHash.lean
+lean -DwarningAsError=true -o MixHash.olean MixHash.lean
+lean -DwarningAsError=true -o MixPrefix.olean MixPrefix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5127,6 +5148,15 @@ leanchecker-paranoid --from-export projection-read.ndjson
 leanexport DecoderSession -- \
   DecoderSession.received DecoderSession.allowance DecoderSession.served >decoder-session.ndjson
 leanchecker-paranoid --from-export decoder-session.ndjson
+leanexport FieldHash -- \
+  FieldHash.generated FieldHash.later FieldHash.recovered >field-hash.ndjson
+leanchecker-paranoid --from-export field-hash.ndjson
+leanexport MixHash -- \
+  MixHash.generated MixHash.monotone MixHash.recovered >mix-hash.ndjson
+leanchecker-paranoid --from-export mix-hash.ndjson
+leanexport MixPrefix -- \
+  MixPrefix.encoded MixPrefix.consumed MixPrefix.recovered MixPrefix.product >mix-prefix.ndjson
+leanchecker-paranoid --from-export mix-prefix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
