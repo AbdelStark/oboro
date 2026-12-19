@@ -16256,3 +16256,22 @@ row to a different position. Require rejection even
 with the same counts, calls and answers. Distinguish
 finite equality from general correspondence or unique
 physical step labels. No runtime change or CO-9 credit.
+### 2026-12-19 · Freeze the schedule prediction before the remaining tiles
+
+The predictor matched all 6,500,598 occurrences on
+tiles 0 through 79. The ordered replay was still in
+progress around tile 115. Using only older event
+files, shape data and pinned identities for all 336,
+the predicted tables have 13,559,117 entries in total.
+Expect 27,298,402 scheduled calls. For each tile,
+hash four little-endian count-prefixed 32-bit lists.
+The first two are the cache and groups. Then order
+the routes by the original alternating schedule.
+Hash the concatenation of the 336 binary SHA-512
+digests in lexicographic tile order. The prediction is
+
+`60cab47c1a4662c64989c48ac1f9741c1e7e337d5aee39d64111201a0f3cd50e9a7f5b3c34d289364b354abae88b872ceebe9508a6077a35a9c2556392b0a378`.
+
+The first three tiles repeat 3,763 of their 5,115
+input rows. A repeated address still consumes a call.
+No chronological result on the remaining tiles yet.
