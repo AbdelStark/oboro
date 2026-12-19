@@ -1202,10 +1202,15 @@ class DeviceTests(unittest.TestCase):
         q[0, 2, :, 0] = 0x3F80
         k[0, 2, 1, 0], k[0, 2, 3:, 0] = 0xC481, 0xC500
         v[0, 2, 1, 0] = 0x3F80
+        # A single QK lane retains 16 between opposite powers of two.
+        q[0, 3, :, 0], q[0, 3, :, 32], q[0, 3, :, 64] = 0x5D80, 0x4180, 0xDD80
+        k[0, 3, 0] = 0x3F80
+        v[0, 3, 0] = 0x3F80
         dots = ops._matmul(q, k.swapaxes(-1, -2))
         scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
         want = ops._matmul(ops._probabilities(scores), v)
         self.assertEqual(want[0, 2, 0, 0], 1)
+        self.assertGreater(want[0, 3, 0, 0], 0x3E00)
 
         dq, dk, dv = self.dev(q), self.dev(k), self.dev(v)
         scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
