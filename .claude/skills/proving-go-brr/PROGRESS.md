@@ -16406,3 +16406,28 @@ frame stream could supersede packing work. This trace
 alone cannot justify that change.
 [Sessions](../../../docs/measurements/llama31-8b-b300-indexed-5684.json)
 and [service replay](../../../docs/measurements/llama31-8b-b300-service-5684.json).
+
+### 2026-12-19 · Charge a scheduled receipt with no uniqueness premise
+
+The five bin totals and ordered request pins leave a
+gap. Which occurrences supply the mathematical tape
+when a shared reader hashes the activations in advance,
+or when the direct reader repeats the anchor 160 times?
+The recorded first receipt and the schedule prediction
+suggest an exact multiset decomposition. Test it as a
+theorem on bytes and answers independently of the rest
+of the replay.
+
+**Prediction.** Given a panel list and header segments,
+derive the required panel calls from the two concrete
+schedules. Include request rereads, second frame reads
+and every repeated anchor. For 160 panels expect 320
+extra calls in shared mode and 479 in direct mode.
+Keep the interleaved event, barrier and path runs in
+their given order. Show that following the schedule
+supplies every tile occurrence on the same invocation,
+including duplicates, and that this composes across
+tiles. Test two panels with repeated row data, a
+short panel, omissions and same-count transpositions.
+No assumption that a digest identifies a call. No
+claim that native acceptance has been proved equivalent.
