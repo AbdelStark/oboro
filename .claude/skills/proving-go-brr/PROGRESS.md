@@ -17022,6 +17022,12 @@ patches are not in main. Each one was checked individually.
 excluding this log, that appear verbatim in the same file on
 main. Rebase a branch on main before you measure it.
 
+Every branch below except the five in "Prepared, not yet measured"
+was deleted after the review. Each tip is kept as a signed tag
+`archive/<branch>`, for example `archive/brr/diagonal-scope`, so
+the commits cited by hash stay reachable. Recreate one with
+`git switch -c <branch> archive/<branch>`.
+
 **Already in main by another route** (squash PR, rebase or a later rewrite)
 
 | Branch | Code in main | Evidence |
