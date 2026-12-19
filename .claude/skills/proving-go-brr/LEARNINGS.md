@@ -5261,3 +5261,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   add this effect to the checked prefix estimate from
   5230. Per-process high water includes registration.
   Rerun service measurements after changing allocations.
+
+- 5443, B300. A 128-row source strip with 292 MiB
+  scratch beat whole at 32 MiB by 49.00% across eight
+  weighted pairs. At fixed 292 MiB, strips saved 52.80%.
+  At full height, 292 MiB alone lost by 16.29%. Keep
+  width, full query order and repeated indices intact.
+  Put strip gathering inside the price and test each
+  device independently. This is a one-process diagnostic.

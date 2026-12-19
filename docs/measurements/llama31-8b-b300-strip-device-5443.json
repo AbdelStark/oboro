@@ -1,0 +1,978 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "public_indexed_device_strip_and_arena",
+  "status": "COMPLETED",
+  "job_id": 5443,
+  "co9_gpu_s_per_reply": null,
+  "prediction_commit": "4a5eab446acc099f6dcdcd736a9aa9c12c3fdc87",
+  "local_bundle": "strip-device.tar.gz",
+  "bundle_sha256": "ed4474238c791dd592b98c303688c795a456104f86512e5ee0825f3166ef20df",
+  "bad_concatenations": 7,
+  "calls": 2048,
+  "checks": {
+    "controls": [
+      7,
+      245
+    ],
+    "parity": [
+      1
+    ],
+    "prover": [
+      5
+    ],
+    "resident": [
+      1,
+      2,
+      5,
+      2
+    ],
+    "successor": [
+      1
+    ]
+  },
+  "column_words": 16512000,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "cpu_refs_sha512": "1fc67cc38ecac10a0642767c5f2b3e96349fbd7b45eacbd842a2417ab83dcd3d2500a695f2c7bb4d3e18bc90accd8a6dfa3570471334f237277249cee33dd542",
+  "elapsed_s": 371,
+  "epochs_mib": [
+    32,
+    292,
+    292,
+    32,
+    32,
+    292,
+    292,
+    32
+  ],
+  "gemv_extension_cells": 3670016,
+  "log_sha512": "867cb64efd805639acf2599ba4df6e94fd0c01fbc9d95f78f9dcccff3c737b63befb21c132be84bd2497d35e9614e658c169add68f777dd2aad2980c42114d30",
+  "malformed_suffixes": 42,
+  "manifest": "fbf608e0742fbd418958a0b426436e3508d5efe5547356bf18cba4af9a940a56",
+  "models": {
+    "292_0": {
+      "circle_and_gather": 87.4451465835,
+      "combined": 117.75203079,
+      "gemv": 29.3555390425,
+      "plan": 0.0001843135
+    },
+    "292_1": {
+      "circle_and_gather": 25.6031143405,
+      "combined": 54.9063313655,
+      "gemv": 29.242366809,
+      "plan": 0.000197156
+    },
+    "32_0": {
+      "circle_and_gather": 69.66990213,
+      "combined": 102.4540942105,
+      "gemv": 32.575231543,
+      "plan": 0.000193189
+    },
+    "32_1": {
+      "circle_and_gather": 58.842477775,
+      "combined": 94.0734472275,
+      "gemv": 32.6325274355,
+      "plan": 0.0001685135
+    }
+  },
+  "paired": {
+    "arena_at_0": {
+      "all": {
+        "candidate_weighted_s": 117.75203079,
+        "control_weighted_s": 102.4540942105,
+        "n": 8,
+        "paired_pct": [
+          -3.284988,
+          -5.169235,
+          -25.00974,
+          -21.742628,
+          -7.705252,
+          -18.208312,
+          -14.378234,
+          -26.091882
+        ],
+        "savings_pct": -16.293273,
+        "win": 0
+      },
+      "large_first": {
+        "candidate_weighted_s": 120.1916129525,
+        "control_weighted_s": 98.6516790255,
+        "n": 4,
+        "paired_pct": [
+          -25.00974,
+          -21.742628,
+          -14.378234,
+          -26.091882
+        ],
+        "savings_pct": -23.376184000000002,
+        "win": 0
+      },
+      "small_first": {
+        "candidate_weighted_s": 116.5709699565,
+        "control_weighted_s": 109.535998375,
+        "n": 4,
+        "paired_pct": [
+          -3.284988,
+          -5.169235,
+          -7.705252,
+          -18.208312
+        ],
+        "savings_pct": -6.437243499999999,
+        "win": 0
+      }
+    },
+    "arena_at_1": {
+      "all": {
+        "candidate_weighted_s": 54.9063313655,
+        "control_weighted_s": 94.0734472275,
+        "n": 8,
+        "paired_pct": [
+          43.495067,
+          45.473436,
+          16.182344,
+          58.066484,
+          43.672631,
+          17.345616,
+          23.040219,
+          53.457321
+        ],
+        "savings_pct": 43.583849,
+        "win": 8
+      },
+      "large_first": {
+        "candidate_weighted_s": 53.5942278825,
+        "control_weighted_s": 95.400339463,
+        "n": 4,
+        "paired_pct": [
+          16.182344,
+          58.066484,
+          23.040219,
+          53.457321
+        ],
+        "savings_pct": 38.24877,
+        "win": 4
+      },
+      "small_first": {
+        "candidate_weighted_s": 55.3148101515,
+        "control_weighted_s": 94.0734472275,
+        "n": 4,
+        "paired_pct": [
+          43.495067,
+          45.473436,
+          43.672631,
+          17.345616
+        ],
+        "savings_pct": 43.583849,
+        "win": 4
+      }
+    },
+    "striped_292_vs_whole_32": {
+      "all": {
+        "candidate_weighted_s": 54.9063313655,
+        "control_weighted_s": 102.4540942105,
+        "n": 8,
+        "paired_pct": [
+          55.353108,
+          48.958004,
+          49.040647,
+          39.966545,
+          50.056336,
+          41.214698,
+          51.552414,
+          39.441072
+        ],
+        "savings_pct": 48.9993255,
+        "win": 8
+      },
+      "large_first": {
+        "candidate_weighted_s": 53.5942278825,
+        "control_weighted_s": 98.6516790255,
+        "n": 4,
+        "paired_pct": [
+          49.040647,
+          39.966545,
+          51.552414,
+          39.441072
+        ],
+        "savings_pct": 44.503596,
+        "win": 4
+      },
+      "small_first": {
+        "candidate_weighted_s": 55.3148101515,
+        "control_weighted_s": 109.535998375,
+        "n": 4,
+        "paired_pct": [
+          55.353108,
+          48.958004,
+          50.056336,
+          41.214698
+        ],
+        "savings_pct": 49.50717,
+        "win": 4
+      }
+    },
+    "striped_at_292": {
+      "all": {
+        "candidate_weighted_s": 54.9063313655,
+        "control_weighted_s": 117.75203079,
+        "n": 8,
+        "paired_pct": [
+          56.773107,
+          51.466799,
+          59.235694,
+          50.688221,
+          53.629314,
+          50.269739,
+          57.642652,
+          51.972382
+        ],
+        "savings_pct": 52.800848,
+        "win": 8
+      },
+      "full_first": {
+        "candidate_weighted_s": 51.7588088995,
+        "control_weighted_s": 119.6785171655,
+        "n": 4,
+        "paired_pct": [
+          56.773107,
+          59.235694,
+          53.629314,
+          57.642652
+        ],
+        "savings_pct": 57.207879500000004,
+        "win": 4
+      },
+      "striped_first": {
+        "candidate_weighted_s": 56.7171201035,
+        "control_weighted_s": 115.4520818595,
+        "n": 4,
+        "paired_pct": [
+          51.466799,
+          50.688221,
+          50.269739,
+          51.972382
+        ],
+        "savings_pct": 51.077510000000004,
+        "win": 4
+      }
+    },
+    "striped_at_32": {
+      "all": {
+        "candidate_weighted_s": 94.0734472275,
+        "control_weighted_s": 102.4540942105,
+        "n": 8,
+        "paired_pct": [
+          20.985851,
+          6.390588,
+          39.202126,
+          -43.163419,
+          11.33322,
+          28.87818,
+          37.048175,
+          -30.114832
+        ],
+        "savings_pct": 16.1595355,
+        "win": 6
+      },
+      "full_first": {
+        "candidate_weighted_s": 78.795966113,
+        "control_weighted_s": 106.1078233585,
+        "n": 4,
+        "paired_pct": [
+          20.985851,
+          39.202126,
+          11.33322,
+          37.048175
+        ],
+        "savings_pct": 29.017013,
+        "win": 4
+      },
+      "striped_first": {
+        "candidate_weighted_s": 114.5439454205,
+        "control_weighted_s": 96.5491190135,
+        "n": 4,
+        "paired_pct": [
+          6.390588,
+          -43.163419,
+          28.87818,
+          -30.114832
+        ],
+        "savings_pct": -11.862122,
+        "win": 2
+      }
+    }
+  },
+  "ptxas_sha512": "f9f9b1a5bdbf66a01fde75d8a71d21bee3b2ed9752f5e58ea03f1541e35693351966788da5878f0332c585d2b02c4e454695e9d8ad96bd947d052a295929a2f2",
+  "queries": 1500,
+  "routes": 448,
+  "setup_release_ns": [
+    [
+      759709,
+      1376266
+    ],
+    [
+      689405,
+      1263501
+    ],
+    [
+      554827,
+      1467428
+    ],
+    [
+      651996,
+      1098332
+    ],
+    [
+      504992,
+      1287562
+    ],
+    [
+      551144,
+      1338211
+    ],
+    [
+      528170,
+      1480310
+    ],
+    [
+      665050,
+      983343
+    ]
+  ],
+  "shapes": {
+    "292_000-000000": {
+      "median_ns": [
+        [
+          575,
+          57762098.5,
+          157501556.5,
+          221991343
+        ],
+        [
+          596,
+          62416281.5,
+          45263464.5,
+          112013840.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 64.10476,
+      "stripe_calls": 4,
+      "tiles": 40,
+      "weight_digits": 6
+    },
+    "292_001-000000": {
+      "median_ns": [
+        [
+          454,
+          38705693,
+          10030352,
+          50258186
+        ],
+        [
+          426,
+          37293987,
+          12545478,
+          50026690.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": -1.4574990000000003,
+      "stripe_calls": 1,
+      "tiles": 53,
+      "weight_digits": 5
+    },
+    "292_004-000000": {
+      "median_ns": [
+        [
+          466.5,
+          110803022.5,
+          273403907.5,
+          380977217.5
+        ],
+        [
+          581.5,
+          107016134,
+          103548764,
+          212774180
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 47.1582715,
+      "stripe_calls": 8,
+      "tiles": 75,
+      "weight_digits": 6
+    },
+    "292_004-008192": {
+      "median_ns": [
+        [
+          449,
+          108872840.5,
+          287175967.5,
+          396297096.5
+        ],
+        [
+          574,
+          105908270.5,
+          103817787,
+          209468718.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 44.974112500000004,
+      "stripe_calls": 8,
+      "tiles": 60,
+      "weight_digits": 6
+    },
+    "292_006-000000": {
+      "median_ns": [
+        [
+          681.5,
+          114874537,
+          330034485,
+          441669509.5
+        ],
+        [
+          637.5,
+          115457389,
+          111886718.5,
+          225758294
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 51.588694,
+      "stripe_calls": 8,
+      "tiles": 62,
+      "weight_digits": 6
+    },
+    "292_008-000000": {
+      "median_ns": [
+        [
+          457,
+          31946278.5,
+          10921294.5,
+          43114809
+        ],
+        [
+          563.5,
+          31575983,
+          9612789,
+          41911447
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": -3.3742734999999993,
+      "stripe_calls": 1,
+      "tiles": 11,
+      "weight_digits": 6
+    },
+    "292_049-000000": {
+      "median_ns": [
+        [
+          443.5,
+          61148004.5,
+          165916688,
+          234142204
+        ],
+        [
+          569.5,
+          66730135,
+          49396688.5,
+          116883846.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 63.9741885,
+      "stripe_calls": 4,
+      "tiles": 23,
+      "weight_digits": 5
+    },
+    "292_073-000000": {
+      "median_ns": [
+        [
+          470,
+          66341206,
+          170513655.5,
+          236896381.5
+        ],
+        [
+          551.5,
+          64207834,
+          43104522,
+          111049325.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 59.725588,
+      "stripe_calls": 4,
+      "tiles": 1,
+      "weight_digits": 7
+    },
+    "292_075-000000": {
+      "median_ns": [
+        [
+          657.5,
+          113580400,
+          276141465,
+          394402459.5
+        ],
+        [
+          666.5,
+          105361309,
+          101066247.5,
+          206263625
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 49.7284945,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 5
+    },
+    "292_075-008192": {
+      "median_ns": [
+        [
+          787.5,
+          110348107,
+          284081025.5,
+          404879474.5
+        ],
+        [
+          623,
+          109856314,
+          104768393.5,
+          214911179.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 47.8727125,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 5
+    },
+    "292_139-000000": {
+      "median_ns": [
+        [
+          509.5,
+          115971989.5,
+          286342331,
+          407515679
+        ],
+        [
+          369,
+          121020273.5,
+          105045449.5,
+          229685898
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 43.746199000000004,
+      "stripe_calls": 8,
+      "tiles": 2,
+      "weight_digits": 7
+    },
+    "292_151-000000": {
+      "median_ns": [
+        [
+          648,
+          109889843.5,
+          282442580.5,
+          392895343.5
+        ],
+        [
+          525,
+          117629841,
+          106586870,
+          222844866
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 48.666304999999994,
+      "stripe_calls": 8,
+      "tiles": 3,
+      "weight_digits": 7
+    },
+    "292_151-008192": {
+      "median_ns": [
+        [
+          667.5,
+          106454584,
+          269169654,
+          375635194.5
+        ],
+        [
+          559,
+          106549433,
+          103491251.5,
+          206604825
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 45.8782015,
+      "stripe_calls": 8,
+      "tiles": 3,
+      "weight_digits": 7
+    },
+    "292_224-122880": {
+      "median_ns": [
+        [
+          544.5,
+          105822943.5,
+          266675170,
+          372401023
+        ],
+        [
+          434.5,
+          104906400,
+          103434209.5,
+          208735561.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 43.7701335,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 6
+    },
+    "32_000-000000": {
+      "median_ns": [
+        [
+          588.5,
+          68657482.5,
+          157565439.5,
+          231229498.5
+        ],
+        [
+          642.5,
+          65356267,
+          62801873.5,
+          128158666
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 32.7074615,
+      "stripe_calls": 4,
+      "tiles": 40,
+      "weight_digits": 6
+    },
+    "32_001-000000": {
+      "median_ns": [
+        [
+          407,
+          33627847.5,
+          13333271.5,
+          46534422.5
+        ],
+        [
+          443,
+          37518548,
+          11491017,
+          49660369.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 3.228259500000001,
+      "stripe_calls": 1,
+      "tiles": 53,
+      "weight_digits": 5
+    },
+    "32_004-000000": {
+      "median_ns": [
+        [
+          362.5,
+          116765520.5,
+          266944572.5,
+          382042434.5
+        ],
+        [
+          371,
+          109497049.5,
+          125631089,
+          235249275.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 37.424393,
+      "stripe_calls": 8,
+      "tiles": 75,
+      "weight_digits": 6
+    },
+    "32_004-008192": {
+      "median_ns": [
+        [
+          763,
+          114969858.5,
+          266034473.5,
+          375844972.5
+        ],
+        [
+          473.5,
+          107298561.5,
+          127215318,
+          233992111
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 36.215303500000005,
+      "stripe_calls": 8,
+      "tiles": 60,
+      "weight_digits": 6
+    },
+    "32_006-000000": {
+      "median_ns": [
+        [
+          435.5,
+          125620379.5,
+          276690039,
+          400408150.5
+        ],
+        [
+          605.5,
+          115818767.5,
+          128107148.5,
+          244805247
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 38.8630425,
+      "stripe_calls": 8,
+      "tiles": 62,
+      "weight_digits": 6
+    },
+    "32_008-000000": {
+      "median_ns": [
+        [
+          452.5,
+          38582265,
+          11301614,
+          51246438
+        ],
+        [
+          530,
+          37222026,
+          13682211,
+          51850784
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": -2.271158,
+      "stripe_calls": 1,
+      "tiles": 11,
+      "weight_digits": 6
+    },
+    "32_049-000000": {
+      "median_ns": [
+        [
+          605.5,
+          78643300,
+          162528662,
+          236488405.5
+        ],
+        [
+          558,
+          68995679.5,
+          63581967,
+          131114642.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 35.873771,
+      "stripe_calls": 4,
+      "tiles": 23,
+      "weight_digits": 5
+    },
+    "32_073-000000": {
+      "median_ns": [
+        [
+          532.5,
+          79126130,
+          165615582.5,
+          244742544.5
+        ],
+        [
+          534.5,
+          79600568,
+          63322763.5,
+          142923955.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 35.44445,
+      "stripe_calls": 4,
+      "tiles": 1,
+      "weight_digits": 7
+    },
+    "32_075-000000": {
+      "median_ns": [
+        [
+          573,
+          120430135,
+          268346140,
+          394291498
+        ],
+        [
+          576,
+          109902864.5,
+          133291259.5,
+          241026096.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 35.0566355,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 5
+    },
+    "32_075-008192": {
+      "median_ns": [
+        [
+          759,
+          124499372.5,
+          271874245.5,
+          390845597
+        ],
+        [
+          525,
+          114369960,
+          139022308,
+          255144824.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 33.550064500000005,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 5
+    },
+    "32_139-000000": {
+      "median_ns": [
+        [
+          641,
+          121834471,
+          285536331,
+          408813754
+        ],
+        [
+          545.5,
+          119752181,
+          150892535,
+          274640579
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 36.169485,
+      "stripe_calls": 8,
+      "tiles": 2,
+      "weight_digits": 7
+    },
+    "32_151-000000": {
+      "median_ns": [
+        [
+          703,
+          110983062,
+          265117436.5,
+          379785213
+        ],
+        [
+          627,
+          108260872.5,
+          125188400,
+          235817539.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 37.523397,
+      "stripe_calls": 8,
+      "tiles": 3,
+      "weight_digits": 7
+    },
+    "32_151-008192": {
+      "median_ns": [
+        [
+          454.5,
+          110465975.5,
+          272921240,
+          383181500.5
+        ],
+        [
+          351.5,
+          108637739.5,
+          131699076,
+          239045836.5
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 37.664156500000004,
+      "stripe_calls": 8,
+      "tiles": 3,
+      "weight_digits": 7
+    },
+    "32_224-122880": {
+      "median_ns": [
+        [
+          513.5,
+          114459190.5,
+          281491432.5,
+          395492568
+        ],
+        [
+          540.5,
+          110948153.5,
+          129954116.5,
+          237309088
+        ]
+      ],
+      "padded_digits": 8,
+      "paired_pct": 37.699991,
+      "stripe_calls": 8,
+      "tiles": 1,
+      "weight_digits": 6
+    }
+  },
+  "shapes_tested": 14,
+  "strip_rows": 128,
+  "timing_sha512": "c3895c805bf44c784d669ee23a4639c10a270ac0b9aca36ee17e0279dae80beb2024e6df1d54386a741382c3c0779687cdb80ac430733f71d3260bd473706cab",
+  "prediction": {
+    "striped_292_vs_whole_32_pct": [
+      25,
+      45
+    ],
+    "striped_292_vs_whole_292_floor_pct": 15
+  },
+  "method": [
+    "One process on one B300, in isolation. Keep all existing error handling, allocation accounting and zeroization. Charge initial allocation and final wipe separately. Measured values are host wall time around synchronous device calls. No proof issuance, independent receiver, or change to the workload.",
+    "Select the first actual matrix for each of the 14 shapes. Compare all eight digit plane digests with the full-model export. Use 1500 query indices with duplicates and both boundary columns. Keep the entire source. Split the coefficient rows into 128-row strips, invoke the unchanged GPU backend once per strip and reassemble in query order. Both paths use the full weight GEMV. Compare 3670016 extension cells and 16512000 M31 symbols across the shapes against independent CPU calculations. Confirm every measured result. Repeat the CPU calculations from fresh extraction.",
+    "Eight epochs alternate 32 MiB and 292 MiB in mirrored order. Each shape gets both orders for the whole and striped paths in each epoch. Per-shape medians are measured in ns for selecting the strip size, weight GEMV, Circle columns including transposition, and combined. A positive ratio is a saving.",
+    "The models and paired comparisons weight each representative by the number of occurrences among the 336 actual tiles. The paired statistic is the median of ratios over eight matched pairs, not the ratio of marginal medians. These modeled clocks cannot be added to a measured session."
+  ],
+  "modeled_fields": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "fields": [
+      "models",
+      "paired"
+    ]
+  },
+  "analysis_controls_rejected": 31,
+  "total_pairs": 224,
+  "total_routes": 448,
+  "source_shapes": "docs/measurements/llama31-8b-indexed-weight-basis-4349.json",
+  "status_note": "The weighted median saving exceeded both predictions in this one-process cost model. Test 128-row strips and the 292 MiB arena together on the target H100 before considering a public issuer change. A larger allocation alone slowed the whole-source calls. No verification or CO-9 timing was performed."
+}

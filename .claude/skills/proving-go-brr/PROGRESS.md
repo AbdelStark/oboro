@@ -15309,3 +15309,52 @@ still needs simultaneous high-water accounting before
 16 processes may use this policy. Keep the host and
 HBM caps and fail closed. No format change or CO-9
 claim for isolated clocks.
+
+### 2026-12-19 · Match the transform size to the workspace
+
+**Prediction 4a5eab4.** On one B300 with 16 CPUs and
+15 in affinity, job 5443 measured 448 routes and 2,048
+device calls on `6310f6b`. Keep the full input and
+all 1,500 requested indices, including duplicates. Cut
+only the independent coefficient rows, then gather the
+outputs back in query order. GEMV uses the whole input.
+The host clocks include transfer, CPU work and rearranging
+the columns. Every CPU reference matched a fresh build.
+
+| Weighted device comparison | Wins | Median saving | Forward | Reverse |
+|---|---:|---:|---:|---:|
+| Strip at 32 MiB | 6/8 | 16.16% | 29.02% | -11.86% |
+| Strip at 292 MiB | 8/8 | 52.80% | 57.21% | 51.08% |
+| 292 vs 32 MiB, whole | 0/8 | -16.29% | -6.44% | -23.38% |
+| 292 vs 32 MiB, strip | 8/8 | 43.58% | 43.58% | 38.25% |
+| Strip at 292 vs whole at 32 MiB | 8/8 | 49.00% | 49.51% | 44.50% |
+
+Weight each of the 14 measured shapes by its frequency
+in the fixed 336-tile inventory. Use the median of
+eight paired savings. Forward puts the whole layout
+or smaller capacity first. Reverse exchanges the order.
+Setup plus release ranged from 1.648 to 2.136 ms at 32 MiB
+and 1.889 to 2.022 ms at 292 MiB, outside the paired
+clocks. The 336-tile projections are
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+The 14 shapes covered 16,512,000 output words and
+3,670,016 extension cells per pass. The 42 invalid
+suffixes and seven malformed concatenations failed.
+GPU parity, ten resident tests, seven carry tests,
+245 controls, streamed successor and five prover checks
+passed. The parser caught 31 changes. See
+[5443](../../../docs/measurements/llama31-8b-b300-strip-device-5443.json) and `strip-device.tar.gz`
+SHA-256 `ed4474238c791dd592b98c303688c795a456104f86512e5ee0825f3166ef20df`.
+
+The combined 49.00% exceeds the expected 25–45%. At
+fixed 292 MiB, strips saved 52.80% against a 15% floor.
+The same capacity alone slowed all eight whole passes.
+It fits one strip and the entire weight GEMV, with no
+room for a large whole transform. At 32 MiB neither
+route fits and the strip-first median lost. Do not
+generalize the 3 GiB result or deploy the larger arena
+alone. Test the identical program on SXM and require
+adequate headroom for several concurrent processes.
+This is isolated device pricing. No receipt or CO-9
+measurement. Unverified, no milestone.
