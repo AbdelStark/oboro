@@ -16967,3 +16967,35 @@ tag changes, duplication and cross-job ordering. Compare
 permitted changes of unrelated order with a receiver
 that serializes everything. This only tests the shape
 of the argument and does not discharge correspondence.
+
+### 2026-12-19 · Reprice both adjacent widths with the unchanged packer
+
+[Local replay of 2955](../../../docs/measurements/llama31-8b-indexed-digit-radix-2955.json)
+with four Arm workers. All seven encodings cover the same
+800 frames and 116,540,160 exact dots. No skipped shape.
+The separate raw pass accumulated 584,617,820,160 terms.
+
+| Magnitude rule and unit | Bytes | Signed sums | Plane pairs | Gate |
+|---|---:|---:|---:|---|
+| 7 original | 759,915,347 | 293,258,012 | 653,221 | unverified |
+| 7 centered, fixed | 677,590,817 | 265,922,449 | 653,221 | unverified |
+| 7 centered, shifted | 651,752,649 | 251,165,347 | 653,221 | unverified |
+| 6 centered, fixed | 617,423,498 | 235,822,483 | 884,846 | unverified |
+| 6 centered, shifted | 616,157,945 | 232,717,798 | 884,846 | unverified |
+| 8 signed, fixed | 753,480,337 | 297,133,610 | 521,311 | unverified |
+| 8 signed, shifted | 749,816,409 | 308,882,473 | 521,311 | unverified |
+
+The six-bit shifted rule saved 5.46% of bytes in aggregate
+and beat seven shifted on every frame. Its 7.34% fewer sums
+and the 22.98% more for eight shifted fit the prediction.
+Six-bit magnitude fallback differs from the signed residual
+screen on 4349. Both screens place the storage gain below
+10% against their own centered seven-bit control.
+
+The three seven-bit controls reproduce the pinned totals.
+Every candidate matches all five output digests and each
+original frame matched its archived bytes. The fresh extraction
+also passed the sanitizer checks and 76 changed tables.
+These counts give no issuer or verifier timing. The 35.46%
+increase in plane pairs for six bits justifies keeping the
+seven-bit format while testing the live schedule.

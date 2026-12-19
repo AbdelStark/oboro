@@ -5457,3 +5457,13 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   isolated shared schedules add 107,520. Individually
   identical bytes do not justify merging the two
   entry and replay labels.
+
+### Pay for extra planes when pricing a smaller radix
+
+On 2955 the six-bit magnitude fallback saved 35,594,704
+bytes over seven centered and shifted but needed 231,625
+more input and weight plane pairs. Eight signed bits went
+the other way. Its two high carry bits leave 20.19% fewer
+pairs but 15.05% more packed bytes than seven. All five
+matrices fit their integer bounds. The bound for eight
+at K = 16,384 would not fit. Keep the 14,336 check.
