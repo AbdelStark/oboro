@@ -4,6 +4,29 @@ use super::{canonical, check_bytes, CudaDevice, DeviceError};
 use oboro_core::ZeroizeOnDrop;
 use oboro_core::M31;
 
+#[cfg(any(oboro_hopper_image, test))]
+const STRIP: usize = 128;
+
+// The caller validates the whole source before splitting it. Each launch
+// returns query-major columns, including repeated indices in request order.
+#[cfg(any(oboro_hopper_image, test))]
+fn source_strips(
+    packed: &[i8],
+    out: &mut [u32],
+    block: &mut [u32],
+    rows: usize,
+    mut fetch: impl FnMut(&[i8], &mut [u32]) -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    let width = packed.len() / rows;
+    for (i, part) in packed.chunks_exact(STRIP * width).enumerate() {
+        fetch(part, block)?;
+        for (col, piece) in out.chunks_exact_mut(rows).zip(block.chunks_exact(STRIP)) {
+            col[i * STRIP..(i + 1) * STRIP].copy_from_slice(piece);
+        }
+    }
+    Ok(())
+}
+
 impl CudaDevice {
     /// Check the full batched device data and twiddle allocation before staging
     /// host buffers. Both transform directions use the same in-place geometry.
@@ -134,6 +157,32 @@ impl CudaDevice {
         #[cfg(oboro_hopper_image)]
         {
             let mut out = initialized(out_len, 0u32)?;
+            // One 128-row FFT uses 256 MiB before input, twiddles and output.
+            // Keep the full shape and budget checks above for either dispatch.
+            if matches!(shape, [19, 256 | 512 | 1024, 262144])
+                && indices.len() <= 1500
+                && self.sm() == 90
+                && (256 << 20..=292 << 20).contains(&self.scratch_arena_bytes())
+            {
+                let rows = shape[1] as usize;
+                let mut block = initialized(STRIP * indices.len(), 0u32)?;
+                let result = source_strips(packed, &mut out, &mut block, rows, |part, values| {
+                    self.driver.source(
+                        part,
+                        twiddles,
+                        indices,
+                        values,
+                        ([shape[0], STRIP as u32, shape[2]], indices.len() as u64),
+                        work_bytes / rows * STRIP,
+                    )
+                });
+                block.zeroize_in_place();
+                if let Err(e) = result {
+                    out.zeroize_in_place();
+                    return Err(e);
+                }
+                return Ok(out);
+            }
             self.driver.source(
                 packed,
                 twiddles,
@@ -847,6 +896,45 @@ fn initialized<T: Clone>(len: usize, zero: T) -> Result<Vec<T>, DeviceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_fetch_preserves_duplicate_query_order_and_propagates_errors() {
+        for rows in [256, 512, 1024] {
+            let packed: Vec<i8> = (0..rows).map(|i| (i % 127) as i8).collect();
+            let requested = [7u32, 0, 7, 4];
+            let mut out = vec![0; rows * requested.len()];
+            let mut block = vec![0; STRIP * requested.len()];
+            let mut calls = 0;
+            source_strips(&packed, &mut out, &mut block, rows, |part, values| {
+                assert_eq!(part.len(), STRIP);
+                for (col, q) in values.chunks_exact_mut(STRIP).zip(requested) {
+                    for (dst, x) in col.iter_mut().zip(part) {
+                        *dst = 128 * q + *x as u32;
+                    }
+                }
+                calls += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(calls, rows / STRIP);
+            for (col, q) in out.chunks_exact(rows).zip(requested) {
+                for (v, x) in col.iter().zip(&packed) {
+                    assert_eq!(*v, 128 * q + *x as u32);
+                }
+            }
+            calls = 0;
+            let bad = source_strips(&packed, &mut out, &mut block, rows, |_, _| {
+                calls += 1;
+                if calls == 2 {
+                    Err(DeviceError::Allocation)
+                } else {
+                    Ok(())
+                }
+            });
+            assert_eq!(bad, Err(DeviceError::Allocation));
+            assert_eq!(calls, 2);
+        }
+    }
 
     #[test]
     fn witness_tiles_charge_the_two_live_buffers_once() {

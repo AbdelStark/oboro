@@ -368,13 +368,35 @@ fn check_wide_scratch(gpu: &oboro_cuda::CudaKernelBackend) {
     const WIDTH: usize = 1 << 18;
     const ROWS: usize = 1024;
     // The aligned source, twiddles, output, indices and FFT workspace.
-    const EXACT: usize = 2_424_166_400;
+    let (exact, capacity) = if gpu.sm() == 90 {
+        (304_861_184, 292 << 20)
+    } else {
+        (2_424_166_400, 3 << 30)
+    };
     let mut digits = vec![0i8; WIDTH * ROWS];
     let mut indices: Vec<_> = (0..1500).collect();
-    indices[1499] = 2 * WIDTH - 1;
+    indices[..8].copy_from_slice(&[
+        2 * WIDTH - 1,
+        0,
+        WIDTH,
+        WIDTH - 1,
+        8191,
+        8192,
+        0,
+        2 * WIDTH - 1,
+    ]);
+    let mut basis = vec![0i8; WIDTH];
+    basis[0] = 1;
+    basis[1] = 1;
+    basis[WIDTH - 1] = -1;
+    let reference = CpuReferenceGpuBackend
+        .circle_source_columns(&basis, WIDTH, 2 * WIDTH, &indices)
+        .unwrap();
+    assert!(reference.iter().any(|&v| v != reference[0]));
+    let coefficient = |i: usize| (1 + i % ROWS % 127) as i8;
     let arena = gpu.hbm_arena();
     let before = arena.usage();
-    for cap in [EXACT - 256, 3 << 30] {
+    for cap in [exact - 256, exact, capacity] {
         assert_eq!(gpu.enable_scratch_arena(cap).unwrap(), cap);
         let held = arena.usage();
         assert_eq!(held.live_bytes, before.live_bytes + cap as u64);
@@ -382,18 +404,20 @@ fn check_wide_scratch(gpu: &oboro_cuda::CudaKernelBackend) {
         let block = arena.reserve(held.cap_bytes - held.reserved_bytes).unwrap();
         for sign in [1i8, -1] {
             for (i, row) in digits.chunks_exact_mut(WIDTH).enumerate() {
-                row[0] = if i % 2 == 0 { sign } else { -sign };
+                row[0] = sign * coefficient(i);
+                row[1] = row[0];
+                row[WIDTH - 1] = -row[0];
             }
             let columns = gpu.circle_source_columns(&digits, WIDTH, 2 * WIDTH, &indices);
-            if cap < EXACT {
+            if cap < exact {
                 assert!(matches!(columns, Err(CudaError::HbmBudgetExceeded { .. })));
                 break;
             }
             let columns = columns.unwrap();
             assert_eq!(columns.len(), indices.len() * ROWS);
             for (i, x) in columns.into_iter().enumerate() {
-                let v = if i % 2 == 0 { sign } else { -sign };
-                assert_eq!(x, M31::from_i64(i64::from(v)));
+                let v = sign * coefficient(i);
+                assert_eq!(x, reference[i / ROWS] * M31::from_i64(i64::from(v)));
             }
         }
         drop(block);
@@ -407,7 +431,7 @@ fn check_wide_scratch(gpu: &oboro_cuda::CudaKernelBackend) {
 
 #[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
-    if gpu.sm() == 103 {
+    if matches!(gpu.sm(), 90 | 103) {
         check_wide_scratch(gpu);
     }
     check_diagonals(gpu);
