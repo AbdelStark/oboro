@@ -5231,3 +5231,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   The accounting groups calls by tile with multiplicity.
   It cannot price a second execution of those calls for
   validation or the cost of a failed construction.
+
+- Read the tile rows from the registered anchors. The
+  2^28 cell limit includes padded input width and padded
+  digit count. In the [full layer replay](../../../docs/measurements/llama31-8b-indexed-decoder-layers-5176.json)
+  14,336 inputs take 2,048 rows per tile and 4,096 inputs
+  permit up to 8,192. Equal final tokens alone would miss
+  an altered down-projection answer at an earlier layer.

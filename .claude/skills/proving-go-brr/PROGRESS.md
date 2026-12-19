@@ -14941,3 +14941,27 @@ Keep membership and product verification independent.
 Prove the state-hash construction for the mathematical
 reader and test the arithmetic handoff on the CPU.
 This does not establish a native execution bound.
+
+### 2026-12-19 · Both decoder traversals from the authenticated inputs
+
+| Source | Traversals | States and traces per path | Winners and vocabulary digests | Feedback | Controls | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| 5176 and 4349 | 2 | 163,680 | 5,115 | 2,560 | 11 + 255 | unverified |
+
+The first run matched all 336 regenerated outputs and
+53,760 original frames, then failed the harness layout
+check. The test assumed every projection split at 8,192
+rows. The 14,336-column down projections split at 2,048.
+The Rust test now reads the registered anchors and Python
+checks the 2^28 cell rule. Rechecking the original answers
+passed. The second extraction rebuilt them from scratch.
+
+Both paths used the 5176 registry and authenticated embedding
+words. Each made 1,150,875 calls and compared 6,390,067,200
+incoming BF16 words before consuming projection answers.
+The saved activations never initialized the history. The
+e810e55 prediction held across the final short groups as
+well as the full ones. This tests the graph on matched
+outputs, separately from the opening verifier. No timing
+or concrete security credit.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-decoder-layers-5176.json).
