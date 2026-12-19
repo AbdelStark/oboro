@@ -1032,6 +1032,46 @@ conditions. Application of this result to a deployed
 verifier requires an implementation argument and an
 account of its complete oracle access, including aborts.
 
+[AttemptCounts.lean](AttemptCounts.lean) checks a separate
+budget for physical invocations. Each row partitions a tape
+into up to five adapter request pins and five native bins.
+The bins are SHA finalization, Q44 leaves and parents, and
+embedding leaves and parents. Each bin has strictly fewer
+than $2^{64}$ entries. The maximum row total is
+$5+5(2^{64}-1)=5\cdot2^{64}$. The check allows one setup
+of at most $2^{79}$ queries and at most $2^{20}$ rows.
+It charges an aborted row in full. With the two reserved
+queries and at most $2^{100}$ adversarial calls this fits
+the same $2^{101}$ limit. The row check ignores the decision
+bit deliberately. The theorem `paid` also requires the
+complete list of addressed calls and answers to be a
+permutation of a subsequence of the selected history.
+Thus duplicate requests need duplicate physical records,
+including across aborted and retried invocations.
+
+[AttemptReplay.lean](AttemptReplay.lean) uses
+`Interleaved.genuine` on branches of nonzero weight.
+For each covered run, every input is shorter than
+$2^{64}$ bytes. Its recorded answer is exactly the
+64-byte representation of the same oracle's response
+at the byte address. This includes failed attempts.
+At an acceptance use the registration and the history
+through that invocation. The prefix predicate uses a
+subhistory and does not itself enforce the operational
+chronology of an implementation. The event also includes
+a wrong replay of any charged record, even on an abort.
+The strict $2^{-179}$ bound follows under the preceding
+experiment. The event depends on the sampled oracle,
+so the comparison uses nonzero branch weights separately
+for each oracle.
+
+Counters alone cannot witness this premise. It requires
+the preimages, answers and their occurrence coverage.
+Incomplete abort logs, wraparound or uncharged calls
+are outside this application. The checked predicate is
+for the mathematical receiver. A native correspondence
+argument and the operational query cap are still required.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4073,6 +4113,7 @@ cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
 cp formal/StateWeights.lean "$d/proof/"
 cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
 cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.lean "$d/proof/"
+cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4369,6 +4410,8 @@ lean -DwarningAsError=true -o BarrierAnswer.olean BarrierAnswer.lean
 lean -DwarningAsError=true -o CheckedStages.olean CheckedStages.lean
 lean -DwarningAsError=true -o ProposalAudit.olean ProposalAudit.lean
 lean -DwarningAsError=true -o SessionGuarantee.olean SessionGuarantee.lean
+lean -DwarningAsError=true -o AttemptCounts.olean AttemptCounts.lean
+lean -DwarningAsError=true -o AttemptReplay.olean AttemptReplay.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5567,6 +5610,13 @@ leanchecker-paranoid --from-export proposal-audit.ndjson
 leanexport SessionGuarantee -- \
   SessionGuarantee.served SessionGuarantee.included SessionGuarantee.bound >session-guarantee.ndjson
 leanchecker-paranoid --from-export session-guarantee.ndjson
+leanexport AttemptCounts -- \
+  AttemptCounts.single AttemptCounts.sum AttemptCounts.budget AttemptCounts.one \
+  AttemptCounts.count AttemptCounts.paid AttemptCounts.earlier >attempt-counts.ndjson
+leanchecker-paranoid --from-export attempt-counts.ndjson
+leanexport AttemptReplay -- \
+  AttemptReplay.replay AttemptReplay.included AttemptReplay.bound >attempt-replay.ndjson
+leanchecker-paranoid --from-export attempt-replay.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

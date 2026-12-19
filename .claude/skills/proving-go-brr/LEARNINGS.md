@@ -5337,3 +5337,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   Both orders improved. The mean total of 24.376 includes
   10.039 generation and 14.278 issuance. The two
   savings overlap. Compare within a job and hardware type.
+
+- A multiset condition on the complete physical tape pays
+  separately for every repeated call. A subset suffices
+  for looking up supported values after that charge.
+  Include rejects in the 2^20 invocation count. Five
+  checked 64-bit counts plus five pins cost at most
+  5 times 2^64 calls per invocation. A counter printout
+  alone does not establish support or coverage.

@@ -16033,3 +16033,27 @@ and column restoration. Report allocation and release
 separately. Require actual memory telemetry and a separate
 session prediction before a deployment trial. This is
 a service comparison only. No timing credit or wire change.
+
+### 2026-12-19 · Charge aborted invocations before selecting a prefix
+
+Both Lean results pass. The physical tape includes setup,
+pins and all five count classes on every attempt. It
+preserves repeated uses and the entire rejected suffix.
+A charged run must occur in the selected history with
+multiplicity. On nonzero branches every answer replays
+against the same oracle. The event includes a false
+mathematical decision at any accepted prefix.
+
+The exact maximum per row is 5 times 2^64. Setup at
+2^79 plus 2^20 rows, 2^100 adversarial calls and two
+reserved calls fit 2^101. The checker accepted the setup,
+per-bin and invocation limits and rejected each overflow.
+Two independent export checkers and fresh kernel replays
+passed. Rebuilt 283 modules and ran the finite checks.
+
+The conditional error bound remains below 2^-179.
+Counts alone cannot establish occurrence coverage or that
+the native program implements the mathematical decision.
+The complete receiver experiment tests counts separately.
+Unverified, no speed or milestone credit. See
+`docs/measurements/llama31-8b-indexed-attempt-replay.json`.

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_attempt_replay",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "b97e86ac25eb9e4b926048fc575acfce8ef850ac",
+  "preceding_proof_commit": "0decb06011fc3a0c8ca4b71c3111d5b48d09fa4a",
+  "source_sha256": {
+    "formal/AttemptCounts.lean": "6d48e24d586a5877b81121ff65c2dd0b793ed2b662a4d8f7c86085cc45047571",
+    "formal/AttemptReplay.lean": "b650c48dee3c27d9a57f86fce46d71d3e3741c2dc30fe210a2cab37883f2145b"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 283,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "AttemptCounts",
+        "declarations": 2738,
+        "exported": [
+          "AttemptCounts.single",
+          "AttemptCounts.sum",
+          "AttemptCounts.budget",
+          "AttemptCounts.one",
+          "AttemptCounts.count",
+          "AttemptCounts.paid",
+          "AttemptCounts.earlier"
+        ],
+        "export_sha256": "5268f7a8fee87d546b61bfc48294123a3f792cdab1d8c81dcaf32b5012e74a47",
+        "leanchecker_fresh_s": 416.67
+      },
+      {
+        "module": "AttemptReplay",
+        "declarations": 38771,
+        "exported": [
+          "AttemptReplay.replay",
+          "AttemptReplay.included",
+          "AttemptReplay.bound"
+        ],
+        "export_sha256": "23b0c79d0368b57699677052befb863deb2fd5b860b0e3502a3539860de08083",
+        "leanchecker_fresh_s": 412.21
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "On nonzero branches all charged raw answers including aborts replay against the actual sampled oracle. The existing conditional guarantee applies at any accepted prefix and the charged total fits the cap.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "method": [
+    "Check the five bin counts and pin count of every attempt against the length of its tape, without filtering on the decision.",
+    "Require multiplicity across setup and all bins and a byte length under 2^64 for every charged input.",
+    "Use the oracle answers on branches of positive weight. Reduce an error on the prefix to SessionGuarantee.Failed on the same history.",
+    "Rebuild all modules and run the finite checks. Run two independent export checkers and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "No proof of implementation correspondence or enforcement of charged occurrence coverage in a production verifier.",
+    "A permutation of a subsequence does not enforce the physical chronology of issuance.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}
