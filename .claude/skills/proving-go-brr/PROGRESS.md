@@ -15358,3 +15358,39 @@ alone. Test the identical program on SXM and require
 adequate headroom for several concurrent processes.
 This is isolated device pricing. No receipt or CO-9
 measurement. Unverified, no milestone.
+
+### 2026-12-19 · Reprice SXM at the 16-lane limit
+
+The 4135 control reached 76,689 MiB 4.2 seconds after
+the approximate generation boundary. Three seconds
+before and after that sample it used only 25,365 and
+26,529 MiB. A gross 16 times 260 MiB increase would
+leave 710 MiB on an 81,559 MiB board if no allocation
+were displaced. It would be unsafe to infer the true
+peak from that sampling rate. Do not copy the four
+large B300 arenas to this setup.
+
+The faster 4135 pair averaged 3.134 GPU-s/reply in
+generation, 8.583 in issue and 1.735 in the remainder.
+Check current service before designing a new allocation.
+Take four full arms using 9be7647 and a diagnostic on
+21604c7. Both use the stock 32 MiB for all 66 narrow
+Hopper owners. Emit the already collected process peaks
+and require zero outstanding reservations after release
+for the diagnostic. Sample board occupancy at 100 ms
+on the sixteenth CPU for all four arms. Match the first
+and last control and reverse the order for the middle
+pair. Preserve inference, verification and all controls.
+
+**Prediction before coding.** Expect the maximum
+concurrent device use in at least one issue phase to
+exceed 70 GiB. Expect 21,120 driver calls per diagnostic
+session. At fixed dispatch order, dropping just the
+base retrieval service should remove 0.3–1.5 GPU-s
+per reply, more than dropping the weight product. Do
+not apply the estimates to stock unless mean issuance
+and mean verification are each within 5%. Any estimate
+is `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+A peak per process is not a board peak. Run only after
+the SXM comparison, the isolated row experiment and
+the decode timing. This is diagnostic work.
