@@ -3440,18 +3440,20 @@ fn nc14_masked_fraction_root_rejects_false_parent_and_mixed_product_correction()
 #[test]
 fn nc32_41_wide_scratch_cannot_be_charged_twice_with_one_byte_missing() {
     use oboro_cuda::{CudaError, HbmArena};
-    let arena = HbmArena::new(275_040 << 20);
-    assert_eq!(arena.cap_bytes(), 32_000_000_000);
-    let size = 3 << 30;
-    let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
-    let first = arena.reserve(size).unwrap();
-    let held = arena.usage();
-    assert!(matches!(
-        arena.clone().reserve(size),
-        Err(CudaError::HbmBudgetExceeded { .. })
-    ));
-    assert_eq!(arena.usage(), held);
-    drop(first);
-    drop(pressure);
-    assert_eq!(arena.usage().reserved_bytes, 0);
+    for mib in [81_559, 95_830, 275_040] {
+        let arena = HbmArena::new(mib << 20);
+        assert_eq!(arena.cap_bytes(), 32_000_000_000);
+        let size = 3 << 30;
+        let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
+        let first = arena.reserve(size).unwrap();
+        let held = arena.usage();
+        assert!(matches!(
+            arena.clone().reserve(size),
+            Err(CudaError::HbmBudgetExceeded { .. })
+        ));
+        assert_eq!(arena.usage(), held);
+        drop(first);
+        drop(pressure);
+        assert_eq!(arena.usage().reserved_bytes, 0);
+    }
 }
