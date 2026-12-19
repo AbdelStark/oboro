@@ -15662,3 +15662,26 @@ an answer or donating one from an adjacent category does
 not pass. Keep setup explicitly separate. Same receiver
 functions, no wire change, CO-9 ceiling zero. This is a
 finite accounting test for the open implementation gate.
+
+### 2026-12-19 · Bind all 336 proposals to accepted reader computations
+
+The buffer projection identifies the proposals in a
+successful registration. Its arithmetic theorem starts
+from a successful barrier run. Remove the need to supply
+that success separately, then state the adaptive result
+on the registered session and the five decoder scans.
+This is a proof step with a zero CO-9 ceiling.
+
+**Prediction before coding.** Extract the actual three
+stages and terminal computation for each returned report
+from the tile check, using its pinned location, constants
+and recorded calls. Recover the proposal as the four
+checked states and three response lists. Require these
+identities alongside the ordered decoder audit, token
+histories and bounded replay on a common history. Expect
+the existing fixed-source probability bound to transfer
+under the same query cap without multiplying by 336 or
+by five. Do not assume a second ledger, a new oracle or a
+different model. Check independent exports and rebuild
+the full chain. This is a mathematical receiver theorem.
+The native and rejected-execution premises remain separate.
