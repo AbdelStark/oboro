@@ -598,6 +598,9 @@ fn indexed_scratch_bytes(sm: u32, slots: usize) -> usize {
     // needs 2,424,166,400 aligned bytes, including the FFT workspace.
     if matches!(sm, 90 | 103) && slots > PROJECTION_COUNT / 5 {
         3 << 30
+    } else if sm == 90 && (1..=5).contains(&slots) {
+        // One 128-row base transform with 1,500 requested columns.
+        292 << 20
     } else {
         // A 32-position OBIC frame needs at most 32,529,152 aligned bytes.
         32 << 20
@@ -2201,15 +2204,25 @@ mod tests {
     }
 
     #[test]
-    fn large_scratch_is_limited_to_four_disjoint_hopper_or_blackwell_ranges() {
-        for slots in 1..=PROJECTION_COUNT {
-            let bytes = if PROJECTION_COUNT / slots <= 4 {
+    fn hopper_strip_scratch_is_limited_to_short_ranges() {
+        for slots in 0..=PROJECTION_COUNT {
+            let expected = if slots > PROJECTION_COUNT / 5 {
                 3 << 30
+            } else if (1..=5).contains(&slots) {
+                292 << 20
             } else {
                 32 << 20
             };
+            assert_eq!(indexed_scratch_bytes(90, slots), expected);
+        }
+    }
+
+    #[test]
+    fn large_scratch_is_limited_to_four_disjoint_hopper_or_blackwell_ranges() {
+        for slots in 1..=PROJECTION_COUNT {
+            let large = PROJECTION_COUNT / slots <= 4;
             for sm in [90, 103] {
-                assert_eq!(indexed_scratch_bytes(sm, slots), bytes);
+                assert_eq!(indexed_scratch_bytes(sm, slots) == 3 << 30, large);
             }
             for sm in [100, 120] {
                 assert_eq!(indexed_scratch_bytes(sm, slots), 32 << 20);

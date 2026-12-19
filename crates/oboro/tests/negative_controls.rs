@@ -3457,3 +3457,26 @@ fn nc32_41_wide_scratch_cannot_be_charged_twice_with_one_byte_missing() {
         assert_eq!(arena.usage().reserved_bytes, 0);
     }
 }
+
+#[test]
+fn nc32_42_reject_reordered_or_transposed_source_strips() {
+    use oboro::pcs::{MerkleError, Q44OpeningBundle, SaltedMerkleTree512};
+    let columns: Vec<Vec<_>> = (0..8u32)
+        .map(|q| (0..256).map(|r| M31::new(256 * q + r)).collect())
+        .collect();
+    let tree =
+        SaltedMerkleTree512::build(7, &columns, (0..8u8).map(|i| [i; 64]).collect()).unwrap();
+    let queries = [7, 2, 7];
+    let proof = tree.open_q44(2, &queries, &columns).unwrap();
+    let verify = |x: &Q44OpeningBundle| {
+        SaltedMerkleTree512::verify_q44(&tree.root(), 7, 256, 3, &queries, x)
+    };
+    verify(&proof).unwrap();
+    let mut swapped = proof.clone();
+    swapped.opened_columns[0].rotate_left(128);
+    assert_eq!(verify(&swapped), Err(MerkleError::RootMismatch));
+    let mut transposed = proof;
+    let (a, b) = transposed.opened_columns.split_at_mut(1);
+    a[0][128..].swap_with_slice(&mut b[0][..128]);
+    assert_eq!(verify(&transposed), Err(MerkleError::RootMismatch));
+}
