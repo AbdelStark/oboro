@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_product_hash",
+  "prediction_commit": "2dfd4ccfa8caf4480f9ccd76d7f106b9f1ed73c9",
+  "host_test": "User host with compiled Lean, CommonCrypto and Python SHA-512",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 257,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "CallPair",
+        "declarations": 1906,
+        "exported": [
+          "CallPair.linked",
+          "CallPair.sent",
+          "CallPair.taken",
+          "CallPair.leading",
+          "CallPair.trailing",
+          "CallPair.empty"
+        ],
+        "export_sha256": "5cad913dea2169e574f9381b8a33cea56daa0e4e44bf22b1dd91a09c10bf773d",
+        "leanchecker_fresh_s": 49.931
+      },
+      {
+        "module": "ProductHash",
+        "declarations": 1925,
+        "exported": [
+          "ProductHash.width",
+          "ProductHash.agreed",
+          "ProductHash.product",
+          "ProductHash.generated"
+        ],
+        "export_sha256": "995a75d7b0e8189bd058664c75ea6d8d6a1fb234290814b4be77ec8ce50f1d11",
+        "leanchecker_fresh_s": 54.223
+      },
+      {
+        "module": "MixPrefix",
+        "declarations": 8719,
+        "exported": [
+          "MixPrefix.unpack",
+          "MixPrefix.encoded",
+          "MixPrefix.consumed",
+          "MixPrefix.recovered",
+          "MixPrefix.product"
+        ],
+        "export_sha256": "eeb52349b530b229cb6c3b2b3f0b7f39bb6d7fc2a4757b52ce66fd903986b915",
+        "leanchecker_fresh_s": 395.36
+      },
+      {
+        "module": "ProductPrefix",
+        "declarations": 17703,
+        "exported": [
+          "ProductPrefix.checked",
+          "ProductPrefix.encoded",
+          "ProductPrefix.consumed",
+          "ProductPrefix.agreed",
+          "ProductPrefix.recovered",
+          "ProductPrefix.loaded",
+          "ProductPrefix.reconstructed"
+        ],
+        "export_sha256": "350db7cb2e91b7cd4eeff71b64b1cef5eb4a9474d566194744f578c5d0e8e759",
+        "leanchecker_fresh_s": 383.68
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "product-hash-4349.tar.gz",
+  "bundle_sha256": "3c63ad817bed9b38416bcc4d3e27c466d6b56d7c0d6347c01052a32e280b3736",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recheck the original 336 OBIO hashes against the saved directory and reconstruct all 3,199,630 events, including the first successor after each terminal. Keep expected outputs separate.",
+    "Give the compiled generator only low and total row-bit counts, the digest at counter 330 and the original polynomial, ordered pairs and terminal values. Recompute the entire mix, debit all attempts and use the unused call budget through the last product message.",
+    "Compare both counters and digests, the point and coordinate words and the full framed preimages and 64-byte responses. Exercise synthetic interruptions, ordering, changed fields, a following call, retries, last legal counter and exhausted budgets separately. Rebuild and repeat from two independently pinned archives."
+  ],
+  "examples": {
+    "counts": {
+      "coordinates": 8352,
+      "events": 3199630,
+      "high": 2096,
+      "input_bytes": 1736352,
+      "low": 1888,
+      "mix": 1726992,
+      "opening_bytes": 2202817473,
+      "output_bytes": 7295136,
+      "points": 336,
+      "position_bits": 4368,
+      "product_bytes": 1714176,
+      "product_calls": 26064,
+      "record_bytes": 6693408,
+      "through_last_coordinate": 1863600,
+      "through_terminal": 1863936,
+      "tiles": 336
+    },
+    "sha512": "94026332f0eb55474f735f815c4af3799256b1c290ba5a1f7c8d50badb2b33135f82160afe3e269f72615e3240c9c384fee78e1b3ac595eb28a1dfa19bd4b19e",
+    "polynomial_absorbs": 336,
+    "pair_absorbs": 16704,
+    "terminal_absorbs": 336,
+    "controls": 21
+  },
+  "mix_generator": "docs/measurements/llama31-8b-indexed-mix-hash-4349.json",
+  "product_reader": "docs/measurements/llama31-8b-indexed-product-inputs-4349.json",
+  "result": "ProductPrefix.build takes dimensions, raw opening, hash, panel digest and budget. Its successful result supplies ProductTable.load on any suffix. An accepted table load on a replayable log with sufficient budget reconstructs exactly both prefixes, including the intermediate mix boundary.",
+  "status": "CPU replay of the public mix and product through the terminal. The following fold, full implementation correspondence and concrete PQ obligations remain separate. No timing credit or milestone."
+}

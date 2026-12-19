@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_native_barriers",
+  "prediction_commit": "a446c3a343eb87c6114eb1e51fc6ee3a61153142",
+  "host_test": "Apple CPU, two release Rust receiver routes, compiled Lean with CommonCrypto SHA-512, independent C++ field program and Python comparison",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 271,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "CausalTape",
+        "declarations": 2351,
+        "exported": [
+          "CausalTape.played",
+          "CausalTape.issued"
+        ],
+        "export_sha256": "aa53ac0198867206d1f594fbfe7b1d63f83d43a0ea3c52efba0475271d533d5a",
+        "leanchecker_fresh_s": 43.389
+      },
+      {
+        "module": "CausalReceipt",
+        "declarations": 29908,
+        "exported": [
+          "CausalReceipt.issued",
+          "CausalReceipt.registered"
+        ],
+        "export_sha256": "7cf86d1871ddae1884e3a6eebd95e03345dcb1ebfd0c568a0b785a21a86de058",
+        "leanchecker_fresh_s": 403.17
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "native-barriers-4349.tar.gz",
+  "bundle_sha256": "d529dba54c409caf582b79d50b2ba49c9f6704b7afdb09ea7c99ba216a0917d6",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Use the preserved 4349 registry, model, ordered requests, tile bodies and authenticated row inputs. Regenerate 53,760 original frames and check all 336 frame lists against the earlier reader. The registry and public proof data are fixed.",
+    "Use a private build of the measured revision. At the three pinned constructors for interlevel, symbol and terminal commitments, retain the original SHA-512 implementation and copy each update before discarding it. Record the length, input and digest on finalize. Do this for both the direct verifier and the shared activation route, taking each first on 168 tiles.",
+    "Build another stream from the causal fold replay. Hash before drawing each new challenge. Check both raw receiver streams byte for byte against that stream, rehash the seven requests and compare the old state and wire identities. Keep only the report from each temporary directory.",
+    "Change one length, final input byte and answer byte per call and exchange each adjacent pair. The 27 comparisons per tile and 14 altered output records test the measurement checks. Only the separate 40 native receipt controls test the receiver.",
+    "CausalTape.issued connects seven replayable requests to FoldBody.build. CausalReceipt.registered supplies the generated tile to OrderedReader and identifies the barrier tape recorded in its ledger. It assumes the state and symbol data and successful checks. This theorem concerns the mathematical functions."
+  ],
+  "examples": {
+    "calls_per_route": 2352,
+    "frame_bytes": 51139964587,
+    "frames": 53760,
+    "opening_bytes": 2202817473,
+    "preimage_bytes_per_route": 6104498304,
+    "receiver_changes": 40,
+    "receiver_outputs": {
+      "direct": 7695578880,
+      "shared": 7695578880
+    },
+    "records_sha512": "5d860538c3690a2ad12210c914ef6b56346f3a4664626476a8610d3be48d8837a4c2b5baaf4a2978799501514c5660e961b2916eae2c0d27a72ba9cb2e1ce080",
+    "rejected_reports": 14,
+    "tiles": 336,
+    "wire_controls": 9072,
+    "bytes_with_lengths_and_answers_per_route": 6104658240,
+    "registration_header_calls_per_tile": 331,
+    "each_route_first_on_tiles": 168
+  },
+  "prior_replay_commit": "223649de62f5dc9dc210d25ee34bed7bb1f5bd49",
+  "receiver_reference_commit": "7cbb629a4b7259380727c3cbd176519ae4fed646",
+  "status": "Exact match on these 336 public openings and an independent fresh extraction. No timing credit or general Rust equivalence. The concrete PQ obligation remains open."
+}

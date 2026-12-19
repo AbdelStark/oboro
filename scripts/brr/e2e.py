@@ -386,7 +386,8 @@ def main():
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int)
-    p.add_argument("--four-lane-schedule", choices=("two-groups", "three-groups", "four-owners"),
+    p.add_argument("--four-lane-schedule",
+                   choices=("two-groups", "three-groups", "four-owners", "four-owners-three-groups"),
                    help="indexed comparison on four lanes (default: two-groups)")
     format_group = p.add_mutually_exclusive_group()
     format_group.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")

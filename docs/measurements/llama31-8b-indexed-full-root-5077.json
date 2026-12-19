@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 5077,
+  "source_commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+  "source": "docs/measurements/llama31-8b-b300-indexed-5077.json",
+  "source_arm": 0,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "kind": "complete_registration_replay",
+  "local_bundle": "full-root-5077.tar.gz",
+  "bundle_sha256": "54dff93b9f339e157d5fa850f3c35c41e7003987514b099d67c5352c4cd743e3",
+  "registry_sha512": "9a7bd308c6b84e7d80e7c7ac3cc02b8c42ccfaf89c9480fdf3a3404e56172e8f25a9e1c564e8d252ae5ff29ed19c95162f64c7f37884718c153762a23d3f4465",
+  "norms_sha512": "8f539c944835ccf7b4be1311eea5c2a1fa4bdcb20b81370a7709f9944452e62a686252eca7683f71c0a4eb7f7ec062b8b35efa496994966ff94a451e4bad972e",
+  "shard_sha512": "9c10ad5835593eeac6c52fd9a531d0ebc40ce670ff14424ffd4d7ea5294fa10f581e2eff323db7dc3eb345e2d158ecaa4fe65342963851f707627e49d674aae3",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 224,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "RootStream",
+        "declarations": 1466,
+        "exported": [
+          "RootStream.accumulated",
+          "RootStream.paired"
+        ],
+        "export_sha256": "d394570b3f32f686318ab6d46b558314d779ef0276a2feda62bcdd0449f8d901",
+        "leanchecker_fresh_s": 122.42
+      },
+      {
+        "module": "RootTree",
+        "declarations": 2752,
+        "exported": [
+          "RootTree.ordered",
+          "RootTree.children",
+          "RootTree.climbed",
+          "RootTree.leaf",
+          "RootTree.linked"
+        ],
+        "export_sha256": "81a8d8a9a1390ba373006d4e2d06c1475529b4abeed1e0adea3c75d2e580fa7c",
+        "leanchecker_fresh_s": null
+      },
+      {
+        "module": "RootReplay",
+        "declarations": 17610,
+        "exported": [
+          "RootReplay.restored",
+          "RootReplay.authenticated",
+          "RootReplay.coverage"
+        ],
+        "export_sha256": "89b55548bf2d3401e1e6b54e1d7f8072d33b6c374d50ee94f908a932243c007c",
+        "leanchecker_fresh_s": null
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29041,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "b92275636ea0c906cfae0da71817965abff2c1d9782b56943506ab1b0f19a622",
+        "leanchecker_fresh_s": 678.37
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "fresh_extraction_checked": true,
+  "source_id": 32784,
+  "tile": "008-000000",
+  "rows": 1024,
+  "k": 4096,
+  "weight_bytes": 8388608,
+  "level_sizes": [
+    524288,
+    262144,
+    131072,
+    65536,
+    32768,
+    16384,
+    8192,
+    4096,
+    2048,
+    1024,
+    512,
+    256,
+    128,
+    64,
+    32,
+    16,
+    8,
+    4,
+    2,
+    1
+  ],
+  "column_sha512": "e890f150ff15de58e7b388cc802d3f13194fccd932e331200e12714110d7955af634a9cf573d6660126f0c849707509dbf21765bbe776355872a92932e5f93c0",
+  "leaf_calls_per_tree": 524288,
+  "parent_calls_per_tree": 524287,
+  "total_calls_per_tree": 1048575,
+  "derived_registration_calls_336": 352321200,
+  "fresh_cpu_roots_sha512": [
+    "c5916e128629b33c8ed32f768b657b4b7f17a6b2cd6f290854c6c6e38db164af4b6b0ba3c9103084073a6acbed08f709e3fd06ba07cfb1aed94fbf97829cae85",
+    "e67b973571e0ab5b3a61426a3d2a38697ab943edea617635a9157624ae7ecc25b3d9a803a10730a154ec95233a1aaffc65d8c2e26757eb0ad8089169fec04dd9",
+    "5d29d81c87426e76a441ac3dde849fcd578f20822c4600a9896b9218fad007cdacb6dc6c616cdf4f7ed6350946ee2751523834eed34db251d103a4d679618128",
+    "d51f184595dfd85a8a80e0c3df69b1ed082589164d19cd1a3ba086d12ba8906a42c2fcd09781498201a9156cf6f8852a613228128aa250a535769057bf1a54fe"
+  ],
+  "checks_per_trial": {
+    "changed_root_inputs": 5,
+    "wrong_root": 1,
+    "truncated_extent": 1
+  },
+  "method": "Use the enrolled shape and raw weight digest. Rebuild a salted registration with Rust, then compute the full tree independently with compiled Lean and Python. Two trials each before and after fresh extraction. All transient salts and full columns removed.",
+  "status": "RootReplay derives full base authentication from a matching root and inclusion of the computed registration calls. Honest registration and the native arithmetic connection remain assumptions. No reuse of GPU salts. Only one shape exercised on CPU."
+}

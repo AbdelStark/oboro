@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_session_inputs",
+  "prediction_commit": "c3f1f8cfc4a05f270b69932f28b2833039399b2b",
+  "host_test": "Production public request and registry decoders, a Lean seven-string checker and independent SHA-512 replay",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 238,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "SessionInputs",
+        "declarations": 19939,
+        "exported": [
+          "SessionInputs.atBit",
+          "SessionInputs.seen",
+          "SessionInputs.model",
+          "SessionInputs.count",
+          "SessionInputs.each",
+          "SessionInputs.decoded",
+          "SessionInputs.pinned",
+          "SessionInputs.checked",
+          "SessionInputs.session"
+        ],
+        "export_sha256": "fec492c78c0312ea9eaf213494501aa06aeaffb5bd2b6d2c90712c3aded6c559",
+        "leanchecker_fresh_s": 647.44
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "session-inputs-4349.tar.gz",
+  "bundle_sha256": "99d8a49cc17154b1f7fc5b3c450fef112923beaee7a0a99817f8efc8d54d455e",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Read the observer registry, catalog, pins and caller words. Reconstruct the five canonical 512+512 OBRQ records. Check the registry and catalog against their external pins and the caller words against their recorded digest.",
+    "Compare all norm entries including tile and plane ordinals, both vocabulary endpoints and every prompt and reply word. Use the actual request implementation to derive the 160 group hashes. Recompute the 53,760 joint contexts with the 225 row streams and check the matching positions in all 336 hash chains.",
+    "Exercise each stale pin, changes at indices 0, 511, 512 and 1023, the first excluded vocabulary word, bad lengths and catalog changes. A canonical shorter reply is legal for the generic Rust decoder with a new hash and illegal for this frozen statement.",
+    "Build one ArchiveTape.Session from the common pins and the results of 336 per-tile receipt checks. The seven calls counted here exclude any additional reads of those strings."
+  ],
+  "examples": {
+    "caller_positions": 5120,
+    "context_sha512": "6c5e396268a15ab27ef5092dca64d66bdb0dea5d92c0b8fbb5bfc0569c474ba7cf8f24f43a9eff2c24d0d10e153ef4a1e99249f914c47966bf13ba348e1ccf5a",
+    "contexts": 53760,
+    "files": [
+      569653,
+      17603,
+      4112,
+      4112,
+      4112,
+      4112,
+      4112
+    ],
+    "group_sha512": "4fcc9d3c5f34be081450f665278235bb896cef5acf1b54ef6e2453b0ce77e5f63fda5ca117ea84021b5a2690ab11daab855ecc7c49dffb95f1dddff9c4b9b28f",
+    "groups": 160,
+    "keys_sha512": "b0ea3575525cedca56b9b493819f673bd6f1a2248510975398fccbc664dd72a0c19ea29dbe47b9346352690ea2cdf613d1eee116729f2e446eb073444c9f2ec0",
+    "norm_entries": 1947,
+    "oracle_pairs": 77,
+    "pins_sha512": "063550b398852849fde0cc9c0b98041ed0ff8a7d77c5b4ec4b31266cd6cf04a821cc35e17714ef435a7c0e0ad4e187f64b17620a7dcf8f2332a566630d913e39",
+    "lean_stale_pin_rejections": 7,
+    "lean_stale_request_rejections": 20,
+    "lean_rehashed_request_rejections": 45,
+    "lean_rehashed_catalog_rejections": 4,
+    "lean_repinned_valid_alternatives": 21,
+    "rust_changed_group_digests": 640
+  },
+  "row_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "session_hash_calls": 7,
+  "status": "All caller bytes and norm entries agree on this corpus. Enrollment, the computed norm pin, all per-tile checks and complete implementation correspondence remain distinct obligations. No GPU or concrete security credit."
+}

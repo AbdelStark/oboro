@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_directed_decode_screen",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "directed-decode-4349.tar.gz",
+  "bundle_sha256": "c57c385a39241b0e534317d856aa61b203e700d72dfca305de0b72ba32cb24fd",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "tools": {
+    "language": "Apple Clang C++20 with -ffp-model=strict -ffp-contract=off -frounding-math",
+    "analysis": "Python 3.12"
+  },
+  "examples": {
+    "checks": 13,
+    "pairs": 5190778880,
+    "records_sha512": "4b746f80bac1fc85fca365e738ee083ca626b04988a16f77420b2d34e5fcea589eee152c8d488e5cf8fb7b50e7acdccb80239f43fc761d0904ad6d39a5acdeae",
+    "samples": {
+      "4096": {
+        "1": {
+          "dots": 694960,
+          "groups": 138992,
+          "groups_retrying": 1716,
+          "percent_dots": 0.248647,
+          "percent_groups": 1.234603,
+          "retries": 1728
+        },
+        "2": {
+          "dots": 694960,
+          "groups": 138992,
+          "groups_retrying": 1346,
+          "percent_dots": 0.194687,
+          "percent_groups": 0.968401,
+          "retries": 1353
+        },
+        "4": {
+          "dots": 694960,
+          "groups": 138992,
+          "groups_retrying": 1186,
+          "percent_dots": 0.171089,
+          "percent_groups": 0.853287,
+          "retries": 1189
+        }
+      },
+      "14336": {
+        "1": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 2173,
+          "percent_dots": 1.364359,
+          "percent_groups": 6.644447,
+          "retries": 2231
+        },
+        "2": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 1430,
+          "percent_dots": 0.889188,
+          "percent_groups": 4.372554,
+          "retries": 1454
+        },
+        "4": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 1028,
+          "percent_dots": 0.635396,
+          "percent_groups": 3.143346,
+          "retries": 1039
+        }
+      },
+      "all": {
+        "1": {
+          "dots": 858480,
+          "groups": 171696,
+          "groups_retrying": 3889,
+          "percent_dots": 0.461164,
+          "percent_groups": 2.26505,
+          "retries": 3959
+        },
+        "2": {
+          "dots": 858480,
+          "groups": 171696,
+          "groups_retrying": 2776,
+          "percent_dots": 0.326973,
+          "percent_groups": 1.616811,
+          "retries": 2807
+        },
+        "4": {
+          "dots": 858480,
+          "groups": 171696,
+          "groups_retrying": 2214,
+          "percent_dots": 0.259528,
+          "percent_groups": 1.289488,
+          "retries": 2228
+        }
+      },
+      "down": {
+        "1": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 2173,
+          "percent_dots": 1.364359,
+          "percent_groups": 6.644447,
+          "retries": 2231
+        },
+        "2": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 1430,
+          "percent_dots": 0.889188,
+          "percent_groups": 4.372554,
+          "retries": 1454
+        },
+        "4": {
+          "dots": 163520,
+          "groups": 32704,
+          "groups_retrying": 1028,
+          "percent_dots": 0.635396,
+          "percent_groups": 3.143346,
+          "retries": 1039
+        }
+      },
+      "early": {
+        "1": {
+          "dots": 430080,
+          "groups": 86016,
+          "groups_retrying": 1957,
+          "percent_dots": 0.4641,
+          "percent_groups": 2.275158,
+          "retries": 1996
+        },
+        "2": {
+          "dots": 430080,
+          "groups": 86016,
+          "groups_retrying": 1396,
+          "percent_dots": 0.328544,
+          "percent_groups": 1.622954,
+          "retries": 1413
+        },
+        "4": {
+          "dots": 430080,
+          "groups": 86016,
+          "groups_retrying": 1133,
+          "percent_dots": 0.265299,
+          "percent_groups": 1.317197,
+          "retries": 1141
+        }
+      },
+      "gate_up": {
+        "1": {
+          "dots": 327040,
+          "groups": 65408,
+          "groups_retrying": 664,
+          "percent_dots": 0.203645,
+          "percent_groups": 1.015166,
+          "retries": 666
+        },
+        "2": {
+          "dots": 327040,
+          "groups": 65408,
+          "groups_retrying": 530,
+          "percent_dots": 0.162365,
+          "percent_groups": 0.810298,
+          "retries": 531
+        },
+        "4": {
+          "dots": 327040,
+          "groups": 65408,
+          "groups_retrying": 474,
+          "percent_dots": 0.145242,
+          "percent_groups": 0.724682,
+          "retries": 475
+        }
+      },
+      "head": {
+        "1": {
+          "dots": 40880,
+          "groups": 8176,
+          "groups_retrying": 134,
+          "percent_dots": 0.327789,
+          "percent_groups": 1.638943,
+          "retries": 134
+        },
+        "2": {
+          "dots": 40880,
+          "groups": 8176,
+          "groups_retrying": 98,
+          "percent_dots": 0.239726,
+          "percent_groups": 1.19863,
+          "retries": 98
+        },
+        "4": {
+          "dots": 40880,
+          "groups": 8176,
+          "groups_retrying": 88,
+          "percent_dots": 0.215264,
+          "percent_groups": 1.076321,
+          "retries": 88
+        }
+      },
+      "late": {
+        "1": {
+          "dots": 428400,
+          "groups": 85680,
+          "groups_retrying": 1932,
+          "percent_dots": 0.458217,
+          "percent_groups": 2.254902,
+          "retries": 1963
+        },
+        "2": {
+          "dots": 428400,
+          "groups": 85680,
+          "groups_retrying": 1380,
+          "percent_dots": 0.325397,
+          "percent_groups": 1.610644,
+          "retries": 1394
+        },
+        "4": {
+          "dots": 428400,
+          "groups": 85680,
+          "groups_retrying": 1081,
+          "percent_dots": 0.253735,
+          "percent_groups": 1.261671,
+          "retries": 1087
+        }
+      },
+      "o": {
+        "1": {
+          "dots": 81760,
+          "groups": 16352,
+          "groups_retrying": 301,
+          "percent_dots": 0.370597,
+          "percent_groups": 1.840753,
+          "retries": 303
+        },
+        "2": {
+          "dots": 81760,
+          "groups": 16352,
+          "groups_retrying": 229,
+          "percent_dots": 0.281311,
+          "percent_groups": 1.40044,
+          "retries": 230
+        },
+        "4": {
+          "dots": 81760,
+          "groups": 16352,
+          "groups_retrying": 191,
+          "percent_dots": 0.233611,
+          "percent_groups": 1.168053,
+          "retries": 191
+        }
+      },
+      "qkv": {
+        "1": {
+          "dots": 245280,
+          "groups": 49056,
+          "groups_retrying": 617,
+          "percent_dots": 0.254811,
+          "percent_groups": 1.257746,
+          "retries": 625
+        },
+        "2": {
+          "dots": 245280,
+          "groups": 49056,
+          "groups_retrying": 489,
+          "percent_dots": 0.201402,
+          "percent_groups": 0.99682,
+          "retries": 494
+        },
+        "4": {
+          "dots": 245280,
+          "groups": 49056,
+          "groups_retrying": 433,
+          "percent_dots": 0.177348,
+          "percent_groups": 0.882665,
+          "retries": 435
+        }
+      }
+    },
+    "tiles": 336
+  },
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recover all 129 input streams from the archived public replay of 4349, checking all frame row hashes, all 225 input pins and all four model shard hashes.",
+    "For each of 336 tiles and each position p from 512 to 1022, pick (613*(p-512)+97*role+11) modulo live rows. For an up projection use the associated gate role for this selection. Test the five corresponding requests. Each tile has equal weight regardless of shape.",
+    "Use one, two or four independent chains per lane per endpoint. Round each binary32 fused multiply-add outward, combine chains and then reduce across 32 lanes at the same rounding direction. Accept only strictly same-sign, finite intervals within the BF16 thresholds whose endpoints round to identical BF16 words.",
+    "Check exact containment with a separate i128 sum of products of raw signed odd dyadics, with checked factors below 2^56 and at most 16384 terms. Independently check rounded results, including the direction of BF16 rounding at every finite midpoint and both neighboring float values. Count queries requiring exact fallback. A group is any of five corresponding requests needing a retry.",
+    "Exercise a concrete sticky-bit tie accepted incorrectly by two nearest rounds. Also test cancellation, both signs of subnormal operands, saturation, nonfinite operands, incomplete decisions and changed output fields. Require every per-tile record digest to reproduce from fresh inputs."
+  ],
+  "status": "Numerical CPU screen only. The sample covers all tiles and decode positions and one output row per tile per step. No compiled GPU, throughput, CO-9, or security claim.",
+  "previous_input_replay": "docs/measurements/llama31-8b-indexed-terminal-join-4349.json"
+}

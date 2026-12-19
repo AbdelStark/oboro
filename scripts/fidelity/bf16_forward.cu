@@ -1647,14 +1647,64 @@ __device__ __noinline__ uint16_t warp_lattice_dot_checked(const uint16_t *w_row,
     return word;
 }
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1030
+struct DecodeInterval {
+    float lo, hi;
+};
+
+// The IEEE intrinsics keep subnormals even with FTZ enabled. Each FMA is
+// monotone in its addend, so both a product step and a tree join enclose
+// the exact sum. An overflowing endpoint cannot certify a finite word.
+__device__ __forceinline__ DecodeInterval decode_pair(DecodeInterval s, unsigned w, unsigned x) {
+    float a = __uint_as_float(w << 16), b = __uint_as_float(x << 16);
+    s.lo = __fmaf_ieee_rd(a, b, s.lo);
+    s.hi = __fmaf_ieee_ru(a, b, s.hi);
+    a = __uint_as_float(w & 0xffff0000u);
+    b = __uint_as_float(x & 0xffff0000u);
+    return {__fmaf_ieee_rd(a, b, s.lo), __fmaf_ieee_ru(a, b, s.hi)};
+}
+
+__device__ __forceinline__ uint16_t decode_endpoint(unsigned bits) {
+    return uint16_t((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+}
+
+template <int T>
+__device__ __forceinline__ uint16_t reduce_decode_row(const DecodeInterval (&sums)[T], int lane) {
+    DecodeInterval v = {};
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        DecodeInterval s = sums[t];
+#pragma unroll
+        for (int d = 16; d; d /= 2) {
+            s.lo = __fmaf_ieee_rd(1.0f, __shfl_xor_sync(0xffffffffu, s.lo, d), s.lo);
+            s.hi = __fmaf_ieee_ru(1.0f, __shfl_xor_sync(0xffffffffu, s.hi, d), s.hi);
+        }
+        if (lane == t) v = s;
+    }
+    if (lane >= T) return 0;
+    unsigned a = __float_as_uint(v.lo), b = __float_as_uint(v.hi);
+    unsigned x = a & 0x7fffffffu, y = b & 0x7fffffffu;
+    // Leave possible zero, saturation and nonfinite inputs to the exact path.
+    if (!x || !y || ((a ^ b) >> 31) || x >= 0x7f7f0000u || y >= 0x7f7f0000u ||
+        !(v.lo <= v.hi)) return unresolved_word;
+    uint16_t word = decode_endpoint(a);
+    return word == decode_endpoint(b) ? word : unresolved_word;
+}
+#endif
+
+__device__ __forceinline__ double decode_pair(double sum, unsigned w, unsigned x) {
+    sum = __fma_rn(widen(w & 0xffffu), widen(x & 0xffffu), sum);
+    return __fma_rn(widen(w >> 16), widen(x >> 16), sum);
+}
+
 // One warp per weight row, one or two matrices, up to eight requests.
 // Stage s prefetches tile s while consuming tile s-1. Its barrier publishes
 // tile s and retires all readers of s-1 before that slot is reused for s+1.
 // Even out-of-range weight rows must load their share of x and participate.
-template <int M, int T>
+template <int M, int T, class Acc>
 __device__ __forceinline__ double decode_tiles(const uint16_t *const (&w)[M],
                                                const uint16_t *input, int ldx, int k,
-                                               double (&sums)[M][T]) {
+                                               Acc (&sums)[M][T]) {
     __shared__ uint4 smem_w[2][M][8][32];
     __shared__ uint4 smem_x[2][T][32];
     int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
@@ -1693,12 +1743,9 @@ __device__ __forceinline__ double decode_tiles(const uint16_t *const (&w)[M],
                 unsigned xc[4] = {x.x, x.y, x.z, x.w};
 #pragma unroll
                 for (int i = 0; i < 4; ++i) {
-                    double lo = widen(xc[i] & 0xffffu), hi = widen(xc[i] >> 16);
 #pragma unroll
-                    for (int m = 0; m < M; ++m) {
-                        sums[m][t] = __fma_rn(widen(wc[m][i] & 0xffffu), lo, sums[m][t]);
-                        sums[m][t] = __fma_rn(widen(wc[m][i] >> 16), hi, sums[m][t]);
-                    }
+                    for (int m = 0; m < M; ++m)
+                        sums[m][t] = decode_pair(sums[m][t], wc[m][i], xc[i]);
                 }
             }
         }
@@ -1731,15 +1778,9 @@ __device__ __forceinline__ double reduce_decode_row(const double (&sums)[T], int
 }
 
 // Only ambiguous requests need the whole warp again, in ascending lane order.
-template <int T>
-__device__ __forceinline__ uint16_t certify_decode_row(
-    double estimate, int lane, double gamma_bound, double w_norm, const double *x_l2,
-    const uint16_t *w, const uint16_t *input, int ldx, int k, uint32_t *errors) {
-    uint16_t word = 0u;
-    if (lane < T) {
-        double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[lane], w_norm));
-        word = certify(estimate, error, 1.0);
-    }
+__device__ __forceinline__ uint16_t finish_decode_row(
+    uint16_t word, int lane, const uint16_t *w, const uint16_t *input, int ldx, int k,
+    uint32_t *errors) {
     unsigned pending = __ballot_sync(0xffffffffu, word == unresolved_word);
     while (pending) {
         int t = __ffs(pending) - 1;
@@ -1750,6 +1791,18 @@ __device__ __forceinline__ uint16_t certify_decode_row(
         pending &= pending - 1;
     }
     return word;
+}
+
+template <int T>
+__device__ __forceinline__ uint16_t certify_decode_row(
+    double estimate, int lane, double gamma_bound, double w_norm, const double *x_l2,
+    const uint16_t *w, const uint16_t *input, int ldx, int k, uint32_t *errors) {
+    uint16_t word = 0u;
+    if (lane < T) {
+        double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[lane], w_norm));
+        word = certify(estimate, error, 1.0);
+    }
+    return finish_decode_row(word, lane, w, input, ldx, k, errors);
 }
 
 // Listed fallback for callers that provide a bounded pending buffer.
@@ -1887,6 +1940,14 @@ void dot_pairs_5_l2(const uint16_t *lo, const uint16_t *hi, const uint16_t *inpu
     int lane = threadIdx.x & 31;
     int first = blockIdx.x * Capture::rows, r = first + (threadIdx.x >> 5);
     const uint16_t *w[] = {lo + size_t(r) * k, hi + size_t(r) * k};
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1030
+    DecodeInterval sums[2][5] = {};
+    decode_tiles(w, input, ldx, k, sums);
+    uint16_t a = finish_decode_row(reduce_decode_row(sums[0], lane), lane,
+                                   w[0], input, ldx, k, errors);
+    uint16_t b = finish_decode_row(reduce_decode_row(sums[1], lane), lane,
+                                   w[1], input, ldx, k, errors);
+#else
     double est[2];
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
     decode_mma_tile(lo + size_t(first) * k, hi + size_t(first) * k, input, ldx, k, est);
@@ -1906,6 +1967,7 @@ void dot_pairs_5_l2(const uint16_t *lo, const uint16_t *hi, const uint16_t *inpu
                                        w[0], input, ldx, k, errors);
     uint16_t b = certify_decode_row<5>(est[1], lane, gamma_bound, hi_norm[r], x_l2,
                                        w[1], input, ldx, k, errors);
+#endif
     if (lane < 5) out.pair(r, lane, a, b, errors);
 }
 
@@ -2128,7 +2190,13 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
 struct FlashAttentionDot {
     double lo = 0.0, hi = 0.0;
 
-    __device__ void add(uint16_t a, uint16_t b) {
+    __device__ void add(uint16_t a, uint16_t b, bool decode) {
+        if (decode) {
+            double x = widen(a), w = widen(b);
+            lo = __fma_rd(x, w, lo);
+            hi = __fma_ru(x, w, hi);
+            return;
+        }
         double product = __dmul_rn(widen(a), widen(b));
         lo = __dsub_rd(lo, -product);
         hi = __dadd_ru(hi, product);
@@ -2258,10 +2326,10 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
         int lane = tid & 31;
         if (warp < Heads) {
             FlashAttentionDot dot;
-            dot.add(q_kv[warp * 128 + lane], k_kv[lane]);
-            dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32]);
-            dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64]);
-            dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96]);
+            dot.add(q_kv[warp * 128 + lane], k_kv[lane], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96], Heads == 1);
             dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(q_kv + warp * 128, k_kv, 1, 128);
@@ -2303,7 +2371,7 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
             FlashAttentionDot dot;
 #pragma unroll
             for (int i = 0; i < 4; ++i)
-                dot.add(Heads == 1 ? qfrag[i] : query[32 * i + lane], kw[i]);
+                dot.add(Heads == 1 ? qfrag[i] : query[32 * i + lane], kw[i], Heads == 1);
             dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(query, kp, 1, 128);
@@ -2394,7 +2462,7 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
     for (int pos = lane / dims; pos < n; pos += positions) {
         uint16_t vw = v_kv[pos * 128 + dim_j];
 #pragma unroll
-        for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw);
+        for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw, Heads == 1);
     }
 #pragma unroll
     for (int g = 0; g < Heads; ++g) {

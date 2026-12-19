@@ -1,4 +1,6 @@
 import BarrierMessages
+import BarrierBuffer
+import TerminalLoop
 
 /-! The running sum and the two oracle calls use a single checked input
 parcel. The typed weight vector is the one carried by the recursive state. -/
@@ -25,57 +27,76 @@ variable {db : History} {src start size : ℕ} {j : Fin 3} {p : SuffixWire.Plan}
     {r : Digest} {st : State Address E16 j.castSucc (size+1+4)} {v : Step p}
     {rows : List E16} {s : FoldStream.Step}
 
+variable {hash : QueryStream.Hash}
+
+def data (vs : List E16) := BarrierBuffer.encode (vs.flatMap FieldDraw.encode)
+
+theorem encoded (vs : List E16) : view (data vs) = cells vs := by
+  rw [data,BarrierBuffer.encoded]
+  exact ProductEvents.words vs
+
+def state (rows weights : List E16) (value : E16) :=
+  data rows ++ data weights ++ ProductEvents.word value
+
+theorem stored (rows weights : List E16) (value : E16) :
+    view (state rows weights value) = PcsFrames.state rows weights value := by
+  rw [state,WireOctets.append,WireOctets.append,encoded,encoded,ProductEvents.word,
+    ChallengeFrames.wire (ChallengeFrames.encoded value)]
+  rfl
+
+theorem room {u : Option Tape} {l : Tape} (ok : BarrierBuffer.accept hash u = some l) :
+    fits l :=
+  fun x m => (QueryStream.played.mp (BarrierBuffer.checked ok).2 x m).1
+
 /-- Columns and symbols already come from the checked opening. -/
-structure Evaluation (start : ℕ) (j : Fin 3) (a : State Address E16 j.castSucc (size+1+4))
+structure Evaluation (hash : QueryStream.Hash) (start : ℕ) (j : Fin 3) (a : State Address E16 j.castSucc (size+1+4))
     (parcel : Step p) (x : Inputs db src (j := j.castSucc) r a.src (p := p) parcel.2.1)
     (rows : List E16) (msg : FoldStream.Step) where
   old : Block
   new : Block
-  raw : ByteArray
-  values : ByteArray
   tape : Tape
   β : Fin x.1.length → E16
   zs : Fin 4 → E16
   value : E16
   prev : digest old = r
   next : digest new = parcel.1
-  state : view raw = PcsFrames.state rows (List.ofFn a.weights) a.value
-  symbols : view values = cells (List.ofFn x.2.val)
-  step : BarrierStream.step src start j old new raw x.1.length values msg.root msg.symbols =
-    some tape
-  room : fits tape
+  step : BarrierBuffer.accept hash (BarrierStream.step src start j old new
+    (state rows (List.ofFn a.weights) a.value) x.1.length (data (List.ofFn x.2.val))
+    msg.root msg.symbols) = some tape
   sub : log tape ⊆ db
-  mix : FoldEvents.weights β (List.finRange _) = msg.weights
-  rounds : FoldEvents.rows (List.ofFn (triples parcel.2.2)) (points zs) = msg.rows
-  check : SuffixWire.run (PcsLevel.running a.value x.2.val β)
-    (List.ofFn (triples parcel.2.2)) (points zs) = some value
+  computed : FoldSums.check a.value x.2.val parcel.2.2 msg = some (β,zs,value)
 
 variable {x : Inputs db src (j := j.castSucc) r st.src (p := p) v.2.1}
 
-def level (u : Evaluation start j st v x rows s) : Level start j st v x where
-  β := u.β
-  zs := u.zs
-  value := u.value
-  z := key (BarrierStream.transition src start j u.old u.new u.raw)
-  w := key (BarrierStream.symbols j x.1.length u.values)
-  root := s.root
-  symbols := s.symbols
-  rows := rows
-  weights := List.ofFn st.weights
-  barrier := by
-    have eq := (BarrierMessages.linked u.symbols u.step u.room u.sub).1
-    rw [u.prev,u.next,u.state] at eq
-    exact eq
-  bound := (BarrierMessages.linked u.symbols u.step u.room u.sub).2.1
-  cells := (BarrierMessages.linked u.symbols u.step u.room u.sub).2.2.1
-  hashed := (BarrierMessages.linked u.symbols u.step u.room u.sub).2.2.2
-  check := u.check
+def level (u : Evaluation hash start j st v x rows s) : Level start j st v x :=
+  let verified := BarrierMessages.linked (encoded (List.ofFn x.2.val))
+    (BarrierBuffer.checked u.step).1 (room u.step) u.sub
+  {
+    β := u.β
+    zs := u.zs
+    value := u.value
+    z := key (BarrierStream.transition src start j u.old u.new (state rows (List.ofFn st.weights) st.value))
+    w := key (BarrierStream.symbols j x.1.length (data (List.ofFn x.2.val)))
+    root := s.root
+    symbols := s.symbols
+    rows := rows
+    weights := List.ofFn st.weights
+    barrier := by
+      have eq := verified.1
+      rw [u.prev,u.next,stored] at eq
+      exact eq
+    bound := verified.2.1
+    cells := verified.2.2.1
+    hashed := verified.2.2.2
+    check := (FoldSums.checked u.computed).2.2
+  }
 
-theorem sent (u : Evaluation start j st v x rows s) :
+theorem sent (u : Evaluation hash start j st v x rows s) :
     FoldLevel.data (work (level u)) = s := by
   change FoldStream.Step.mk s.root s.symbols (FoldEvents.weights u.β (List.finRange _))
     (FoldEvents.rows (List.ofFn (triples v.2.2)) (points u.zs)) = s
-  rw [u.mix,u.rounds]
+  obtain ⟨mix,rounds,_⟩ := FoldSums.checked u.computed
+  rw [mix,rounds]
 
 def high {d : DecodedProjection.Tile} (b : CausalEvaluation.Coordinates d)
     (shape : BaseColumns.Shape b.hi.length) : List E16 :=
@@ -92,42 +113,42 @@ theorem lengths {d : DecodedProjection.Tile} (b : CausalEvaluation.Coordinates d
   ⟨List.length_ofFn,List.length_ofFn⟩
 
 /-- The coefficient test is separate from authentication of the last root. -/
-structure Terminal (a : State Address E16 3 6) (coeff : Column 64)
+structure Terminal (hash : QueryStream.Hash) (a : State Address E16 3 6) (coeff : Column 64)
     (parcel : Data p) (x : Inputs db src (j := 3) r a.src (p := p) parcel)
     (zs : Fin 4 → E16) (root : Block) where
   old : Block
-  raw : ByteArray
-  final : ByteArray
   tape : Tape
   prev : digest old = r
-  state : view raw = PcsFrames.state (folded zs) (List.ofFn a.weights) a.value
-  vector : view final = cells (List.ofFn coeff)
-  ok : BarrierStream.finish src old raw final root = some tape
-  room : fits tape
+  ok : BarrierBuffer.accept hash (BarrierStream.finish src old
+    (state (folded zs) (List.ofFn a.weights) a.value) (data (List.ofFn coeff)) root) = some tape
   sub : log tape ⊆ db
-  check : a.value = IndexedSteps.dot a.weights coeff
-  cells : ∀ i, x.2.val i = coded PublicCircle.embed (Width 3) 6 coeff (x.1.get i)
+  computed : TerminalLoop.check a.value a.weights coeff x.1.get x.2.val = true
 
 variable {a : State Address E16 3 6} {coeff : Column 64} {parcel : Data p}
     {y : Inputs db src (j := 3) r a.src (p := p) parcel}
     {zs : Fin 4 → E16} {root : Block}
 
-def last (u : Terminal a coeff parcel y zs root) : Final a coeff parcel y where
-  z := key (BarrierStream.terminal src u.old u.raw u.final)
-  root := root
-  rows := folded zs
-  weights := List.ofFn a.weights
-  nr := List.length_ofFn
-  nw := List.length_ofFn
-  barrier := by
-    have eq := (BarrierMessages.last u.vector u.ok u.room u.sub).1
-    rw [u.prev,u.state] at eq
-    exact eq
-  bound := (BarrierMessages.last u.vector u.ok u.room u.sub).2
-  check := u.check
-  cells := u.cells
+def last (u : Terminal hash a coeff parcel y zs root) : Final a coeff parcel y :=
+  let verified := BarrierMessages.last (encoded (List.ofFn coeff))
+    (BarrierBuffer.checked u.ok).1 (room u.ok) u.sub
+  {
+    z := key (BarrierStream.terminal src u.old
+      (state (folded zs) (List.ofFn a.weights) a.value) (data (List.ofFn coeff)))
+    root := root
+    rows := folded zs
+    weights := List.ofFn a.weights
+    nr := List.length_ofFn
+    nw := List.length_ofFn
+    barrier := by
+      have eq := verified.1
+      rw [u.prev,stored] at eq
+      exact eq
+    bound := verified.2
+    check := ((TerminalLoop.checked _ _ _ _ _).mp u.computed).1
+    cells := ((TerminalLoop.checked _ _ _ _ _).mp u.computed).2
+  }
 
-theorem authenticated (u : Terminal a coeff parcel y zs root) :
+theorem authenticated (u : Terminal hash a coeff parcel y zs root) :
     (last u).root = root ∧ (last u).weights = List.ofFn a.weights := ⟨rfl,rfl⟩
 
 end

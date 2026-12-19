@@ -345,6 +345,15 @@ impl RegisteredSlot<'_> {
     ) -> Result<()> {
         let limits = WireLimits::default();
         let (_, k) = self.joint_shape(cohorts)?;
+        static CLOCK: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let origin = *CLOCK.get_or_init(Instant::now);
+        let now = || origin.elapsed().as_nanos();
+        #[cfg(feature = "cuda")]
+        oboro::cuda::driver_profile::begin(origin);
+        let (mut wait, mut acquired, mut released) = (0, 0, 0);
+        profile::take();
+        let begin = now();
+        let scope = profile::start();
         let row_offset = u32::try_from(tile.start)?;
         let name = receipt_name(slot, row_offset);
         let inputs = cohorts
@@ -424,7 +433,9 @@ impl RegisteredSlot<'_> {
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
             // Within one activation group only one tile may hold product tables.
+            wait = now();
             let mut permit = Some(product.lock().map_err(|_| "product worker panicked")?);
+            acquired = now();
             let (_, plan) = prepare(counts)?;
             let products =
                 pack_indexed(gpu, registered, &plan, prepared, &inputs, &limits, counts)?;
@@ -433,11 +444,13 @@ impl RegisteredSlot<'_> {
                 IndexedTile::Host(frames, _) => frames,
             });
             append_during_opening(&session.parts, &name, &frames, counts, || {
-                let salts = singleton_tiles::successor_salts(anchor)?;
+                let salts =
+                    profile::timed(profile::SALTS, || singleton_tiles::successor_salts(anchor))?;
                 let tree = TileSource::Streamed(source);
                 Ok(match products {
                     IndexedTile::Device(tile) => {
                         tile.prove_releasing(&session.groups, gpu, tree, salts, || {
+                            released = now();
                             drop(permit.take())
                         })?
                     }
@@ -541,6 +554,31 @@ impl RegisteredSlot<'_> {
         append_member(&session.openings, &name, &opening)?;
         counts.receipts_published += 1;
         counts.publish += start.elapsed();
+        profile::add(profile::TILE, scope);
+        let end = now();
+        let trace = profile::take();
+        #[cfg(feature = "cuda")]
+        let events = oboro::cuda::driver_profile::finish();
+        if released > 0 {
+            #[cfg(feature = "cuda")]
+            {
+                use std::fmt::Write as _;
+                let mut line = format!("driver {slot} {row_offset} {}", events.len());
+                for [op, request, locked, done] in events {
+                    write!(&mut line, " {op}/{request}/{locked}/{done}").unwrap();
+                }
+                eprintln!("{line}");
+            }
+            let measures = profile::names()
+                .iter()
+                .enumerate()
+                .map(|(i, name)| format!("{name}={}/{}", trace[0][i], trace[1][i]))
+                .collect::<Vec<_>>()
+                .join(" ");
+            eprintln!(
+                "timing {slot} {row_offset} {begin} {wait} {acquired} {released} {end} {measures}"
+            );
+        }
         Ok(())
     }
 }
@@ -555,9 +593,21 @@ pub(super) struct RegisteredRange {
 }
 
 #[cfg(any(feature = "cuda", test))]
+fn indexed_scratch_bytes(sm: u32, slots: usize) -> usize {
+    // At most four disjoint ranges this wide. The largest base fetch
+    // needs 2,424,166,400 aligned bytes, including the FFT workspace.
+    if sm == 103 && slots > PROJECTION_COUNT / 5 {
+        3 << 30
+    } else {
+        // A 32-position OBIC frame needs at most 32,529,152 aligned bytes.
+        32 << 20
+    }
+}
+
+#[cfg(any(feature = "cuda", test))]
 fn ready_to_wait(reserved: u64, live: u64, unconfirmed: u64) -> Result<()> {
     if reserved != 0 || live != 0 || unconfirmed != 0 {
-        return Err("unreleased registration device buffers".into());
+        return Err("unreleased device buffers".into());
     }
     Ok(())
 }
@@ -669,9 +719,10 @@ fn append_during_opening(
     std::thread::scope(|scope| {
         let start = Instant::now();
         let writer = std::thread::Builder::new().spawn_scoped(scope, || {
-            parts.iter().zip(frames).try_for_each(|(part, frame)| {
+            let written = parts.iter().zip(frames).try_for_each(|(part, frame)| {
                 append_member(part, name, frame).map_err(|e| e.to_string())
-            })
+            });
+            (written, profile::take())
         })?;
         // APPEND records the whole write. Charge only launch and join here.
         counts.publish += start.elapsed();
@@ -679,9 +730,11 @@ fn append_during_opening(
         let opening = open();
         counts.tile_timings.openings += start.elapsed();
         let start = Instant::now();
-        writer
+        let (written, trace) = writer
             .join()
-            .map_err(|_| "indexed archive writer panicked")??;
+            .map_err(|_| "indexed archive writer panicked")?;
+        profile::merge(trace);
+        written?;
         counts.publish += start.elapsed();
         opening
     })
@@ -1538,15 +1591,25 @@ pub(super) fn run_session(
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
     let planes = planes.as_deref().unwrap_or_default();
-    // A full 32-position OBIC frame needs at most 32,529,152 aligned bytes.
     #[cfg(feature = "cuda")]
     if matches!(session.format, SessionFormat::Indexed(..)) {
-        gpu.enable_scratch_arena(32 << 20)?;
+        gpu.enable_scratch_arena(indexed_scratch_bytes(gpu.sm(), slots.len()))?;
     }
     let result = prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts);
     #[cfg(feature = "cuda")]
     if matches!(session.format, SessionFormat::Indexed(..)) {
+        let capacity = gpu.scratch_arena_bytes();
         gpu.release_scratch_arena()?;
+        let usage = gpu.hbm_arena().usage();
+        ready_to_wait(
+            usage.reserved_bytes,
+            usage.live_bytes,
+            usage.unconfirmed_bytes,
+        )?;
+        eprintln!(
+            "scratch {} {} {capacity} {} {}",
+            slots.start, slots.end, usage.peak_reserved_bytes, usage.peak_live_bytes
+        );
     }
     result?;
     let closing = Instant::now();
@@ -2135,6 +2198,20 @@ mod tests {
             .verify_session_opening(&[view(0), view(1)], 2, &wrong[0].1, &limits)
             .is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn large_scratch_is_limited_to_four_disjoint_blackwell_ranges() {
+        for slots in 1..=PROJECTION_COUNT {
+            let large = indexed_scratch_bytes(103, slots) == 3 << 30;
+            assert_eq!(large, PROJECTION_COUNT / slots <= 4);
+            for sm in [90, 100, 120] {
+                assert_eq!(indexed_scratch_bytes(sm, slots), 32 << 20);
+            }
+        }
+        for slots in [60, 59, 60, 46] {
+            assert_eq!(indexed_scratch_bytes(103, slots), 3 << 30);
+        }
     }
 
     #[test]

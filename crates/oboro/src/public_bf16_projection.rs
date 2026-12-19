@@ -36,7 +36,7 @@ mod joint;
 pub mod obrs_packed;
 pub mod obry_packed;
 mod packed;
-pub mod profile;
+pub use oboro_pcs::public_profile as profile;
 pub mod slices;
 pub mod stage_b;
 pub mod stage_b_batch;
@@ -485,6 +485,12 @@ fn open_with_backend(
 }
 
 #[cfg(feature = "proving")]
+enum SelectedWeights<'a> {
+    Full(&'a [i8], &'a dyn SourceColumns),
+    Streamed(oboro_prover::native_projection::Bf16SourceRows<'a>),
+}
+
+#[cfg(feature = "proving")]
 impl Prepared {
     #[allow(clippy::too_many_arguments)]
     fn open(
@@ -507,9 +513,8 @@ impl Prepared {
             anchor,
             indexed_terminal,
             backend,
-            packed_weights,
             tree,
-            &columns,
+            SelectedWeights::Full(packed_weights, &columns),
             successor_salts,
         )
     }
@@ -520,9 +525,8 @@ impl Prepared {
         anchor: &Bf16ProjectionAnchor,
         indexed_terminal: Option<F>,
         backend: &dyn GpuKernelBackend,
-        packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
-        source: &dyn SourceColumns,
+        source: SelectedWeights<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
         let Prepared {
@@ -531,14 +535,21 @@ impl Prepared {
             columns: weights,
             value: _,
         } = self;
-        if rows.len().checked_mul(weights.len()) != Some(packed_weights.len()) {
+        let (height, digits) = match &source {
+            SelectedWeights::Full(packed, _) => (rows.len(), *packed),
+            SelectedWeights::Streamed(view) => view.digits(),
+        };
+        if rows.len() != tree.active_rows() as usize
+            || height > rows.len()
+            || height.checked_mul(weights.len()) != Some(digits.len())
+        {
             return Err(VerifyError::InvalidPolicy {
                 reason: "incorrect packed digit matrix size",
             }
             .into());
         }
         let started = profile::start();
-        let folded = checked_weight_gemv(backend, &rows, packed_weights, weights.len())?;
+        let folded = checked_weight_gemv(backend, &rows[..height], digits, weights.len())?;
         profile::add(profile::WEIGHT_GEMV, started);
         // The first recursive round checks the indexed terminal against the folded source.
         let value = if let Some(terminal) = indexed_terminal {
@@ -575,7 +586,10 @@ impl Prepared {
             &mut transcript,
             &folded,
             tree,
-            |indices| source.select(indices),
+            |indices| match &source {
+                SelectedWeights::Full(_, selected) => selected.select(indices),
+                SelectedWeights::Streamed(view) => Ok(view.columns(backend, indices)?),
+            },
             successor_salts,
             backend,
         );

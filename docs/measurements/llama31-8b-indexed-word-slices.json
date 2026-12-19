@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_word_slices",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "word-checks-4135.tar.gz",
+  "bundle_sha256": "ac798ece61fc3106bc2d4a007e17cc98bc79fe4bf7abbaa62297913253a0f008",
+  "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 215,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "WordSlices",
+        "theorems": [
+          "WordSlices.size",
+          "WordSlices.initial",
+          "WordSlices.covered",
+          "WordSlices.length",
+          "WordSlices.rejoin",
+          "WordSlices.lengths",
+          "WordSlices.few",
+          "WordSlices.small",
+          "WordSlices.exactDot",
+          "WordSlices.fifteen"
+        ],
+        "declarations": 17157,
+        "export_sha256": "e239c130391ada0486a6fdd0d2b05a7b61112c3cda8f2e2b12eb7a88cbf18290",
+        "leanchecker_fresh_s": 304.78
+      },
+      {
+        "module": "OrderedCohorts",
+        "theorems": [
+          "OrderedCohorts.append",
+          "OrderedCohorts.join",
+          "OrderedCohorts.length",
+          "OrderedCohorts.aligned",
+          "OrderedCohorts.evaluated",
+          "OrderedCohorts.serial",
+          "OrderedCohorts.ordered",
+          "OrderedCohorts.partials",
+          "OrderedCohorts.exactSum"
+        ],
+        "declarations": 17771,
+        "export_sha256": "fd8b11abe27953f382b677c11d8d2068f83d0e9e04898d0ff509928c27aa244e",
+        "leanchecker_fresh_s": 420.66
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28717,
+        "export_sha256": "a00c0a760524bde626a37cc04c526258ffd20fb99992a82473b495e77d32320e",
+        "leanchecker_fresh_s": 396.7
+      }
+    ]
+  },
+  "examples": {
+    "scalar_pairs": 65536,
+    "profiles": 32768,
+    "products": 16384,
+    "dot_products": 1041,
+    "long_dot_lengths": [
+      16777215,
+      16777216,
+      16777231
+    ],
+    "lean_pair_inputs": 65536,
+    "lean_word_operations": 786432
+  },
+  "fresh_extraction_checked": true,
+  "method": [
+    "Construct complete blocks of sixteen pairs followed by groups of four and one optional shorter group. Prove coverage, bounds and field equality for every length. Specialize the worker sum to fifteen pairs with groups of lengths 4, 4, 4 and 3. Derive the remapped table from the accepted schedule.",
+    "Unpack and verify the word-checks archive. Compare crates/oboro-core/src/field.rs and field/ext16.rs with the original e622304ca87f8bc153d9a055c03dd45a7ab10ef5. Only substitute the new revision in a copy of check.sh. Export the verifier words and require the original SHA-512. Run compare.sh with the compiled MersenneWords on LEAN_PATH.",
+    "Compare Rust with independent integer products and compiled Lean word operations. The linked cohort replay separately tests all four worker counts on original claims and challenge answers."
+  ],
+  "status": "The dot partition and remapped table are derived. Compiled code refinement, correspondence of the recorded events to execution and the concrete post-quantum gate remain open. No timing credit.",
+  "previous_ordered_replay": "docs/measurements/llama31-8b-indexed-ordered-cohorts-2955.json",
+  "exported_words_sha512": "c4d60defd0578f60c2884396a95ce083b5371ff3f31cf677fe595bdfe4364c31fa1bfba31c1f011cc78255bf03c35a7951cd8e3b2436e6a5e641847999ca5ee0"
+}

@@ -3230,7 +3230,51 @@ fn nc32_34_cached_rows_do_not_authorize_nonzero_binary_rank_padding() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
-    input_slice_opening::indexed::cross_layer();
+    input_slice_opening::indexed::cross_layer(1, 2);
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_37_three_groups_reject_all_six_crossed_layer_sources() {
+    for left in 1..=3 {
+        for right in 1..=3 {
+            if left != right {
+                input_slice_opening::indexed::cross_layer(left, right);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_35_terminal_first_rank_cannot_include_the_padded_rows() {
+    input_slice_opening::indexed::padded_first_rank();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc32_40_indexed_source_rejects_changed_digit_padding_under_the_original_root() {
+    input_slice_opening::indexed::checked_digit_suffix();
+}
+
+#[test]
+fn nc32_39_directed_decode_rejects_rounded_away_products_on_both_sides_of_a_tie() {
+    use oboro::ir::native_fp::{verify_public_bf16_dot, NativeFpError};
+    // A binary32 RN FMA loses the signed 2^-88 tail at either midpoint.
+    let x = [0x3f80, 0x3f80, 0x2980];
+    for sign in [0, 0x8000] {
+        for (base, tail, wrong) in [(0x3f80, 0x2980, 0x3f80), (0x3f81, 0xa980, 0x3f82)] {
+            let w = [base ^ sign, 0x3b80 ^ sign, tail ^ sign];
+            assert_eq!(
+                verify_public_bf16_dot(&w, &x, 0x3f81 ^ sign, Some(254)),
+                Ok(())
+            );
+            assert_eq!(
+                verify_public_bf16_dot(&w, &x, wrong ^ sign, Some(254)),
+                Err(NativeFpError::ClaimMismatch)
+            );
+        }
+    }
 }
 
 #[cfg(feature = "proving")]
@@ -3390,4 +3434,24 @@ fn nc14_masked_fraction_root_rejects_false_parent_and_mixed_product_correction()
     assert!(expect
         .bind(test_transcript(b"nc14/masked-fraction-root", 0), blinded)
         .is_err());
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn nc32_41_wide_scratch_cannot_be_charged_twice_with_one_byte_missing() {
+    use oboro_cuda::{CudaError, HbmArena};
+    let arena = HbmArena::new(275_040 << 20);
+    assert_eq!(arena.cap_bytes(), 32_000_000_000);
+    let size = 3 << 30;
+    let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
+    let first = arena.reserve(size).unwrap();
+    let held = arena.usage();
+    assert!(matches!(
+        arena.clone().reserve(size),
+        Err(CudaError::HbmBudgetExceeded { .. })
+    ));
+    assert_eq!(arena.usage(), held);
+    drop(first);
+    drop(pressure);
+    assert_eq!(arena.usage().reserved_bytes, 0);
 }

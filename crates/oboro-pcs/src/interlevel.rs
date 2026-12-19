@@ -16,6 +16,7 @@ pub use codec::{validate_recursive_geometry, validate_recursive_geometry_compact
 mod budget_tests;
 
 use crate::merkle_q44::{CompactL0Layout, Q44VerificationScratch};
+use crate::public_profile as profile;
 use crate::terminal::{fold_column, TerminalClaim};
 use crate::udr::{require_policy3_security, PcsSoundnessRegime};
 use crate::wire::{VerifyError, MAX_OPENINGS};
@@ -308,15 +309,17 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             .zip(&betas)
             .fold(state.value, |s, (&v, &k)| s + v * k);
         let mut weights = match messages {
-            RoundMessages::Prove { .. } => {
-                algebra::batched_weights(depth, &state.weights, indices, &betas)?
-            }
+            RoundMessages::Prove { .. } => profile::timed(profile::BATCHED_WEIGHTS, || {
+                algebra::batched_weights(depth, &state.weights, indices, &betas)
+            })?,
             RoundMessages::Verify(_) => Vec::new(),
         };
         let mut point = Vec::with_capacity(succ.log_rows as usize);
         for j in 0..succ.log_rows as usize {
             let poly = match &mut messages {
-                RoundMessages::Prove { data, .. } => algebra::row_round(data, &weights, width),
+                RoundMessages::Prove { data, .. } => profile::timed(profile::ROW_POLY, || {
+                    algebra::row_round(data, &weights, width)
+                }),
                 RoundMessages::Verify(rounds) => rounds[j],
             };
             if poly[0] + poly[1] != running {
@@ -327,8 +330,10 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             point.push(r);
             if let RoundMessages::Prove { data, rounds } = &mut messages {
                 rounds.push(poly);
-                algebra::fold_rows(data, width, r);
-                algebra::fold_rows(&mut weights, width, r);
+                profile::timed(profile::FOLD_ROWS, || {
+                    algebra::fold_rows(data, width, r);
+                    algebra::fold_rows(&mut weights, width, r);
+                });
             }
         }
         transcript.finish()?;
@@ -442,6 +447,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             let g0 = geometry[i];
             let g1 = geometry[i + 1];
             let level = &self.levels[i + 1];
+            let commit = profile::start();
             let deferred = if i + 2 < geometry.len() {
                 defer(level, &data)?
             } else {
@@ -469,9 +475,13 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                 (tree, SuccessorColumns::Stored(columns))
             };
             let root = next.root();
+            profile::add(profile::COMMIT_SUCCESSOR, commit);
+            let challenge = profile::start();
             let draws = self.predecessor_queries(tr, i, &state, &root, g0)?;
             let (plan, _) = g0.layout(&draws, &WireLimits::default(), None)?;
             let indices = plan.indices().to_vec();
+            profile::add(profile::DRAW_COLUMNS, challenge);
+            let opened = profile::start();
             let selected_opening = |prev: &SaltedMerkleTree512, plan, selected: Vec<Vec<M31>>| {
                 if selected.len() != indices.len() {
                     return Err(invalid("source returned an incorrect column count"));
@@ -486,9 +496,17 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                 Some((prev, SuccessorColumns::Deferred(source))) => {
                     selected_opening(prev, plan, source.select(&indices)?)?
                 }
-                None => selected_opening(tree, plan, select(&indices)?)?,
+                None => selected_opening(
+                    tree,
+                    plan,
+                    profile::timed(profile::FETCH_BASE, || select(&indices))?,
+                )?,
             };
-            let symbols = state.symbols(self.source_kind_at(i), &opening)?;
+            profile::add(profile::OPEN_PREDECESSOR, opened);
+            let symbols = profile::timed(profile::SYMBOLS, || {
+                state.symbols(self.source_kind_at(i), &opening)
+            })?;
+            let reduction = profile::start();
             let mut rounds = Vec::new();
             self.reduce(
                 tr,
@@ -501,6 +519,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                     rounds: &mut rounds,
                 },
             )?;
+            profile::add(profile::REDUCE, reduction);
             state.root = root;
             reductions.push(PublicReduction {
                 successor_root: root,
@@ -513,9 +532,11 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             return Err(invalid("missing terminal successor columns").into());
         };
         let last = reductions.len();
+        let started = profile::start();
         let terminal_opening = state
             .terminal(&self.levels[last], self.source_ids[last])
             .open(tr, &data, &last_tree, &last_cols)?;
+        profile::add(profile::LAST, started);
         Ok(PublicRecursiveProof {
             reductions,
             terminal: data,

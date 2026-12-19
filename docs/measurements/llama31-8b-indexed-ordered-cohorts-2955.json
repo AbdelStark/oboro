@@ -1,0 +1,477 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_ordered_cohorts",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 2955,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "ordered-cohorts-2955.tar.gz",
+  "bundle_sha256": "5b89084039ed66098c1c9a62d1ba9b409c2020db322aafb837d454788c28cc51",
+  "commit": "aec451fccbe8d86fa8020771b5a037ed0f448506",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "rust": "1.95.0",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 214,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "OrderedCohorts",
+        "theorems": [
+          "OrderedCohorts.append",
+          "OrderedCohorts.join",
+          "OrderedCohorts.length",
+          "OrderedCohorts.aligned",
+          "OrderedCohorts.serial",
+          "OrderedCohorts.ordered",
+          "OrderedCohorts.partials",
+          "OrderedCohorts.exactSum"
+        ],
+        "declarations": 17462,
+        "export_sha256": "98a8d9c83ae275dae2da9491ecc25bb8423ea8786f085a7be7205a119f6e3ec0",
+        "leanchecker_fresh_s": 646.02
+      },
+      {
+        "module": "ReceiptStream",
+        "theorems": [
+          "ReceiptStream.receive"
+        ],
+        "declarations": 28517,
+        "export_sha256": "ebaddb8e90625ad18802d4762ef9fd6845f141c6af2686389b2a229ab1df2a9f",
+        "leanchecker_fresh_s": 642.66
+      }
+    ]
+  },
+  "examples": {
+    "006-000000": {
+      "coefficient": "1bcc164caa0782378c3f570083994a1666a0161d43755e102a99242d8afc0e0a487128659a03d0575e837a32dab00168609f2b70b5a1b461ba1dc907f1f1cb16",
+      "records_sha512": "bbba76d29a361670587ae7ba7fe016e0434f6e7846dc9367c62fa5b051c6ddb187cf9d0bf85db60e730e00d48cbb22ad3cd34859ca3c731967761e549bd57023",
+      "weights_sha512": "79891b6d5f46d360dc08403091bdfaa44be47ba06b96306f2d988ccc7564c2a79ed1a4961bbab2350e35eb2ded06c331669594ae43fcfb6ac1c04b0b1a2b1508",
+      "workers": {
+        "1": {
+          "partial_sums_sha512": "e4fdedaebf85b079ec55debc481256f705be12ee2f156e9fcad8ab5e803d2a777025f6b39d2ca44b4fb14ac22c883def3856667c99b1c1aac51cdd41d73035c1",
+          "records": [
+            [
+              0,
+              160,
+              5115
+            ]
+          ]
+        },
+        "2": {
+          "partial_sums_sha512": "58dee03b27849af33ce4a3388fb2ce8c802b0053bac1a648519851f4bee5cd166121bc1731a5c24f6d75831ed40746b1d2aa13ad409624befdab75318fdff7c2",
+          "records": [
+            [
+              0,
+              80,
+              2558
+            ],
+            [
+              2558,
+              80,
+              2557
+            ]
+          ]
+        },
+        "3": {
+          "partial_sums_sha512": "5e8783dfe65f152f7e0ec4b799c43b55d6b74866cb8a6102129ad00caf08885566e6616d8753918b9e71293680494abf387bd395764a0e91e2b1729adf720eec",
+          "records": [
+            [
+              0,
+              54,
+              1727
+            ],
+            [
+              1727,
+              54,
+              1726
+            ],
+            [
+              3453,
+              52,
+              1662
+            ]
+          ]
+        },
+        "4": {
+          "partial_sums_sha512": "876f208d7c17dfe6359af24478a5a6124162e79d368d04dcccb1b0ba3ef767423eba5b06420b91324f5344cb273608bccf9113a323495c68e0b590f0240294dc",
+          "records": [
+            [
+              0,
+              40,
+              1279
+            ],
+            [
+              1279,
+              40,
+              1279
+            ],
+            [
+              2558,
+              40,
+              1279
+            ],
+            [
+              3837,
+              40,
+              1278
+            ]
+          ]
+        }
+      }
+    },
+    "008-000000": {
+      "coefficient": "d8b79844f1e5d76375821e5bcb46935794ace322028d132d2ec6f56cc844864d4cfbe43612915942d1ac566328aaed5629c4b46fd411651ab17fe41d2288e724",
+      "records_sha512": "4b20079e7fe68120bfd755e1707848928a47da0b6d89ae12e6dd5636049aa7e35c7b8d79f8a7defcbbc9391d5166aab715fe9cbd515389fcac92cbaa6b31771a",
+      "weights_sha512": "2b13a69bf2d0f6d6dfb1e37f5f47821de0fdcae2bf67bc86684420b40b6767264727d585e983ee0d38d926a90faf317173504d3d63f7621cc176c6d44de00142",
+      "workers": {
+        "1": {
+          "partial_sums_sha512": "ea390e63264f40a31ab7dd9c654f07485240c0198fc449a4fb87d3f6469e8de0ec9a937ae0f9ad9671f7afbf514acd396c245a2869ee4820e602294ca8c1d0ce",
+          "records": [
+            [
+              0,
+              160,
+              5115
+            ]
+          ]
+        },
+        "2": {
+          "partial_sums_sha512": "c949953f3fa8c8a98c9dc3fe52c8d7a8252a0893e0693dcdeeb79e8d1e8725cdb3cd549961b151875f6826639ba1a69112ba7f8cf8b430a2e0d4cf854f343553",
+          "records": [
+            [
+              0,
+              80,
+              2558
+            ],
+            [
+              2558,
+              80,
+              2557
+            ]
+          ]
+        },
+        "3": {
+          "partial_sums_sha512": "ff39022844e00f52c61570ae2404293c428fe375b1b64c29e2e1c606ade79334855a3c6930c9b1bb21d3dda5f95c0e54a2074ca90acdb6e0653b2d28d6497c94",
+          "records": [
+            [
+              0,
+              54,
+              1727
+            ],
+            [
+              1727,
+              54,
+              1726
+            ],
+            [
+              3453,
+              52,
+              1662
+            ]
+          ]
+        },
+        "4": {
+          "partial_sums_sha512": "1b55bd33a695d49ed52b03b2d96898f45ee4f7afa0fc1f205f80c54a3754a2e71496a7515097203834a72a1a2bd9bc820b95c6dc248ca0867b46067a87113998",
+          "records": [
+            [
+              0,
+              40,
+              1279
+            ],
+            [
+              1279,
+              40,
+              1279
+            ],
+            [
+              2558,
+              40,
+              1279
+            ],
+            [
+              3837,
+              40,
+              1278
+            ]
+          ]
+        }
+      }
+    },
+    "082-008192": {
+      "coefficient": "92e8b422333f3072c25be72307287073f1340c71c826e14e5320a90aa11f252b66ca54594077055f53781402beee5021560fba3a57b70a5fc0f2c45aa05e0425",
+      "records_sha512": "d5089b94dee4d872f883b9c9602a9ea6ea9af1fd3ab5ef5825abb4b18199b848602ff063cddb5eac81d5bf9cb6daabd9109757f62447b203b5909893f82fd748",
+      "weights_sha512": "d8b4966c8a17d82d00ea770e84e48f8476b22d0a86132bad168d7b70a2dfce4b5cf8d972f4339e320f082dffa66f70428db24673d299f8706aff8f9b798e0356",
+      "workers": {
+        "1": {
+          "partial_sums_sha512": "5b02954cf59a92fb92e8ce07c16bb17930dff2c8aefa9b89c6088bc215ccd63b73ba4f4006cd97ea14a32f6430eb60bf2f2890e625bf662734e9d0e950f482ef",
+          "records": [
+            [
+              0,
+              160,
+              5115
+            ]
+          ]
+        },
+        "2": {
+          "partial_sums_sha512": "b537ffd9345c339e2bd54fd19934483d62d2da01bff56ad87a4434a8b9b0c0817f7b3a9d2e6dd644b79b46152b65e0e7cc2249200271b4dcdc283d65164326e6",
+          "records": [
+            [
+              0,
+              80,
+              2558
+            ],
+            [
+              2558,
+              80,
+              2557
+            ]
+          ]
+        },
+        "3": {
+          "partial_sums_sha512": "19b651a5de27bb87af292058e980d43d86144b32b97a4ad057e9fb0229dc4d3ec48fc897af4df978228ba3186f9b0779c361dd003ec337ade61f355d4507147f",
+          "records": [
+            [
+              0,
+              54,
+              1727
+            ],
+            [
+              1727,
+              54,
+              1726
+            ],
+            [
+              3453,
+              52,
+              1662
+            ]
+          ]
+        },
+        "4": {
+          "partial_sums_sha512": "205b245bf4b403034e0de52d8111466f449a12269c023cca164231a775b6afc6e97843454e1480d0c0068f34645891133dd4e471c221d0c7f78638fb570a5179",
+          "records": [
+            [
+              0,
+              40,
+              1279
+            ],
+            [
+              1279,
+              40,
+              1279
+            ],
+            [
+              2558,
+              40,
+              1279
+            ],
+            [
+              3837,
+              40,
+              1278
+            ]
+          ]
+        }
+      }
+    },
+    "193-000000": {
+      "coefficient": "84ea175f8a536814049ce30617bdd831fda823275fa816139ad64841d650c6061a2206160d0c7b092646785348ca534307c8692640577320dfa0d03989742c4f",
+      "records_sha512": "ff7b4de770e4402fd4d5d01ff648e73648837f4e4a07d96970af6fffa92b3696ed443d2be8c1266f9266fb572c07c7ea3a33043fddccf3ba89be5e6551614815",
+      "weights_sha512": "083ca88ef4b0e0e97e0a94dc022ce8595235d072e8896b5f3220f46a0ee6110571881158f11acc3034c2892adc958097d68d659ccdb1a3adb350de13dac34de8",
+      "workers": {
+        "1": {
+          "partial_sums_sha512": "36b625d920aeb2a498b6bb076815a29918d4c0ae989d7b2b61102af661441a83ce5e04fac4ca26f48a53c05408e1e148c0a95330bd2349fb74c877137ab76e86",
+          "records": [
+            [
+              0,
+              160,
+              5115
+            ]
+          ]
+        },
+        "2": {
+          "partial_sums_sha512": "f7a184fd04d7a192cea183c1daa13b0d500fc5b7003a6d4b18a200050f193f29014aa2ba01f58a5927a3673df36fe623cc68fa4559854a56a2cc74a7d6360775",
+          "records": [
+            [
+              0,
+              80,
+              2558
+            ],
+            [
+              2558,
+              80,
+              2557
+            ]
+          ]
+        },
+        "3": {
+          "partial_sums_sha512": "1db699cfee285ee4a25adaeec9bbd7a4bde4a60b7a37cd37cdb4078c4cf7017ced9465e1726a2d0eecbe1a0c3ba2bb9c3a9db9151121a11efb817fe5a1e108d6",
+          "records": [
+            [
+              0,
+              54,
+              1727
+            ],
+            [
+              1727,
+              54,
+              1726
+            ],
+            [
+              3453,
+              52,
+              1662
+            ]
+          ]
+        },
+        "4": {
+          "partial_sums_sha512": "1e40ba7b19a2069c792d4f2c65d2ff7d39bf01373a9723890f51388d077b0c30ce141659c5265ceb9260c971b413c1ff3a6833d6c1e0f247528954d6239c600f",
+          "records": [
+            [
+              0,
+              40,
+              1279
+            ],
+            [
+              1279,
+              40,
+              1279
+            ],
+            [
+              2558,
+              40,
+              1279
+            ],
+            [
+              3837,
+              40,
+              1278
+            ]
+          ]
+        }
+      }
+    },
+    "224-122880": {
+      "coefficient": "cdc75d041a55732fc0cf3b1e5e7d8c5ec7f0da07d346c0578e6bf172eaf7507bb134311b3bc130654330280141d1eb7b92c0a718b30acb09d7dd1238f80e0d5c",
+      "records_sha512": "16dc67ae000eb230645a9c6e3cae4a9ea2e74b61c855edb4fa760b0bbba2a128253127a2e7bade251e4606cb222ed2e1a520dd5522c106533181a4080ab912e1",
+      "weights_sha512": "7b51aba69b4b07fbe5596e38f2fc1f915b4f18e16fd5f6738e6d63a2f64f16daceaf2736de32c2a6592c6936abe5576ec98e98c829ceac1e27f3f95808744f4d",
+      "workers": {
+        "1": {
+          "partial_sums_sha512": "3203acf9a36f65d954362c03a916e1b377cce653e6cbf379499c2f476e6e91192c836a15d6bbdd41f1f6e7e46097961d7d0d158ce4e736716daa82c222140fd2",
+          "records": [
+            [
+              0,
+              160,
+              5115
+            ]
+          ]
+        },
+        "2": {
+          "partial_sums_sha512": "69c6742a2cf1251fba56da555ee10135709bf96952fa5370bb4f64999b0093fcb944132c717223003ed850258a868e4dc6b73203dbcbb531b7e1802d9d026ec4",
+          "records": [
+            [
+              0,
+              80,
+              2558
+            ],
+            [
+              2558,
+              80,
+              2557
+            ]
+          ]
+        },
+        "3": {
+          "partial_sums_sha512": "e539100a064d8c6612b54a552efe0d4c9a6cbafaea6d20b26f677fe5b4565f9211edb740e0aa8c39f9d8e83a375aa6724c91ff15f27dbe9ea0f829b14cb951a1",
+          "records": [
+            [
+              0,
+              54,
+              1727
+            ],
+            [
+              1727,
+              54,
+              1726
+            ],
+            [
+              3453,
+              52,
+              1662
+            ]
+          ]
+        },
+        "4": {
+          "partial_sums_sha512": "d2a5918492c99234dda937736ecf80310b9f968db26f9ca9ce73dbe389e90e42081c2d8fb23edcb2fb635669175ddd48c0824de7695186621c3a47553dacfd53",
+          "records": [
+            [
+              0,
+              40,
+              1279
+            ],
+            [
+              1279,
+              40,
+              1279
+            ],
+            [
+              2558,
+              40,
+              1279
+            ],
+            [
+              3837,
+              40,
+              1278
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "examples_sha512": "a653b57e9bd154fa8abf302aa582a70255d0dd476cc1f236f4c9cec9a5fdf70a624a85a39c02ccac9b34f6330e35702aa75e2e2eb9128a9440151b877fb32582",
+  "fresh_extraction_checked": true,
+  "method": [
+    "OrderedCohorts uses one global list of positions, the exact panel lengths, a ceiling division into contiguous panels and the original worker order. It proves preservation of all readings and of every position product. The receiver checks the sum of the actual worker sums. No caller-supplied partition or equality of the flattened results is needed by ReceiptStream.receive.",
+    "On five original public tiles, archive the recorded revision, add a verifier-only observer and select the worker count from 1 through its original limit of 4. Keep the receiver chunker, joins and verification intact. The harness records the first global position, number of panels and number of positions per worker, in that order. Authenticate the output word hashes independently of the observer.",
+    "Reconstruct the initial transcript and all subsequent SHA-512 answers from the archived field and data events. Compare them with the captured chain and the opening prefix. Use the resulting global position and group weights to recompute the 15-way dot and position product by ordinary convolution in the Gaussian basis with z^8 = 2 + i. Check all 16 canonical little-endian coordinates of each running total and subtotals before comparing with the original coefficient 14.",
+    "Under four workers, reset the distinguished first weight per reply or per worker, drop the first subtotal, or exchange the first two complete worker results. Each edited computation rejects the opening on 008-000000. Exchanging complete results preserves the aggregate sum. Reversing only scalar additions preserves both the sum and the received output words.",
+    "A new extraction, code build and replay of all twenty original receptions, controls and field sums produced the same file digest."
+  ],
+  "status": "Mathematical identity, finite receiver correspondence and deterministic controls only. Runtime equivalence, complete recording of calls and the concrete post-quantum gate remain open. No session timing or milestone.",
+  "original_replays": {
+    "public-tile-audit-2955.tar.gz": "f2b810de703b665624559b854d02100a3e5a93486f159569071e8ffbdc949e84",
+    "terminal-ranks-2955.tar.gz": "b0ddc728acd088db72a0b8ef41b032da54805faa93842d51a00a16db135d6e5c",
+    "product-scan-2955.tar.gz": "747ea9f825be8177723fcee8f8457c425680eaae2b797ea14af921fb8d7fe0d7"
+  },
+  "counts": {
+    "distinct_openings": 5,
+    "checked_worker_counts": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "successful_original_receptions": 20,
+    "distinct_frames": 800,
+    "distinct_position_records": 25575,
+    "distinct_weighted_entries": 383625,
+    "distinct_output_words": 116540160,
+    "position_checks_across_schedules": 102300,
+    "partial_sums_checked": 50,
+    "negative_controls_008_000000": 4,
+    "positive_variations_008_000000": 1
+  },
+  "previous_signed_visit_replay": "docs/measurements/llama31-8b-indexed-visit-stream-2955.json"
+}

@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_session_hash",
+  "prediction_commit": "d0f15181d73d95cb0a81a5a5876c0144bb17180c",
+  "host_test": "User host with compiled Lean, CommonCrypto and Python SHA-512",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 265,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "PanelSeal",
+        "declarations": 950,
+        "exported": [
+          "PanelSeal.parsed",
+          "PanelSeal.extended",
+          "PanelSeal.started"
+        ],
+        "export_sha256": "a4cafcd5e3c2ba99c0b8503cee82cf63ced6a3f0a00afdc6f60fb7b2371786e0",
+        "leanchecker_fresh_s": 51.185
+      },
+      {
+        "module": "SessionHash",
+        "declarations": 29917,
+        "exported": [
+          "SessionHash.generated",
+          "SessionHash.received"
+        ],
+        "export_sha256": "9df592b73f8f34abbbe1023b6407e86aa237eac57f8bda43b0b24ba8e3218a4c",
+        "leanchecker_fresh_s": 392.89
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "session-hash-4349.tar.gz",
+  "bundle_sha256": "5aaa90737ea4790c413ce8cdd8cfbaa73a7ead9aa776bb08badeb9db2cdaca1a",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Derive the registered addresses, descriptor and shape from the registry and ordinal. Form every context from previously checked row hashes, request digests, positions and frame digests. Check the original panel endpoint and draw handoff.",
+    "Check seven supplied digests per tile against separate state reports and their original full manifest. Test a changed descriptor, endpoint, every digest and all adjacent swaps before the full replay.",
+    "Read the original openings with the compiled program. Compare all generated header and body calls and parcel boundaries. Reconcile all 336 ordered account records, including final digests, to the prior receipt check. Registration count is derived. Repeat from fresh extractions."
+  ],
+  "examples": {
+    "context_sha512": "6c5e396268a15ab27ef5092dca64d66bdb0dea5d92c0b8fbb5bfc0569c474ba7cf8f24f43a9eff2c24d0d10e153ef4a1e99249f914c47966bf13ba348e1ccf5a",
+    "counts": {
+      "boundaries": 1344,
+      "compared": 659893434,
+      "contexts": 53760,
+      "descriptors": 336,
+      "events": 3199630,
+      "header_bytes": 27010368,
+      "header_calls": 111216,
+      "opening_bytes": 2202817473,
+      "record_bytes": 632750682,
+      "records": 3088750,
+      "registration_and_tiles": 365889936,
+      "rejected_descriptors": 336,
+      "rejected_endpoints": 336,
+      "rejected_states": 2352,
+      "rejected_swaps": 2016,
+      "sent": 2324996145,
+      "states": 2352,
+      "tiles": 336,
+      "with_shared": 13568736
+    },
+    "ledger": {
+      "barriers": 2352,
+      "events": 3199630,
+      "initial": 336,
+      "leaves": 1219069,
+      "panels": 1880256,
+      "parents": 7267086,
+      "receipt": 13568729,
+      "retries": 0
+    },
+    "product_cursors": "411535e2601105da3f48d19c6cdfc0c413cd451247b4dead296ae8f9a96d9908405ae2d3ad6040da6f2f0f1913ae8e1b371c615424fc1e77ca9bb1449a9f8ec8",
+    "sha512": "9c8c9378896d1a8a6d2b5da3548c966a1f9b389c663db297f9fe93fe998de924573fb571d547b41c9c01b396b9563482ecd185194c7d3d7b5c8ba4176ed22e37",
+    "records_sha512": "9df0379ae479fdcdc9aa58d60051ba098fc7b3259343ac0d641a6cce4d50bb9d1452c0365989bff97fd917f87f8050f5fdce886d4c5bb4f4f2a3b96da2515af0"
+  },
+  "body": "docs/measurements/llama31-8b-indexed-body-hash-4349.json",
+  "prefix": "docs/measurements/llama31-8b-indexed-panel-hashes-4349.json",
+  "barrier": "docs/measurements/llama31-8b-indexed-barrier-chain-4349.json",
+  "receiver": "docs/measurements/llama31-8b-indexed-tile-inputs-4349.json",
+  "result": "SessionHash.received obtains all 336 original tile checks, replay, inclusion, allowance and the archive from offers without external tapes under the same registration, history and catalog assumptions.",
+  "status": "CPU receiver construction with prechecked row and frame hashes and seven supplied digests per tile. The count describes represented calls. It does not bound equivalent native or rejected work. No implementation-level PQ, CO-9 or milestone credit."
+}

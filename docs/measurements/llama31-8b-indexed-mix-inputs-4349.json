@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_mix_inputs",
+  "prediction_commit": "bec2bbdc1563694f8d9cd2881e8196ecaba9f0cd",
+  "host_test": "Lean and Python over archived public event streams",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 230,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "MixInputs",
+        "declarations": 8393,
+        "exported": [
+          "MixInputs.step",
+          "MixInputs.checked",
+          "MixInputs.atIndex",
+          "MixInputs.ordered",
+          "MixInputs.assigned",
+          "MixInputs.unique"
+        ],
+        "export_sha256": "c05a9e8579f6fd906358a52d7b600bad489b780b73580693519c9dcfdc6e42c5",
+        "leanchecker_fresh_s": 733.83
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29148,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "098f56bf1a41d4e930b6534c8724e5f08725d666d1a9c4241d4ac779f24616bf",
+        "leanchecker_fresh_s": 786.72
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "examples": {
+    "counts": {
+      "accepted": 348,
+      "events": 3199630,
+      "positions": 1718304,
+      "rejected": 32,
+      "retries": 0,
+      "rows": 3984,
+      "starts": 4704,
+      "tiles": 336
+    },
+    "sha512": "3b6103acb65b9a2c72a5877e89156afab9240bcff3b1714dbff3083ccbff2d8c5204a46d876aaff464e97ebb255660516d1df8996bcb123dadd067ff11c00c1a",
+    "mix_fields": 1726992,
+    "rejected_real_variants": 20,
+    "synthetic_accepts": 12,
+    "synthetic_rejects": 12
+  },
+  "local_bundle": "mix-inputs-4349.tar.gz",
+  "bundle_sha256": "0ca23123fef25857ed36e9e868f4c06ffa095919c7fbbb46e46081bc6da25c71",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recompute each recorded SHA-512 transcript, including the first 330 events, from the pinned job 4349 archive. Check its recorded digest before deriving the Python output.",
+    "Run MixInputs.scan on raw frame and answer bytes. Emit the pointwise assignment in row, noninitial position and noninitial group-start order. Compare all 16 components plus state, sequence and remaining polynomial record.",
+    "Use synthetic answers for retry and 64-bit overflow tests. Check a direct output serializer against FieldDraw.encode by a Lean equality proof."
+  ],
+  "status": "The generic receiver proof uses the returned mix assignment. The real-tape tests cover this corpus. They do not prove all native acceptance paths, raise the security classification or measure issuer cost."
+}

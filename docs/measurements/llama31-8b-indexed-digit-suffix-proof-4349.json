@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "kind": "llama31_8b_public_indexed_digit_suffix_proof",
+  "job_id": null,
+  "gpu": null,
+  "host_test": "docs/measurements/llama31-8b-indexed-digit-suffix-4349.json",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 229,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "SuffixGuard",
+        "declarations": 2425,
+        "exported": [
+          "SuffixGuard.combined",
+          "SuffixGuard.scanned",
+          "SuffixGuard.checked",
+          "SuffixGuard.omitted"
+        ],
+        "export_sha256": "99320014f3615dc0c7c5ff1db67a191a91c40a76dd4b9ac43576001931821ffe",
+        "leanchecker_fresh_s": 75.12
+      },
+      {
+        "module": "DigitSuffix",
+        "declarations": 22859,
+        "exported": [
+          "DigitSuffix.fits",
+          "DigitSuffix.guarded",
+          "DigitSuffix.contraction",
+          "DigitSuffix.column",
+          "DigitSuffix.padded",
+          "DigitSuffix.gemv",
+          "DigitSuffix.exactCells",
+          "DigitSuffix.leaf",
+          "DigitSuffix.root",
+          "DigitSuffix.checked"
+        ],
+        "export_sha256": "3719ef0786fc2ca2f30a3692db4bb79a625c926e954cb65912cf971f8b71e4be",
+        "leanchecker_fresh_s": 527.7
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "examples": {
+    "cases": [
+      {
+        "rows": 128,
+        "kept": 80,
+        "width": 262144,
+        "omitted": 12582912,
+        "tiles": 53
+      },
+      {
+        "rows": 128,
+        "kept": 96,
+        "width": 262144,
+        "omitted": 8388608,
+        "tiles": 11
+      },
+      {
+        "rows": 512,
+        "kept": 320,
+        "width": 262144,
+        "omitted": 50331648,
+        "tiles": 23
+      },
+      {
+        "rows": 512,
+        "kept": 384,
+        "width": 262144,
+        "omitted": 33554432,
+        "tiles": 40
+      },
+      {
+        "rows": 512,
+        "kept": 448,
+        "width": 262144,
+        "omitted": 16777216,
+        "tiles": 1
+      },
+      {
+        "rows": 1024,
+        "kept": 640,
+        "width": 262144,
+        "omitted": 100663296,
+        "tiles": 2
+      },
+      {
+        "rows": 1024,
+        "kept": 768,
+        "width": 262144,
+        "omitted": 67108864,
+        "tiles": 198
+      },
+      {
+        "rows": 1024,
+        "kept": 896,
+        "width": 262144,
+        "omitted": 33554432,
+        "tiles": 8
+      }
+    ],
+    "omitted_lengths": 7,
+    "original_total": 17033068544,
+    "shape_changes": 45,
+    "tail_changes": 32,
+    "one_byte": 255,
+    "empty": 9
+  },
+  "local_bundle": "digit-suffix-proof-4349.tar.gz",
+  "bundle_sha256": "7fd91ce6168b08d8a6b3771f98d19ebaeee6ca79379563a9d80672b38cb59162",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Compile the exact SuffixGuard definitions with Lean. Test the distinct complete high strides and digit counts in the registered dimensions. Use synthetic zero files with nonzero prefix markers and single-byte changes at the start, middle and end of the omitted interval, plus cancelling signed bytes.",
+    "Prove successful scanning equivalent to matching dimensions and all-zero suffix bytes. Show that agreement on the retained rows and guard success imply agreement on every signed field entry. Use WeightBasis.outside for the authenticated matrix.",
+    "Prove the two contractions agree on every column under arbitrary E16 weights. Show that prefix selections extended by zero produce identical physical symbols, leaf messages and the complete salted registration result and call log."
+  ],
+  "status": "The theorems use the reference Circle operator. Agreement on the live prefix and trusted enrollment are premises. No implementation security or GPU performance credit."
+}

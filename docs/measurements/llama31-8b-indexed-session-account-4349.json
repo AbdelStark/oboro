@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "9be7647e0066af927b1d4c808267431d8a9bcf74",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_session_account",
+  "prediction_commit": "37fc9ea801d28df2f2426deea1f90d6b10465fc5",
+  "host_test": "Apple CPU, isolated release verification test and independent Python byte model",
+  "tools": {
+    "rust": "1.95.0",
+    "offline": true,
+    "checked_native_histories": [
+      0,
+      1,
+      2,
+      31,
+      32,
+      511,
+      512,
+      1022
+    ],
+    "frame_lengths": [
+      17,
+      1024,
+      32771,
+      1048581
+    ],
+    "token_fixture": "4349",
+    "test": "bill_history_lengths",
+    "arithmetic": "Fixed shape, zero-valued projections for lengths only.",
+    "changed_trace_sizes_rejected": 8
+  },
+  "local_bundle": "session-account-4349.tar.gz",
+  "bundle_sha256": "17ca0c17810b5e65f2bb36cbd3498e5f4f1cabc793d061b5f8b40ad536ec7451",
+  "fresh_extraction_checked": true,
+  "method": [
+    "All pairs are call counts and unpadded message bytes. Subtract authentication calls and the duplicated input preparations in the isolated 4349 report.",
+    "Exercise the native outer claims digest on four lengths with different remainders. Model the two outer reads, entry and group preparation, request and catalog setup, complete vocabulary outputs, block states and audit traces. Count the two internal frame reads inside the shared opening separately.",
+    "Check unpadded lengths through the real block and history encoder at eight prefix sizes, and independently sum the framing for every position and layer, including all earlier K/V entries. Verify every 4349 event length and the variable field count.",
+    "Compare the result with completed non-Merkle SHA-512 calls on the full 5815 run. Test the residual against the 4349 symbol relationship after measurement. No inference about the actual number or contents of individual 5815 symbols."
+  ],
+  "examples": {
+    "aggregate": [
+      4899673,
+      616709885800
+    ],
+    "compatible_with_symbol_variation": true,
+    "events_4349": {
+      "event_bytes": 442140178,
+      "fixed_shapes": 4,
+      "intermediate_symbols": 1134766,
+      "tiles": 336,
+      "transcript_events": 3199630
+    },
+    "history_samples": 8,
+    "observed_5815": [
+      4899635,
+      616709877934
+    ],
+    "observed_minus_aggregate": [
+      -38,
+      -7866
+    ],
+    "octets_per_intermediate_symbol": 64,
+    "octets_per_variable_draw": 143,
+    "parts": {
+      "block_states": [
+        163680,
+        1340866560
+      ],
+      "block_traces": [
+        163680,
+        393979529440
+      ],
+      "full_logits": [
+        5115,
+        1312058880
+      ],
+      "replay_frame_checks": [
+        537600,
+        102310357334
+      ],
+      "setup": [
+        74,
+        1728618
+      ],
+      "shared_opening": [
+        4029524,
+        117765344968
+      ]
+    },
+    "raw_root_octets": 283
+  },
+  "raw_call_reports": {
+    "csy": "docs/measurements/llama31-8b-indexed-column-symbols-4349.json",
+    "nhc": "docs/measurements/llama31-8b-indexed-receipt-calls-4349.json",
+    "aqc": "docs/measurements/llama31-8b-indexed-session-reuse-4349.json",
+    "wrc": "docs/measurements/llama31-8b-b300-indexed-5815.json"
+  },
+  "report_tree": "6469cd5807c418d36c5e3dd0ce8745ccf21f945c",
+  "other_job": 5815,
+  "cost_model": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false
+  },
+  "status": "The unadjusted prediction meets the 0.02% byte tolerance. The difference is compatible with variability in selected columns. These are separate jobs and there is no 5815 transcript reconstruction or timing credit."
+}

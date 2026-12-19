@@ -1,0 +1,1286 @@
+{
+  "schema_version": 1,
+  "evidence_class": "MeasuredHardware",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "cpu": "Intel TDX",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "torch": "2.8.0+cu129",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "workload": {
+    "requests": 5,
+    "prompt_tokens_each": 512,
+    "output_tokens_each": 512,
+    "verified_positions": 5115,
+    "transformer_blocks_replayed": 163680,
+    "tiles": 336,
+    "archives": 161,
+    "groups": 160,
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+    "projection_rows": 7695578880,
+    "tiled_activations": 10391715840
+  },
+  "common_verified_values": {
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "fidelity_all_match": true
+  },
+  "kind": "llama31_8b_b300_indexed_whole_receiver_session",
+  "date_utc": "2026-12-19",
+  "job_id": 5815,
+  "node": "b300-cc-1",
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "elapsed_s": 1424,
+  "slurm_time_limit": "00:39:00",
+  "affinity": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+  "scope": "Public BF16 slot 1. Registration excluded. The issuer, SHA-512 claims comparison, CPU receiver and mutations run in the same one-GPU allocation. No private, hosted or concrete noninteractive soundness claim.",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "security": "The public interactive bound assumes binding commitments and authenticated registration. It does not discharge the concrete 128-bit PQ noninteractive requirement. See SPEC.md and formal/obligations.json.",
+  "release_storage": "Ceph on /scratch. Release includes packing, part sync and publication.",
+  "captures": "Fresh generation to /dev/shm, checked before removal.",
+  "entry": "scripts/brr/job.sh calling scripts/brr/e2e.sh and scripts/brr/e2e.py from each pinned checkout.",
+  "arm_arguments": [
+    "--indexed --lanes 4 --four-lane-schedule four-owners --expected-claims-sha512 946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9"
+  ],
+  "method": {
+    "metric": "CO-9. prove_s times one bound GPU divided by five. Use the centisecond session time before per-reply rounding. CPU, lane and GPU components overlap.",
+    "controls": "Each control also checked in its own adapter output for exit code 1 and a protocol error. No timeout or process crash counts as rejection.",
+    "reference": "Every replies array compared with job 2042 arm 0, including all 163,680 layer traces and states. Compare the ordered claims pin with the earlier run in the same format. Check individual openings and registry pins for reuse within the experiment.",
+    "replies_json_sorted_compact_sha512": "2ee5278b383942610c9115c16e1ce7be153b4376bfe2d472227d4e13806b67ec633a93e62fb4b50897eb2a4845b967c03841f93d5b21727c77ef99aec14fccf5",
+    "claims_pin_sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+    "hardware": "One B300 SXM6 AC with MPS off. Up to four GPU processes. CPU 16 samples the GPU and directory while the measured task set uses the other 15. Three-second sampling can miss peaks. Intel TDX is the reported CPU identifier.",
+    "session_implementation": "scripts/brr/e2e.py checks all 5 captures, generated tokens and every full-vocabulary digest against the frozen corpus, then rechecks the verified positions against those results.",
+    "disk_counters": "The cgroup block-device counters do not observe Ceph writes. The release size is the durable part inventory. Dirty-page samples are node-wide.",
+    "checksums": {
+      "meter/meter.rs": "853cfd00681b914a87b8fd4fbc3edd206017e11da67ddbbe634c113568e5cedf",
+      "meter/test.rs": "dc640db1ee9e5a3398a65d768f6f570b2a48889aaa24b3d4b2050d1221f46f76",
+      "meter/end.rs": "1659660e840530f11a2d0e5a51a4a52ebee1e4025b7c15be03163b2672c52852",
+      "meter/patch.py": "aaae545410f25bdb30c346481c93b91d194297e02d7d6db1eaf9ffa376a658e7",
+      "meter/patched.sha256": "be4892e6a16a5923d119b7c27268d43a4c6b065e482bf37b583e94f89270028f",
+      "meter/outside.sha256": "12b8da229022a0b5045c26b01a4c8d4999b7e5a6db01450c8c374e47e3b1f84b",
+      "meter/measure.sh": "6a1a4975662cb4d2e0c3d9e5254803a890ff1aed51133a0e30c2e799757dcb05",
+      "instrumented/crates/oboro-core/src/sha512.rs": "dd89b156ef02cb763cbaf57f75b65a463858ea7078ff5ca7bc804f480dd67db9",
+      "instrumented/crates/oboro-pcs/src/merkle_q44/bundle.rs": "6448e627bd632bca4a46dae8f86f88271c9dfb27495d559fa40369ba1c11b756",
+      "instrumented/crates/oboro-pcs/src/merkle_q44.rs": "509827dee6f3a22611fb591c126342474b43f67e150bf350f48480adb4ecc7a9",
+      "instrumented/crates/oboro/examples/replay_llama_pair.rs": "23195eb5445ae74e9a791175fdb5296883a351a965169889027f822b9b8fde47",
+      "instrumented/scripts/brr/e2e.sh": "64cf7d782ac9966026f4dc68ced4c04668c2238c090a7073504247afc8f298f2",
+      "observe.py": "6b6dad2e0f9f57c4ef99aca16b488b41cfc3f4af68de3c1b7c0a72e6e146a9cc",
+      "b300-2/input.sha256": "3e50cda390fe4b6d65880073745f36e166aa8db3aae60a6f406607bb7d4e0d0c",
+      "9be7647e0066af927b1d4c808267431d8a9bcf74.sha256": "2c863b2d32fe6c82e15ac675ddfc6b0077e1149d5b482b643cf6bf942efe531e",
+      "b300-2/board.sh": "71574452fd98d96d76a1cfd8e444e205a05e843765a5a91b289a7948711776bc",
+      "b300-2/target.sh": "0b4f3eb487438004b324262a7eff6b6aaaffcb8206cd74ec798899f50b1522a0",
+      "b300-2/runtime.sh": "47327939d02d79834a1b530bde9191e05aa21571b6b471d5ea892ab0aaad40ab",
+      "b300-2/preflight.sh": "65f79a668bda887583679065f907081a319ca2b93ee63b4d28fbf53925c06aed",
+      "b300-2/bw-required.txt": "3234e45e81862ad251ba9b28a53790e09e67f0cd555416f9c4802c49862eaabd",
+      "b300-2/cuda-files": "5e7c08c7e59eaaa525d999f1b2f11cee9baf0ff9af2d3fdb6fa7c181df40b8c6"
+    },
+    "log_sha512": "4282673cf1cdf22e3398f2a6f0ffc975df58b2e39a6425056e9cfb2efb734c0adc2abb26dfdce94bbb31476ea6c1d1ed95a8cfe02ea41a102b8fe96ce6cd8b9b",
+    "device_tests": "The non-H100 harness runs the streamed successor test, followed by five prover tests. The H100-specific contraction_backend branch is excluded by the source. Require the exact non-H100 sequence of eight suite totals.",
+    "hardware_probe": {
+      "job": 4816,
+      "log_sha512": "1dc6ae372d77a2848a7622456a307985268a6d07004c1dfa91efaa1732f0d24da70bda8b6fb4fbd162014f0cef26345df34be28fc42036902bed42290215be4f"
+    },
+    "retained": "Host registration workers retain weights, signed planes, registered trees and salts until one issued range completes. Worker RSS is summed before sealing and may double count shared pages. No prior receipt or L0 codeword is reused.",
+    "cuda_handles": "The four-lane schedule holds no prepared backends. At most four GPU workers run during registration or issuance. Generation starts after registration and exits before issuance.",
+    "worker_intervals_us": "Each array follows order, the prioritized first slot of each worker. The scheduler takes the first pending range that fits. For a queue replay, use excluding_request_wait as the service times. Fields overlap. CPU counters cover the calling thread only. See crates/oboro/src/public_bf16_projection/profile.rs.",
+    "range_mtimes_us": "Offsets from first dispatch file modification time, stat times truncated to microseconds in worker order. Ceph file timestamps bracket service only approximately, including launch, parent and exit overhead. These are not monotonic measurements.",
+    "handoff_us": "Parent elapsed time from communicating retained range arguments through child exit. Includes registry and arguments, backend open, existing worker duration including waits and backend close. Outside is the remainder including dispatch, host teardown and process exit. Do not add components to handoff. All are monotonic elapsed microseconds.",
+    "generator_timing_s": "First prefill chunk is included in prefill. Total comes from the prepared generator. CO-9 uses the longer parent wall including generation, issuance, packing and syncs.",
+    "preload": "Graph setup has no prompt or response inputs. It overlaps the separately timed norm catalog. The generator waits until the timed prove stage for its prompts. Registration through release includes both clocks and is never the CO-9 numerator.",
+    "cgroup_cpu": "Sum of generation and issuance cgroup CPU counter differences at one-second sampling, divided by five. Does not cover the separate verification clock.",
+    "accounting": "Separate isolated verifier build only. Count native finalizations and completed Merkle calls, including rejected attempts. Five more SHA-512 request pins per adapter invocation. No timing credit.",
+    "verifier_instrumentation_sha256": "3da55865bb61dfb780d308ee9a76ba8469b5b03faf5df6c12a5ea04e014ca7c9"
+  },
+  "observations": [
+    {
+      "commit": "9be7647e0066af927b1d4c808267431d8a9bcf74",
+      "prefill_chunk": 128,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "early_group_steps": [],
+      "issuer": "reply-indexed",
+      "lanes": 4,
+      "four_lane_schedule": "four-owners",
+      "catalog": {
+        "kind": "llama31_public_slice_catalog",
+        "registry_sha512": "7f0656705cccae2d9f5f66e21c955cd02dc07bd2db5e5ac4c49860cc8b095cd2f89d697746306e552fb0462f8a2dd44cbabb0d83b22e3e4d3ae7fde6cad2742b",
+        "catalog_sha512": "b02c53ab1bedd8145949b80d211ae96e352938e31342daa68b3cb1c76a5b8da537d23c2f629a033ddafd7c1fe73329e623ecdc4e0ad401552cbcce166466a881",
+        "catalog_bytes": 17603
+      },
+      "graph_seconds": 15.212897819,
+      "graph_wait_seconds": 0.000162573,
+      "retained": {
+        "tiles": 336,
+        "workers": 4,
+        "weight_bytes": 15009316864,
+        "plane_bytes": 66571993088,
+        "salt_bytes": 11274289152,
+        "merkle_bytes": 22548556800,
+        "worker_rss_kib": 113371048
+      },
+      "commit_s": 258.77,
+      "generation_s": 48.74,
+      "generator_s": {
+        "setup": 0.01,
+        "first_prefill_chunk": 3.19,
+        "prefill": 14.93,
+        "decode_and_finalize": 31.77,
+        "total": 47.32
+      },
+      "registration_through_release_s": 383.75,
+      "prove_s": 124.98,
+      "issue_s": 75.95,
+      "durability_s": 0.07,
+      "issue_breakdown_ns": {
+        "lanes": 75945847598,
+        "shutdown": 5060781,
+        "trailers": 10323055,
+        "files": 52212787,
+        "directories": 4641575
+      },
+      "proof_bytes": 53437450240,
+      "co9_gpu_s_per_reply": 24.996,
+      "indexed_device_frames": 53760,
+      "indexed_resident_frames": 53760,
+      "early_claims_done_s": 0,
+      "issuer_thread_s_per_reply": {
+        "registry": 0,
+        "backend_open": 2.5,
+        "backend_close": 1.6,
+        "weight_read": 0,
+        "capture_read": 5.7,
+        "base_reconstruction": 0,
+        "contractions": 17.8,
+        "openings": 76,
+        "encoding": 35.5,
+        "publication": 0.4,
+        "rounding_check": 0,
+        "claims_hash": 0,
+        "activation_fold": 7.7,
+        "row_fold": 7.7,
+        "weight_gemv": 8.7,
+        "ligerito": 29.7,
+        "claims_encode": 35.5,
+        "digit_lanes": 7.2,
+        "device_sums": 8.4,
+        "sums_copy": 0,
+        "planes": 0,
+        "source_tree": 0,
+        "append": 14.7,
+        "witness_commit": 0,
+        "rounding_proof": 14.7,
+        "witness_open": 0,
+        "weight_open": 0
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0,
+        "claims_hash": 0,
+        "activation_fold": 2.7,
+        "row_fold": 4.8,
+        "weight_gemv": 5.1,
+        "ligerito": 12.8,
+        "claims_encode": 8.5,
+        "digit_lanes": 7.2,
+        "device_sums": 5,
+        "sums_copy": 0,
+        "planes": 0,
+        "source_tree": 0,
+        "append": 8.3,
+        "witness_commit": 0,
+        "rounding_proof": 1.1,
+        "witness_open": 0,
+        "weight_open": 0
+      },
+      "generation_node": {
+        "cpu_s": 99.7,
+        "busy_cpus": 2.08,
+        "max_dirty_gb": 0
+      },
+      "issuance_node": {
+        "cpu_s": 486.7,
+        "busy_cpus": 6.48,
+        "max_dirty_gb": 1.72
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 231.56,
+        "wall_s": 246.18,
+        "last": ""
+      },
+      "claims": {
+        "frames": 53760,
+        "sha512": "946514a2499dd4f82580a447050b70cdf592a4afb92f961228267ba388e2484612fbc456fffcafc14b71ad2a66b6052632e8d54c70dceafcedf4885c0e7db9f9",
+        "status": "match"
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "a0095cdaa490e928638fb9b5581d4e051c728258affe5b1c3e627fa2eaf818f29746de1d72f9c822254f0b0186225613193287a8f574cd2f08868aaadf6d2f99",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "a9102184adeec27b53b4c5250cd7b9ca9fdbbf8d3e946846a8fbfc62cad853cba593e5fb9608907e321b7241b99a45d662a2da09b53acaddcf4f90095136781f"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.41,
+          "wall_s": 15.96,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 0.41,
+          "wall_s": 17.73,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.07,
+          "wall_s": 14.67,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_catalog": {
+          "verdict": "reject",
+          "native_s": 0.33,
+          "wall_s": 15.08,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "changed_last_output": {
+          "verdict": "reject",
+          "native_s": 1.93,
+          "wall_s": 15.94,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.32,
+          "wall_s": 14.7,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 1.94,
+          "wall_s": 16,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 2.1,
+          "wall_s": 16.73,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_mixed": {
+          "verdict": "reject",
+          "native_s": 1.5,
+          "wall_s": 16.81,
+          "last": "Error: OboroError(\"OBR-WIRE-002\")"
+        },
+        "flipped_coefficient": {
+          "verdict": "reject",
+          "native_s": 1.92,
+          "wall_s": 16.13,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_round": {
+          "verdict": "reject",
+          "native_s": 1.89,
+          "wall_s": 18.68,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_terminal": {
+          "verdict": "reject",
+          "native_s": 1.89,
+          "wall_s": 18.24,
+          "last": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        "flipped_recursive": {
+          "verdict": "reject",
+          "native_s": 2.02,
+          "wall_s": 17.04,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 218.8,
+          "wall_s": 234.56,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gate_status": "unverified",
+      "milestone_counted": false,
+      "public_session_checks_pass": true,
+      "checks": {
+        "forward": 30,
+        "negative_controls": 246,
+        "resident": 10,
+        "device_parity": 1,
+        "other_device_tests": 6,
+        "offline": true,
+        "locked": true
+      },
+      "retained_sources": 336,
+      "base_source_builds": 0,
+      "aggregate_worker_s_excluding_request_wait": 270.192,
+      "worker_count": 4,
+      "worker_order_key": "First slot of each range in queue order. Each range costs one queue slot.",
+      "maximum_concurrent_stride_units": 16,
+      "cuda_handles": {
+        "started_with_generation": 0,
+        "kept_after_setup": 0,
+        "prepare_depth": 0
+      },
+      "stride_unit_rows": 4096,
+      "range_partition": "Four contiguous owners share activations within ranges. Final owner includes the head. Two concurrent groups per process. Capacity is an upper bound.",
+      "base_commit": "b2a6116093b1fa33197d56f5aef44211ffdbdfeb",
+      "directed_sm103_decode": true,
+      "terminal_first_rank": false,
+      "groups_per_owner": 2,
+      "nested_tile_profile": false,
+      "driver_profile": false,
+      "checked_digit_prefix": false,
+      "wide_scratch": true,
+      "scratch_by_process": [
+        {
+          "first": 0,
+          "end": 60,
+          "arena_bytes": 3221225472,
+          "peak_live_bytes": 12272075136,
+          "peak_reserved_bytes": 12272075136,
+          "after_release_empty": true
+        },
+        {
+          "first": 60,
+          "end": 119,
+          "arena_bytes": 3221225472,
+          "peak_live_bytes": 12272075136,
+          "peak_reserved_bytes": 12272075136,
+          "after_release_empty": true
+        },
+        {
+          "first": 119,
+          "end": 179,
+          "arena_bytes": 3221225472,
+          "peak_live_bytes": 12272075136,
+          "peak_reserved_bytes": 12272075136,
+          "after_release_empty": true
+        },
+        {
+          "first": 179,
+          "end": 225,
+          "arena_bytes": 3221225472,
+          "peak_live_bytes": 12272075136,
+          "peak_reserved_bytes": 12272075136,
+          "after_release_empty": true
+        }
+      ],
+      "binary_rank_decoder": true,
+      "resident_claim_panel_download": false,
+      "reuse_checked_activation_digests": true,
+      "borrowed_successor_limbs": true,
+      "indexed_source_sha256": {
+        "crates/oboro/src/public_bf16_projection/slices/opening/indexed/codec.rs": "05e8500cbb0499a5e309e43f1bc34524e63a5f18a7b7f1e4c53913ad14154ddd",
+        "crates/oboro/src/public_bf16_projection/slices/opening/indexed.rs": "883b54503920d51db77563d4ce5f292deca779d4992d8335a57b6a1495f09a1e",
+        "crates/oboro-cuda-sys/src/resident_quad/indexed.rs": "d9a1d0e64760e08b1ef09762030bd90da52bd06ccc12ed7d18e7b56d2142d559",
+        "crates/oboro-cuda-sys/src/resident_indexed.h": "a5c445778ec2d456e1b10ae575272f14956b33110ae185f45078b12b2bf237e8",
+        "crates/oboro/tests/negative_controls.rs": "541a74c167e53af9ab5be426c7f4cb32d2deed302a80638e0bc9c0eb2aa77428",
+        "crates/oboro-cuda/tests/resident_quad.rs": "7e03486dba62125295c1f119c319a3955e8526c0e0306cbfd5b904d1fa5ed760"
+      },
+      "worker_intervals_us": {
+        "order": [
+          0,
+          60,
+          119,
+          179
+        ],
+        "excluding_request_wait": [
+          67635209,
+          68512928,
+          66379288,
+          67664890
+        ],
+        "row_fold": [
+          9658852,
+          10145956,
+          9615623,
+          9318280
+        ],
+        "encoding": [
+          45456236,
+          45449157,
+          43771102,
+          42902173
+        ],
+        "publication": [
+          395760,
+          409141,
+          488171,
+          473098
+        ],
+        "contractions": [
+          22568391,
+          23521956,
+          22156614,
+          20771424
+        ],
+        "base_reconstruction": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "weight_read": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "capture_read": [
+          7126326,
+          7533071,
+          7220547,
+          6785151
+        ],
+        "openings": [
+          96041024,
+          96854294,
+          96925119,
+          90108722
+        ],
+        "activation_fold": [
+          8935460,
+          10048927,
+          9380365,
+          10172710
+        ],
+        "ligerito": [
+          38773868,
+          37642793,
+          38436286,
+          33690657
+        ],
+        "digit_lanes": [
+          9410545,
+          9468390,
+          9063659,
+          7956168
+        ],
+        "weight_gemv": [
+          10373865,
+          11200542,
+          11369821,
+          10782894
+        ],
+        "rounding_proof": [
+          19183619,
+          18630488,
+          19597663,
+          16107430
+        ],
+        "append": [
+          19194814,
+          19778091,
+          16740128,
+          17873457
+        ],
+        "cpu_claims_encode": [
+          10629481,
+          10688424,
+          10213125,
+          11007680
+        ],
+        "cpu_digit_lanes": [
+          9404121,
+          9385644,
+          9038439,
+          7926187
+        ],
+        "cpu_row_fold": [
+          6101502,
+          5952929,
+          6062222,
+          5715474
+        ],
+        "cpu_append": [
+          11081407,
+          9834234,
+          10017580,
+          10538719
+        ],
+        "request_wait": [
+          70,
+          73,
+          73,
+          68
+        ],
+        "registry": [
+          17578,
+          9166,
+          8487,
+          12784
+        ],
+        "backend_open": [
+          3132405,
+          3166651,
+          3181983,
+          3170972
+        ],
+        "backend_close": [
+          2118069,
+          2893607,
+          744975,
+          2222669
+        ],
+        "handoff": [
+          74159945,
+          75937037,
+          71476749,
+          74369294
+        ],
+        "outside": [
+          1256614,
+          1354612,
+          1161943,
+          1297911
+        ]
+      },
+      "range_mtimes_us": {
+        "go": [
+          0,
+          2000,
+          7000,
+          8000
+        ],
+        "reported": [
+          74162423,
+          75941433,
+          71495408,
+          74379424
+        ],
+        "stat_sha256": "a32f23d75b83843b4fe3b3120d1147c218eae3c89f0a5c96559a3f52a4de9d37"
+      },
+      "worker_detail_s": {
+        "worker": 270.1926,
+        "registry": 0.048,
+        "backend_open": 12.652,
+        "backend_close": 7.9793,
+        "early_claims_wall": 0,
+        "request_wait": 0.0003,
+        "weight_read": 0,
+        "capture_read": 28.6651,
+        "base_reconstruction": 0,
+        "contractions": 89.0184,
+        "openings": 379.9292,
+        "encoding": 177.5787,
+        "publication": 1.7662,
+        "handoff": 295.943,
+        "opening_parts": {
+          "activation_fold": 38.5375,
+          "row_fold": 38.7387,
+          "weight_gemv": 43.7271,
+          "ligerito": 148.5436,
+          "claims_encode": 177.5634,
+          "digit_lanes": 35.8988,
+          "device_sums": 41.809,
+          "append": 73.5865,
+          "rounding_proof": 73.5192
+        },
+        "opening_parts_cpu": {
+          "activation_fold": 13.7428,
+          "row_fold": 23.8321,
+          "weight_gemv": 25.6897,
+          "ligerito": 64.1142,
+          "claims_encode": 42.5387,
+          "digit_lanes": 35.7544,
+          "device_sums": 25.076,
+          "append": 41.4719,
+          "rounding_proof": 5.5069
+        }
+      },
+      "generator_timing_s": {
+        "setup": 0.009972,
+        "first_prefill_chunk": 3.185783,
+        "prefill": 14.928076,
+        "decode_and_finalize": 31.767797,
+        "total": 47.319696
+      },
+      "generation_metrics_sha256": "707a68b1c3955841b6c092845235d4566ccbe857620c8bb150f67eafd5af64f8",
+      "catalog_seconds": 101.3434,
+      "registration_native_s": 258.7645,
+      "gpu_samples": {
+        "interval_s": 3,
+        "count": 41,
+        "max_mib": 48616,
+        "mean_util_pct": 72.9
+      },
+      "issuer_gpu_samples": {
+        "window": "Approximate generation end through issue end, 2 s stage and 3 s device sampling.",
+        "count": 25,
+        "low_mib": 126,
+        "median_mib": 34676,
+        "high_mib": 44030,
+        "under_40_GiB": 23,
+        "above_68_GiB": 0,
+        "mean_util_pct": 69.6
+      },
+      "cgroup_prove_cpu_s_per_reply": 117.28,
+      "first_slot_of_each_worker_with_retry": [],
+      "sampler_sha512": "4cf53b747607d80e5098805e1f17e2aec5e8cd0fb69f9c3f5dc379e975f19e1e4cd67569bf44abf433d61a1de32827777911e7f8b47ba440978aeb85b9239ec8",
+      "breakdown_gpu_s_per_reply": {
+        "generation": 9.748,
+        "issuance": 15.19,
+        "durability": 0.014,
+        "other": 0.044,
+        "issuance_detail": {
+          "lanes": 15.1892,
+          "shutdown": 0.001
+        }
+      },
+      "arm": 0,
+      "registry_sha512": "7f0656705cccae2d9f5f66e21c955cd02dc07bd2db5e5ac4c49860cc8b095cd2f89d697746306e552fb0462f8a2dd44cbabb0d83b22e3e4d3ae7fde6cad2742b",
+      "identical_replies_to_2042": true,
+      "native_report_sha512": "96d5a2ddb354037618c26556e38fffca0e89d35f2042bfe6141a206ef87a8465793f6a8ea6844ccbd7c8732056c212951e53f338dcd8e97842a0cbb1a2a5c71e",
+      "native_report_bytes": 50836677,
+      "opening_directory_sha512": "cd4eb545e8a2c4d9abe4d6dc205f639432b4a44854a78a35de973f3da6aba43fdfe5ac70c17aeb9c0d40b063efbc4e6fda8f95d424ccec15f13444e3284d73ee",
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_payload_bytes": 2202598437,
+      "claims_read_bytes": 102279929174,
+      "claims_payload_bytes": 51139964587,
+      "generator_peak_tensor_bytes": 43278376960,
+      "attention_host_fallbacks": 0,
+      "source_manifest_sha256": "2c863b2d32fe6c82e15ac675ddfc6b0077e1149d5b482b643cf6bf942efe531e",
+      "entry_sha256": {
+        "e2e.py": "954aee8a163d388ad8804f3eb49b47a9d05793426a60c9d85850ca5bb6a2c5ac",
+        "job.sh": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+        "e2e.sh": "34b7cee2b481de0d703c0fb194db1ed2ffaacb7268c91787d5db12c364e2b3e1"
+      }
+    }
+  ],
+  "mps": false,
+  "interactive_ledger": {
+    "model": "Exact rational evaluation of the implemented conditional interactive ledger on the enrolled OBLR layout. All levels uncertified for costing. No concrete PQ lift.",
+    "extension_degree": 16,
+    "degree_numerators": {
+      "algebraic": 30768,
+      "interlevel": 9072,
+      "proximity": 589432192
+    },
+    "levels": [
+      {
+        "tiles": 64,
+        "log_rows": 9,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 64,
+        "log_rows": 7,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 208,
+        "log_rows": 10,
+        "log_cols": 18,
+        "blowup_bits": 1,
+        "queries": 1500,
+        "strict_radius": 87381
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 14,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 16383
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 10,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 1023
+      },
+      {
+        "tiles": 336,
+        "log_rows": 4,
+        "log_cols": 6,
+        "blowup_bits": 2,
+        "queries": 1000,
+        "strict_radius": 63
+      }
+    ],
+    "integer_interactive_bits_floor": 386,
+    "tiles_by_shape": [
+      {
+        "rows": 1024,
+        "inner": 4096,
+        "digits": 5,
+        "count": 53
+      },
+      {
+        "rows": 1024,
+        "inner": 4096,
+        "digits": 6,
+        "count": 11
+      },
+      {
+        "rows": 2048,
+        "inner": 14336,
+        "digits": 6,
+        "count": 62
+      },
+      {
+        "rows": 2048,
+        "inner": 14336,
+        "digits": 7,
+        "count": 2
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 5,
+        "count": 23
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 6,
+        "count": 40
+      },
+      {
+        "rows": 4096,
+        "inner": 4096,
+        "digits": 7,
+        "count": 1
+      },
+      {
+        "rows": 5376,
+        "inner": 4096,
+        "digits": 6,
+        "count": 1
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 5,
+        "count": 1
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 6,
+        "count": 60
+      },
+      {
+        "rows": 6144,
+        "inner": 4096,
+        "digits": 7,
+        "count": 3
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 5,
+        "count": 1
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 6,
+        "count": 75
+      },
+      {
+        "rows": 8192,
+        "inner": 4096,
+        "digits": 7,
+        "count": 3
+      }
+    ]
+  },
+  "checks_across_runs": {
+    "distinct_openings": 336,
+    "distinct_registrations": 1
+  },
+  "results": {
+    "reference_node_job_id": 4822,
+    "median_by_revision": {
+      "9be7647e0066af927b1d4c808267431d8a9bcf74": 24.996
+    }
+  },
+  "native_receipt_accounting": {
+    "decisions": {
+      "honest": {
+        "verdict": "accept",
+        "native": {
+          "finalize": [
+            4899635,
+            616709877934
+          ],
+          "q44_leaf": [
+            1218969,
+            2410366080
+          ],
+          "q44_parent": [
+            7265851,
+            937294779
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 13476525,
+        "native_bytes": 620153214868,
+        "adapter_request_pins": 5
+      },
+      "changed-output": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            74,
+            1728618
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            767,
+            12664704
+          ],
+          "embedding_parent": [
+            13039,
+            1682031
+          ]
+        },
+        "native_calls": 13880,
+        "native_bytes": 16075353,
+        "adapter_request_pins": 5
+      },
+      "changed-registry": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            73,
+            1711015
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            0,
+            0
+          ],
+          "embedding_parent": [
+            0,
+            0
+          ]
+        },
+        "native_calls": 73,
+        "native_bytes": 1711015,
+        "adapter_request_pins": 5
+      },
+      "changed-k": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            72,
+            1141362
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            0,
+            0
+          ],
+          "embedding_parent": [
+            0,
+            0
+          ]
+        },
+        "native_calls": 72,
+        "native_bytes": 1141362,
+        "adapter_request_pins": 5
+      },
+      "changed-catalog": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            74,
+            1728618
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            0,
+            0
+          ],
+          "embedding_parent": [
+            0,
+            0
+          ]
+        },
+        "native_calls": 74,
+        "native_bytes": 1728618,
+        "adapter_request_pins": 5
+      },
+      "changed-last-output": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13061,
+            624289051
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105131,
+        "native_bytes": 719965126,
+        "adapter_request_pins": 5
+      },
+      "flipped-embedding": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            74,
+            1728618
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            1,
+            16512
+          ],
+          "embedding_parent": [
+            17,
+            2193
+          ]
+        },
+        "native_calls": 92,
+        "native_bytes": 1747323,
+        "adapter_request_pins": 5
+      },
+      "flipped-claims": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13061,
+            624289051
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105131,
+        "native_bytes": 719965126,
+        "adapter_request_pins": 5
+      },
+      "flipped-claims_last_reply": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13061,
+            624289051
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105131,
+        "native_bytes": 719965126,
+        "adapter_request_pins": 5
+      },
+      "flipped-mixed": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            7350,
+            442870436
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 99420,
+        "native_bytes": 538546511,
+        "adapter_request_pins": 5
+      },
+      "flipped-coefficient": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13061,
+            624289051
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105131,
+        "native_bytes": 719965126,
+        "adapter_request_pins": 5
+      },
+      "flipped-round": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13139,
+            624303768
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105209,
+        "native_bytes": 719979843,
+        "adapter_request_pins": 5
+      },
+      "flipped-terminal": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13139,
+            624303768
+          ],
+          "q44_leaf": [
+            0,
+            0
+          ],
+          "q44_parent": [
+            0,
+            0
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 105209,
+        "native_bytes": 719979843,
+        "adapter_request_pins": 5
+      },
+      "flipped-recursive": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            13330,
+            641137473
+          ],
+          "q44_leaf": [
+            1495,
+            3253120
+          ],
+          "q44_parent": [
+            12757,
+            1645653
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 119652,
+        "native_bytes": 741712321,
+        "adapter_request_pins": 5
+      },
+      "flipped-opening": {
+        "verdict": "reject",
+        "native": {
+          "finalize": [
+            4890732,
+            615395941259
+          ],
+          "q44_leaf": [
+            1216844,
+            2407918080
+          ],
+          "q44_parent": [
+            7257062,
+            936160998
+          ],
+          "embedding_leaf": [
+            5115,
+            84458880
+          ],
+          "embedding_parent": [
+            86955,
+            11217195
+          ]
+        },
+        "native_calls": 13456708,
+        "native_bytes": 618835696412,
+        "adapter_request_pins": 5
+      }
+    },
+    "honest_calls": 13476525,
+    "failed_calls": 14320913,
+    "largest_rejection": 13456708,
+    "largest_rejection_labels": [
+      "flipped-opening"
+    ],
+    "adapter_pins": 75,
+    "charged_total": 27797513,
+    "honest_in_range": false,
+    "expensive_rejection": true,
+    "rejected_changes": 110
+  },
+  "prediction_commit": "b3486584b9d46b49b1f7dffa51bf51fc2e4df821",
+  "reproduction": {
+    "local_bundle": "whole-receiver.tar.gz",
+    "bundle_sha256": "6d8f577b32cee6b7fb99427ff5323b55d9574cd6b190693848d9f76cf83b185a",
+    "fresh_extraction_checked": true,
+    "counts_verified_with": "AttemptCounts.check and total",
+    "formal_commit": "913e33ac2ed82fea6fcc7679273dc7123a11584c",
+    "scope": "Only the five native counters and five adapter request pins per invocation. Setup, driver and prover are excluded. This does not witness byte-record occurrence coverage."
+  },
+  "disposition": "Native receiver with temporary accounting. No timing credit or promotion."
+}

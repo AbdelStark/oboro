@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_receipt_calls",
+  "prediction_commit": "38505b7f50b95ebee7abb57c9c36bd98f3910e99",
+  "host_test": "Apple CPU, two release Rust receiver routes, compiled Lean with CommonCrypto SHA-512, independent C++ field program and Python comparison",
+  "tools": {
+    "lean": "4.37.0-rc2 native executable for the reference calls",
+    "rust": "1.95.0 offline release, verifier-only, 9647646 with local observers",
+    "model_files": "verified original checkpoint and independently retained projection inputs",
+    "python": "3.11 or newer, assertions enabled",
+    "accelerated_backend": "Apple arm64, full digest receipts counted at the logical interfaces"
+  },
+  "local_bundle": "receipt-calls-4349.tar.gz",
+  "bundle_sha256": "c0a63cd7b66a217131dfb885a13471ce73675ed63e51d638fc840c961ce59bdf",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Reuse the complete native state and symbol check on both receiver routes. Regenerate all 53760 frame bodies from public model and row files. Match their hashes and output word identities. Retain the seven complete preimage and answer comparisons.",
+    "In a temporary Rust archive observe the ordinary SHA-512 finalizations and the output buffers of Q44 salted leaf and parent hashing at authentication. Sort the logical calls within each measured section by interface, preimage length and digest. The counters and timings for enrollment, generator, embedding or session adapter are outside these probes.",
+    "Reconstruct the panel, transcript, path and state answers from the original opening, raw files and pinned row and frame hashes. Insert independently checked row and frame lengths at the panel placeholders. Require exact native section multisets after accounting for repeated request hashes, reread frames and the 159 extra direct anchor hashes. Count groups on either path. Charge shared cache creation once per tile for a standalone comparison. Report the initial registry and request setup separately per test process.",
+    "Reject an omitted duplicate, a donated cache entry at each of its two boundaries and changes to the first and last leaf, parent, commitment, transcript and frame answers per tile. Preserve the 40 native failures. Charge each failed opening inside its own invocation, excluding the fixture changes. All account pairs are call count followed by input bytes.",
+    "Multiplicity and digest checks do not prove general implementation equivalence. There is no assumption of hash injectivity. This measures a public replay of 4349, not the unsampled SHA-512 calls of the original Slurm job."
+  ],
+  "examples": {
+    "account": {
+      "aborted": {
+        "context": [
+          29760,
+          1525591981
+        ],
+        "frame": [
+          29760,
+          1525591981
+        ],
+        "late-direct": [
+          202891,
+          1986237368
+        ],
+        "late-shared": [
+          176521,
+          1671814358
+        ],
+        "middle": [
+          29760,
+          1525591981
+        ],
+        "offset": [
+          35,
+          4580
+        ],
+        "owner": [
+          5,
+          990
+        ],
+        "terminal": [
+          30150,
+          1525665566
+        ]
+      },
+      "aborted_total": [
+        498882,
+        9760498805
+      ],
+      "cache": [
+        1718640,
+        20783431680
+      ],
+      "categories": {
+        "anchor": 336,
+        "commit": 2352,
+        "context": 53760,
+        "frame": 53760,
+        "group": 53760,
+        "leaf": 1219069,
+        "parent": 7267086,
+        "row": 1718640,
+        "transcript": 3199966
+      },
+      "comparisons": 4368,
+      "direct": [
+        13729673,
+        133336965110
+      ],
+      "groups": [
+        107520,
+        230415360
+      ],
+      "model": [
+        13568729,
+        81965361451
+      ],
+      "paths_by_level": [
+        4817783,
+        2402441,
+        1095963,
+        169968
+      ],
+      "setup_per_process": [
+        69,
+        1708058
+      ],
+      "shared": [
+        13676249,
+        133326387158
+      ]
+    },
+    "calls_per_route": 2352,
+    "frame_bytes": 51139964587,
+    "frames": 53760,
+    "opening_bytes": 2202817473,
+    "preimage_bytes_per_route": 6104498304,
+    "receiver_changes": 40,
+    "receiver_outputs": {
+      "direct": 7695578880,
+      "shared": 7695578880
+    },
+    "records_sha512": "f0bf7630a53f96e4606e8155098f346556eac844d7be9cb53f16782a9e784c9a9efbe6fd6d82a87a986835863734bacda1378b388029ce868a6319890e228c31",
+    "rejected_reports": 14,
+    "tiles": 336,
+    "wire_controls": 9072,
+    "extra_calls_per_tile": {
+      "requests": 160,
+      "frames": 160,
+      "direct_anchor": 159
+    },
+    "bytes_with_lengths_and_answers_per_route": 6104658240,
+    "each_route_first_on_tiles": 168
+  },
+  "prior_replay_commit": "d687584b11dd370e03d590acdfe5031ceee66cd5",
+  "receiver_reference_commit": "7cbb629a4b7259380727c3cbd176519ae4fed646",
+  "status": "Exact coverage on these receiver invocations. No end-to-end budget or wall-clock inference, general implementation proof, concrete PQ conclusion or milestone."
+}

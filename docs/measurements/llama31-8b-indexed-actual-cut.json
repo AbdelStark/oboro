@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_actual_cut",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "8242c003943bfd39dc16915746dfc9b4867dfdb1",
+  "preceding_proof_commit": "0cdc6c15f4eca68e3b2ef55bed0ee66cc8fbe374",
+  "source_sha256": {
+    "formal/MeasuredStep.lean": "d8811b0d7bf30fef3def1be59dce72d11a9475fc256faf267795797f9b90de09",
+    "formal/ActualCut.lean": "7632eb14f63bead55259e52233aaa1eebcf689bd6c8d212f1798c7756c5f359d"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 287,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "MeasuredStep",
+        "declarations": 3143,
+        "exported": [
+          "MeasuredStep.agrees",
+          "MeasuredStep.within",
+          "MeasuredStep.ordered",
+          "MeasuredStep.inside",
+          "MeasuredStep.issued",
+          "MeasuredStep.history",
+          "MeasuredStep.full",
+          "MeasuredStep.temporal",
+          "MeasuredStep.clock",
+          "MeasuredStep.scanned",
+          "MeasuredStep.checked"
+        ],
+        "export_sha256": "371fce22d943b4e7a9a35942edaef18c58733074ba6088f6b42d7479f3e59218",
+        "leanchecker_fresh_s": 613.44
+      },
+      {
+        "module": "ActualCut",
+        "declarations": 38899,
+        "exported": [
+          "ActualCut.included",
+          "ActualCut.bound"
+        ],
+        "export_sha256": "5d86c709b673b0e2afdb7efe638707b67e6368c516c24bf80d84dd310c07a3ac",
+        "leanchecker_fresh_s": 595.2
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "The byte addresses and indices checked on a measured branch determine the ordered raw calls with their results. Every passing cut has coverage in its own exact interval and the earlier conditional receiver bound on both the physical prefix and its selected extracts.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "method": [
+    "Recover answers from the measured branch. Validate byte address, length, measurement flag and strict step order on either side of the given cutoff.",
+    "Embed the two ordered lists into disjoint intervals and recover the physical log by concatenation. Include rejected attempts in the complete budget. Restrict to the prefix for causal replay.",
+    "Bound the mass of live branches admitting any checked cut where the conditional reader property fails on the selected log or its past interval. Use the existing bound on selected subhistories.",
+    "Exercise three valid and eight invalid cuts or input sequences. Rebuild all modules, run the finite checks and run both export kernel checks and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "The native step mapping, complete tag coverage and correspondence between implementation acceptance and the reference reader remain to be established.",
+    "The tests use a small illustrative branch. They make no assumption that measured timestamps correspond to oracle steps.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

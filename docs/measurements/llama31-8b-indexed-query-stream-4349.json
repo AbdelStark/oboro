@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_regenerated_query_paths",
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_job": 4349,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "query-stream-4349.tar.gz",
+  "bundle_sha256": "714ec6f78210ff638b7c8eb9f96e1029657318ef2f5cf29bcc1d545e22c4d820",
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 220,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "QueryStream",
+        "declarations": 2527,
+        "exported": [
+          "QueryStream.joined",
+          "QueryStream.played",
+          "QueryStream.responses",
+          "QueryStream.appended",
+          "QueryStream.generated"
+        ],
+        "export_sha256": "807ba40959a67b68388bf68b6bbc2a0887f976ca5f3115036534d95484586b2d",
+        "leanchecker_fresh_s": 69.48
+      },
+      {
+        "module": "QueryReplay",
+        "declarations": 3422,
+        "exported": [
+          "QueryReplay.split",
+          "QueryReplay.recorded",
+          "QueryReplay.upper",
+          "QueryReplay.parents",
+          "QueryReplay.plan",
+          "QueryReplay.part",
+          "QueryReplay.bound"
+        ],
+        "export_sha256": "2552d0e1e043e5812f9cd84a0d5ff5025163b17e1182e89494be4cc33f62051b",
+        "leanchecker_fresh_s": 618.41
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 28977,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "5dd8aa63d27358b2e164c85211746179b02688367a11dad7ef1c0ae5a5873d68",
+        "leanchecker_fresh_s": 625.01
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "fresh_extraction_checked": true,
+  "examples": {
+    "small": {
+      "source_job": 2955,
+      "bytes": 34044172,
+      "events": 47624,
+      "fixed": 32960,
+      "fold_events": 19884,
+      "initial": 25680,
+      "leaf_bytes": 38556160,
+      "leaves": 18148,
+      "mixed": 26090,
+      "openings": 5,
+      "packed_bytes": 27061884,
+      "parcels": 33985532,
+      "parent_bytes": 13952898,
+      "parents": 108162,
+      "queries": 22500,
+      "restored_zeroes": 2074592,
+      "sent": 6983712,
+      "siblings": 90034,
+      "walks": 20,
+      "hash_calls": 126310,
+      "preimage_bytes": 52509058,
+      "response_bytes": 8083840,
+      "supplied_path_tapes": 0,
+      "per_opening_count_limit": 69000,
+      "controls": {
+        "records": 40,
+        "rejected": 39,
+        "same_plan_changes_rejected": 4,
+        "sha512": "8a1fbbf08e799fa9b388d2d58e97dbf10e99850859df97fa9dc1272bf347b0f8b2cf7eca1c7c822d49acd97d7f7b0217bdac96f8259b39a76e94e48567a4b6dd",
+        "valid_at_this_layer": [
+          "canonical terminal"
+        ]
+      },
+      "vectors_sha512": "4be440e988db69fce200e41a193cc201a57158171c452ae413110bf35b5d1fc154bb23aaf758254f08728985eeee0194ede2a59afc89e6040ca3081210177df7",
+      "changed_answers_rejected": 40
+    },
+    "complete": {
+      "source_job": 4349,
+      "bytes": 2202817473,
+      "events": 3199630,
+      "fixed": 2214912,
+      "fold_events": 1335694,
+      "initial": 1719552,
+      "leaf_bytes": 2410549376,
+      "leaves": 1219069,
+      "mixed": 1753056,
+      "openings": 336,
+      "packed_bytes": 1733703489,
+      "parcels": 2198883009,
+      "parent_bytes": 937454094,
+      "parents": 7267086,
+      "queries": 1512000,
+      "restored_zeroes": 116219784,
+      "sent": 447407352,
+      "siblings": 6049361,
+      "walks": 1344,
+      "hash_calls": 8486155,
+      "preimage_bytes": 3348003470,
+      "response_bytes": 543113920,
+      "supplied_path_tapes": 0,
+      "per_opening_count_limit": 69000,
+      "controls": null,
+      "vectors_sha512": "9d0097d332989f5bfd60eabdc02e9e16958fe156232c0add37c4c67f6eeede205523dcbf88a11a5b5b051b00245caf6042a447a7541dde1f093bca84478fd941"
+    }
+  },
+  "method": [
+    "QueryStream runs the original draw sampler and regenerates all four pairs of path tapes using a hash callback. Every generated call contains a size proof and its response equation. QueryReplay transfers the recorded calls into all ten log obligations in ReceiptStream and bounds the four path costs. The 69,000 limit covers only accepted opening leaves and parents.",
+    "The compiled Lean driver receives neither path tape nor query plan. It checks the supplied transcript after event 330 against CommonCrypto, reads the raw OBIO bytes and emits the leaf and parent preimages and answers. The independent Python walker uses hashlib, sorted live parent sets and the separately archived opening directory. Its complete result matches every emitted byte. The earlier vectors are recovered from the new output.",
+    "Five earlier public samples also compare to the saved Rust leaf buffers. At every level a different callback changes either the first leaf response or the first parent response. Each of the 40 changes causes rejection. The other 40 opening and transcript controls retain 39 rejections and the canonical terminal coefficient that is tested only by the separate terminal arithmetic layer.",
+    "The public run in 4349 finished before a later observer audit failed. Its corrected replay in 4807 is a distinct check. No GPU or implementation equivalence claim. The callback in the native test is external to the formal modules."
+  ],
+  "status": "Conditional receiver theorem. Registration, authenticated committed columns, inclusion of the actual combined oracle history, field checks, native correspondence and concrete noninteractive soundness remain separate."
+}

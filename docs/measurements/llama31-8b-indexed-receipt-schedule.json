@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_receipt_schedule",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "8da669f9f7f43976e20c139b3bcb92ca9b8d3787",
+  "preceding_proof_commit": "8950a2a10bf00a90cd2913f15e74665b934c24ee",
+  "source_sha256": {
+    "formal/PanelSchedule.lean": "9ae5ab9c41e7e28f1d558d6057d5db40857af585262604693fef746627e22874",
+    "formal/ReceiptSchedule.lean": "404fed940543ea3ec22339865a0d85ced59b85fe70b7767a2e7652e90e4dbfc9"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 291,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "PanelSchedule",
+        "declarations": 2141,
+        "exported": [
+          "PanelSchedule.join",
+          "PanelSchedule.put",
+          "PanelSchedule.empty",
+          "PanelSchedule.count",
+          "PanelSchedule.parts",
+          "PanelSchedule.scanned",
+          "PanelSchedule.collected",
+          "PanelSchedule.first",
+          "PanelSchedule.opened"
+        ],
+        "export_sha256": "2f34bcd6cef67b0f42e6a59bc3846a2edd23bdcbf19e8bdafe8ead0ac3ae94f4",
+        "leanchecker_fresh_s": 386.5
+      },
+      {
+        "module": "ReceiptSchedule",
+        "declarations": 19567,
+        "exported": [
+          "ReceiptSchedule.split",
+          "ReceiptSchedule.charges",
+          "ReceiptSchedule.account",
+          "ReceiptSchedule.distinct",
+          "ReceiptSchedule.ordered",
+          "ReceiptSchedule.exactBill",
+          "ReceiptSchedule.lengths",
+          "ReceiptSchedule.charged"
+        ],
+        "export_sha256": "f7b738690483944bad302559834ccaf604b5ac335d2ae2fa565bf5f1ff6a46b8",
+        "leanchecker_fresh_s": 402.34
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "For either schedule, every tagged tile comprises the report calls outside registration plus its extra reads, with multiplicity. With the full 336 reports matched, all those calls fit in the native part of the current attempt.",
+  "scope": {
+    "panels_per_tile": 160,
+    "tile_tags": 336,
+    "extra_shared": 320,
+    "extra_direct": 479,
+    "occurrence_unit": "input bytes paired with returned block",
+    "conditional": true
+  },
+  "method": [
+    "Compute the grouped and cached panel prefixes separately. Prove the decomposition using multisets of complete calls after checking order.",
+    "Partition the supplied suffix runs into events, paths and barriers. Match their projections and the row calls to the individual reports. Count the request rereads, second frame reads and extra anchor occurrences.",
+    "Use a single marked subsequence of the native calls. Prove each ordered filter gives a subsequence of the invocation and the concatenation of the bills is a subpermutation of the native part.",
+    "Exercise two small schedules with duplicate rows, one shorter panel, two full-count lengths and 15 rejection checks. Rebuild all modules, run finite checks and run both export kernel checks and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "The matched plan, native marking, insertion locations and corresponding reports are premises. No inference of occurrence coverage from equal counts.",
+    "Registration is accounted separately. The examples test the schedule without asserting that their sample inputs are valid receipts.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

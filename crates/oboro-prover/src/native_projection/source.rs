@@ -101,22 +101,70 @@ impl Bf16ResidentSource {
         backend: &dyn GpuKernelBackend,
         indices: &[usize],
     ) -> Result<Vec<Vec<M31>>, ProverError> {
-        let n = 1usize << self.tree.depth();
-        let rows = self.tree.active_rows() as usize;
-        if rows == 0
-            || rows.checked_mul(self.width) != Some(self.packed.len())
-            || indices.iter().any(|&i| i >= n)
-        {
+        self.checked_rows(self.tree.active_rows() as usize)?
+            .columns(backend, indices)
+    }
+
+    /// Borrow the public row prefix, checking every omitted coefficient first.
+    /// The caller chooses its length from registered dimensions, never from content.
+    pub fn checked_rows(&self, rows: usize) -> Result<Bf16SourceRows<'_>, ProverError> {
+        let full = self.tree.active_rows() as usize;
+        if rows == 0 || rows > full || full.checked_mul(self.width) != Some(self.packed.len()) {
             return Err(NativeFpError::Shape.into());
         }
-        let count = rows
+        let (digits, padding) = self.packed.split_at(rows * self.width);
+        if padding.iter().copied().fold(0, |a, b| a | b) != 0 {
+            return Err(NativeFpError::Shape.into());
+        }
+        Ok(Bf16SourceRows {
+            digits,
+            rows,
+            source: self,
+        })
+    }
+}
+
+/// A checked borrow prevents a mutation between the product and column reads.
+pub struct Bf16SourceRows<'a> {
+    digits: &'a [i8],
+    rows: usize,
+    source: &'a Bf16ResidentSource,
+}
+
+impl Bf16SourceRows<'_> {
+    /// The selected row count and its row-major coefficients.
+    pub fn digits(&self) -> (usize, &[i8]) {
+        (self.rows, self.digits)
+    }
+
+    /// Restore the original column height before any leaf hash or reduction.
+    pub fn columns(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        indices: &[usize],
+    ) -> Result<Vec<Vec<M31>>, ProverError> {
+        let n = 1usize << self.source.tree.depth();
+        let full = self.source.tree.active_rows() as usize;
+        if full.checked_mul(indices.len()).is_none() || indices.iter().any(|&i| i >= n) {
+            return Err(NativeFpError::Shape.into());
+        }
+        let count = self
+            .rows
             .checked_mul(indices.len())
             .ok_or(NativeFpError::Shape)?;
-        let flat = backend.circle_source_columns(&self.packed, self.width, n, indices)?;
+        let flat = backend.circle_source_columns(self.digits, self.source.width, n, indices)?;
         if flat.len() != count {
             return Err(NativeFpError::Shape.into());
         }
-        Ok(flat.chunks_exact(rows).map(<[M31]>::to_vec).collect())
+        Ok(flat
+            .chunks_exact(self.rows)
+            .map(|values| {
+                let mut column = Vec::with_capacity(full);
+                column.extend_from_slice(values);
+                column.resize(full, M31::ZERO);
+                column
+            })
+            .collect())
     }
 }
 

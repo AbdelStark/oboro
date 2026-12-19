@@ -100,6 +100,7 @@ enum Order {
     NonzeroPadding,
     FirstFoldAlias,
     CrossRank,
+    PaddedFirstRank,
     BiasedInput,
     BiasedPadding,
 }
@@ -135,6 +136,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
             | Order::NonzeroPadding
             | Order::FirstFoldAlias
             | Order::CrossRank
+            | Order::PaddedFirstRank
             | Order::BiasedInput
             | Order::BiasedPadding
     ));
@@ -187,6 +189,15 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
         assert_ne!(b[0], b[1]);
         a[0] += b[1];
         a[1] -= b[0];
+        assert_eq!(F::dot(&a, &b), sum);
+    }
+    if order == Order::PaddedFirstRank {
+        // Treat every padded row as a live rank-zero row. B stays zero there.
+        for i in ROWS..a.len() {
+            assert_eq!(b[i], F::ZERO);
+            a[i] = p13 * gamma * alpha[i];
+            assert_ne!(a[i], F::ZERO);
+        }
         assert_eq!(F::dot(&a, &b), sum);
     }
     if order == Order::NonzeroPadding {
@@ -356,6 +367,79 @@ pub(crate) fn challenge_order() {
         let forged = reissue(&f, &bad[0], mode);
         assert!(tile
             .verify_indexed_opening(&[&bad], &forged, &limits)
+            .is_err());
+    }
+}
+
+pub(crate) fn checked_digit_suffix() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::prover::{native_projection::Bf16ResidentSource, ProverError};
+    use oboro::OboroError;
+
+    let limits = WireLimits::default();
+    let backend = CpuReferenceGpuBackend;
+    for d in [3, 5, 6, 7] {
+        let f = fixture(d);
+        let a = &f.registry.anchor;
+        let tile = tile(&f);
+        let x = inputs(&f);
+        let products =
+            [
+                Bf16ProjectionContractions::from_operands(&fixture_weights(d, 1), &x[0][0])
+                    .unwrap()
+                    .diagonals()
+                    .unwrap(),
+            ];
+        let frames = [tile.indexed_claims(&x[0], &products, &limits).unwrap()];
+        let c = cohorts(&f, &tile, &x[..1], &frames);
+        let full = tile
+            .prove_indexed_opening(
+                &[&c],
+                &products,
+                &backend,
+                TileSource::Materialized(&f.source),
+                salts(),
+                &limits,
+            )
+            .unwrap();
+        let mut resident = Bf16ResidentSource::from_planes(
+            &backend,
+            f.source.packed.clone(),
+            &a.levels[0],
+            a.source_ids[0],
+            (0..32u8).map(|i| sha512(&[16, i])).collect(),
+        )
+        .unwrap();
+        let check = |s: &Bf16ResidentSource| {
+            tile.prove_indexed_opening(
+                &[&c],
+                &products,
+                &backend,
+                TileSource::Streamed(s),
+                salts(),
+                &limits,
+            )
+            .map_err(Box::new)
+        };
+        let streamed = check(&resident).unwrap();
+        assert_eq!(streamed, full);
+        tile.verify_indexed_opening(&[&c], &streamed, &limits)
+            .unwrap();
+        // Five outputs leave interior holes. Only the final digit planes may disappear.
+        let first = d * 8 * 8;
+        let last = resident.packed.len() - 1;
+        for i in [first, (first + last) / 2, last] {
+            resident.packed[i] = -1;
+            assert!(matches!(
+                *check(&resident).unwrap_err(),
+                OboroError::Prover(ProverError::NativeFp(NativeFpError::Shape))
+            ));
+            resident.packed[i] = 0;
+        }
+        let mut changed = streamed;
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(tile
+            .verify_indexed_opening(&[&c], &changed, &limits)
             .is_err());
     }
 }
@@ -624,6 +708,10 @@ pub(crate) fn first_fold_alias() {
 
 pub(crate) fn cross_rank() {
     reject_selector(Order::CrossRank);
+}
+
+pub(crate) fn padded_first_rank() {
+    reject_selector(Order::PaddedFirstRank);
 }
 
 fn reject_selector(fault: Order) {
@@ -1489,10 +1577,10 @@ pub(crate) fn resident_claim_shift() {
 }
 
 /// Two layers held by one worker can produce the same frame at the same row.
-pub(crate) fn cross_layer() {
+pub(crate) fn cross_layer(left_row: usize, right_row: usize) {
     let limits = WireLimits::default();
-    let first = fixture_with_negative_row(1, 1);
-    let next = fixture_with_negative_row(1, 2);
+    let first = fixture_with_negative_row(1, left_row);
+    let next = fixture_with_negative_row(1, right_row);
     assert_ne!(first.registry.anchor.root, next.registry.anchor.root);
     let a = tile(&first);
     let b = tile(&next);
