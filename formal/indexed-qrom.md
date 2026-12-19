@@ -950,6 +950,24 @@ mathematical responses. An external program returning
 bytes still has to implement these equations and the
 specified encoding.
 
+[StateWeights.lean](StateWeights.lean) checks both ways to
+update the running weights. `four` pairs adjacent rows at a
+fixed low-column width using the first coordinate first.
+`paired` identifies the four steps with one equality-weighted
+sum. Add the entire scattered Circle transpose before these
+steps. By `agree`, the result equals the reduced running
+weights plus the smaller transpose of the adjusted mixing
+weights. The argument works for an arbitrary finite index
+family and the indicated dimensions. `fits` checks the
+three shapes in `BarrierChain.run`.
+
+For an actual accepted stage, `next` applies this identity
+to its indices, weights, mixing coefficients and four
+coordinates. `stored` identifies the serialized next state
+on both paths. It includes the newly expanded row vector
+and the post-round value. The proof does not check the
+machine instructions for either transpose.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3988,6 +4006,7 @@ cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
 cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
 cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
 cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
+cp formal/StateWeights.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4278,6 +4297,7 @@ lean -DwarningAsError=true -o ColumnPacket.olean ColumnPacket.lean
 lean -DwarningAsError=true -o ColumnIssue.olean ColumnIssue.lean
 lean -DwarningAsError=true -o ColumnBinding.olean ColumnBinding.lean
 lean -DwarningAsError=true -o ColumnSymbols.olean ColumnSymbols.lean
+lean -DwarningAsError=true -o StateWeights.olean StateWeights.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5455,6 +5475,10 @@ leanexport ColumnSymbols -- \
   ColumnSymbols.size ColumnSymbols.located ColumnSymbols.identity ColumnSymbols.base \
   ColumnSymbols.successor >column-symbols.ndjson
 leanchecker-paranoid --from-export column-symbols.ndjson
+leanexport StateWeights -- \
+  StateWeights.paired StateWeights.agree StateWeights.domain StateWeights.fits \
+  StateWeights.next StateWeights.stored >state-weights.ndjson
+leanchecker-paranoid --from-export state-weights.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

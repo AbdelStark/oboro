@@ -5308,3 +5308,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   independent arithmetic test. Sending only the first
   three levels to the comparator would miss 5,395,392
   bytes and every terminal dot product.
+
+- The full transpose path fixes high row bits with four
+  folds on adjacent rows. Keep the low-column width fixed
+  at 16,384, 1,024 or 64 throughout each set of four.
+  Recomputing a width from the shrinking array length at
+  each fold changes the index map. Both native routes and
+  independent point expansion agreed on 4349.

@@ -15808,3 +15808,28 @@ when charging. Require coverage and no unseen work even
 on an abort. Check the boundary with native reports and
 changed counts separately. This isolates an implementation
 premise. No timing credit or gate change.
+
+### 2026-12-19 · Full and reduced transposes agree on the outgoing states
+
+**Prediction abd04fc.** At all 1,008 updates on 4349, both
+Rust paths matched the independent Circle point expansion.
+Each comparison covered 5,870,592 outgoing weights or
+375,717,888 bytes in total. The three transitions used
+1,134,766 distinct column positions counted within their
+respective levels. The original symbols, including those
+at the terminal, still matched.
+
+Each transition of one opening stopped a bad address and
+a noncanonical limb. The two native calculations still
+agreed after independently changing a mixing weight, a
+row coordinate or a current weight. The comparator caught
+each change and each altered output byte. The clean rerun
+reproduced the 18 controls and the complete session.
+
+The proof of four adjacent pair folds and the next
+serialized state passed two independent kernels, fresh
+replay and a 276-module build. The next check is whether
+the seven complete preimages determine the arithmetic
+buffers supplied to the hash driver. No CO-9 or concrete
+PQ change. No milestone. See
+`docs/measurements/llama31-8b-indexed-state-weights-4349.json`.
