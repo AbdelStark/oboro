@@ -145,9 +145,10 @@ impl RetainedIndexed<'_, '_> {
             .collect::<Vec<_>>();
         let replies = Cohort::split_replies(&cohorts, groups)?;
         // No frames or positions can be supplied between absorption and folding.
-        let (mut batch, bound) =
+        let (mut batch, bound) = profile::timed(profile::BIND_DRAWS, || {
             self.tile
-                .indexed_challenges(&replies, &self.limits, Some(&self.digests))?;
+                .indexed_challenges(&replies, &self.limits, Some(&self.digests))
+        })?;
         let mut lambdas = bound.into_iter().flat_map(|b| b.positions);
         for p in &mut self.positions {
             p.lambda = lambdas
@@ -160,8 +161,8 @@ impl RetainedIndexed<'_, '_> {
         batch.positions = self.positions;
         batch.schedules = self.schedules.entries;
         let a = self.tile.anchor;
-        let folded = self.session.fold(&batch.alpha, a.k)?;
-        let totals = batch.merge_ranks(a, &folded)?;
+        let folded = profile::timed(profile::RANK_FOLD, || self.session.fold(&batch.alpha, a.k))?;
+        let totals = profile::timed(profile::MERGE_RANKS, || batch.merge_ranks(a, &folded))?;
         profile::add(profile::ROW_FOLD, started);
         self.tile.open_products(
             (batch, totals),
@@ -272,6 +273,7 @@ impl Batch<'_> {
         let started = profile::start();
         let mut tables = Vec::new();
         let mut lanes = None;
+        let setup_clock = profile::start();
         let mut device = match products {
             Products::Device(session, packed) => {
                 lanes = Some(packed);
@@ -287,6 +289,8 @@ impl Batch<'_> {
                 self.host_pair(a, products, &z, &check, backend, &mut tables)?
             }
         };
+        profile::add(profile::EXPAND, setup_clock);
+        let rounds = profile::start();
         let mut len = n;
         for _ in 0..self.rounds {
             let pair = if let Some(gpu) = &mut device {
@@ -307,6 +311,8 @@ impl Batch<'_> {
                 len /= 2;
             }
         }
+        profile::add(profile::ROUNDS, rounds);
+        let read = profile::start();
         let terminal = if let Some(mut gpu) = device {
             let last = check
                 .point
@@ -320,14 +326,17 @@ impl Batch<'_> {
         } else {
             tables[n]
         };
+        profile::add(profile::TERMINAL_READ, read);
         profile::add(profile::ROUNDING_PROOF, started);
         message.push(terminal);
         drop(tables);
         released();
+        let shape = profile::start();
         let prepared = self.finish(a, check, terminal, |k, inputs, powers| match lanes {
             Some(data) => folded_input(backend, data, k, inputs, powers),
             None => cpu_input(k, inputs, powers),
         })?;
+        profile::add(profile::TERMINAL_SHAPE, shape);
         Ok((prepared, message))
     }
 

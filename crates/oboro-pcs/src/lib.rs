@@ -37,6 +37,7 @@ pub mod merkle_q44;
 pub mod odd_tail;
 pub mod public_async;
 pub mod public_embedding;
+pub mod public_profile;
 mod public_sumcheck;
 pub mod slack_packed;
 pub mod terminal;

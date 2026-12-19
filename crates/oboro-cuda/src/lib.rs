@@ -36,7 +36,7 @@ mod device;
 #[cfg(feature = "cuda")]
 pub use device::{CudaKernelBackend, HbmArena};
 #[cfg(feature = "cuda")]
-pub use oboro_cuda_sys::{HbmBudgetGuard, HbmUsage};
+pub use oboro_cuda_sys::{driver_profile, HbmBudgetGuard, HbmUsage};
 mod circle_merkle;
 pub use circle_merkle::FftDirection;
 pub mod carry_collapse;
