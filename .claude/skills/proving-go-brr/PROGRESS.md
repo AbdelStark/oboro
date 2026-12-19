@@ -16827,3 +16827,28 @@ Keep the jobs separate. Block traces dominate bytes
 but do not price their own elapsed time. No timing
 credit or milestone.
 [Session account](../../../docs/measurements/llama31-8b-indexed-session-account-4349.json).
+
+### 2026-12-19 · Reuse the right occurrence in a complete receiver
+
+The per-tile selection in a506ba7 pays for row and
+group preparation on every tile. That premise fails
+for the whole session in the measured arrangement.
+The Amdahl ceiling for changing the accounting is
+zero. This is a prerequisite for applying the same
+conditional guarantee to a receiver that shares work.
+
+**Prediction before proving.** Assign separate labels
+to 130 ordered row preparations, two group walks
+and 336 tile bodies, including separate entry and
+replay labels for the first input. Require each
+tile to see its own exact group, row and body lists
+in order within the measured attempt. Count each
+physical visit once. Expect the footprint to be
+1,160,570 calls smaller than 336 separate shared
+schedules and 1,053,050 smaller than the abstract
+tile sum. Derive a subhistory with the same decision,
+setup and exact adapter visits, and the same conditional
+guarantee on every such subhistory. Test misattribution
+even when the two messages and answers coincide. Check
+the owner mapping against the frozen slot layout.
+No claim of having measured all of these marks.
