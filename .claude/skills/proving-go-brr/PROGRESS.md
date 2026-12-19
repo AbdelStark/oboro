@@ -16611,3 +16611,27 @@ visible and check F again with the deferred transfer.
 No extrapolation to H100 or complete proof timing.
 Unverified, no milestone.
 [Attention generation](../../../docs/measurements/llama31-8b-b300-fused-attention-5800.json).
+
+### 2026-12-19 · Isolate the paid calls for one accepted decision
+
+A large observed history may contain the same message
+several times, including in an earlier abort. Show that
+a matched receipt needs only the right occurrences from
+setup and the accepting attempt. Start with the two
+physical segments before the given cut.
+
+**Prediction.** Charge model and embedding enrollment
+together with all 336 registration ledgers. Pay the
+five pins from the adapter and the checked receipt
+schedules from disjoint native marks on that invocation.
+Expect ordered subsequences of the two supplied segments
+whose union has exactly the required calls and answers
+with multiplicity. Account separately for the 320–479
+extra native reads per tile. The minimal subsequence
+should retain the fixed-file and served conclusions
+and admit combined registration when its individual
+component checks pass. No factor for the number of cuts
+or admissible selections. Test repeats, unrelated
+observations, same-count moves and a call available
+only on the wrong side of a boundary. This does not
+supply native marks or verify local arithmetic.
