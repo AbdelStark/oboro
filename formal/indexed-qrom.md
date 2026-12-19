@@ -1299,6 +1299,89 @@ LEAN
 lean -DwarningAsError=true --run CheckPins.lean
 ```
 
+[PanelSchedule.lean](PanelSchedule.lean) resolves a panel into
+its row, group, context and frame calls. Each call here includes
+both input bytes and returned bytes. The two schedules hash the
+request before each group. Given 160 panels, the direct schedule
+reads the anchor 160 times and the shared schedule reads it once.
+Both read each frame again.
+
+[ReceiptSchedule.lean](ReceiptSchedule.lean) checks exact ordered
+equality to the supplied schedule. Event segments specify where
+the second frame reads, seven commitments and path runs enter.
+Their projections must match the corresponding report tapes.
+The proof counts each occurrence. A direct tile adds 479 to the
+non-registration receipt length, a shared tile 320. Repeated
+inputs, even with repeated answers, require separate positions.
+
+A single sequence of marked native calls must be a subsequence
+of the native part of the current attempt. Each position carries
+one of 336 tags. Filtering in order recovers each tile schedule.
+No adapter call or additional use of the same position can pay
+another bill. All the bills together, including the extra reads,
+form a subpermutation of the native calls. These theorems do not
+infer a correct marking, the insertion points or the reader
+decision from the counts. They take the matched plan and
+individual reports as inputs. Enrollment stays separate.
+
+Exercise both schedules and the full panel count using the
+reproduction environment below.
+
+```sh
+cat > CheckBill.lean <<'LEAN'
+import ReceiptSchedule
+
+open PanelSchedule ReceiptSchedule CallOrder
+open FieldStream (Block Tape)
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def row (n : UInt8) : PanelStream.Row := ⟨0,1,(msg n).1,(msg n).2⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "receipt schedule check")
+
+def main : IO Unit := do
+  let b := (msg 5).2
+  let d : PanelStream.Tile := ⟨b,b,[b],0,0,b,b,3,4,0,0,1,1,1,b⟩
+  let m : PanelStream.Panel := ⟨b,b,(msg 6).1,(msg 6).2,[row 1,row 1]⟩
+  let n : PanelStream.Panel := ⟨b,b,(msg 7).1,(msg 7).2,[row 2]⟩
+  let p : Plan := ⟨d,fun _ => msg 8,[msg 9],[⟨[m,n],[msg 10]⟩],[msg 11],
+    [.events [msg 12],.barrier (msg 13),.events [msg 14],.path [msg 15]]⟩
+  let g := [msg 8,(PanelStream.group d 0,b),msg 8,(PanelStream.group d 1,b)]
+  let c := context d m
+  let e := context d n
+  let a := anchor d
+  let endCalls := [msg 10,msg 11,msg 6,msg 7,msg 12,msg 13,msg 14,msg 15]
+  let left := g ++ [msg 9,a,msg 1,msg 1,c,a,msg 2,e,msg 6,msg 7] ++ endCalls
+  let right := [msg 1,msg 1,msg 2] ++ g ++ [a,c,e,msg 6,msg 7,msg 9] ++ endCalls
+  expect (check p .direct left)
+  expect (check p .shared right)
+  expect (!(check p .direct right))
+  expect (!(check p .shared left))
+  expect (!(check p .shared right.tail))
+  expect (!(check p .direct (left.eraseIdx 9)))
+  expect (!(check p .shared (right.eraseIdx 15)))
+  for (r,actual) in [(Route.direct,left),(Route.shared,right)] do
+    expect (!(check p r (actual.drop 2 ++ actual.take 2)))
+    expect (!(check p r (actual.take (actual.length-3) ++ [msg 14,msg 13,msg 15])))
+    expect (!(check p r (actual.take (actual.length-2) ++ [msg 15,msg 14])))
+    let marks : List Mark := (0,msg 1)::(1,msg 1)::(actual.map fun x => (2,x))
+    expect (select marks 0 == [msg 1] && select marks 1 == [msg 1])
+    expect (check p r (select marks 2))
+    expect (!(check p r (select ((2,msg 1)::marks) 2)))
+  let many : Plan := { p with cohorts := List.replicate 5 ⟨List.replicate 31 m ++ [n],[msg 10]⟩ }
+  let base := (receipt many).length
+  expect ((expected many .direct).length == base + 479)
+  expect ((expected many .shared).length == base + 320)
+  expect (!(check many .direct ((expected many .direct).eraseIdx 0)))
+  expect (!(check many .shared ((expected many .shared).eraseIdx 0)))
+  IO.println "tagged receipt schedule checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckBill.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4344,6 +4427,7 @@ cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
 cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
 cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
 cp formal/EnrollmentCut.lean formal/SessionEntry.lean "$d/proof/"
+cp formal/PanelSchedule.lean formal/ReceiptSchedule.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4648,6 +4732,8 @@ lean -DwarningAsError=true -o MeasuredStep.olean MeasuredStep.lean
 lean -DwarningAsError=true -o ActualCut.olean ActualCut.lean
 lean -DwarningAsError=true -o EnrollmentCut.olean EnrollmentCut.lean
 lean -DwarningAsError=true -o SessionEntry.olean SessionEntry.lean
+lean -DwarningAsError=true -o PanelSchedule.olean PanelSchedule.lean
+lean -DwarningAsError=true -o ReceiptSchedule.olean ReceiptSchedule.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5875,6 +5961,15 @@ leanchecker-paranoid --from-export enrollment-cut.ndjson
 leanexport SessionEntry -- \
   SessionEntry.complete SessionEntry.included SessionEntry.bound >session-entry.ndjson
 leanchecker-paranoid --from-export session-entry.ndjson
+leanexport PanelSchedule -- \
+  PanelSchedule.join PanelSchedule.put PanelSchedule.empty PanelSchedule.count \
+  PanelSchedule.parts PanelSchedule.scanned PanelSchedule.collected PanelSchedule.first \
+  PanelSchedule.opened >panel-schedule.ndjson
+leanchecker-paranoid --from-export panel-schedule.ndjson
+leanexport ReceiptSchedule -- \
+  ReceiptSchedule.split ReceiptSchedule.charges ReceiptSchedule.account ReceiptSchedule.distinct \
+  ReceiptSchedule.ordered ReceiptSchedule.exactBill ReceiptSchedule.lengths ReceiptSchedule.charged >receipt-schedule.ndjson
+leanchecker-paranoid --from-export receipt-schedule.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

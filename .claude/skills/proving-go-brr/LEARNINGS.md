@@ -5391,3 +5391,9 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   showed zero overlap. Wait for the prior download
   before publishing that capture and drain the last
   pending pair before closing the sink.
+
+- A multiset bill can be derived after checking a
+  schedule. It cannot certify the schedule's order.
+  Use one marked subsequence of the current native
+  calls for all tiles. Separate selections for each
+  tile could count the same physical position twice.

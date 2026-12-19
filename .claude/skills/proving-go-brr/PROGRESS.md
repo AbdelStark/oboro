@@ -16546,3 +16546,25 @@ answer with the original input on both routes. Confirm
 the same bill including all repeated occurrences. This
 tests a finite schedule and leaves native acceptance
 and whole-process measurement coverage separate.
+
+### 2026-12-19 · Count each occurrence on its own receiver schedule
+
+**Prediction 8da669f.** Both export checks and fresh
+kernel replays passed, as did the clean rebuild of
+291 modules and the finite checks. The executable
+test used a duplicate row and a shorter panel. It
+accepted the two intended orders, rejected 15
+alterations and checked both full-count differences.
+
+**Reflection.** In both cases each of 160 panels
+rereads a request and a frame. The direct path repeats
+the anchor 159 more times. The expected overheads
+of 320 and 479 follow for complete paired inputs and
+answers without any distinctness assumption. A single
+marked subsequence of the native calls supplies all
+336 tagged schedules without reusing a position.
+Supplying these marks and the reports, including the
+correct barrier insertion points, is still a premise.
+Enrollment remains separate. No runtime or milestone
+credit.
+[Receipt schedules](../../../docs/measurements/llama31-8b-indexed-receipt-schedule.json).
