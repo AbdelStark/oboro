@@ -16734,3 +16734,28 @@ calls would remain. Its measured honest total is
 matches the arithmetic. It has no stage attribution
 yet. These are separate jobs. This adjusted bill does
 not measure run order or grant any timing or PQ credit.
+
+### 2026-12-19 · Attribute the remaining ordinary receiver work
+
+**Prediction before constructing a byte model.** Count
+two outer digest checks per claims frame, separate
+from the two internal flat reads in the shared opening.
+Each outer check invokes four SHA-512 lanes then one
+framed digest. Expect 537,600 calls for these passes,
+327,360 for the 32 block traces and states at every
+position, 5,115 for complete output vocabulary rows
+and 74 for the input checks. Together they predict
+870,149. Holding isolated transcript counts fixed
+across the two jobs would overcount by 38. The number
+of transcript events varies even among individual
+tiles. Do not assign this gap to an event without a
+measurement. Derive byte counts independently and
+check whether the 5815 ordinary total agrees within
+0.02% once authentication traffic is excluded.
+
+Use the actual framed hash routine and the public
+request outputs. Confirm the graph accounting on
+a representative series of history lengths, including
+the empty history and the longest prefix. Price any
+future receiver changes separately. No proof phase or
+verifier timing credit from a byte model.
