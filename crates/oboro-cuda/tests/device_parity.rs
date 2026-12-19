@@ -407,7 +407,7 @@ fn check_wide_scratch(gpu: &oboro_cuda::CudaKernelBackend) {
 
 #[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
-    if gpu.sm() == 103 {
+    if matches!(gpu.sm(), 90 | 103) {
         check_wide_scratch(gpu);
     }
     check_diagonals(gpu);
