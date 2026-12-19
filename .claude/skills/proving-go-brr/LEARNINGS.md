@@ -5238,3 +5238,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   14,336 inputs take 2,048 rows per tile and 4,096 inputs
   permit up to 8,192. Equal final tokens alone would miss
   an altered down-projection answer at an earlier layer.
+
+- A decoder trace needs a position and tile on every read.
+  The sequential and four-layer traversals have the same
+  answers and different orders. In 4349 each reply made
+  343,728 reads. The eighth stripe contains 56 tiles
+  including the vocabulary head. The earlier seven have
+  40 each. Keep registration-specific paths with the
+  original registry even when public words agree.

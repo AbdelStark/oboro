@@ -14995,3 +14995,29 @@ If the prefix does not pay for itself against A in both
 directions, retain A for further B300 measurements.
 Require all gates including both added negative controls.
 Do not infer a Hopper result or change the proof format.
+
+### 2026-12-19 · Recover both decoder traversals from one registration
+
+**Prediction ef66e27.** The 4349 receiver had retained
+the original embedding records. Use those with its
+registry, requests and receiver log. Only the matching
+grid and projection response bytes are reused from the
+rebuild in 5655f23. The 5176 registry fails here.
+
+Each traversal agreed on all 1,718,640 tile reads,
+1,150,875 projection inputs, 163,680 block states and
+traces, 5,115 winners and full vocabulary digests, and
+2,560 feedback decisions. Both matched an independent
+enumeration. The striped one also matched the extracted
+Lean schedule byte for byte. All 14 native, 70 order
+and 255 comparison controls failed as intended. A
+second extraction repeated the result.
+
+The new order proof covers every position and tile
+once. The reader derives its projection requests from
+the program and its observed words after the registered
+hash checks. All 267 modules rebuilt. Both exports
+passed paranoid checking and nanoda. This leaves the
+native correspondence and the concrete PQ gate open.
+No GPU credit or milestone. See
+`docs/measurements/llama31-8b-indexed-ordered-decoder-4349.json`.

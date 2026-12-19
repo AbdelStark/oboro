@@ -820,6 +820,29 @@ session, now with the raw bytes fixed by the offers.
 The ledger counts the represented oracle calls once.
 Evaluating these definitions with redundant recomputation
 would need a separate accounting of actual calls.
+[ProjectionOrder.lean](ProjectionOrder.lean) fixes the
+order of decoder reads. Each of 32 groups visits eight
+stripes, with 32 positions in a full group and 31 in the
+last group. A four-layer stripe has 40 tiles and the final
+stripe has another 16 vocabulary tiles. The resulting
+343,728 addresses per reply are exhaustive and contain
+no duplicates. The reader decodes the BF16 input words
+from the actual panel and checks their full re-encoding.
+The existing ordered comparison of edges and answers
+still runs on the resulting plan.
+
+[OrderedReader.lean](OrderedReader.lean) combines the
+registered transcript, model and decoder checks. Given
+the fixed-source event, a successful registration on
+the offered packets, bodies and state digests, and a
+successful scan with all embedding path calls present,
+it derives the five aligned layer results with the
+original model, histories and openings. The statements
+do not take external transcript tapes, projection plans
+or decoder traces. They retain the hash history, salts,
+rotary table, unary ranges and successful native-to-model
+input interpretation as separate obligations. Counts are
+for the recorded mathematical execution only.
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3853,6 +3876,7 @@ cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/pr
 cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/FoldPrefix.lean "$d/proof/"
 cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
 cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
+cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4133,6 +4157,8 @@ lean -DwarningAsError=true -o FoldBody.olean FoldBody.lean
 lean -DwarningAsError=true -o ReceiptHash.olean ReceiptHash.lean
 lean -DwarningAsError=true -o PanelSeal.olean PanelSeal.lean
 lean -DwarningAsError=true -o SessionHash.olean SessionHash.lean
+lean -DwarningAsError=true -o ProjectionOrder.olean ProjectionOrder.lean
+lean -DwarningAsError=true -o OrderedReader.olean OrderedReader.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5277,6 +5303,14 @@ leanchecker-paranoid --from-export panel-seal.ndjson
 leanexport SessionHash -- \
   SessionHash.generated SessionHash.received >session-hash.ndjson
 leanchecker-paranoid --from-export session-hash.ndjson
+leanexport ProjectionOrder -- \
+  ProjectionOrder.owner ProjectionOrder.covered ProjectionOrder.complete ProjectionOrder.lineAt \
+  ProjectionOrder.partAt ProjectionOrder.groupAt ProjectionOrder.unique ProjectionOrder.size \
+  ProjectionOrder.decoded ProjectionOrder.recovered ProjectionOrder.fixed ProjectionOrder.resolved >projection-order.ndjson
+leanchecker-paranoid --from-export projection-order.ndjson
+leanexport OrderedReader -- \
+  OrderedReader.registered OrderedReader.served >ordered-reader.ndjson
+leanchecker-paranoid --from-export ordered-reader.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
