@@ -14620,3 +14620,24 @@ checker and Nanoda. The repeated CPU run also passed. The
 later product and fold suffixes remain separate. No CO-9
 or security credit.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-mix-hash-4349.json).
+
+### 2026-12-19 · Rebuild the product prefix from the opening
+
+The mix walk leaves the receiver at the first polynomial.
+For fixed hash answers, derive all product challenges with
+the same budget, first the evaluation point and then each
+coordinate strictly after its two transmitted values. Close
+the run by absorbing the terminal value. Match both directions
+against the existing byte reader, preserving the following
+fold transcript exactly. Connect the generator to the field
+reader and the original opening bytes used by ProductTable.
+
+**Prediction before coding.** On all 336 retained 4349 openings
+expect 336 polynomial commitments, 336 point draws, 16,704
+round values followed in pairs by 8,352 coordinates, and 336
+terminal absorbs. Compare the 26,064 full input and output
+records and every final digest and counter. Test interrupted
+draws, altered order, changed terminal and an insufficient
+allowance. This is a receiver check with zero direct CO-9
+saving. The proof of security for the implementation and the
+rest of the log remain separate.
