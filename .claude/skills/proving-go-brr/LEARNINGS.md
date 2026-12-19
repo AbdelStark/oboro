@@ -5359,3 +5359,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   case. Each extra 320 includes 160 frame rereads and
   160 requests. Both routes process over 133 GB before
   including an adapter, enrollment or embedding check.
+
+- An ordered subsequence may have several embeddings.
+  Checking the actual strictly increasing query indices,
+  measurement bits and full byte addresses on both sides
+  of an exclusive limit binds the decision to those
+  steps. Answers are then projections of the measured
+  branch. Repeated inputs require separate occurrences.

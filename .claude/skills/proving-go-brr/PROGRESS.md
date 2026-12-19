@@ -16310,3 +16310,25 @@ The multiset cannot show the order or the raw bytes
 of every call. Keep those claims for the ordered test.
 No statement about session cost or the implementation
 gate. [Receipt accounting](../../../docs/measurements/llama31-8b-indexed-receipt-calls-4349.json).
+
+### 2026-12-19 · Recover chronological coverage from indexed calls
+
+The 287-module clean build and finite checks passed.
+Both exported proofs passed the two independent checks
+and fresh kernel replays. The example accepted three
+valid cuts. Both off-by-one cut changes, an oversized
+limit, a hidden step, a repeated index, reversed steps,
+a changed input and a sixth adapter pin were rejected.
+Repeated input bytes at distinct measured steps passed.
+
+**Reflection.** The pointwise checks supply the
+subsequence and recover the full returned words. The
+physical prefix includes unrelated observations before
+the decision. Its complementary interval remains
+available to later attempts. The conditional bound on
+failure at any passing cut stays below 2^-179. No
+guessing factor for a cut was necessary. The runtime
+still has to identify the actual inputs, measured
+steps, bins and decisions and establish acceptance by
+the formal reader. No concrete gate or timing change.
+[Checked cuts](../../../docs/measurements/llama31-8b-indexed-actual-cut.json).

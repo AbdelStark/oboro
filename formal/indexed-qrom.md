@@ -1146,6 +1146,94 @@ LEAN
 lean -DwarningAsError=true --run CheckOrder.lean
 ```
 
+[MeasuredStep.lean](MeasuredStep.lean) works with the actual step
+indices in the interleaved experiment. The receiver supplies
+the raw inputs and indices. The measured branch supplies
+every answer. At each selected index, check the measurement
+bit (including the special first call), the byte length bound
+and equality with the full oracle address. A repeated input
+may occur at two strictly increasing indices. Neither a
+repeated index nor a second copy of the digest suffices.
+
+The check splits setup and invocations at a specified
+exclusive step limit. Its first scan ends before the limit
+and the second starts there. Unrelated measured calls stay
+in the physical history. Sorting the selected **indices**
+is unnecessary. The strict scan proves that each list of
+calls is a subsequence of its own interval. The two
+intervals concatenate to exactly the measured log. The
+budget check includes both successful and failed calls.
+
+[ActualCut.lean](ActualCut.lean) uses this construction
+for every checked cut. It applies the conditional bound
+to both the physical history before that cut and the
+receiver's extracted history. The event quantifies over
+all passing cuts on the branch at once. There is no
+factor for guessing a cut. Its mass is below $2^{-179}$
+under the same assumptions as SessionGuarantee. This
+still requires an implementation to supply the complete
+calls, authentic step labels, correct classification
+and a reduction of acceptance to the checked reader.
+The construction does not infer steps from returned
+hashes, timestamps or a sorted call inventory.
+
+After building `MeasuredStep` the following example tests
+three legal cuts. It includes a failed attempt with a
+duplicate input, an empty attempt and a gap in the
+measured indices. It also checks the cut on both sides,
+an unmeasured call, an out-of-range limit, duplicate
+and reversed steps, a changed byte and six adapter pins.
+
+```sh
+cat > CheckSteps.lean <<'LEAN'
+import MeasuredStep
+
+open MeasuredStep CallOrder
+open ChallengeReplay (key)
+
+private def word (i : Fin 13) :=
+  ByteArray.mk #[if i == 6 then 3 else i.val.toUInt8]
+
+private def t : Branch 13 :=
+  fun i => (key (word i),fun j => j.val == if i == 6 then 3 else i.val)
+
+private def tags : MeasurementBit.Tags 13 :=
+  fun i => i != 0 && i != 2 && i != 9
+
+private def r (i : Fin 13) : MeasuredStep.Read 13 := ⟨i,word i⟩
+
+private def first (x y : MeasuredStep.Read 13) : Invocation 13 :=
+  ⟨false,[(none,r 1),(some 2,x),(some 0,r 5),(some 2,y)]⟩
+
+private def last : Invocation 13 :=
+  ⟨true,[(none,r 7),(some 1,r 8),(some 4,r 10),(some 3,r 12)]⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "step check")
+
+def main : IO Unit := do
+  let early := [first (r 3) (r 6),⟨false,[]⟩]
+  let start := [r 0]
+  let verify := MeasuredStep.check t tags start
+  expect (verify [] (early ++ [last]) 1)
+  expect (verify early [last] 7)
+  expect (verify (early ++ [last]) [] 13)
+  expect (answer t (r 3) == answer t (r 6))
+  expect ((past t tags 7).length == 6 && (future t tags 7).length == 5)
+  expect (!(verify early [last] 6))
+  expect (!(verify early [last] 8))
+  expect (!(verify (early ++ [last]) [] 14))
+  expect (!(verify [first (r 2) (r 6)] [last] 7))
+  expect (!(verify [first (r 3) (r 3)] [last] 7))
+  expect (!(verify [first (r 6) (r 3)] [last] 7))
+  expect (!(verify [first ⟨3,word 1⟩ (r 6)] [last] 7))
+  let pins : Invocation 13 := ⟨false,[1,3,4,5,6,7].map fun i => (none,r i)⟩
+  expect (!(verify [pins] [] 8))
+  IO.println "step addresses, repeats and decision checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckSteps.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4189,6 +4277,7 @@ cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
 cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.lean "$d/proof/"
 cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
 cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
+cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4489,6 +4578,8 @@ lean -DwarningAsError=true -o AttemptCounts.olean AttemptCounts.lean
 lean -DwarningAsError=true -o AttemptReplay.olean AttemptReplay.lean
 lean -DwarningAsError=true -o CallOrder.olean CallOrder.lean
 lean -DwarningAsError=true -o DecisionCut.olean DecisionCut.lean
+lean -DwarningAsError=true -o MeasuredStep.olean MeasuredStep.lean
+lean -DwarningAsError=true -o ActualCut.olean ActualCut.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5701,6 +5792,14 @@ leanchecker-paranoid --from-export call-order.ndjson
 leanexport DecisionCut -- \
   DecisionCut.included DecisionCut.bound >decision-cut.ndjson
 leanchecker-paranoid --from-export decision-cut.ndjson
+leanexport MeasuredStep -- \
+  MeasuredStep.agrees MeasuredStep.within MeasuredStep.ordered MeasuredStep.inside \
+  MeasuredStep.issued MeasuredStep.history MeasuredStep.full MeasuredStep.temporal \
+  MeasuredStep.clock MeasuredStep.scanned MeasuredStep.checked >measured-step.ndjson
+leanchecker-paranoid --from-export measured-step.ndjson
+leanexport ActualCut -- \
+  ActualCut.included ActualCut.bound >actual-cut.ndjson
+leanchecker-paranoid --from-export actual-cut.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
