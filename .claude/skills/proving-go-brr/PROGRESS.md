@@ -15537,3 +15537,37 @@ Issuance still averages 15.09 on 5316. Reprice its
 critical path after memory reuse. Test F separately
 from moving the capture. No session or hardware
 transfer claim. Unverified, no milestone.
+
+### 2026-12-19 · Check attention through a full generation
+
+Latest full B300 result on 5316, in GPU-s/reply,
+is 9.650 generation, 15.089 issuance and 0.062
+combined residual. Free issuance leaves 9.712.
+Free generation leaves 15.151. Rank the independent
+experiments from the latest profiles.
+
+1. Reprice driver service on the larger arena. On
+   5176 even deleting the entire lock-held base read
+   in isolation suggested about 4.2 GPU-s. The new
+   arena already removed 7.57 across all calls.
+   The 5176 savings cannot be added to 5316.
+2. Launch the next decode before the previous transfer.
+   5456 implies up to 1.07 GPU-s per reply at fixed
+   service. The comparison is already planned.
+3. At 0.888 ms per layer, deleting all attention
+   could save 2.90 GPU-s. The paired median from
+   5482 suggests 0.42 at the observed rate. Use the
+   directed fused operation alone. Do not mix it
+   with the transfer change for the first check.
+
+**Prediction before coding.** From 6310f6b, use the
+same decode arithmetic as F in 5482. Expect 1.3–2.8 s
+less mean decode time per five requests on B300, a
+positive decode saving in both orders and lower mean
+generation time. Leave the prefill kernel, lattice
+resolution and error paths unchanged. Require exact
+outputs on a cancellation within a single lane and
+on the existing host and CUDA tests. Repeat the
+generation comparison on SXM only after measuring
+the current generation and attention share there.
+No CO-9 inference from either isolated trial.
