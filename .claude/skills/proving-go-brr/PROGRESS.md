@@ -16092,3 +16092,24 @@ exact 304-key cache on the full-budget fixture, no new
 rounding route and the 245 negative controls. Check the
 old fallback for a small budget and cancellation before
 the prompt. No format change or milestone in isolation.
+
+### 2026-12-19 · One segmentation for all receiver decisions
+
+The ordered proof recovered all five bins and the adapter
+pins from tagged calls. All occurrences survive, including
+the rejected rows. One split into consecutive segments
+suffices for all decisions. A prefix cannot spend a later
+segment's calls. The executable example passed with an
+unrelated call between records. It rejected a missing
+repeat, a reordering with the same counts, an early cut
+and a late restart.
+
+The same live-branch argument gives a conditional bound
+below 2^-179 for the mathematical receiver on the ordered
+record of every prefix. Both exports and independent
+kernel replays passed. The clean build checked 285
+modules and the finite checks passed. This requires
+an ordered subsequence. Counting answers or bins on
+a native trace cannot establish that premise. No change
+to the implementation gate, time or milestones. See
+`docs/measurements/llama31-8b-indexed-decision-cut.json`.

@@ -1072,6 +1072,80 @@ are outside this application. The checked predicate is
 for the mathematical receiver. A native correspondence
 argument and the operational query cap are still required.
 
+[CallOrder.lean](CallOrder.lean) starts with one setup
+tape and a sequence of invocations. Each entry is either
+a request pin or a call from one of the five native paths.
+Require that the ordered list of addresses and answers
+be a **subsequence** of the measured oracle history.
+This is stricter than the permutation condition above.
+It allows other measured calls in between. Partitioning
+by tag preserves each occurrence. The count check on
+these bins gives the same cap, including failed attempts.
+
+[DecisionCut.lean](DecisionCut.lean) chooses one set of
+consecutive, disjoint segments of the measured history
+for the whole run. The segments for a prefix contain
+every call in that prefix in order. The remaining segments
+contain the suffix in order. This works simultaneously
+for all boundaries. On every live branch, every prefix
+replays against the same oracle. The event that any
+prefix fails the mathematical reader guarantee on its
+own ordered record has probability below $2^{-179}$
+in the same experiment. The chronological subsequence
+is an explicit premise. A multiset match on an observed
+execution does not establish it. Nor does the proof
+check a production logger, its labels or the verifier.
+
+A small executable test exercises an intervening call,
+a repeated answer in a rejected attempt, a later acceptance
+and both sides of their common cut. After building
+`CallOrder` in the reproduction directory, run
+
+```sh
+cat > CheckOrder.lean <<'LEAN'
+import CallOrder
+
+open CallOrder AttemptCounts FieldStream
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def abortRow : Batch :=
+  ⟨false,[(none,msg 1),(some 2,msg 2),(some 0,msg 3),(some 2,msg 2)]⟩
+
+private def goodRow : Batch :=
+  ⟨true,[(none,msg 1),(some 1,msg 4),(some 4,msg 5),(some 3,msg 6)]⟩
+
+private def expected : List Request :=
+  [msg 0,msg 1,msg 2,msg 3,msg 2,msg 1,msg 4,msg 5,msg 6]
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "chronology check")
+
+def main : IO Unit := do
+  let a := bins abortRow
+  let b := bins goodRow
+  let t := trace [msg 0] [abortRow,goodRow]
+  expect (!a.accepted && b.accepted)
+  expect (a.bins 2 == [msg 2,msg 2] && a.bins 0 == [msg 3])
+  expect (b.bins 1 == [msg 4] && b.bins 4 == [msg 5] && b.bins 3 == [msg 6])
+  expect (b.pins == [msg 1] && a.pins == [msg 1])
+  expect (a.report.cost == 4 && b.report.cost == 4 && t == expected)
+  let extra := [msg 0,msg 1,msg 2,msg 7,msg 3,msg 2,msg 1,msg 4,msg 5,msg 6,msg 7]
+  expect (t.isSublist extra)
+  expect (!(t.isSublist (extra.erase (msg 2))))
+  expect (!(t.isSublist [msg 0,msg 1,msg 2,msg 2,msg 3,msg 1,msg 4,msg 5,msg 6]))
+  let cut := extra.take 5
+  let p := trace [msg 0] [abortRow]
+  expect (!(p.isSublist cut))
+  expect (p.isSublist (extra.take 6))
+  expect (sequence goodRow |>.isSublist (extra.drop 6))
+  expect (!(sequence goodRow |>.isSublist (extra.drop 7)))
+  IO.println "chronological and duplicate checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckOrder.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4114,6 +4188,7 @@ cp formal/StateWeights.lean "$d/proof/"
 cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
 cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.lean "$d/proof/"
 cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
+cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4412,6 +4487,8 @@ lean -DwarningAsError=true -o ProposalAudit.olean ProposalAudit.lean
 lean -DwarningAsError=true -o SessionGuarantee.olean SessionGuarantee.lean
 lean -DwarningAsError=true -o AttemptCounts.olean AttemptCounts.lean
 lean -DwarningAsError=true -o AttemptReplay.olean AttemptReplay.lean
+lean -DwarningAsError=true -o CallOrder.olean CallOrder.lean
+lean -DwarningAsError=true -o DecisionCut.olean DecisionCut.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5617,6 +5694,13 @@ leanchecker-paranoid --from-export attempt-counts.ndjson
 leanexport AttemptReplay -- \
   AttemptReplay.replay AttemptReplay.included AttemptReplay.bound >attempt-replay.ndjson
 leanchecker-paranoid --from-export attempt-replay.ndjson
+leanexport CallOrder -- \
+  CallOrder.partition CallOrder.perm CallOrder.recorded CallOrder.totalCalls \
+  CallOrder.split CallOrder.spanOrder CallOrder.initialPart CallOrder.segment >call-order.ndjson
+leanchecker-paranoid --from-export call-order.ndjson
+leanexport DecisionCut -- \
+  DecisionCut.included DecisionCut.bound >decision-cut.ndjson
+leanchecker-paranoid --from-export decision-cut.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

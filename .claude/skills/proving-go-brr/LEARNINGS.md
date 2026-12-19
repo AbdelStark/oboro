@@ -5345,3 +5345,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   checked 64-bit counts plus five pins cost at most
   5 times 2^64 calls per invocation. A counter printout
   alone does not establish support or coverage.
+
+- A multiset pays for duplicate calls but admits a reordered
+  sequence. Preserve the chronological embedding before
+  grouping by path. One set of disjoint consecutive segments
+  then witnesses all decisions, even if other measured
+  records lie between two charged occurrences. A production
+  trace still has to supply that embedding and correct tags.
