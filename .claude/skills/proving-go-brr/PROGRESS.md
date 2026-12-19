@@ -15053,3 +15053,44 @@ Prove the handoff from generated pins to the checked
 transcript and its seven recorded hash calls. Keep the
 mathematical and executable claims separate. No change
 to the production hash, transcript, proof or timing.
+
+### 2026-12-19 · Reprofile the four large arenas before the next change
+
+In 5316 the first pair spent 22.822 and 15.340
+GPU-s/reply in issuance. The second wide run reached
+verification in 135.592 seconds on its outer clock.
+Wait for the independent verdicts and enclosing control.
+If both orders confirm the gain, repeat the service
+profile on the single arena change, 9be7647. Keep both
+reads full and the same generation. That isolates the
+allocation effect even if shorter reads help later.
+
+**Ranking and predictions before instrumentation.**
+The earlier fixed-order ceilings for eliminating base
+and weight service add to 6.147 GPU-s/reply. That sum
+is smaller than the first 7.482 s saving. The two
+ceilings need not add and the concurrent service order
+can change. Every call also shares the same arena.
+
+1. Reprice the actual driver critical path first.
+   Removing it entirely saved a modeled 13.282 in
+   5176. Expect 5–10 here, with removing base service
+   alone below 3 and weight service alone below 1.5.
+2. Redo the overlapping CPU comparison, separating
+   lock waits from actual packing work. Expect at
+   least one CPU phase outside packing to exceed
+   packing service in the corresponding models.
+3. Reprice generation independently. The 9.310
+   GPU-s/reply generation phase alone bounds the gain
+   from deleting issuance at 1.60× on the first arm.
+   Transfer no B300 ranking to Hopper without measuring.
+
+Compare A P P A with the same four owners. Require
+all acceptance, byte identity and rejection checks.
+Require average issuance and verifier time within 5%
+before using the relative prices. Use the same event
+categories and driver timer as 5176. Changing format
+to reduce the 51.14 GB of frames could remove work
+from every owner, but first separate the time spent
+emitting them from the time waiting to encode them.
+No protocol change or timing credit for these models.
