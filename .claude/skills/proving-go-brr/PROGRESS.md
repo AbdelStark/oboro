@@ -15021,3 +15021,12 @@ passed paranoid checking and nanoda. This leaves the
 native correspondence and the concrete PQ gate open.
 No GPU credit or milestone. See
 `docs/measurements/llama31-8b-indexed-ordered-decoder-4349.json`.
+
+**Timing correction to ae3a2bf, before V runs.**
+The provisional sentence compared an outer interval
+with an inner one. The observer log for 5316 has
+176.140 and 136.384 s from prove to verify. Those
+intervals include setup. The first two charged CO-9
+times are 163.11 and 123.55 s for five replies.
+Issuance alone is 22.822 and 15.340 GPU-s/reply.
+Keep the original V predictions unchanged.
