@@ -14488,3 +14488,26 @@ integer span and divergent endpoints. This is a CPU audit of
 a receiver premise. Its direct CO-9 ceiling is zero. It does
 not change any proof bytes, establish a new security parameter
 or count toward the performance target.
+
+### 2026-12-19 · Reprice decode after the B300 projection change
+
+The 5072 graph sample predates 6310f6b. In job 5129 the
+decode and finish interval fell from 94.13 to 31.07 s
+per session. Even removing that entire new interval would
+save only 6.21 GPU-s/reply before overlaps. Attention used
+about 0.88 ms per layer on the old path. At the old rate,
+32 layers and 511 steps would occupy 14.4 s per batch.
+These are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Prediction before adapting the timer.** Sample the same
+adjacent layer pairs in both orders of the uninstrumented
+and timed generator. Expect 35–55% of the steady graph interval
+to be spent in the attention region, and more in attention
+late than early. Compare the sum of the gate/up and down
+intervals with attention before choosing another kernel.
+Require the stock and sampled mean generation and decode
+times to agree within 5% to apply these shares to stock.
+Keep the warm capture, exact path, all five histories,
+KV and activation pins, parity and original forward tests.
+Device events are diagnostic. Do not mix in H100 times,
+claim a proving speedup or alter either pending full trial.
