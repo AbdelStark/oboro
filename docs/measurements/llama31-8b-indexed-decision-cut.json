@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_decision_cut",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "34d6afb300a5d81505f6b8096a2ea47d3877f323",
+  "preceding_proof_commit": "913e33ac2ed82fea6fcc7679273dc7123a11584c",
+  "source_sha256": {
+    "formal/CallOrder.lean": "8f4bd194e094d03645da23b8d6c04a50dae2735075835423f96730a0633af5da",
+    "formal/DecisionCut.lean": "7ae4358fe1c402456c3afdcf7417e842ce858764d86febccd921efab45d635a0"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 285,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "CallOrder",
+        "declarations": 3301,
+        "exported": [
+          "CallOrder.partition",
+          "CallOrder.perm",
+          "CallOrder.recorded",
+          "CallOrder.totalCalls",
+          "CallOrder.split",
+          "CallOrder.spanOrder",
+          "CallOrder.initialPart",
+          "CallOrder.segment"
+        ],
+        "export_sha256": "9e094693e05f7df17219d79e6318e97831e26bc013a58e6e364ee802f508bc9c",
+        "leanchecker_fresh_s": 454.18
+      },
+      {
+        "module": "DecisionCut",
+        "declarations": 38827,
+        "exported": [
+          "DecisionCut.included",
+          "DecisionCut.bound"
+        ],
+        "export_sha256": "5f47dee4cee94adaec6aed1449b32be4eb4fa834ab3fae1e2c2140e44d5241b3",
+        "leanchecker_fresh_s": 418.6
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "One segmentation works simultaneously for the chronological records through every decision. The prefix and suffix use disjoint occurrences. Every prefix replays, with the prior conditional reader guarantee on its own ordered history.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "method": [
+    "Classify native calls by path and separate the pin list. Prove a permutation of raw pairs without dropping repeats.",
+    "Split the ordered subsequence into consecutive disjoint segments and place each call at or before its decision. Keep unrelated measured entries in the physical history.",
+    "Use the same oracle on live branches and the previous bound on all selected subhistories.",
+    "Exercise both sides of a cut, missing and reordered duplicate calls, all five bins and an unrelated call. Rebuild all modules and run the finite checks. Run two independent export checkers and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "No proof of implementation correspondence or enforcement of charged occurrence coverage in a production verifier.",
+    "Assumes a complete tagged chronological tape embedded as an ordered subsequence of the measured log.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

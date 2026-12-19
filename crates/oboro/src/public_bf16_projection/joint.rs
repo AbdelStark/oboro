@@ -1762,9 +1762,8 @@ impl Bf16ProjectionAnchor {
                 self,
                 None,
                 backend,
-                packed_weights,
                 tree,
-                source,
+                SelectedWeights::Full(packed_weights, source),
                 successor_salts,
             )?;
         start_encoding();

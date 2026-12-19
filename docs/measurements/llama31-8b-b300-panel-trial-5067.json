@@ -1,0 +1,1760 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_panel_trial",
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "source_job": 2955,
+  "observer_job": 4807,
+  "setup": {
+    "failed_jobs": [
+      {
+        "job_id": 5064,
+        "elapsed_s": 4
+      },
+      {
+        "job_id": 5066,
+        "elapsed_s": 1
+      }
+    ],
+    "failure": "Scratch directory creation denied at allocation. Neither failure reached compilation. Ran the same manifest and commits in a fresh allocation.",
+    "running_manifest_sha256": "bf3d5b714f21b1ff3dc2dc6924287ac1dea9776ca93ba0b38cdbb60fc76c5da0",
+    "input_manifest_sha256": "3ac3f47942158273d79a5ed611fd0b89d1035038873c5c36e61ccac1a9c18909",
+    "refs_sha256": "10ee0163a0ed6060c811f0020872e47087fcba287be0a42a724ce642699e2513",
+    "previous_report": "docs/measurements/llama31-8b-b300-panel-trial-4851.json"
+  },
+  "gate_status": "unverified",
+  "co9_gpu_s_per_reply": null,
+  "milestone_counted": false,
+  "local_bundle": "joined-panel.tar.gz",
+  "bundle_sha256": "136ab85527a9ed0ff9b3580cf6de74a9c992b8d75cb01130f1614f9e2ef03ac4",
+  "fresh_extraction_checked": true,
+  "checks_per_revision": {
+    "stack_and_spill_free": 59,
+    "device_parity": 1,
+    "resident_tests": 10,
+    "successor": 1,
+    "prover": 5,
+    "carry": 7
+  },
+  "negative_controls": {
+    "stage": 239,
+    "joined": 240
+  },
+  "checks": {
+    "executions": 140,
+    "frames_checked": 22400,
+    "bytes_per_five_shapes": 759915347,
+    "host_sanitized_panels": 512,
+    "host_invalid_directories": 512,
+    "host_failed_reads": 4096,
+    "host_one_shot": 4,
+    "ci_local_fast_seconds": [
+      514,
+      442
+    ],
+    "ci_local_full_seconds": [
+      755,
+      983
+    ]
+  },
+  "tiles": {
+    "006-000000": {
+      "bytes": 81227391,
+      "digits": 6,
+      "exponent": -38,
+      "frame_hashes_sha512": "7f9dae0472d1579adeb375091a23252f29f30bd8f1ccbe94b6cb42f116fef6eae3e6f9dd6b25a49ce7ca07a7c10c130264d0a1cc4ee2788cb6613815822b6db5",
+      "input_sha512": "7698f21aa94ddce768ca1d9288e514489339f2dc49c4e6b42091b6665331f8904a1e32c3db0c3623ee50b3c8768ef912a23b8dfd824f4ff8412e62a59e26d4e4",
+      "k": 14336,
+      "name": "model.layers.0.mlp.down_proj.weight",
+      "rows": 2048,
+      "slot": 6,
+      "start": 0,
+      "tensor_sha512": "243980631dc838e835fe648c79a3171a7d354e1b148ddf79528f083eaf2d9d1f5ff53aa83d6d5a4b2e1f5e80f8673b0672ff78cf0320588ee2c2ee6e2121937c",
+      "total": 4096
+    },
+    "008-000000": {
+      "bytes": 34775453,
+      "digits": 6,
+      "exponent": -39,
+      "frame_hashes_sha512": "749afa39f3df0093d1e8d2a5a2176b68c58acb0a53a51871f02dd9740836bbd5c4a941ce19db292a5dfab6eed2f6bdb9ad1eeed20fde87c0a57826e5203f8dff",
+      "input_sha512": "f6d9010356decb07bdf61672ded57ba844cba245e12f5662235b68371ec7f5172d1c5454401d6d3d942b63cf3535c717a64ee73d4bc1fce7cc18d82ebb8bd0c6",
+      "k": 4096,
+      "name": "model.layers.1.self_attn.k_proj.weight",
+      "rows": 1024,
+      "slot": 8,
+      "start": 0,
+      "tensor_sha512": "0b042048f9826374e489d372d810b6d28b9aa0b76367e08617110cdce518c0c55d2feca6e43f2b6a6e8ad760a1f5af6a8e0ef5fde2904368ad278b4f5818d662",
+      "total": 1024
+    },
+    "082-008192": {
+      "bytes": 196313778,
+      "digits": 6,
+      "exponent": -40,
+      "frame_hashes_sha512": "c56b74feec4115990e16c354e2095c0c3739ba19af78522ad2acc288d6ab324490090fe173789b54c1c3ed35bd0c8ffeccd69359393999b2551a56f4b0147493",
+      "input_sha512": "76b99d5359bae1d8a03a9f4121092c861b036c64060c78d373b35bc0118613f715eab402ee47603cd605d391d2bd402bc295e8ed63781cf744e4a20a12307cc3",
+      "k": 4096,
+      "name": "model.layers.11.mlp.up_proj.weight",
+      "rows": 6144,
+      "slot": 82,
+      "start": 8192,
+      "tensor_sha512": "891f955fc3a82fca4490b2132a74b057ccb510c9fe58d0c015db815609da3c097a79dd1245f7d9039ebfc6b59542d0cad48a6732919c8637b2ba9b9eab7a136a",
+      "total": 14336
+    },
+    "193-000000": {
+      "bytes": 265209759,
+      "digits": 7,
+      "exponent": -44,
+      "frame_hashes_sha512": "fdc57381fa61a51a9b2cde29b3126aeef034ccbd6025b058605ebb19b5dc2cf5697b52c3939e9ceba4333e305c8694781f192c7e62454cb37625f2e9e8330c92",
+      "input_sha512": "1595ffaf20771e65a648fde31cefcc4d526193df708e23ac1a909d2342cf4de54c5d76548faeddceba6027fe7a36083a7df481992e6df75b37f956c7d0f875e7",
+      "k": 4096,
+      "name": "model.layers.27.mlp.gate_proj.weight",
+      "rows": 8192,
+      "slot": 193,
+      "start": 0,
+      "tensor_sha512": "dd5eb8e5117f06de7b5a89b4f3362da1c5979589b00f759ff3165ff313c1207444dc753b79e66e4bda2f330477e74deb0da884dbc2ebc1e62e353a2d06efe49d",
+      "total": 14336
+    },
+    "224-122880": {
+      "bytes": 182388966,
+      "digits": 6,
+      "exponent": -41,
+      "frame_hashes_sha512": "8bd1b11dc203822c77faede5d12b481f9cb69707f0a7df802892c4b98420b39c57b079e8733912bf4fc098abfc48318b6df4cec59bb6ed5f5b3d6f4ffc384bf0",
+      "input_sha512": "ba70850cdefeee915d28b758ccb7a4517ecd0b81d71a23fb4733c3ac631fffe785448791fc22fbfb06abc4cf39bd610c053f13dad4b2d7f09bcea346282e3642",
+      "k": 4096,
+      "name": "lm_head.weight",
+      "rows": 5376,
+      "slot": 224,
+      "start": 122880,
+      "tensor_sha512": "78817387330133e3cbd3deb377429a796680b6aa9616312f621bb367cdb73e1dacbf2543ad5910befc091f0500fa5f9cde68d2b7354feda26c11615dc3f65cdf",
+      "total": 128256
+    }
+  },
+  "method": [
+    "A new process runs five real tiles with 5,115 positions each. Repeat the resident contraction, pack, fold and descent seven times per tile. Discard trial zero for timing only. Check SHA-512 of each frame against the original frozen frame, the layout and rank fold, sumcheck and terminal outputs across all runs. Check HBM accounting returns to its initial value after each trial.",
+    "Take the median of six warm timings in each process, then the median of the two process medians per revision. Percent saved equals 100 times one minus the joined over staged ratio. Also compare the first two processes and the last two in reverse order.",
+    "Transfer lengths separately then read adjacent offsets and payload together. Keep the same payload, bytes and frame order. Require 1 to 8 percent less pack time on at least three shapes and no total regression over 10 percent. All five shapes lost on both aggregate measures. Slot 224 lost on pack and total in both orders. Keep the original three reads."
+  ],
+  "limits": "Single-process probe. Generation, shared-input hashing, full issuance, durability and verification are absent. No full-session or H100 inference.",
+  "arm_order": [
+    "stage",
+    "joined",
+    "joined",
+    "stage"
+  ],
+  "commits": {
+    "joined": "3a44ffe7237b9fc291b196ca3d15bae368acb1e1",
+    "stage": "530948fd5e38fc9073e125178fda58e5969016ad"
+  },
+  "job_id": 5067,
+  "malformed_label_sets_rejected": 45,
+  "observations": [
+    {
+      "006-000000": {
+        "medians_us": {
+          "contract": 177529.5,
+          "descent": 39508.5,
+          "fold": 54374,
+          "pack": 184472.5,
+          "total": 450102
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "41eb6064bf97f3eecb788dd8c8045b8624dc3a1709d8b2601e30258a88d2f310a014f30efdbe0886d12c2b4bccb5d5e340b7f38cb71a6319ffe3728307c5dd27",
+          "hbm": "1508475072",
+          "layout": "69d486a6141e30e22224e50ea76a508e6b1a76b19bd258bf41c63d8e344d268a19c4e9c21d4328630f56eb68dd32fbffd11b8711efc6882b61ee04d6460784e1",
+          "n": "256",
+          "sumcheck": "1d6973cd90145236d659a7510ae74cac9e283f895f02dc39425df19f55012995a10b271e6a03bd3317992ab5a7970bea34bc353c76075712d1c5fd3b504140ee",
+          "terminal": "be7bd4ff2724e311dbdb4f3d79824c32e36a075f2a57d5504cec95c44be63577c644264c2c08c67e6670418d4e7007ab6dff454dab81e6e83e40738a165170c1"
+        },
+        "trials_us": [
+          {
+            "contract": 184867,
+            "descent": 56222,
+            "fold": 56124,
+            "pack": 182198,
+            "total": 479414
+          },
+          {
+            "contract": 194353,
+            "descent": 86017,
+            "fold": 54579,
+            "pack": 180517,
+            "total": 515470
+          },
+          {
+            "contract": 183924,
+            "descent": 65296,
+            "fold": 36874,
+            "pack": 174075,
+            "total": 460171
+          },
+          {
+            "contract": 221246,
+            "descent": 39007,
+            "fold": 54482,
+            "pack": 194383,
+            "total": 509120
+          },
+          {
+            "contract": 152145,
+            "descent": 39023,
+            "fold": 54390,
+            "pack": 194472,
+            "total": 440033
+          },
+          {
+            "contract": 152608,
+            "descent": 39159,
+            "fold": 54358,
+            "pack": 188428,
+            "total": 434556
+          },
+          {
+            "contract": 171135,
+            "descent": 39858,
+            "fold": 48128,
+            "pack": 165614,
+            "total": 424738
+          }
+        ]
+      },
+      "008-000000": {
+        "medians_us": {
+          "contract": 34992.5,
+          "descent": 29953,
+          "fold": 38569,
+          "pack": 39804.5,
+          "total": 145870
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "56180a979f8ff6201b2419709e803c153fab0353a33bd90c9513cc7b9fb50ba56aadf8764f42b8ba29b95a254fe711de33b38e85d27b9c9bd9f7a0cde69132be",
+          "hbm": "754237632",
+          "layout": "2015b1fe414a5b9a254da41ed423372e4e8c8c470dd9349303a440a8362966b5822c4cbebc8b731804c374c26b433bdcd4f00d219104d076565297de17c14db5",
+          "n": "256",
+          "sumcheck": "2f0f6ff82b733330137012a201e1180377c88cf1334ac5f72493a239b923ed5b530e76190f05fe70f338d0b023df8044959552dbe3a725abf3eb0f1376d8e0e5",
+          "terminal": "567c1783bbf30465ebebad87cd87fdcb5178ef31475339c61592c3833cf7c1744d6bbab13e753de8d379d9efc5b03f7cb4003830fa526fc642aa53cc0b68219c"
+        },
+        "trials_us": [
+          {
+            "contract": 36148,
+            "descent": 31207,
+            "fold": 48688,
+            "pack": 54105,
+            "total": 170151
+          },
+          {
+            "contract": 48825,
+            "descent": 29919,
+            "fold": 42581,
+            "pack": 45497,
+            "total": 166825
+          },
+          {
+            "contract": 40473,
+            "descent": 29515,
+            "fold": 34967,
+            "pack": 44039,
+            "total": 148997
+          },
+          {
+            "contract": 39248,
+            "descent": 29726,
+            "fold": 42770,
+            "pack": 37497,
+            "total": 149243
+          },
+          {
+            "contract": 30737,
+            "descent": 29987,
+            "fold": 27323,
+            "pack": 37424,
+            "total": 125473
+          },
+          {
+            "contract": 28211,
+            "descent": 30247,
+            "fold": 42171,
+            "pack": 42112,
+            "total": 142743
+          },
+          {
+            "contract": 29573,
+            "descent": 30465,
+            "fold": 27410,
+            "pack": 36237,
+            "total": 123687
+          }
+        ]
+      },
+      "082-008192": {
+        "medians_us": {
+          "contract": 82908.5,
+          "descent": 95849,
+          "fold": 45745.5,
+          "pack": 200308,
+          "total": 430236.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "4ff54040e7d55141ea22e1c01db974d4c201813c5f2a6f21c2745ac3fe8d4ce3b068f3cf81701f007f91ee825ac5a2595e7fd0508032836eaa614676beb4bd74",
+          "hbm": "6033899712",
+          "layout": "6490e24bc6c662700183d97d8eb3fcfedbd5efc39c3d7c841ab4abef6048204c2922d870224a53df002e3f4690a96e5933a56ec4de41e17d24122a4500e00e59",
+          "n": "256",
+          "sumcheck": "1188075d1b044f1c6730be1b8670310920823bb48ce52fe6101fa8ae824c1fe93db9bdeae208a9b91db702afce467a31ccfaee117ce701285d4bce3904612ab3",
+          "terminal": "8d42a0e2f60a137f52e49826cc792afaaf467e1348df50958d94bf2d693f6472bbf0d7ab6a88024d2db6b87e7b03b74bf181d4220307f7e156d1dc920f8d5a40"
+        },
+        "trials_us": [
+          {
+            "contract": 69825,
+            "descent": 81732,
+            "fold": 53888,
+            "pack": 283576,
+            "total": 489024
+          },
+          {
+            "contract": 62383,
+            "descent": 83406,
+            "fold": 49931,
+            "pack": 208918,
+            "total": 404638
+          },
+          {
+            "contract": 58699,
+            "descent": 82783,
+            "fold": 41560,
+            "pack": 201102,
+            "total": 384147
+          },
+          {
+            "contract": 87621,
+            "descent": 116434,
+            "fold": 40402,
+            "pack": 199514,
+            "total": 443972
+          },
+          {
+            "contract": 78196,
+            "descent": 108292,
+            "fold": 38717,
+            "pack": 198031,
+            "total": 423239
+          },
+          {
+            "contract": 111209,
+            "descent": 123847,
+            "fold": 58033,
+            "pack": 196667,
+            "total": 489758
+          },
+          {
+            "contract": 94738,
+            "descent": 82894,
+            "fold": 53037,
+            "pack": 206563,
+            "total": 437234
+          }
+        ]
+      },
+      "193-000000": {
+        "medians_us": {
+          "contract": 76795.5,
+          "descent": 89423,
+          "fold": 63018,
+          "pack": 371134,
+          "total": 601473.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "5fe16f34a0f70f8031066445cf1377e71094e3b4a07907e99f8989ac598d725686c0cf57ee758c3d8d9fd04e7fca24ec8483e6fdd0758459ea3dcc9fe45aeda9",
+          "hbm": "6033899712",
+          "layout": "e6a6564a6bc18a5986864354acd5629d00a1245bdcc13d6d14c4f21a2e7ae6d689629fd9464e41e6dbbfd5f9405e53f4cf54b33da5bfb435314d44a0b3c483c5",
+          "n": "256",
+          "sumcheck": "d05476e4a3f80992e472bdacc591ae3bed2b26cbda969642a84115ba5b4ff0df479f51524ea262af4ee108f0b12567afd20acb243784288d1ce16c4e189893cc",
+          "terminal": "f6df7d838a913c1560521a79755c35480648c0a9ce8f9542553f6d0c9b2503382821e41d77420dec86c13f36eb52bdf0f12c063b83e893533d7ca0e65cc717f3"
+        },
+        "trials_us": [
+          {
+            "contract": 79132,
+            "descent": 91834,
+            "fold": 61391,
+            "pack": 313603,
+            "total": 545962
+          },
+          {
+            "contract": 86120,
+            "descent": 89756,
+            "fold": 62201,
+            "pack": 381049,
+            "total": 619129
+          },
+          {
+            "contract": 79672,
+            "descent": 89319,
+            "fold": 52936,
+            "pack": 381552,
+            "total": 603481
+          },
+          {
+            "contract": 66982,
+            "descent": 88892,
+            "fold": 64846,
+            "pack": 366585,
+            "total": 587309
+          },
+          {
+            "contract": 71032,
+            "descent": 88914,
+            "fold": 63835,
+            "pack": 375683,
+            "total": 599466
+          },
+          {
+            "contract": 73919,
+            "descent": 89527,
+            "fold": 58478,
+            "pack": 311148,
+            "total": 533074
+          },
+          {
+            "contract": 127248,
+            "descent": 132301,
+            "fold": 65448,
+            "pack": 353841,
+            "total": 678840
+          }
+        ]
+      },
+      "224-122880": {
+        "medians_us": {
+          "contract": 54900,
+          "descent": 80909,
+          "fold": 43364.5,
+          "pack": 191166.5,
+          "total": 372855
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "adafa6df97cdb4feece816d340f312c340923c8cac039a3e7b1e813a34e7c8515382ea11e6bee210872832953c41a3b5524d2a24ae3dca466fd752ee419d25b2",
+          "hbm": "6033899712",
+          "layout": "f69e7649a47263f60b21d89d887d373bf1f9696528e74a1795d04eb783c6eaaa2eee35aa0cc2db30d81e343ab3757ac7afa9ee955e850e35acd398dad11de56b",
+          "n": "256",
+          "sumcheck": "da23fb95f11a91745f68cc07c5a43dafdfb2e8d343db573b82e617e051b79379a0a460325d699afeb04004530bd54963ff4e68fe2b58a902ead33fbbd2dbf847",
+          "terminal": "7481955fe5fc7d930986cd1ebb413d0d49aa65186c130f19446922feef0fa6ffe1906156c1af35ddee20d452c1612649fe954c704819d7c0c55c7703a6ab4b97"
+        },
+        "trials_us": [
+          {
+            "contract": 98420,
+            "descent": 95330,
+            "fold": 42730,
+            "pack": 239470,
+            "total": 475951
+          },
+          {
+            "contract": 58745,
+            "descent": 81771,
+            "fold": 42611,
+            "pack": 191132,
+            "total": 374262
+          },
+          {
+            "contract": 53422,
+            "descent": 81083,
+            "fold": 44118,
+            "pack": 208319,
+            "total": 386944
+          },
+          {
+            "contract": 55973,
+            "descent": 80735,
+            "fold": 37691,
+            "pack": 188071,
+            "total": 362473
+          },
+          {
+            "contract": 53871,
+            "descent": 81098,
+            "fold": 45275,
+            "pack": 191201,
+            "total": 371448
+          },
+          {
+            "contract": 48594,
+            "descent": 80634,
+            "fold": 38574,
+            "pack": 182334,
+            "total": 350138
+          },
+          {
+            "contract": 55929,
+            "descent": 80351,
+            "fold": 46605,
+            "pack": 233794,
+            "total": 416681
+          }
+        ]
+      }
+    },
+    {
+      "006-000000": {
+        "medians_us": {
+          "contract": 187295.5,
+          "descent": 51840,
+          "fold": 37607,
+          "pack": 176785,
+          "total": 476311.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "41eb6064bf97f3eecb788dd8c8045b8624dc3a1709d8b2601e30258a88d2f310a014f30efdbe0886d12c2b4bccb5d5e340b7f38cb71a6319ffe3728307c5dd27",
+          "hbm": "1508475072",
+          "layout": "69d486a6141e30e22224e50ea76a508e6b1a76b19bd258bf41c63d8e344d268a19c4e9c21d4328630f56eb68dd32fbffd11b8711efc6882b61ee04d6460784e1",
+          "n": "256",
+          "sumcheck": "1d6973cd90145236d659a7510ae74cac9e283f895f02dc39425df19f55012995a10b271e6a03bd3317992ab5a7970bea34bc353c76075712d1c5fd3b504140ee",
+          "terminal": "be7bd4ff2724e311dbdb4f3d79824c32e36a075f2a57d5504cec95c44be63577c644264c2c08c67e6670418d4e7007ab6dff454dab81e6e83e40738a165170c1"
+        },
+        "trials_us": [
+          {
+            "contract": 179067,
+            "descent": 83732,
+            "fold": 55664,
+            "pack": 183320,
+            "total": 501785
+          },
+          {
+            "contract": 182896,
+            "descent": 77049,
+            "fold": 54850,
+            "pack": 186256,
+            "total": 501054
+          },
+          {
+            "contract": 231232,
+            "descent": 75624,
+            "fold": 37151,
+            "pack": 178543,
+            "total": 522553
+          },
+          {
+            "contract": 191695,
+            "descent": 64463,
+            "fold": 45220,
+            "pack": 183318,
+            "total": 484697
+          },
+          {
+            "contract": 215617,
+            "descent": 39217,
+            "fold": 38063,
+            "pack": 175027,
+            "total": 467926
+          },
+          {
+            "contract": 162410,
+            "descent": 38932,
+            "fold": 36926,
+            "pack": 170648,
+            "total": 408918
+          },
+          {
+            "contract": 166130,
+            "descent": 38747,
+            "fold": 36760,
+            "pack": 166849,
+            "total": 408487
+          }
+        ]
+      },
+      "008-000000": {
+        "medians_us": {
+          "contract": 28022.5,
+          "descent": 29206,
+          "fold": 33683,
+          "pack": 40659.5,
+          "total": 131603
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "56180a979f8ff6201b2419709e803c153fab0353a33bd90c9513cc7b9fb50ba56aadf8764f42b8ba29b95a254fe711de33b38e85d27b9c9bd9f7a0cde69132be",
+          "hbm": "754237632",
+          "layout": "2015b1fe414a5b9a254da41ed423372e4e8c8c470dd9349303a440a8362966b5822c4cbebc8b731804c374c26b433bdcd4f00d219104d076565297de17c14db5",
+          "n": "256",
+          "sumcheck": "2f0f6ff82b733330137012a201e1180377c88cf1334ac5f72493a239b923ed5b530e76190f05fe70f338d0b023df8044959552dbe3a725abf3eb0f1376d8e0e5",
+          "terminal": "567c1783bbf30465ebebad87cd87fdcb5178ef31475339c61592c3833cf7c1744d6bbab13e753de8d379d9efc5b03f7cb4003830fa526fc642aa53cc0b68219c"
+        },
+        "trials_us": [
+          {
+            "contract": 35935,
+            "descent": 30878,
+            "fold": 52521,
+            "pack": 59680,
+            "total": 179016
+          },
+          {
+            "contract": 31998,
+            "descent": 29549,
+            "fold": 34548,
+            "pack": 41708,
+            "total": 137805
+          },
+          {
+            "contract": 34915,
+            "descent": 29319,
+            "fold": 33786,
+            "pack": 41628,
+            "total": 139651
+          },
+          {
+            "contract": 27652,
+            "descent": 29067,
+            "fold": 33580,
+            "pack": 41096,
+            "total": 131397
+          },
+          {
+            "contract": 28393,
+            "descent": 29349,
+            "fold": 33842,
+            "pack": 40223,
+            "total": 131809
+          },
+          {
+            "contract": 26727,
+            "descent": 28970,
+            "fold": 32982,
+            "pack": 39558,
+            "total": 128239
+          },
+          {
+            "contract": 25466,
+            "descent": 29093,
+            "fold": 33548,
+            "pack": 40009,
+            "total": 128117
+          }
+        ]
+      },
+      "082-008192": {
+        "medians_us": {
+          "contract": 67695.5,
+          "descent": 88259,
+          "fold": 53927,
+          "pack": 263113,
+          "total": 480100.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "4ff54040e7d55141ea22e1c01db974d4c201813c5f2a6f21c2745ac3fe8d4ce3b068f3cf81701f007f91ee825ac5a2595e7fd0508032836eaa614676beb4bd74",
+          "hbm": "6033899712",
+          "layout": "6490e24bc6c662700183d97d8eb3fcfedbd5efc39c3d7c841ab4abef6048204c2922d870224a53df002e3f4690a96e5933a56ec4de41e17d24122a4500e00e59",
+          "n": "256",
+          "sumcheck": "1188075d1b044f1c6730be1b8670310920823bb48ce52fe6101fa8ae824c1fe93db9bdeae208a9b91db702afce467a31ccfaee117ce701285d4bce3904612ab3",
+          "terminal": "8d42a0e2f60a137f52e49826cc792afaaf467e1348df50958d94bf2d693f6472bbf0d7ab6a88024d2db6b87e7b03b74bf181d4220307f7e156d1dc920f8d5a40"
+        },
+        "trials_us": [
+          {
+            "contract": 57485,
+            "descent": 81578,
+            "fold": 55673,
+            "pack": 257279,
+            "total": 452017
+          },
+          {
+            "contract": 54802,
+            "descent": 81804,
+            "fold": 53707,
+            "pack": 268231,
+            "total": 458546
+          },
+          {
+            "contract": 54372,
+            "descent": 81543,
+            "fold": 49614,
+            "pack": 260743,
+            "total": 446273
+          },
+          {
+            "contract": 55930,
+            "descent": 81656,
+            "fold": 54147,
+            "pack": 266590,
+            "total": 458368
+          },
+          {
+            "contract": 79461,
+            "descent": 94714,
+            "fold": 68488,
+            "pack": 258990,
+            "total": 501655
+          },
+          {
+            "contract": 101462,
+            "descent": 106687,
+            "fold": 56057,
+            "pack": 265483,
+            "total": 529692
+          },
+          {
+            "contract": 93573,
+            "descent": 120265,
+            "fold": 52141,
+            "pack": 247955,
+            "total": 513935
+          }
+        ]
+      },
+      "193-000000": {
+        "medians_us": {
+          "contract": 71128,
+          "descent": 89316.5,
+          "fold": 61019,
+          "pack": 330443,
+          "total": 563502.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "5fe16f34a0f70f8031066445cf1377e71094e3b4a07907e99f8989ac598d725686c0cf57ee758c3d8d9fd04e7fca24ec8483e6fdd0758459ea3dcc9fe45aeda9",
+          "hbm": "6033899712",
+          "layout": "e6a6564a6bc18a5986864354acd5629d00a1245bdcc13d6d14c4f21a2e7ae6d689629fd9464e41e6dbbfd5f9405e53f4cf54b33da5bfb435314d44a0b3c483c5",
+          "n": "256",
+          "sumcheck": "d05476e4a3f80992e472bdacc591ae3bed2b26cbda969642a84115ba5b4ff0df479f51524ea262af4ee108f0b12567afd20acb243784288d1ce16c4e189893cc",
+          "terminal": "f6df7d838a913c1560521a79755c35480648c0a9ce8f9542553f6d0c9b2503382821e41d77420dec86c13f36eb52bdf0f12c063b83e893533d7ca0e65cc717f3"
+        },
+        "trials_us": [
+          {
+            "contract": 79763,
+            "descent": 90130,
+            "fold": 60819,
+            "pack": 323364,
+            "total": 554080
+          },
+          {
+            "contract": 68662,
+            "descent": 89374,
+            "fold": 56636,
+            "pack": 294450,
+            "total": 509125
+          },
+          {
+            "contract": 68064,
+            "descent": 88532,
+            "fold": 63377,
+            "pack": 376135,
+            "total": 596110
+          },
+          {
+            "contract": 73040,
+            "descent": 89259,
+            "fold": 64321,
+            "pack": 331291,
+            "total": 557913
+          },
+          {
+            "contract": 74043,
+            "descent": 89692,
+            "fold": 57679,
+            "pack": 299730,
+            "total": 521146
+          },
+          {
+            "contract": 74994,
+            "descent": 88644,
+            "fold": 63381,
+            "pack": 352307,
+            "total": 579327
+          },
+          {
+            "contract": 69216,
+            "descent": 111617,
+            "fold": 58661,
+            "pack": 329595,
+            "total": 569092
+          }
+        ]
+      },
+      "224-122880": {
+        "medians_us": {
+          "contract": 48253,
+          "descent": 79831.5,
+          "fold": 47659,
+          "pack": 236746.5,
+          "total": 416833
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "adafa6df97cdb4feece816d340f312c340923c8cac039a3e7b1e813a34e7c8515382ea11e6bee210872832953c41a3b5524d2a24ae3dca466fd752ee419d25b2",
+          "hbm": "6033899712",
+          "layout": "f69e7649a47263f60b21d89d887d373bf1f9696528e74a1795d04eb783c6eaaa2eee35aa0cc2db30d81e343ab3757ac7afa9ee955e850e35acd398dad11de56b",
+          "n": "256",
+          "sumcheck": "da23fb95f11a91745f68cc07c5a43dafdfb2e8d343db573b82e617e051b79379a0a460325d699afeb04004530bd54963ff4e68fe2b58a902ead33fbbd2dbf847",
+          "terminal": "7481955fe5fc7d930986cd1ebb413d0d49aa65186c130f19446922feef0fa6ffe1906156c1af35ddee20d452c1612649fe954c704819d7c0c55c7703a6ab4b97"
+        },
+        "trials_us": [
+          {
+            "contract": 80878,
+            "descent": 97339,
+            "fold": 49686,
+            "pack": 264595,
+            "total": 492500
+          },
+          {
+            "contract": 101141,
+            "descent": 120840,
+            "fold": 49209,
+            "pack": 239380,
+            "total": 510572
+          },
+          {
+            "contract": 47373,
+            "descent": 79505,
+            "fold": 47239,
+            "pack": 231145,
+            "total": 405265
+          },
+          {
+            "contract": 47853,
+            "descent": 97911,
+            "fold": 42719,
+            "pack": 228474,
+            "total": 416958
+          },
+          {
+            "contract": 53727,
+            "descent": 79940,
+            "fold": 48079,
+            "pack": 245380,
+            "total": 427128
+          },
+          {
+            "contract": 47795,
+            "descent": 79723,
+            "fold": 41153,
+            "pack": 235109,
+            "total": 403781
+          },
+          {
+            "contract": 48653,
+            "descent": 79181,
+            "fold": 50487,
+            "pack": 238384,
+            "total": 416708
+          }
+        ]
+      }
+    },
+    {
+      "006-000000": {
+        "medians_us": {
+          "contract": 196344.5,
+          "descent": 60187,
+          "fold": 39637,
+          "pack": 170025.5,
+          "total": 465897
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "41eb6064bf97f3eecb788dd8c8045b8624dc3a1709d8b2601e30258a88d2f310a014f30efdbe0886d12c2b4bccb5d5e340b7f38cb71a6319ffe3728307c5dd27",
+          "hbm": "1508475072",
+          "layout": "69d486a6141e30e22224e50ea76a508e6b1a76b19bd258bf41c63d8e344d268a19c4e9c21d4328630f56eb68dd32fbffd11b8711efc6882b61ee04d6460784e1",
+          "n": "256",
+          "sumcheck": "1d6973cd90145236d659a7510ae74cac9e283f895f02dc39425df19f55012995a10b271e6a03bd3317992ab5a7970bea34bc353c76075712d1c5fd3b504140ee",
+          "terminal": "be7bd4ff2724e311dbdb4f3d79824c32e36a075f2a57d5504cec95c44be63577c644264c2c08c67e6670418d4e7007ab6dff454dab81e6e83e40738a165170c1"
+        },
+        "trials_us": [
+          {
+            "contract": 176766,
+            "descent": 38753,
+            "fold": 52080,
+            "pack": 176861,
+            "total": 444462
+          },
+          {
+            "contract": 170368,
+            "descent": 80687,
+            "fold": 39998,
+            "pack": 174025,
+            "total": 465080
+          },
+          {
+            "contract": 189397,
+            "descent": 55181,
+            "fold": 36369,
+            "pack": 169308,
+            "total": 450258
+          },
+          {
+            "contract": 214821,
+            "descent": 74491,
+            "fold": 39276,
+            "pack": 181933,
+            "total": 510523
+          },
+          {
+            "contract": 203292,
+            "descent": 65193,
+            "fold": 40905,
+            "pack": 170743,
+            "total": 480135
+          },
+          {
+            "contract": 224811,
+            "descent": 38588,
+            "fold": 36007,
+            "pack": 167306,
+            "total": 466714
+          },
+          {
+            "contract": 168161,
+            "descent": 39137,
+            "fold": 49647,
+            "pack": 166413,
+            "total": 423360
+          }
+        ]
+      },
+      "008-000000": {
+        "medians_us": {
+          "contract": 43160.5,
+          "descent": 29557,
+          "fold": 32749,
+          "pack": 39567.5,
+          "total": 144465.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "56180a979f8ff6201b2419709e803c153fab0353a33bd90c9513cc7b9fb50ba56aadf8764f42b8ba29b95a254fe711de33b38e85d27b9c9bd9f7a0cde69132be",
+          "hbm": "754237632",
+          "layout": "2015b1fe414a5b9a254da41ed423372e4e8c8c470dd9349303a440a8362966b5822c4cbebc8b731804c374c26b433bdcd4f00d219104d076565297de17c14db5",
+          "n": "256",
+          "sumcheck": "2f0f6ff82b733330137012a201e1180377c88cf1334ac5f72493a239b923ed5b530e76190f05fe70f338d0b023df8044959552dbe3a725abf3eb0f1376d8e0e5",
+          "terminal": "567c1783bbf30465ebebad87cd87fdcb5178ef31475339c61592c3833cf7c1744d6bbab13e753de8d379d9efc5b03f7cb4003830fa526fc642aa53cc0b68219c"
+        },
+        "trials_us": [
+          {
+            "contract": 40523,
+            "descent": 42119,
+            "fold": 45748,
+            "pack": 56352,
+            "total": 184745
+          },
+          {
+            "contract": 29113,
+            "descent": 54417,
+            "fold": 63805,
+            "pack": 44180,
+            "total": 191518
+          },
+          {
+            "contract": 45164,
+            "descent": 29787,
+            "fold": 30497,
+            "pack": 33225,
+            "total": 138675
+          },
+          {
+            "contract": 41157,
+            "descent": 30017,
+            "fold": 29462,
+            "pack": 31958,
+            "total": 132596
+          },
+          {
+            "contract": 59746,
+            "descent": 29284,
+            "fold": 33129,
+            "pack": 41554,
+            "total": 163715
+          },
+          {
+            "contract": 46379,
+            "descent": 29327,
+            "fold": 33144,
+            "pack": 41405,
+            "total": 150256
+          },
+          {
+            "contract": 29883,
+            "descent": 29257,
+            "fold": 32369,
+            "pack": 37730,
+            "total": 129242
+          }
+        ]
+      },
+      "082-008192": {
+        "medians_us": {
+          "contract": 61880.5,
+          "descent": 86103,
+          "fold": 52654,
+          "pack": 240960,
+          "total": 466571
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "4ff54040e7d55141ea22e1c01db974d4c201813c5f2a6f21c2745ac3fe8d4ce3b068f3cf81701f007f91ee825ac5a2595e7fd0508032836eaa614676beb4bd74",
+          "hbm": "6033899712",
+          "layout": "6490e24bc6c662700183d97d8eb3fcfedbd5efc39c3d7c841ab4abef6048204c2922d870224a53df002e3f4690a96e5933a56ec4de41e17d24122a4500e00e59",
+          "n": "256",
+          "sumcheck": "1188075d1b044f1c6730be1b8670310920823bb48ce52fe6101fa8ae824c1fe93db9bdeae208a9b91db702afce467a31ccfaee117ce701285d4bce3904612ab3",
+          "terminal": "8d42a0e2f60a137f52e49826cc792afaaf467e1348df50958d94bf2d693f6472bbf0d7ab6a88024d2db6b87e7b03b74bf181d4220307f7e156d1dc920f8d5a40"
+        },
+        "trials_us": [
+          {
+            "contract": 52794,
+            "descent": 81526,
+            "fold": 57174,
+            "pack": 281296,
+            "total": 472792
+          },
+          {
+            "contract": 54435,
+            "descent": 83344,
+            "fold": 53331,
+            "pack": 250493,
+            "total": 441606
+          },
+          {
+            "contract": 59226,
+            "descent": 81533,
+            "fold": 56108,
+            "pack": 271312,
+            "total": 468182
+          },
+          {
+            "contract": 54327,
+            "descent": 88862,
+            "fold": 53403,
+            "pack": 268365,
+            "total": 464960
+          },
+          {
+            "contract": 64535,
+            "descent": 82304,
+            "fold": 48547,
+            "pack": 207054,
+            "total": 402442
+          },
+          {
+            "contract": 98944,
+            "descent": 115343,
+            "fold": 49635,
+            "pack": 231427,
+            "total": 495352
+          },
+          {
+            "contract": 112145,
+            "descent": 97409,
+            "fold": 51977,
+            "pack": 219862,
+            "total": 481395
+          }
+        ]
+      },
+      "193-000000": {
+        "medians_us": {
+          "contract": 73912.5,
+          "descent": 89573,
+          "fold": 63914.5,
+          "pack": 348318,
+          "total": 580383.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "5fe16f34a0f70f8031066445cf1377e71094e3b4a07907e99f8989ac598d725686c0cf57ee758c3d8d9fd04e7fca24ec8483e6fdd0758459ea3dcc9fe45aeda9",
+          "hbm": "6033899712",
+          "layout": "e6a6564a6bc18a5986864354acd5629d00a1245bdcc13d6d14c4f21a2e7ae6d689629fd9464e41e6dbbfd5f9405e53f4cf54b33da5bfb435314d44a0b3c483c5",
+          "n": "256",
+          "sumcheck": "d05476e4a3f80992e472bdacc591ae3bed2b26cbda969642a84115ba5b4ff0df479f51524ea262af4ee108f0b12567afd20acb243784288d1ce16c4e189893cc",
+          "terminal": "f6df7d838a913c1560521a79755c35480648c0a9ce8f9542553f6d0c9b2503382821e41d77420dec86c13f36eb52bdf0f12c063b83e893533d7ca0e65cc717f3"
+        },
+        "trials_us": [
+          {
+            "contract": 81758,
+            "descent": 89731,
+            "fold": 60554,
+            "pack": 321750,
+            "total": 553796
+          },
+          {
+            "contract": 74590,
+            "descent": 91364,
+            "fold": 64085,
+            "pack": 359826,
+            "total": 589867
+          },
+          {
+            "contract": 73235,
+            "descent": 89198,
+            "fold": 58642,
+            "pack": 305876,
+            "total": 526954
+          },
+          {
+            "contract": 65394,
+            "descent": 89622,
+            "fold": 62045,
+            "pack": 295330,
+            "total": 512394
+          },
+          {
+            "contract": 79989,
+            "descent": 89948,
+            "fold": 63744,
+            "pack": 338983,
+            "total": 572668
+          },
+          {
+            "contract": 76718,
+            "descent": 88903,
+            "fold": 64823,
+            "pack": 357653,
+            "total": 588099
+          },
+          {
+            "contract": 66246,
+            "descent": 89524,
+            "fold": 67816,
+            "pack": 368259,
+            "total": 591847
+          }
+        ]
+      },
+      "224-122880": {
+        "medians_us": {
+          "contract": 70729.5,
+          "descent": 79893.5,
+          "fold": 48783,
+          "pack": 240372,
+          "total": 431028.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "adafa6df97cdb4feece816d340f312c340923c8cac039a3e7b1e813a34e7c8515382ea11e6bee210872832953c41a3b5524d2a24ae3dca466fd752ee419d25b2",
+          "hbm": "6033899712",
+          "layout": "f69e7649a47263f60b21d89d887d373bf1f9696528e74a1795d04eb783c6eaaa2eee35aa0cc2db30d81e343ab3757ac7afa9ee955e850e35acd398dad11de56b",
+          "n": "256",
+          "sumcheck": "da23fb95f11a91745f68cc07c5a43dafdfb2e8d343db573b82e617e051b79379a0a460325d699afeb04004530bd54963ff4e68fe2b58a902ead33fbbd2dbf847",
+          "terminal": "7481955fe5fc7d930986cd1ebb413d0d49aa65186c130f19446922feef0fa6ffe1906156c1af35ddee20d452c1612649fe954c704819d7c0c55c7703a6ab4b97"
+        },
+        "trials_us": [
+          {
+            "contract": 87254,
+            "descent": 100052,
+            "fold": 48554,
+            "pack": 266560,
+            "total": 502423
+          },
+          {
+            "contract": 100585,
+            "descent": 126177,
+            "fold": 50779,
+            "pack": 251926,
+            "total": 529470
+          },
+          {
+            "contract": 85452,
+            "descent": 80079,
+            "fold": 50537,
+            "pack": 245389,
+            "total": 461460
+          },
+          {
+            "contract": 46604,
+            "descent": 79277,
+            "fold": 37621,
+            "pack": 236850,
+            "total": 400354
+          },
+          {
+            "contract": 56007,
+            "descent": 79708,
+            "fold": 51178,
+            "pack": 243894,
+            "total": 430788
+          },
+          {
+            "contract": 49118,
+            "descent": 88073,
+            "fold": 47029,
+            "pack": 236746,
+            "total": 420969
+          },
+          {
+            "contract": 111418,
+            "descent": 79632,
+            "fold": 45088,
+            "pack": 195127,
+            "total": 431269
+          }
+        ]
+      }
+    },
+    {
+      "006-000000": {
+        "medians_us": {
+          "contract": 191720.5,
+          "descent": 68314.5,
+          "fold": 38711.5,
+          "pack": 155877.5,
+          "total": 454351.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "41eb6064bf97f3eecb788dd8c8045b8624dc3a1709d8b2601e30258a88d2f310a014f30efdbe0886d12c2b4bccb5d5e340b7f38cb71a6319ffe3728307c5dd27",
+          "hbm": "1508475072",
+          "layout": "69d486a6141e30e22224e50ea76a508e6b1a76b19bd258bf41c63d8e344d268a19c4e9c21d4328630f56eb68dd32fbffd11b8711efc6882b61ee04d6460784e1",
+          "n": "256",
+          "sumcheck": "1d6973cd90145236d659a7510ae74cac9e283f895f02dc39425df19f55012995a10b271e6a03bd3317992ab5a7970bea34bc353c76075712d1c5fd3b504140ee",
+          "terminal": "be7bd4ff2724e311dbdb4f3d79824c32e36a075f2a57d5504cec95c44be63577c644264c2c08c67e6670418d4e7007ab6dff454dab81e6e83e40738a165170c1"
+        },
+        "trials_us": [
+          {
+            "contract": 164825,
+            "descent": 39745,
+            "fold": 48511,
+            "pack": 154236,
+            "total": 407319
+          },
+          {
+            "contract": 153685,
+            "descent": 39243,
+            "fold": 33332,
+            "pack": 156085,
+            "total": 382348
+          },
+          {
+            "contract": 154313,
+            "descent": 90515,
+            "fold": 45393,
+            "pack": 177967,
+            "total": 468192
+          },
+          {
+            "contract": 211209,
+            "descent": 69476,
+            "fold": 48166,
+            "pack": 161864,
+            "total": 490718
+          },
+          {
+            "contract": 191602,
+            "descent": 75061,
+            "fold": 44091,
+            "pack": 155670,
+            "total": 466427
+          },
+          {
+            "contract": 191839,
+            "descent": 67153,
+            "fold": 30853,
+            "pack": 152430,
+            "total": 442276
+          },
+          {
+            "contract": 210228,
+            "descent": 39074,
+            "fold": 31089,
+            "pack": 149216,
+            "total": 429610
+          }
+        ]
+      },
+      "008-000000": {
+        "medians_us": {
+          "contract": 27617,
+          "descent": 29790,
+          "fold": 25676,
+          "pack": 35762,
+          "total": 118760.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "56180a979f8ff6201b2419709e803c153fab0353a33bd90c9513cc7b9fb50ba56aadf8764f42b8ba29b95a254fe711de33b38e85d27b9c9bd9f7a0cde69132be",
+          "hbm": "754237632",
+          "layout": "2015b1fe414a5b9a254da41ed423372e4e8c8c470dd9349303a440a8362966b5822c4cbebc8b731804c374c26b433bdcd4f00d219104d076565297de17c14db5",
+          "n": "256",
+          "sumcheck": "2f0f6ff82b733330137012a201e1180377c88cf1334ac5f72493a239b923ed5b530e76190f05fe70f338d0b023df8044959552dbe3a725abf3eb0f1376d8e0e5",
+          "terminal": "567c1783bbf30465ebebad87cd87fdcb5178ef31475339c61592c3833cf7c1744d6bbab13e753de8d379d9efc5b03f7cb4003830fa526fc642aa53cc0b68219c"
+        },
+        "trials_us": [
+          {
+            "contract": 34170,
+            "descent": 31069,
+            "fold": 46224,
+            "pack": 49996,
+            "total": 161461
+          },
+          {
+            "contract": 27773,
+            "descent": 30040,
+            "fold": 26505,
+            "pack": 36536,
+            "total": 120856
+          },
+          {
+            "contract": 27658,
+            "descent": 30400,
+            "fold": 46409,
+            "pack": 41719,
+            "total": 146188
+          },
+          {
+            "contract": 27576,
+            "descent": 29414,
+            "fold": 24684,
+            "pack": 34988,
+            "total": 116665
+          },
+          {
+            "contract": 27680,
+            "descent": 29540,
+            "fold": 24847,
+            "pack": 33932,
+            "total": 116001
+          },
+          {
+            "contract": 23698,
+            "descent": 28931,
+            "fold": 23958,
+            "pack": 33644,
+            "total": 110233
+          },
+          {
+            "contract": 24443,
+            "descent": 30140,
+            "fold": 38403,
+            "pack": 40273,
+            "total": 133261
+          }
+        ]
+      },
+      "082-008192": {
+        "medians_us": {
+          "contract": 59583,
+          "descent": 82737,
+          "fold": 46724.5,
+          "pack": 253455.5,
+          "total": 445401.5
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "4ff54040e7d55141ea22e1c01db974d4c201813c5f2a6f21c2745ac3fe8d4ce3b068f3cf81701f007f91ee825ac5a2595e7fd0508032836eaa614676beb4bd74",
+          "hbm": "6033899712",
+          "layout": "6490e24bc6c662700183d97d8eb3fcfedbd5efc39c3d7c841ab4abef6048204c2922d870224a53df002e3f4690a96e5933a56ec4de41e17d24122a4500e00e59",
+          "n": "256",
+          "sumcheck": "1188075d1b044f1c6730be1b8670310920823bb48ce52fe6101fa8ae824c1fe93db9bdeae208a9b91db702afce467a31ccfaee117ce701285d4bce3904612ab3",
+          "terminal": "8d42a0e2f60a137f52e49826cc792afaaf467e1348df50958d94bf2d693f6472bbf0d7ab6a88024d2db6b87e7b03b74bf181d4220307f7e156d1dc920f8d5a40"
+        },
+        "trials_us": [
+          {
+            "contract": 56580,
+            "descent": 83368,
+            "fold": 51889,
+            "pack": 215344,
+            "total": 407184
+          },
+          {
+            "contract": 65321,
+            "descent": 82505,
+            "fold": 45702,
+            "pack": 191344,
+            "total": 384875
+          },
+          {
+            "contract": 58374,
+            "descent": 82969,
+            "fold": 52612,
+            "pack": 263196,
+            "total": 457155
+          },
+          {
+            "contract": 60792,
+            "descent": 81639,
+            "fold": 41949,
+            "pack": 214814,
+            "total": 399196
+          },
+          {
+            "contract": 56308,
+            "descent": 81860,
+            "fold": 47747,
+            "pack": 247729,
+            "total": 433648
+          },
+          {
+            "contract": 52740,
+            "descent": 123037,
+            "fold": 42242,
+            "pack": 268634,
+            "total": 486656
+          },
+          {
+            "contract": 92608,
+            "descent": 114765,
+            "fold": 52579,
+            "pack": 259182,
+            "total": 519139
+          }
+        ]
+      },
+      "193-000000": {
+        "medians_us": {
+          "contract": 68153.5,
+          "descent": 90158,
+          "fold": 58512,
+          "pack": 283492,
+          "total": 502974
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "5fe16f34a0f70f8031066445cf1377e71094e3b4a07907e99f8989ac598d725686c0cf57ee758c3d8d9fd04e7fca24ec8483e6fdd0758459ea3dcc9fe45aeda9",
+          "hbm": "6033899712",
+          "layout": "e6a6564a6bc18a5986864354acd5629d00a1245bdcc13d6d14c4f21a2e7ae6d689629fd9464e41e6dbbfd5f9405e53f4cf54b33da5bfb435314d44a0b3c483c5",
+          "n": "256",
+          "sumcheck": "d05476e4a3f80992e472bdacc591ae3bed2b26cbda969642a84115ba5b4ff0df479f51524ea262af4ee108f0b12567afd20acb243784288d1ce16c4e189893cc",
+          "terminal": "f6df7d838a913c1560521a79755c35480648c0a9ce8f9542553f6d0c9b2503382821e41d77420dec86c13f36eb52bdf0f12c063b83e893533d7ca0e65cc717f3"
+        },
+        "trials_us": [
+          {
+            "contract": 99493,
+            "descent": 88444,
+            "fold": 57322,
+            "pack": 335153,
+            "total": 580416
+          },
+          {
+            "contract": 70627,
+            "descent": 91775,
+            "fold": 57378,
+            "pack": 356403,
+            "total": 576186
+          },
+          {
+            "contract": 67041,
+            "descent": 89556,
+            "fold": 56451,
+            "pack": 303950,
+            "total": 517000
+          },
+          {
+            "contract": 66065,
+            "descent": 89864,
+            "fold": 61641,
+            "pack": 278420,
+            "total": 495993
+          },
+          {
+            "contract": 66352,
+            "descent": 91327,
+            "fold": 60867,
+            "pack": 269531,
+            "total": 488080
+          },
+          {
+            "contract": 91896,
+            "descent": 89532,
+            "fold": 59646,
+            "pack": 268878,
+            "total": 509955
+          },
+          {
+            "contract": 69266,
+            "descent": 90452,
+            "fold": 46621,
+            "pack": 288564,
+            "total": 494905
+          }
+        ]
+      },
+      "224-122880": {
+        "medians_us": {
+          "contract": 57237,
+          "descent": 95043,
+          "fold": 42763,
+          "pack": 183802.5,
+          "total": 388808
+        },
+        "pins": {
+          "calls": "20",
+          "fold": "adafa6df97cdb4feece816d340f312c340923c8cac039a3e7b1e813a34e7c8515382ea11e6bee210872832953c41a3b5524d2a24ae3dca466fd752ee419d25b2",
+          "hbm": "6033899712",
+          "layout": "f69e7649a47263f60b21d89d887d373bf1f9696528e74a1795d04eb783c6eaaa2eee35aa0cc2db30d81e343ab3757ac7afa9ee955e850e35acd398dad11de56b",
+          "n": "256",
+          "sumcheck": "da23fb95f11a91745f68cc07c5a43dafdfb2e8d343db573b82e617e051b79379a0a460325d699afeb04004530bd54963ff4e68fe2b58a902ead33fbbd2dbf847",
+          "terminal": "7481955fe5fc7d930986cd1ebb413d0d49aa65186c130f19446922feef0fa6ffe1906156c1af35ddee20d452c1612649fe954c704819d7c0c55c7703a6ab4b97"
+        },
+        "trials_us": [
+          {
+            "contract": 75725,
+            "descent": 102134,
+            "fold": 44355,
+            "pack": 192439,
+            "total": 414656
+          },
+          {
+            "contract": 99622,
+            "descent": 108855,
+            "fold": 43928,
+            "pack": 182011,
+            "total": 434418
+          },
+          {
+            "contract": 64249,
+            "descent": 119778,
+            "fold": 37651,
+            "pack": 179592,
+            "total": 401272
+          },
+          {
+            "contract": 86737,
+            "descent": 114215,
+            "fold": 41598,
+            "pack": 178435,
+            "total": 420988
+          },
+          {
+            "contract": 50225,
+            "descent": 80465,
+            "fold": 46291,
+            "pack": 199361,
+            "total": 376344
+          },
+          {
+            "contract": 47198,
+            "descent": 80424,
+            "fold": 37257,
+            "pack": 185594,
+            "total": 350475
+          },
+          {
+            "contract": 46820,
+            "descent": 81231,
+            "fold": 44956,
+            "pack": 186390,
+            "total": 359399
+          }
+        ]
+      }
+    }
+  ],
+  "raw_log_sha256": "cac4490a8f94078584a189f96e940c4ca7e42ddb6d0f511f10715b02a9077f41",
+  "sacct": [
+    "5067",
+    "COMPLETED",
+    "0:0",
+    "520",
+    "00:24:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "shapes": {
+    "006-000000": {
+      "change_pct_saved": {
+        "contract": -3.89709,
+        "descent": -3.89898,
+        "fold": 17.01823,
+        "pack": -1.89819,
+        "total": -4.17434
+      },
+      "joined_median_us": {
+        "contract": 191820,
+        "descent": 56013.5,
+        "fold": 38622,
+        "pack": 173405.25,
+        "total": 471104.25
+      },
+      "order_changes_pct_saved": [
+        {
+          "contract": -5.50106,
+          "descent": -31.21227,
+          "fold": 30.83643,
+          "pack": 4.16729,
+          "total": -5.82301
+        },
+        {
+          "contract": -2.41184,
+          "descent": 11.89718,
+          "fold": -2.39076,
+          "pack": -9.07636,
+          "total": -2.54109
+        }
+      ],
+      "stage_median_us": {
+        "contract": 184625,
+        "descent": 53911.5,
+        "fold": 46542.75,
+        "pack": 170175,
+        "total": 452226.75
+      }
+    },
+    "008-000000": {
+      "change_pct_saved": {
+        "contract": -13.69361,
+        "descent": 1.64036,
+        "fold": -3.40416,
+        "pack": -6.16742,
+        "total": -4.32225
+      },
+      "joined_median_us": {
+        "contract": 35591.5,
+        "descent": 29381.5,
+        "fold": 33216,
+        "pack": 40113.5,
+        "total": 138034.25
+      },
+      "order_changes_pct_saved": [
+        {
+          "contract": 19.91855,
+          "descent": 2.49391,
+          "fold": 12.66821,
+          "pack": -2.148,
+          "total": 9.78063
+        },
+        {
+          "contract": -56.28236,
+          "descent": 0.78214,
+          "fold": -27.54713,
+          "pack": -10.64118,
+          "total": -21.6444
+        }
+      ],
+      "stage_median_us": {
+        "contract": 31304.75,
+        "descent": 29871.5,
+        "fold": 32122.5,
+        "pack": 37783.25,
+        "total": 132315.25
+      }
+    },
+    "082-008192": {
+      "change_pct_saved": {
+        "contract": 9.06405,
+        "descent": 2.36525,
+        "fold": -15.26008,
+        "pack": -11.08716,
+        "total": -8.1122
+      },
+      "joined_median_us": {
+        "contract": 64788,
+        "descent": 87181,
+        "fold": 53290.5,
+        "pack": 252036.5,
+        "total": 473335.75
+      },
+      "order_changes_pct_saved": [
+        {
+          "contract": 18.34914,
+          "descent": 7.91871,
+          "fold": -17.88482,
+          "pack": -31.35421,
+          "total": -11.5899
+        },
+        {
+          "contract": -3.85597,
+          "descent": -4.06831,
+          "fold": -12.69034,
+          "pack": 4.93006,
+          "total": -4.7529
+        }
+      ],
+      "stage_median_us": {
+        "contract": 71245.75,
+        "descent": 89293,
+        "fold": 46235,
+        "pack": 226881.75,
+        "total": 437819
+      }
+    },
+    "193-000000": {
+      "change_pct_saved": {
+        "contract": -0.06313,
+        "descent": 0.38506,
+        "fold": -2.80054,
+        "pack": -3.68684,
+        "total": -3.57088
+      },
+      "joined_median_us": {
+        "contract": 72520.25,
+        "descent": 89444.75,
+        "fold": 62466.75,
+        "pack": 339380.5,
+        "total": 571943
+      },
+      "order_changes_pct_saved": [
+        {
+          "contract": 7.37999,
+          "descent": 0.1191,
+          "fold": 3.17211,
+          "pack": 10.96396,
+          "total": 6.313
+        },
+        {
+          "contract": -8.45004,
+          "descent": 0.64886,
+          "fold": -9.23315,
+          "pack": -22.86696,
+          "total": -15.39036
+        }
+      ],
+      "stage_median_us": {
+        "contract": 72474.5,
+        "descent": 89790.5,
+        "fold": 60765,
+        "pack": 327313,
+        "total": 552223.75
+      }
+    },
+    "224-122880": {
+      "change_pct_saved": {
+        "contract": -6.10459,
+        "descent": 9.2224,
+        "fold": -11.97585,
+        "pack": -27.24212,
+        "total": -11.31714
+      },
+      "joined_median_us": {
+        "contract": 59491.25,
+        "descent": 79862.5,
+        "fold": 48221,
+        "pack": 238559.25,
+        "total": 423930.75
+      },
+      "order_changes_pct_saved": [
+        {
+          "contract": 12.10747,
+          "descent": 1.33174,
+          "fold": -9.90326,
+          "pack": -23.84309,
+          "total": -11.79493
+        },
+        {
+          "contract": -23.57304,
+          "descent": 15.93963,
+          "fold": -14.07759,
+          "pack": -30.77733,
+          "total": -10.85896
+        }
+      ],
+      "stage_median_us": {
+        "contract": 56068.5,
+        "descent": 87976,
+        "fold": 43063.75,
+        "pack": 187484.5,
+        "total": 380831.5
+      }
+    }
+  }
+}

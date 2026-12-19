@@ -1,0 +1,397 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_indexed_group_schedule_sensitivity",
+  "date_utc": "2026-12-18",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "gpu": null,
+  "bound_gpus": 0,
+  "job_id": null,
+  "source_jobs": [
+    4135,
+    3363
+  ],
+  "source_node": "h100-sxm-1",
+  "source_arms": [
+    0,
+    3
+  ],
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "group-span-4135.tar.gz",
+  "bundle_sha256": "83d4d387da2937b6247b5d39e0c17acfe8e47b26f998612cee86e4132c691e99",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Replay the 66 handoffs (23 stride units, up to 16 owners, four pending preparations, 15 workers ready). Compare to the original first-go to last-report interval. No measured changes.",
+    "Use the 3363 within-tile profile. Refit seven components per 4135 owner, then normalize serial work to the measured worker budget less pin wait, capture and publication. Split contractions evenly or by K among groups, charging none, half or all inside the product permit.",
+    "Admit each tile under a single product permit until terminal shape, unblocking one other tile while the first finishes. One worker finishes its own tail before taking a new tile. Absolute times ending in _s are for five replies. Positive savings denote modeled GPU-seconds per reply. The two_tile_gain compares two tile workers inside one group to one. Every other saving compares to the two-tile case.",
+    "shared_two and shared_three retain two tile workers for each active group. two_single_if_narrow runs two groups with one tile worker each in owners with multiple groups. The single_extra and two_extra stress tests increase active work by 10% or 25% only in those owners. The shared_two stress tests slow each tail and add a fixed cost per tile.",
+    "Eleven longer owners each have two stride units, one permit, their own preparation and two or three active groups. Allocate outside, read and publication services separately. The pairs show fixed cuts every three layers then the best partition found on the same data with at most 21 groups per owner."
+  ],
+  "results": {
+    "0": [
+      {
+        "by_k": false,
+        "locked_fraction": 0,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 35.340909,
+        "two_tile_gain": 1.566128,
+        "shared_two": 0.92811,
+        "shared_three": 0.92811,
+        "two_single_if_narrow": 0.808399,
+        "single_extra_10pct": 0.618758,
+        "single_extra_25pct": 0.194061,
+        "two_extra_10pct": 0.808399,
+        "two_extra_25pct": 0.557696,
+        "shared_two_10ms_10pct": 0.758197,
+        "shared_two_20ms_25pct": 0.512327,
+        "eleven_two": [
+          -0.736071,
+          0.38935
+        ],
+        "eleven_three": [
+          -0.354485,
+          0.573514
+        ],
+        "eleven_three_10pct": [
+          -0.36776,
+          0.559388
+        ]
+      },
+      {
+        "by_k": false,
+        "locked_fraction": 0.5,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 35.062815,
+        "two_tile_gain": 1.621746,
+        "shared_two": 0.795179,
+        "shared_three": 0.795179,
+        "two_single_if_narrow": 0.795179,
+        "single_extra_10pct": 0.461985,
+        "single_extra_25pct": -0.000695,
+        "two_extra_10pct": 0.739742,
+        "two_extra_25pct": 0.286768,
+        "shared_two_10ms_10pct": 0.640833,
+        "shared_two_20ms_25pct": 0.498212,
+        "eleven_two": [
+          -1.034566,
+          0.046741
+        ],
+        "eleven_three": [
+          -0.824812,
+          0.154348
+        ],
+        "eleven_three_10pct": [
+          -0.838087,
+          0.140222
+        ]
+      },
+      {
+        "by_k": false,
+        "locked_fraction": 1,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 34.787395,
+        "two_tile_gain": 1.67683,
+        "shared_two": 0.773917,
+        "shared_three": 0.773917,
+        "two_single_if_narrow": 0.631171,
+        "single_extra_10pct": 0.288715,
+        "single_extra_25pct": -0.188438,
+        "two_extra_10pct": 0.424649,
+        "two_extra_25pct": -0.000275,
+        "shared_two_10ms_10pct": 0.615889,
+        "shared_two_20ms_25pct": 0.376015,
+        "eleven_two": [
+          -1.395978,
+          -0.361925
+        ],
+        "eleven_three": [
+          -1.294604,
+          -0.264283
+        ],
+        "eleven_three_10pct": [
+          -1.307879,
+          -0.278409
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 0,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 35.340909,
+        "two_tile_gain": 1.566128,
+        "shared_two": 0.808399,
+        "shared_three": 0.950353,
+        "two_single_if_narrow": 0.808399,
+        "single_extra_10pct": 0.550305,
+        "single_extra_25pct": 0.183873,
+        "two_extra_10pct": 0.796876,
+        "two_extra_25pct": 0.326446,
+        "shared_two_10ms_10pct": 0.659232,
+        "shared_two_20ms_25pct": 0.489178,
+        "eleven_two": [
+          -0.706992,
+          0.420887
+        ],
+        "eleven_three": [
+          -0.354485,
+          0.608394
+        ],
+        "eleven_three_10pct": [
+          -0.36776,
+          0.592142
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 0.5,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 35.189221,
+        "two_tile_gain": 1.596465,
+        "shared_two": 0.82046,
+        "shared_three": 0.82046,
+        "two_single_if_narrow": 0.667806,
+        "single_extra_10pct": 0.347938,
+        "single_extra_25pct": -0.196664,
+        "two_extra_10pct": 0.548543,
+        "two_extra_25pct": 0.142846,
+        "shared_two_10ms_10pct": 0.653855,
+        "shared_two_20ms_25pct": 0.412948,
+        "eleven_two": [
+          -1.047256,
+          0.079146
+        ],
+        "eleven_three": [
+          -0.830822,
+          0.207766
+        ],
+        "eleven_three_10pct": [
+          -0.844096,
+          0.194374
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 1,
+        "observed_s": 43.205527292,
+        "replay_s": 43.171547,
+        "two_tile_s": 35.037533,
+        "two_tile_gain": 1.626803,
+        "shared_two": 0.823945,
+        "shared_three": 0.823945,
+        "two_single_if_narrow": 0.649358,
+        "single_extra_10pct": 0.303315,
+        "single_extra_25pct": -0.242464,
+        "two_extra_10pct": 0.474462,
+        "two_extra_25pct": 0.03388,
+        "shared_two_10ms_10pct": 0.665916,
+        "shared_two_20ms_25pct": 0.426043,
+        "eleven_two": [
+          -1.419743,
+          -0.279442
+        ],
+        "eleven_three": [
+          -1.307158,
+          -0.215406
+        ],
+        "eleven_three_10pct": [
+          -1.320433,
+          -0.228798
+        ]
+      }
+    ],
+    "3": [
+      {
+        "by_k": false,
+        "locked_fraction": 0,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 34.055612,
+        "two_tile_gain": 1.666358,
+        "shared_two": 0.801581,
+        "shared_three": 0.807319,
+        "two_single_if_narrow": 0.797507,
+        "single_extra_10pct": 0.657304,
+        "single_extra_25pct": 0.245209,
+        "two_extra_10pct": 0.797507,
+        "two_extra_25pct": 0.594604,
+        "shared_two_10ms_10pct": 0.643661,
+        "shared_two_20ms_25pct": 0.398028,
+        "eleven_two": [
+          -0.102299,
+          0.292566
+        ],
+        "eleven_three": [
+          0.4311,
+          0.775941
+        ],
+        "eleven_three_10pct": [
+          0.352409,
+          0.735252
+        ]
+      },
+      {
+        "by_k": false,
+        "locked_fraction": 0.5,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 33.831511,
+        "two_tile_gain": 1.711178,
+        "shared_two": 0.798283,
+        "shared_three": 0.798283,
+        "two_single_if_narrow": 0.798283,
+        "single_extra_10pct": 0.567649,
+        "single_extra_25pct": 0.068661,
+        "two_extra_10pct": 0.798283,
+        "two_extra_25pct": 0.399963,
+        "shared_two_10ms_10pct": 0.633435,
+        "shared_two_20ms_25pct": 0.393855,
+        "eleven_two": [
+          -0.46023,
+          -0.043138
+        ],
+        "eleven_three": [
+          -0.017365,
+          0.236446
+        ],
+        "eleven_three_10pct": [
+          -0.084829,
+          0.210752
+        ]
+      },
+      {
+        "by_k": false,
+        "locked_fraction": 1,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 33.584111,
+        "two_tile_gain": 1.760658,
+        "shared_two": 0.7944,
+        "shared_three": 0.7944,
+        "two_single_if_narrow": 0.670205,
+        "single_extra_10pct": 0.384342,
+        "single_extra_25pct": -0.121136,
+        "two_extra_10pct": 0.55413,
+        "two_extra_25pct": 0.044457,
+        "shared_two_10ms_10pct": 0.629552,
+        "shared_two_20ms_25pct": 0.385022,
+        "eleven_two": [
+          -0.757941,
+          -0.444596
+        ],
+        "eleven_three": [
+          -0.518751,
+          -0.246047
+        ],
+        "eleven_three_10pct": [
+          -0.53619,
+          -0.255727
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 0,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 34.055612,
+        "two_tile_gain": 1.666358,
+        "shared_two": 0.797507,
+        "shared_three": 0.958168,
+        "two_single_if_narrow": 0.797507,
+        "single_extra_10pct": 0.573474,
+        "single_extra_25pct": 0.252908,
+        "two_extra_10pct": 0.797507,
+        "two_extra_25pct": 0.412697,
+        "shared_two_10ms_10pct": 0.632659,
+        "shared_two_20ms_25pct": 0.381232,
+        "eleven_two": [
+          -0.012918,
+          0.343119
+        ],
+        "eleven_three": [
+          0.454466,
+          0.761963
+        ],
+        "eleven_three_10pct": [
+          0.375774,
+          0.752283
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 0.5,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 33.884467,
+        "two_tile_gain": 1.700587,
+        "shared_two": 0.808874,
+        "shared_three": 0.808874,
+        "two_single_if_narrow": 0.700088,
+        "single_extra_10pct": 0.43488,
+        "single_extra_25pct": -0.075955,
+        "two_extra_10pct": 0.604136,
+        "two_extra_25pct": 0.168737,
+        "shared_two_10ms_10pct": 0.644026,
+        "shared_two_20ms_25pct": 0.404446,
+        "eleven_two": [
+          -0.379906,
+          -0.074429
+        ],
+        "eleven_three": [
+          -0.011505,
+          0.266617
+        ],
+        "eleven_three_10pct": [
+          -0.025638,
+          0.240924
+        ]
+      },
+      {
+        "by_k": true,
+        "locked_fraction": 1,
+        "observed_s": 42.442573936,
+        "replay_s": 42.387402,
+        "two_tile_s": 33.71159,
+        "two_tile_gain": 1.735162,
+        "shared_two": 0.819896,
+        "shared_three": 0.819896,
+        "two_single_if_narrow": 0.64851,
+        "single_extra_10pct": 0.379695,
+        "single_extra_25pct": -0.152961,
+        "two_extra_10pct": 0.579626,
+        "two_extra_25pct": 0.060571,
+        "shared_two_10ms_10pct": 0.655048,
+        "shared_two_20ms_25pct": 0.410518,
+        "eleven_two": [
+          -0.743103,
+          -0.452217
+        ],
+        "eleven_three": [
+          -0.568066,
+          -0.252832
+        ],
+        "eleven_three_10pct": [
+          -0.579491,
+          -0.272215
+        ]
+      }
+    ]
+  },
+  "tests": [
+    "Both queue replays within 80 ms",
+    "All 336 tiles and 129 groups, exact retained coverage",
+    "729 tail sequences checked against a separate recurrence",
+    "Two admission examples and a long trailing tile",
+    "Re-extracted and reproduced all 12 scenarios byte for byte"
+  ],
+  "status": "These estimates prioritize a trial. Actual contention, admission order and the device critical path require hardware measurements."
+}

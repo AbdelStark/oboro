@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_session_entry",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "ea6ade71e82531059628a5170be876843dd1ee7d",
+  "preceding_proof_commit": "1decccf0098359d349aafccc21a3dd3a9f1585bf",
+  "source_sha256": {
+    "formal/EnrollmentCut.lean": "173b23defd21a0bc2a4ea20bd89949ddcf60bc32b0693bb8cc7f9c526959bab4",
+    "formal/SessionEntry.lean": "22c009bebcbd3558f41ece3a12152e72001b9ddb94779d3b7885427422b781eb"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 289,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "EnrollmentCut",
+        "declarations": 30540,
+        "exported": [
+          "EnrollmentCut.gather",
+          "EnrollmentCut.covered",
+          "EnrollmentCut.current",
+          "EnrollmentCut.session",
+          "EnrollmentCut.reader",
+          "EnrollmentCut.assemble"
+        ],
+        "export_sha256": "a3968d35a2d129b7bcc859c105ad213bf4c5cb5ea8f351821f287b9a65bf6cfe",
+        "leanchecker_fresh_s": 372.97
+      },
+      {
+        "module": "SessionEntry",
+        "declarations": 38933,
+        "exported": [
+          "SessionEntry.complete",
+          "SessionEntry.included",
+          "SessionEntry.bound"
+        ],
+        "export_sha256": "1cb428665c67aab71f6b853556ed5b10fad4dbeab887b7d217f43a8f9198c8e4",
+        "leanchecker_fresh_s": 390.77
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "At any passing cut with a current invocation, the setup, the five current pins and the checked model, embedding, session and 336 individual tile components suffice for combined registration. The conditional receiver property holds on the selected history and the entire past of the cut.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "method": [
+    "Require the model and embedding ledgers as a subpermutation of the charged setup. Read the registry and catalog there. Require the exact ordered five request pins in the accepting attempt.",
+    "Assemble the supplied 336 causal issuances and local checks with their exact barrier lists. Derive functionality and absence of authentication aliases on both histories using the existing fixed-file event.",
+    "Apply the earlier temporal and receiver results at all checked cuts, with previous attempts including aborts and later calls counted in the same experiment.",
+    "Exercise two valid and seven invalid pin placements. Rebuild all modules, run finite checks and run both export kernel checks and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "The native step mapping, complete tag coverage and correspondence between implementation acceptance and the reference reader remain to be established.",
+    "The local tile checks still require arithmetic and local coverage on the history in question. The supplied parts are premises for each history.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

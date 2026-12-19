@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "receiver_proof_commit": "b5a0f8638bf749aed893705585ed379849914bec",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_barrier_chain",
+  "prediction_commit": "ed95cdd56a748ae286d940b8fd9f7beef48b0297",
+  "host_test": "Lean root conversion, independent CPU arithmetic and SHA-512 replay",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 237,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "BarrierChain",
+        "declarations": 18911,
+        "exported": [
+          "BarrierChain.decoded",
+          "BarrierChain.recovered",
+          "BarrierChain.pointer",
+          "BarrierChain.recorded"
+        ],
+        "export_sha256": "8b3c52bd27d9ddbdc0bee9dfd215e332fea246002dbe89ea270b03e305d28813",
+        "leanchecker_fresh_s": 775.39
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29392,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "dea1cc358ee967ff540efa62c3aa762e9bd174613044740d1c0a57932718fc19",
+        "leanchecker_fresh_s": 743.6
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "barrier-chain-4349.tar.gz",
+  "bundle_sha256": "a257cbd4259e0b43ee0c50df3fc77fef610f979e74501350c488c15960f52622",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Parse each registered root and its three successors separately from the receiver inputs. Reconstruct their blocks with BarrierChain.block after decoding the low bit of each byte first. Check length and byte identity.",
+    "Use these four reconstructed blocks when rebuilding all seven barrier calls. Compare the entire call record to the pinned CPU replay. For each tile change one bit of the first root, swap the two intermediate roots and reverse bit order in the last one.",
+    "Prove the two block conversion identities. Use one hash callback and form each next reader from the previous computed update. Derive BarrierReplay.Recorded on success with a history containing the resulting calls."
+  ],
+  "examples": {
+    "root_occurrences": 1344,
+    "sha512": "ec42c350097a2ef0091796f4a590d2d466848f1ef40586964f39ec76b6a105a39606a527884cd5d2870551e80a2fe43c33d42f944b8f969a5f1c761a1a4e9349",
+    "tiles": 336,
+    "length_rejections": 672,
+    "changed_root_rejections": 336,
+    "swapped_roots_rejections": 336,
+    "bit_reversal_rejections": 336,
+    "barrier_calls": 2352,
+    "barrier_preimage_bytes": 6104498304
+  },
+  "barrier_report": "docs/measurements/llama31-8b-indexed-barrier-calls-4349.json",
+  "status": "The test runs the root conversion and the independent CPU state evaluator. The dependent chain uses the mathematical row update. Concrete implementation correspondence, full experiment security and the timing gate remain open."
+}

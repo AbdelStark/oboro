@@ -1084,9 +1084,13 @@ separately. The report records the choice in `four_lane_schedule`.
 | `two-groups` (default) | 33 | Two per layer, one for the head |
 | `three-groups` | 33 | Three per layer, one for the head |
 | `four-owners` | 4 | Two per range, with the head in the last range |
+| `four-owners-three-groups` | 4 | Three per range, with the head in the last range |
 
-The last two options are experiments. The timings below apply to
-the recorded revisions. Neither experiment inherits those timings.
+The last three options are experiments. The four-owner schedules
+preserve Query/Key/Value and Gate/Up as complete activation groups.
+Three groups per range allow up to twelve simultaneous product
+tables. A long range can contain more than one wide group.
+The timings below apply only to the recorded revisions.
 
 ## Concurrent groups on H100 NVL, job 4774
 
@@ -1181,3 +1185,60 @@ s/reply and the perfect balancing ceiling at 0.882.
 The Ligerito and claim-encoding estimates overlap with
 other work. They cannot be added to those ceilings.
 The estimator rejected 15 altered inputs.
+
+## B300 generation and issuance, jobs 4902 to 5510
+
+On one B300 the fastest two-run mean in this series was
+**24.376 GPU-seconds per reply**. It used four owners,
+directed decode, a 3 GiB scratch allocation per owner and
+checked short reads of the digit rows. This is a separate
+device comparison. It earns no H100 or security milestone.
+
+Each row compares two runs per variant within the same
+job, with the opposite order on the second pass. Control
+and trial costs are means in GPU-seconds per reply through
+durable publication. The last column covers verification
+of all five replies in seconds. A negative saving means
+the trial took longer. Some rows share a control.
+
+| Job | Control → trial | Control | Trial | Time saved | Verifier s, control → trial |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [4902](llama31-8b-b300-indexed-4902.json) | Two groups → Three groups | 56.532 | 53.847 | 4.75% | 238.930 → 238.975 |
+| [4902](llama31-8b-b300-indexed-4902.json) | 33 owners → Four owners | 56.532 | 45.159 | 20.12% | 238.930 → 238.285 |
+| [5077](llama31-8b-b300-indexed-5077.json) | Two groups → Three groups | 44.142 | 45.512 | −3.10% | 233.160 → 232.905 |
+| [5131](llama31-8b-b300-indexed-5131.json) | 33 owners → Cached ranks | 53.449 | 52.751 | 1.31% | 234.890 → 229.895 |
+| [5131](llama31-8b-b300-indexed-5131.json) | Cached ranks → Borrowed inputs | 52.751 | 55.946 | −6.06% | 229.895 → 238.405 |
+| [5167](llama31-8b-b300-indexed-5167.json) | Integrated control → Directed decode | 44.444 | 32.176 | 27.60% | 233.410 → 233.885 |
+| [5167](llama31-8b-b300-indexed-5167.json) | Directed decode → Rank zero | 32.176 | 31.671 | 1.57% | 233.885 → 232.645 |
+| [5176](llama31-8b-b300-indexed-5176.json) | Directed decode → Driver timers | 32.792 | 31.884 | 2.77% | 236.655 → 235.985 |
+| [5230](llama31-8b-b300-indexed-5230.json) | Directed decode → Short reads | 31.970 | 30.494 | 4.62% | 235.805 → 235.485 |
+| [5316](llama31-8b-b300-indexed-5316.json) | Directed decode → Large scratch | 32.795 | 24.801 | 24.38% | 236.935 → 235.885 |
+| [5510](llama31-8b-b300-indexed-5510.json) | Short reads → Large scratch | 30.112 | 25.237 | 16.19% | 236.740 → 236.850 |
+| [5510](llama31-8b-b300-indexed-5510.json) | Large scratch → Both changes | 25.237 | 24.376 | 3.41% | 236.850 → 236.240 |
+
+Keeping the same four owners made it possible to measure
+the two source changes separately. The large arena reuses
+device scratch across individual requests to the driver.
+The short reader first checks every omitted digit is zero
+and restores the full physical column before opening. In
+5510, adding short reads saved 0.714 seconds of issuance
+per reply over the large arena. The mean generation times
+were 10.186 and 10.039 seconds per reply on identical code.
+
+The trials changed different parts of the system. Job
+4902 varied the number of owners at two groups, then
+compared two and three groups under 33 owners. Job 5077
+held four owners fixed. Job 5131 kept 33 owners and
+used activation reuse, binary ranks and a cache, then
+borrowed successor inputs. The rank-zero alternative in
+5167 missed its verifier prediction. The driver timers
+in 5176 were diagnostic. Its last arm includes the
+timing discrepancy documented in the measurement.
+
+All 40 sessions matched the reference replies, 5,115
+position records per session and the same ordered digest
+of all 53,760 claim frames. The independent receiver
+accepted every fresh release and rejected 560 changes.
+The negative suites ran 9,756 tests across the arms. The
+forward suites ran 1,182. The public session checks leave
+implementation-level PQ soundness open.

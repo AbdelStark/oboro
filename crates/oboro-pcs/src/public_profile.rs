@@ -28,7 +28,32 @@ pub const WITNESS_COMMIT: usize = 13;
 pub const ROUNDING_PROOF: usize = 14;
 pub const WITNESS_OPEN: usize = 15;
 pub const WEIGHT_OPEN: usize = 16;
-const PARTS: usize = 17;
+pub const BOUNDS: usize = 17;
+pub const PACK_CALL: usize = 18;
+pub const UNPACK: usize = 19;
+pub const BIND_DRAWS: usize = 20;
+pub const RANK_FOLD: usize = 21;
+pub const MERGE_RANKS: usize = 22;
+pub const EXPAND: usize = 23;
+pub const ROUNDS: usize = 24;
+pub const TERMINAL_READ: usize = 25;
+pub const TERMINAL_SHAPE: usize = 26;
+pub const DIGEST: usize = 27;
+pub const COMMIT_SUCCESSOR: usize = 28;
+pub const DRAW_COLUMNS: usize = 29;
+pub const OPEN_PREDECESSOR: usize = 30;
+pub const FETCH_BASE: usize = 31;
+pub const SYMBOLS: usize = 32;
+pub const REDUCE: usize = 33;
+pub const BATCHED_WEIGHTS: usize = 34;
+pub const ROW_POLY: usize = 35;
+pub const FOLD_ROWS: usize = 36;
+pub const LAST: usize = 37;
+pub const ENCODE_PROOF: usize = 38;
+pub const SALTS: usize = 39;
+pub const TILE: usize = 40;
+pub const COPY_EMIT: usize = 41;
+const PARTS: usize = 42;
 const NAMES: [&str; PARTS] = [
     "rounding_check",
     "claims_hash",
@@ -47,6 +72,31 @@ const NAMES: [&str; PARTS] = [
     "rounding_proof",
     "witness_open",
     "weight_open",
+    "bounds",
+    "pack_call",
+    "unpack",
+    "bind_draws",
+    "rank_fold",
+    "merge_ranks",
+    "expand",
+    "rounds",
+    "terminal_read",
+    "terminal_shape",
+    "digest",
+    "commit_successor",
+    "draw_columns",
+    "open_predecessor",
+    "fetch_base",
+    "symbols",
+    "reduce",
+    "batched_weights",
+    "row_poly",
+    "fold_rows",
+    "last",
+    "encode_proof",
+    "salts",
+    "tile",
+    "copy_emit",
 ];
 static WALL: [AtomicU64; PARTS] = [const { AtomicU64::new(0) }; PARTS];
 static CPU: [AtomicU64; PARTS] = [const { AtomicU64::new(0) }; PARTS];
@@ -66,6 +116,36 @@ fn on_cpu_ns() -> u64 {
         .unwrap_or(0)
 }
 
+// A tile takes its coordinator's counters and merges only the workers it joins.
+type Trace = [[u64; PARTS]; 2];
+
+thread_local! {
+    static LOCAL: std::cell::RefCell<Trace> = const { std::cell::RefCell::new([[0; PARTS]; 2]) };
+}
+
+pub fn take() -> Trace {
+    LOCAL.replace([[0; PARTS]; 2])
+}
+
+pub fn merge(child: Trace) {
+    LOCAL.with_borrow_mut(|own| {
+        for (sum, n) in own.iter_mut().flatten().zip(child.into_iter().flatten()) {
+            *sum += n;
+        }
+    });
+}
+
+pub fn names() -> &'static [&'static str] {
+    &NAMES
+}
+
+pub fn timed<T>(part: usize, work: impl FnOnce() -> T) -> T {
+    let a = start();
+    let v = work();
+    add(part, a);
+    v
+}
+
 pub fn start() -> Started {
     Started {
         cpu: on_cpu_ns(),
@@ -74,9 +154,14 @@ pub fn start() -> Started {
 }
 
 pub fn add(part: usize, since: Started) {
-    WALL[part].fetch_add(since.wall.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    let wall = since.wall.elapsed().as_nanos() as u64;
     let cpu = on_cpu_ns().saturating_sub(since.cpu);
+    WALL[part].fetch_add(wall, Ordering::Relaxed);
     CPU[part].fetch_add(cpu, Ordering::Relaxed);
+    LOCAL.with_borrow_mut(|own| {
+        own[0][part] += wall;
+        own[1][part] += cpu;
+    });
 }
 
 /// Wall microseconds per part, in a fixed order.
@@ -91,6 +176,32 @@ pub fn snapshot_cpu_us() -> [(&'static str, u64); PARTS] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tile_observes_only_its_own_workers() {
+        use super::*;
+        take();
+        let both_ready = std::sync::Barrier::new(2);
+        let (own, child) = std::thread::scope(|s| {
+            let other = s.spawn(|| {
+                timed(UNPACK, || both_ready.wait());
+                both_ready.wait();
+                take()
+            });
+            timed(TILE, || both_ready.wait());
+            both_ready.wait();
+            (take(), other.join().unwrap())
+        });
+        assert_eq!(own[0][UNPACK], 0);
+        assert_eq!(child[0][TILE], 0);
+        assert!(own[0][TILE] > 0 && child[0][UNPACK] > 0);
+        merge(own);
+        merge(child);
+        let both = take();
+        assert_eq!(both[0][UNPACK], child[0][UNPACK]);
+        assert_eq!(both[0][TILE], own[0][TILE]);
+        assert_eq!(take(), [[0; PARTS]; 2]);
+    }
+
     #[test]
     fn a_part_counts_its_wall_and_no_more_cpu_than_wall() {
         let started = super::start();

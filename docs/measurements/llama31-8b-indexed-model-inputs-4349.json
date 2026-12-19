@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_model_inputs",
+  "prediction_commit": "56475b391d8be5d36566d6e3aeea905c48c47cf3",
+  "host_test": "Lean admission theorem, live byte-order check and independent C++ and Python enrollment replay",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 242,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "ModelInputs",
+        "declarations": 30310,
+        "exported": [
+          "ModelInputs.rowView",
+          "ModelInputs.count",
+          "ModelInputs.pinned",
+          "ModelInputs.admitted",
+          "ModelInputs.allowance",
+          "ModelInputs.served"
+        ],
+        "export_sha256": "7345af2782212617a7ccee01c35a4056bc295cd54054495a6840f352b9d52bd9",
+        "leanchecker_fresh_s": 844.17
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "model-inputs-4349.tar.gz",
+  "bundle_sha256": "917291bc2f02d20c71680290e4b2502d1b7a7a3db948e75ccbd0d5bc23a0b92a",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Parse all four shard headers and require 291 disjoint and complete tensors in their registered shapes. Hash the embedding and 65 normalization vectors. The C++ pass hashes each of 225 complete raw projections, scans the grid and recomputes all three norm maxima for each plane of each tile.",
+    "Reconstruct the ordered inventory string, registry roles and OBNX catalog. Recheck all three pins. Charge these 294 logical SHA-512 calls once, outside the later session. Do not count repeat work or checksums in this ledger.",
+    "ModelInputs.ledger produces the 294 expected answers and preimage order. The Lean reader replays all answers, the complete normalization rows and the three framing strings. It uses role tags for ordering the 226 large tensor preimages. The file readers consume the full words.",
+    "Check tensor mutations in all three classes, swapped roles, stale and rehashed catalog changes and inconsistent rehashed grids. The controls compare the original content to independent source data."
+  ],
+  "examples": {
+    "calls": 294,
+    "catalog": "749d82a5718c696e935b584c1284ceb4ea667824a24783fa7325cb088e6a4491b36d25a4a14ac3f1dcc744b906dd3892d5b275bb1238dbbc5a4e89b946436716",
+    "catalog_bytes": 17603,
+    "controls": {
+      "changed_embedding": 1,
+      "changed_inventory_entry": 7,
+      "changed_norm": 1,
+      "changed_projection": 1,
+      "rebound_grid_mismatch": 225,
+      "rehashed_catalog": 1947,
+      "rehashed_header": 5,
+      "stale_catalog": 1947,
+      "wrong_role_order": 5
+    },
+    "intermediate_sha512": "c09084d8186980ee38bd62d9830346c308b15d59438547ceb5a24000dc5d88b084dafa5776b8cea0c6cb3551433d1c2bf0f7af996f0d82ccfef3a44203a27706",
+    "inventory": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+    "ledger_sha512": "663fef2aaf27db3e1a31a581edcd71566d18f3e9f83e70e41bfb41c430f31fe17dccf76e0d6453c8bed1c766e564a0b3e966aa88efbaa96dae419d48a1e69825",
+    "manifest_bytes": 18669,
+    "norm_triples": 1947,
+    "preimage_bytes": 16061128421,
+    "projection_bytes": 15009316864,
+    "projection_tiles": 336,
+    "registry": "083c1999c535ff4d759639e402d95e0115ee195e2c1038fd2439acaf29f168708a7286fe3dd9c1a45f6b20488ee0bb1ba5d96f9eb7d5a354d799363ff704fecf",
+    "registry_bytes": 569653,
+    "role_tensors": [
+      1,
+      65,
+      225
+    ],
+    "tensor_bytes": 16060522496
+  },
+  "fixed_model_report": "docs/measurements/llama31-8b-indexed-fixed-model-4349.json",
+  "weight_report": "docs/measurements/llama31-8b-indexed-weight-basis-4349.json",
+  "session_report": "docs/measurements/llama31-8b-indexed-tile-inputs-4349.json",
+  "source_controls_are_native_verifier_runs": false,
+  "theorem": "ModelInputs.served",
+  "status": "The combined mathematical reader derives enrollment and the catalog premise from the recorded checks. Public tree registration and support of the actual tape remain separate conditions. The 294 count excludes Merkle work, rejected paths and all later calls. This is not a native equivalence theorem or a security promotion."
+}

@@ -1314,8 +1314,7 @@ def generate(graph, prompts, outs, started, chunks=None):
     prefilled = time.monotonic() - stream_start
     prefills = [prefilled] * len(prompts)
     decode_start = time.monotonic()
-    # Double-buffered device captures + dedicated copy_stream overlap each step's ~55 MB
-    # D2H capture copy with the next step's captured CUDA-graph compute.
+    # Each graph writes one slot while the other can be copied to the host.
     cap_pair = [
         torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
         for _ in range(2)
@@ -1324,7 +1323,7 @@ def generate(graph, prompts, outs, started, chunks=None):
         torch.empty((len(prompts), len(SLOTS)), dtype=torch.uint8, device="cuda")
         for _ in range(2)
     ]
-    # Pinned host ring: Sink holds at most 5 steps + 1 in-flight D2H + 1 pending handoff.
+    # Sink holds at most five rows while one transfer is in progress.
     ring = [
         torch.empty(cap_pair[0].shape, dtype=cap_pair[0].dtype, pin_memory=True)
         for _ in range(10)
@@ -1336,15 +1335,14 @@ def generate(graph, prompts, outs, started, chunks=None):
     status_pinned = torch.empty(2 + len(prompts), dtype=torch.int32, pin_memory=True)
     tokens_pinned = torch.empty(len(prompts), dtype=torch.long, pin_memory=True)
     copy_stream = torch.cuda.Stream()
-    compute_done = [torch.cuda.Event() for _ in range(2)]
-    copy_done = [torch.cuda.Event() for _ in range(2)]
-    copy_in_flight = [False, False]
     pending_handoff = None
 
     def flush_handoff(handoff):
-        prev_parity, prev_host, prev_w = handoff
-        copy_done[prev_parity].synchronize()
-        copy_in_flight[prev_parity] = False
+        cap, widths, prev_host, prev_w = handoff
+        with torch.cuda.stream(copy_stream):
+            prev_host.copy_(cap, non_blocking=True)
+            prev_w.copy_(widths[: len(prompts)], non_blocking=True)
+        copy_stream.synchronize()
         rows_prev = prev_host.numpy().view(np.uint16)
         widths_prev = prev_w.numpy()
         for b in range(len(prompts)):
@@ -1379,30 +1377,18 @@ def generate(graph, prompts, outs, started, chunks=None):
                 histories[b].append(word)
         else:
             compute_stream = torch.cuda.current_stream()
-            if copy_in_flight[parity]:
-                compute_stream.wait_event(copy_done[parity])
             graph.at.copy_(graph.decode_positions[p], non_blocking=True)
             _, widths_dev = graph.replay(
                 tokens_pinned, rows_at, cap_pair[parity], widths_dst=widths_pair[parity]
             )
-            status_pinned.copy_(graph.decode_status[: 2 + len(prompts)], non_blocking=True)
-            compute_done[parity].record(compute_stream)
-            copy_stream.wait_event(compute_done[parity])
-            with torch.cuda.stream(copy_stream):
-                host.copy_(cap_pair[parity], non_blocking=True)
-                host_w.copy_(widths_dev[: len(prompts)], non_blocking=True)
-                copy_done[parity].record(copy_stream)
-            copy_in_flight[parity] = True
-            # Overlap step p-1 D2H completion & Sink handoff with step p's GPU graph replay.
+            # A pinned download can block the host. Launch the next graph first.
             if pending_handoff is not None:
                 flush_handoff(pending_handoff)
                 pending_handoff = None
-            # Sync only step p's 28-byte status_pinned (never waiting on step p's 55 MB D2H).
-            compute_done[parity].synchronize()
+            status_pinned.copy_(graph.decode_status[: 2 + len(prompts)], non_blocking=True)
+            compute_stream.synchronize()
             status = status_pinned.tolist()
             if status[1]:
-                copy_done[parity].synchronize()
-                copy_in_flight[parity] = False
                 chosen_list = graph.resolve_decode_fallback(
                     rows_at, cap_pair[parity], widths_dev, host_cap=host, host_widths=host_w
                 ).tolist()
@@ -1415,7 +1401,7 @@ def generate(graph, prompts, outs, started, chunks=None):
                 if status[0]:
                     raise ArithmeticError("a canonical result is nonfinite or saturated")
                 chosen_list = status[2:]
-                pending_handoff = (parity, host, host_w)
+                pending_handoff = (cap_pair[parity], widths_dev, host, host_w)
             for b, word in enumerate(chosen_list):
                 winners[b].append(word)
                 histories[b].append(word)

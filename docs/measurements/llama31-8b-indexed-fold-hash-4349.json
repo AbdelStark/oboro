@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_fold_hash",
+  "prediction_commit": "0ae609934dda9aa664af13210722f7a14f62d2a4",
+  "host_test": "User host with compiled Lean, CommonCrypto and Python SHA-512",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 261,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "IndexHash",
+        "declarations": 1863,
+        "exported": [
+          "IndexHash.expands",
+          "IndexHash.matched",
+          "IndexHash.generated",
+          "IndexHash.recovered"
+        ],
+        "export_sha256": "5296b4f191ec5f0836185c7eb3060e744501b02b00f072414826762044958b84",
+        "leanchecker_fresh_s": 55.611
+      },
+      {
+        "module": "FoldHash",
+        "declarations": 2377,
+        "exported": [
+          "FoldHash.weighted",
+          "FoldHash.batch",
+          "FoldHash.messages",
+          "FoldHash.ordered",
+          "FoldHash.agrees",
+          "FoldHash.staged",
+          "FoldHash.generated",
+          "FoldHash.recovered"
+        ],
+        "export_sha256": "3bbd821139b3a6c7cd55de597f5e1695d621de3c119639c757f0b750233d3469",
+        "leanchecker_fresh_s": 43.67
+      },
+      {
+        "module": "FoldPayload",
+        "declarations": 2326,
+        "exported": [
+          "FoldPayload.width",
+          "FoldPayload.absorbed",
+          "FoldPayload.started",
+          "FoldPayload.weighted",
+          "FoldPayload.proper",
+          "FoldPayload.rounded",
+          "FoldPayload.level"
+        ],
+        "export_sha256": "b0677d4a26225ee884561f11959283ee77d5a878a891ab26032de674e97699ad",
+        "leanchecker_fresh_s": 42.929
+      },
+      {
+        "module": "FoldPrefix",
+        "declarations": 2683,
+        "exported": [
+          "FoldPrefix.level",
+          "FoldPrefix.consumed",
+          "FoldPrefix.monotone",
+          "FoldPrefix.recovered"
+        ],
+        "export_sha256": "cef9aa6271cf456af548b68e72e50a94c054022c07a2a75acff3dd1db5c6edac",
+        "leanchecker_fresh_s": 43.013
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "fold-hash-4349.tar.gz",
+  "bundle_sha256": "7d082dffca24b702b038bb6b8e6d0ca73bfa92c82610835463da572662a74aa2",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recheck the SHA-512 pin of each OBIO opening and the original frame chain. Match a SHA-512 digest of all 336 ordered handoffs from the product generator. Read the twelve triples from OBIO at the three registered path boundaries per opening and compare each byte to the record.",
+    "Supply the product cursor, four root message digests, three symbol digests and twelve raw 192-byte messages. Recompute the root event, index seed and every field draw. Reread the complete generated suffix with FoldInputs.scan before comparing all indices, weight words, round messages and draws, digests and full frames to the Python reference.",
+    "Use a synthetic constant hash for maximal duplicate draws. Check a full field rejection at the first weight, interrupted records, duplicate and reordered calls, incorrect counts, payload lengths, a changed counter and the final valid counter. Repeat with cleanly extracted archives and a fresh compiled generator."
+  ],
+  "examples": {
+    "counts": {
+      "distinct": 1219069,
+      "draw_blocks": 1138798,
+      "events": 3199630,
+      "fold_events": 1335694,
+      "index_blocks": 189168,
+      "input_bytes": 948864,
+      "levels": 1344,
+      "opening_bytes": 2202817473,
+      "output_bytes": 358757594,
+      "raw": 1512000,
+      "record_bytes": 278863882,
+      "rounds": 4032,
+      "symbols": 1008,
+      "through_terminal": 1863936,
+      "tiles": 336,
+      "weights": 1134766
+    },
+    "product_cursors": "411535e2601105da3f48d19c6cdfc0c413cd451247b4dead296ae8f9a96d9908405ae2d3ad6040da6f2f0f1913ae8e1b371c615424fc1e77ca9bb1449a9f8ec8",
+    "sha512": "191af6f2252fe42fefa4f7dbcdc67780aeed1a7a28b262f8c62cd7ece9d8a92a68ef7f1115a688645de9853088c136e61bc8a460327294db47457d5d93ece021",
+    "query_calls": 191856,
+    "duplicate_draws": 292931,
+    "controls": 25
+  },
+  "product_generator": "docs/measurements/llama31-8b-indexed-product-hash-4349.json",
+  "barrier_report": "docs/measurements/llama31-8b-indexed-barrier-chain-4349.json",
+  "fold_reader": "docs/measurements/llama31-8b-indexed-fold-inputs-4349.json",
+  "result": "FoldPrefix.consumed makes the original scan consume exactly the generated tape. FoldPrefix.recovered reproduces the recorded calls from any successful replayable scan within budget, including any number of field retries.",
+  "status": "CPU check of the public suffix generator. Seven barrier and symbol digests per tile are inputs here and are checked in the separate state replay. No cryptographic or timing credit."
+}

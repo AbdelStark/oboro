@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_product_loop",
+  "prediction_commit": "8af4a8d5a76d7ae2eaffa9571f9104875c6d7c93",
+  "receiver_proof_commit": "2af4dd700aff7d3d1765cc46471133d9f4063e81",
+  "host_test": "Production product sumcheck, independent scalar receiver and Lean arithmetic",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 227,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "ProductLoop",
+        "declarations": 17236,
+        "exported": [
+          "ProductLoop.product",
+          "ProductLoop.halve",
+          "ProductLoop.powers",
+          "ProductLoop.start",
+          "ProductLoop.update",
+          "ProductLoop.steps",
+          "ProductLoop.checked"
+        ],
+        "export_sha256": "5860777c9ad9e43f50c532aa4863b497437958e0cf3c471a1548d663ffaddea4",
+        "leanchecker_fresh_s": 851.49
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29117,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "0ae8532d82cd26623b829bcb580f167f2cf7fe21a909a45787bcf3b97d873182",
+        "leanchecker_fresh_s": 510.63
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "product-loop-4349.tar.gz",
+  "bundle_sha256": "d0d3a2fd01bf0d3a1e4d1aaf5c7550636112b46c80340236289141e2f6e94594",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Replay the complete registered inputs. Reconstruct the factor from actual rank visits, weights and masks, the middle from the supplied integer claims, and the dot and every pair update independently. Compare all prior checks, including the first digest barrier.",
+    "Use the production Batch start and advance operations with the 330 prefix records, actual field rejections and the ordered pairs. Reject a short polynomial and a changed middle at every tile. Take the terminal factor from the independent CPU replay for the final multiplication. Do not divide by the reported value.",
+    "Run Lean ProductLoop on each ordered vector and require equality at every step. Test malformed encodings, altered arithmetic, the reversed walk and zero-factor cases separately. Compare the raw handoff bytes to the product input reader."
+  ],
+  "examples": {
+    "lean": {
+      "arithmetic_changes": 12,
+      "encoding_changes": 4,
+      "ordered_records_sha512": "73474bd9dc272a375cd27d575ae47a78b9c58fa186ffb151553481161e453398acd238657e09a474e1404aaf6741adc2c61de0195df98c55194046e8136f1861",
+      "round_counts": {
+        "23": 64,
+        "24": 64,
+        "25": 64,
+        "26": 144
+      },
+      "rounds": 8352,
+      "starts": 336,
+      "sums": 8688,
+      "synthetic_zero_cases": 5,
+      "tiles": 336,
+      "walk_changes": 1
+    },
+    "native": {
+      "events_through_product": 1863600,
+      "middle_and_length_rejected": 672,
+      "prefixes_sha512": "cdfdff0ac236d54050dc318f5139134f299b27ca7d317d9b9be783eb726d80f62821cbeabc1c08ccdf351397c0b24b846d835e7887563001c01d87950df3d7a1",
+      "sums": 8688,
+      "tiles": 336
+    }
+  },
+  "product_join_report": "docs/measurements/llama31-8b-indexed-product-join-4349.json",
+  "product_inputs_report": "docs/measurements/llama31-8b-indexed-product-inputs-4349.json",
+  "status": "These samples test the product arithmetic through the last coordinate. Native Batch completion, the remaining proof and implementation security are separate checks. No timing credit."
+}

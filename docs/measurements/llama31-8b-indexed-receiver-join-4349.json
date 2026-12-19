@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_receiver_join",
+  "prediction_commit": "8862bcc5a0264cdb494f67525ea9ed32d3e39432",
+  "host_test": "Production Rust public verifier and independent CPU frame and output reconstruction",
+  "local_bundle": "receiver-join-4349.tar.gz",
+  "bundle_sha256": "0fd5369ddd1f88a42b12b2e1012e42c2c9485cd810b8626b0f9eeae2825ca344",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Read the original registry, norm catalog, caller records and all 336 authenticated opening files. Reconstruct the 53,760 original frames from the 225 raw row streams. Check their SHA-512 digests and the ordered contexts.",
+    "Submit the same cohorts through the production direct and shared replay paths. Alternate the first path by tile. Verify through the terminal equation and the recursive opening before comparing the outputs to the independent exact reference.",
+    "Change inputs on five representative shapes. Include a cache with identical words under another owner, changed contexts and offsets, changed frame data, a changed middle, a changed product terminal and a final opening change in both paths. Validate the output report separately."
+  ],
+  "examples": {
+    "frame_bytes": 51139964587,
+    "frames": 53760,
+    "opening_bytes": 2202817473,
+    "receiver_changes": 40,
+    "receiver_outputs": {
+      "direct": 7695578880,
+      "shared": 7695578880
+    },
+    "records_sha512": "68a6aa7d51f1532e2ab137115f4299ed9f79712fcf021eeec0674024b51e64dfdba43c2862e07e0c63f3387836c20394717b8b9ac24ee65312db8b4885f9ce3b",
+    "rejected_reports": 14,
+    "tiles": 336
+  },
+  "caller_report": "docs/measurements/llama31-8b-indexed-session-inputs-4349.json",
+  "row_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "opening_report": "docs/measurements/llama31-8b-indexed-query-stream-4349.json",
+  "status": "Both routes are public receiver tests on the frozen observations. They provide no timing credit, universal implementation equivalence or concrete post-quantum claim."
+}

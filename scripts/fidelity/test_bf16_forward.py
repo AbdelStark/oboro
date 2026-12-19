@@ -105,6 +105,89 @@ class CaptureTests(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         cls.gen = importlib.import_module("llama31-device-generate")
 
+    def test_decode_download_waits_for_next_launch_and_drains_in_order(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+
+        prefix, end = 699, 714
+        for profile, error in (("", None), ("1", None), ("", 706)):
+            transfers, outputs, pending = [], [], []
+            graph = Mock(host_contexts=0, decode_positions=range(end))
+            graph.decode_status = np.zeros(3, dtype=np.int32)
+            graph.step.return_value = (np.arange(1, prefix + 1), Mock())
+            graph.step.return_value[1].cpu.return_value.numpy.return_value = np.zeros((prefix, 1))
+
+            class Buffer(np.ndarray):
+                def copy_(self, src, non_blocking):
+                    if self.dtype == np.int32:
+                        self[:] = src
+                    else:
+                        pending.append((self, src))
+                        if self.dtype == np.int16:
+                            transfers.append((int(src[0, 0]), graph.position))
+
+                def numpy(buffer):
+                    self.assertFalse(pending)
+                    return buffer
+
+            def drain():
+                for dst, src in pending:
+                    dst[:] = src
+                pending.clear()
+
+            def launch(tokens, rows, cap, widths_dst):
+                pos = rows[0][1]
+                self.assertEqual(tokens.tolist(), [pos])
+                graph.position = pos
+                cap.fill(pos)
+                widths_dst.fill(pos % 256)
+                graph.decode_status[:] = [pos == error, pos in (702, 703), pos + 1]
+                return None, widths_dst
+
+            def resolved(rows, cap, widths, host_cap, host_widths):
+                pos = rows[0][1]
+                host_cap.fill(pos)
+                host_widths.fill(pos % 256)
+                return np.array([pos + 1])
+
+            def special(tokens, rows, cap, host, widths, status):
+                self.assertEqual(rows, [(0, 700)])
+                return resolved(rows, cap, None, host, widths).tolist()
+
+            graph.replay = launch
+            graph.resolve_decode_fallback = resolved
+            graph.step_decode_async = special
+            torch = graph.torch
+            torch.uint8, torch.long, torch.int16, torch.int32 = np.uint8, np.int64, np.int16, np.int32
+            torch.empty = lambda shape, **kw: np.zeros(shape, kw["dtype"]).view(Buffer)
+            torch.cuda.stream.return_value = nullcontext()
+            torch.cuda.Stream.return_value.synchronize = drain
+            torch.cuda.Event.return_value.synchronize = drain
+            sink = Mock()
+            sink.put.side_effect = lambda rows: outputs.append(int(rows[0, 0]))
+            with (patch.dict(os.environ, OBORO_GEN_PROFILE=profile),
+                  patch.object(self.gen.single, "STEPS", end),
+                  patch.multiple(self.gen, PREFILL=prefix, WORDS=1, SLOTS=[0],
+                                 Sink=lambda _: sink, put_prefill=Mock(),
+                                 profiled=lambda t, label, run: run(),
+                                 kv_checksums=lambda *_: [("", 0)], finish=lambda *args: args)):
+                def run():
+                    return self.gen.generate(graph, [range(prefix)], [Path(".")], 0, (prefix,))
+
+                if error:
+                    with self.assertRaises(ArithmeticError):
+                        run()
+                else:
+                    values = run()[0]()
+                    self.assertEqual(values[3], list(range(end + 1)))
+                    self.assertEqual([int(w[0, 0]) for w in values[5][1:]],
+                                     [p % 256 for p in range(prefix, end)])
+            self.assertEqual(outputs, list(range(prefix, error or end)))
+            self.assertEqual(transfers, [
+                (p, p if p == end - 1 or (profile and p == 699) else p + 1)
+                for p in outputs if p not in (702, 703) and not (profile and p == 700)
+            ])
+
     def test_sink_hashes_completed_extents_before_releasing_results(self):
         import hashlib
         import mmap
@@ -954,6 +1037,38 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_decode_scatter_extreme_products(self):
+        p, torch = self.gen.ptr, self.torch
+        k = 256
+        x = np.zeros((5, k + 8), dtype=np.uint16)
+        x[:, k:] = 0x7FC0
+        x[:, :7] = 0x3F80, 0x3F80, 0x2980, 1, 0x7F7F, 0x7F7F, 0x4000
+        w = np.zeros((16, k), dtype=np.uint16)
+        w[:4, :3] = [(0x3F80, 0x3B80, 0x2980), (0xBF80, 0xBB80, 0xA980),
+                     (0x3F81, 0x3B80, 0xA980), (0x3F80, 0x3B80, 0)]
+        w[4, :2] = 0x3F80, 0xBF80
+        w[5:8, 3] = 0x8001, 1, 0x3F80
+        # The two overflowing products cancel exactly. A later row exceeds BF16.
+        w[8, [0, 4, 5]] = 0x3F80, 0x7F7F, 0xFF7F
+        w[9, 0] = w[10, 6] = 0x7F7F
+        w[11:13, 7] = 0x7F80, 0x7FC0
+        w[13:, 3] = 0x3F00, 0xBF00, 0xBF01
+        expected = [0x3F81, 0xBF81, 0x3F81, 0x3F80, 0, 0x8000, 0, 1,
+                    0x3F80, 0x7F7F, 0, 0, 0, 0, 0x8000, 0x8001]
+        dx, dw = self.dev(x), self.dev(w)
+        nx, nw = [torch.empty(len(a), dtype=torch.float64, device="cuda") for a in (x, w)]
+        for a, norm in ((dx, nx), (dw, nw)):
+            self.k.row_l2(p(a), a.stride(0), k, len(a), 1.0, p(norm), self.stream)
+        q, key, v = [self.dev(np.full((5, 9), 0x7FC0, dtype=np.uint16)) for _ in range(3)]
+        errors = torch.zeros_like(self.errors)
+        self.k.gemv_scatter_l2(
+            p(dw), p(dx), k + 8, p(nw), p(nx), p(q), 9, 3, p(key), 9, 7, p(v), 9, 6,
+            k, 5, p(errors), self.stream,
+        )
+        for buf, words in ((q, expected[:3]), (key, expected[3:10]), (v, expected[10:])):
+            np.testing.assert_array_equal(self.host(buf), [words + [0x7FC0] * (9 - len(words))] * 5)
+        self.assertEqual(int(errors.item()), 15)
+
     def test_decode_full_tiles_and_inactive_warps(self):
         p, torch = self.gen.ptr, self.torch
         table = self.dev(ops._unaries()[1])
@@ -1170,10 +1285,15 @@ class DeviceTests(unittest.TestCase):
         q[0, 2, :, 0] = 0x3F80
         k[0, 2, 1, 0], k[0, 2, 3:, 0] = 0xC481, 0xC500
         v[0, 2, 1, 0] = 0x3F80
+        # A single QK lane retains 16 between opposite powers of two.
+        q[0, 3, :, 0], q[0, 3, :, 32], q[0, 3, :, 64] = 0x5D80, 0x4180, 0xDD80
+        k[0, 3, 0] = 0x3F80
+        v[0, 3, 0] = 0x3F80
         dots = ops._matmul(q, k.swapaxes(-1, -2))
         scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
         want = ops._matmul(ops._probabilities(scores), v)
         self.assertEqual(want[0, 2, 0, 0], 1)
+        self.assertGreater(want[0, 3, 0, 0], 0x3E00)
 
         dq, dk, dv = self.dev(q), self.dev(k), self.dev(v)
         scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])

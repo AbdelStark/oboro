@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_tile_inputs",
+  "prediction_commit": "2d9a4d5a8240343867f21ad163c45caacc2221e8",
+  "host_test": "Mathematical receiver composition, executable collection and independent Python record checks",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 240,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "TileInputs",
+        "declarations": 29481,
+        "exported": [
+          "TileInputs.bounded",
+          "TileInputs.parents",
+          "TileInputs.upper",
+          "TileInputs.baseCalls",
+          "TileInputs.matched",
+          "TileInputs.accepted"
+        ],
+        "export_sha256": "e55901fe9b2cba8430bba29377f0779dc1dec858dd3ca264681d1e927e2fee3e",
+        "leanchecker_fresh_s": 813.63
+      },
+      {
+        "module": "SessionScan",
+        "declarations": 29659,
+        "exported": [
+          "SessionScan.collected",
+          "SessionScan.counted",
+          "SessionScan.allowance",
+          "SessionScan.history",
+          "SessionScan.received",
+          "SessionScan.many"
+        ],
+        "export_sha256": "5e33fd2f001fadfb6e84a0882e9f0af1332c861b01feb028f9f1bd858225b3b1",
+        "leanchecker_fresh_s": 776.5
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "tile-inputs-4349.tar.gz",
+  "bundle_sha256": "1b47e5e42161955e8520f6f783265aea3e231c9353c9b7282b975c87d122b4a0",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Replay the observed SHA-512 chains with the pinned sequence ledger. Match every caller context in order. Check the four byte ranges, product and fold boundaries, full frame cases, per-level counts and the ordered trace digest against the independent reports.",
+    "Count authentication and receipt calls with multiplicity. Charge seven session inputs and derive 2^20 minus one registration calls per tile for a full binary tree. The modeled total includes the registration count. This is separate from the observed receipt count.",
+    "Check a wrong tile, a stale context, an omitted level and both adjacent sequence endpoints on each observation. Check both sides of the remaining budget. Run the Lean collector with all ordinals present and then omit each one.",
+    "Prove the hash and parser obligations compose against one history with functional answers and no authentication alias. Build all 336 results with one set of pins and the same callback. The ledger groups by tile for counting and does not impose a new execution order on the individual transcripts."
+  ],
+  "examples": {
+    "context_sha512": "6c5e396268a15ab27ef5092dca64d66bdb0dea5d92c0b8fbb5bfc0569c474ba7cf8f24f43a9eff2c24d0d10e153ef4a1e99249f914c47966bf13ba348e1ccf5a",
+    "joined": {
+      "fold_events": 1335694,
+      "opening_bytes": 2202817473,
+      "paths": 8486155,
+      "registration": 352321200,
+      "rounds": 8352,
+      "terminal": 84303,
+      "through_terminal": 1863936,
+      "tiles": 336,
+      "weights": 1134766
+    },
+    "modeled_total": 365889936,
+    "receipt": {
+      "barriers": 2352,
+      "events": 3199630,
+      "initial": 336,
+      "leaves": 1219069,
+      "panels": 1880256,
+      "parents": 7267086,
+      "receipt": 13568729,
+      "retries": 0
+    },
+    "records_sha512": "9df0379ae479fdcdc9aa58d60051ba098fc7b3259343ac0d641a6cce4d50bb9d1452c0365989bff97fd917f87f8050f5fdce886d4c5bb4f4f2a3b96da2515af0",
+    "rejections": {
+      "missing_level": 336,
+      "over_other_budget": 1,
+      "stale_context": 336,
+      "wrong_endpoint": 672,
+      "wrong_tile": 336
+    },
+    "residual_for_other_calls": "604462909807314209965273",
+    "shared": 7,
+    "lean_omissions_rejected": 336
+  },
+  "receipt_count_report": "docs/measurements/llama31-8b-indexed-receipt-count-4349.json",
+  "session_report": "docs/measurements/llama31-8b-indexed-session-inputs-4349.json",
+  "derived_registration": true,
+  "status": "The full checker is a mathematical construction. The empirical tests execute the collector and validate recorded data. Registration is a derived term. The native implementation, rejected-session costs and the concrete experiment require separate evidence. No hardware or milestone credit."
+}

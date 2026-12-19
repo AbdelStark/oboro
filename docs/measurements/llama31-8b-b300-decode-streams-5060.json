@@ -1,0 +1,418 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5060,
+  "launch_manifest_sha256": "4ce17ba42d45a1c9e08b35f7d8aa5f7af283218b47e96a0e4679bd3688dbcd5a",
+  "log_sha256": "672816a7d143a17febc1d779bd8c4321d37aa1aa65ddc2ac8a60094e7b400a9a",
+  "observations": [
+    {
+      "batch_s": 110.49680144002195,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 93.93483339098748,
+      "index": 0,
+      "mode": "D",
+      "model_load_s": 16.997763203,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 15.884383925935254,
+      "report_sha256": "73d635609ee1343045f95a66f0bba7f8e475ae3003541a6cd5137755ae120631",
+      "wall_s": 114.326050383
+    },
+    {
+      "batch_s": 107.5050715500256,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 94.21468344202731,
+      "index": 1,
+      "mode": "T",
+      "model_load_s": 17.129330394,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.541483485023491,
+      "report_sha256": "3b19530bd6b4e4c1572ff93a1baf728c11836be58a04755a84e9bfc962e387fb",
+      "wall_s": 110.632289128
+    },
+    {
+      "batch_s": 109.44211333501153,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 94.45175980706699,
+      "index": 2,
+      "mode": "T",
+      "model_load_s": 16.039216863,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 14.247511131106876,
+      "report_sha256": "ce32aab42f1f961bdd08030ed61dde55b9a7787d956b51ec65c52821ba524335",
+      "wall_s": 112.283496523
+    },
+    {
+      "batch_s": 108.4481217530556,
+      "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+      "decode_s": 93.80759102897719,
+      "index": 3,
+      "mode": "D",
+      "model_load_s": 16.151015171,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 13.88887306000106,
+      "report_sha256": "0deb0436b7fd273a1a4c0ff80975cf7968fefeafa1a2ee261200f7d3bd0c344a",
+      "wall_s": 112.479975391
+    }
+  ],
+  "profiles": [
+    {
+      "arm": 1,
+      "first_two_ms": [
+        {
+          "before_graph": 457.14306640625,
+          "finish": 0.029632,
+          "graph": 160.97421264648438,
+          "launch": 1.323877,
+          "queue_copies": 16.241773,
+          "status": 0.8789439797401428,
+          "status_enqueue": 160.529333,
+          "step": 635.610333,
+          "transfer": 15.890656471252441,
+          "wait_previous": 0.000586,
+          "wait_status": 0.015287
+        },
+        {
+          "before_graph": 78.32665252685547,
+          "finish": 0.008704,
+          "graph": 160.79539489746094,
+          "launch": 1.133142,
+          "queue_copies": 16.866924,
+          "status": 0.8440639972686768,
+          "status_enqueue": 160.521175,
+          "step": 257.234998,
+          "transfer": 16.46236801147461,
+          "wait_previous": 0.208283,
+          "wait_status": 0.004887
+        }
+      ],
+      "gap_to_next_graph_median_ms": 2.28125,
+      "gap_to_next_graph_min_ms": 1.5052490234375,
+      "generated_s": 94.21468344202731,
+      "loop_s": 94.062634949,
+      "measured_700_ms": {
+        "before_graph": 0.4150719940662384,
+        "finish": 0.016635,
+        "graph": 166.39651489257812,
+        "launch": 0.056357,
+        "queue_copies": 11.195306,
+        "status": 0.9782400131225586,
+        "status_enqueue": 167.334935,
+        "step": 179.73143,
+        "transfer": 10.766143798828125,
+        "wait_previous": 0.28837,
+        "wait_status": 0.031046
+      },
+      "overlapping_next_graph": 0,
+      "retry_steps": 0,
+      "steady": {
+        "before_graph": {
+          "mean_ms": 0.40691596111520567,
+          "median_ms": 0.3935680091381073,
+          "p95_ms": 0.6303039789199829
+        },
+        "finish": {
+          "mean_ms": 0.019632449901768174,
+          "median_ms": 0.01664,
+          "p95_ms": 0.03958
+        },
+        "graph": {
+          "mean_ms": 168.54951387116859,
+          "median_ms": 168.5938262939453,
+          "p95_ms": 176.6458282470703
+        },
+        "launch": {
+          "mean_ms": 0.05631497053045187,
+          "median_ms": 0.053195,
+          "p95_ms": 0.094559
+        },
+        "queue_copies": {
+          "mean_ms": 11.31643431827112,
+          "median_ms": 11.182302,
+          "p95_ms": 12.229581
+        },
+        "status": {
+          "mean_ms": 0.8936598508203428,
+          "median_ms": 0.8775359988212585,
+          "p95_ms": 1.0606720447540283
+        },
+        "status_enqueue": {
+          "mean_ms": 169.39731282121807,
+          "median_ms": 169.413462,
+          "p95_ms": 177.550815
+        },
+        "step": {
+          "mean_ms": 182.34544295481336,
+          "median_ms": 182.225473,
+          "p95_ms": 190.156702
+        },
+        "transfer": {
+          "mean_ms": 10.924061926971016,
+          "median_ms": 10.825087547302246,
+          "p95_ms": 11.842944145202637
+        },
+        "wait_previous": {
+          "mean_ms": 0.5052724656188605,
+          "median_ms": 0.365792,
+          "p95_ms": 1.287539
+        },
+        "wait_status": {
+          "mean_ms": 0.2969786090373281,
+          "median_ms": 0.125253,
+          "p95_ms": 1.007595
+        }
+      },
+      "steps": 511
+    },
+    {
+      "arm": 2,
+      "first_two_ms": [
+        {
+          "before_graph": 430.6002502441406,
+          "finish": 0.026907,
+          "graph": 160.75692749023438,
+          "launch": 1.196319,
+          "queue_copies": 16.749059,
+          "status": 0.6642559766769409,
+          "status_enqueue": 160.227594,
+          "step": 609.124794,
+          "transfer": 16.210912704467773,
+          "wait_previous": 0.000727,
+          "wait_status": 0.014973
+        },
+        {
+          "before_graph": 68.16665649414062,
+          "finish": 0.017198,
+          "graph": 160.79222106933594,
+          "launch": 1.260048,
+          "queue_copies": 17.952905,
+          "status": 0.7398719787597656,
+          "status_enqueue": 160.276625,
+          "step": 248.368007,
+          "transfer": 17.556480407714844,
+          "wait_previous": 0.23284,
+          "wait_status": 0.272834
+        }
+      ],
+      "gap_to_next_graph_median_ms": 2.24267578125,
+      "gap_to_next_graph_min_ms": 1.48193359375,
+      "generated_s": 94.45175980706699,
+      "loop_s": 94.301245147,
+      "measured_700_ms": {
+        "before_graph": 0.18745599687099457,
+        "finish": 0.017109,
+        "graph": 166.382080078125,
+        "launch": 0.054935,
+        "queue_copies": 13.107199,
+        "status": 0.7893120050430298,
+        "status_enqueue": 167.120907,
+        "step": 181.742862,
+        "transfer": 12.824447631835938,
+        "wait_previous": 0.992051,
+        "wait_status": 0.028499
+      },
+      "overlapping_next_graph": 0,
+      "retry_steps": 0,
+      "steady": {
+        "before_graph": {
+          "mean_ms": 0.40089153578918435,
+          "median_ms": 0.39001598954200745,
+          "p95_ms": 0.5477759838104248
+        },
+        "finish": {
+          "mean_ms": 0.01846975442043222,
+          "median_ms": 0.016273,
+          "p95_ms": 0.033258
+        },
+        "graph": {
+          "mean_ms": 168.54997544204323,
+          "median_ms": 168.60777282714844,
+          "p95_ms": 176.64454650878906
+        },
+        "launch": {
+          "mean_ms": 0.05574294499017682,
+          "median_ms": 0.053774,
+          "p95_ms": 0.082603
+        },
+        "queue_copies": {
+          "mean_ms": 11.971332481335953,
+          "median_ms": 11.9032,
+          "p95_ms": 13.140974
+        },
+        "status": {
+          "mean_ms": 0.8517531175276151,
+          "median_ms": 0.8451840281486511,
+          "p95_ms": 1.0182080268859863
+        },
+        "status_enqueue": {
+          "mean_ms": 169.35307102946956,
+          "median_ms": 169.393162,
+          "p95_ms": 177.512415
+        },
+        "step": {
+          "mean_ms": 182.89344307662083,
+          "median_ms": 182.880225,
+          "p95_ms": 190.422767
+        },
+        "transfer": {
+          "mean_ms": 11.592662700735515,
+          "median_ms": 11.480447769165039,
+          "p95_ms": 12.788800239562988
+        },
+        "wait_previous": {
+          "mean_ms": 0.4936178683693517,
+          "median_ms": 0.367089,
+          "p95_ms": 1.185815
+        },
+        "wait_status": {
+          "mean_ms": 0.2534737151277014,
+          "median_ms": 0.109521,
+          "p95_ms": 0.952184
+        }
+      },
+      "steps": 511
+    }
+  ],
+  "resources": {
+    "D": {
+      "DecodeScatter": {
+        "loads": 0,
+        "mma": 0,
+        "registers": 80,
+        "stack": 160,
+        "stores": 0
+      },
+      "DecodeSwiglu": {
+        "loads": 0,
+        "mma": 0,
+        "registers": 80,
+        "stack": 160,
+        "stores": 0
+      }
+    }
+  },
+  "sacct": [
+    "5060",
+    "COMPLETED",
+    "0:0",
+    "775",
+    "00:45:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "candidate_s": 108.47359244251857,
+      "control_s": 109.47246159653878,
+      "pair_percent_saved": [
+        2.707526236965574,
+        -0.9165595179410513
+      ],
+      "percent_saved": 0.912438744368016
+    },
+    "decode_s": {
+      "candidate_s": 94.33322162454715,
+      "control_s": 93.87121220998233,
+      "pair_percent_saved": [
+        -0.29791935636378497,
+        -0.6866915257325301
+      ],
+      "percent_saved": -0.49217369594773963
+    },
+    "model_load_s": {
+      "candidate_s": 16.5842736285,
+      "control_s": 16.574389187,
+      "pair_percent_saved": [
+        -0.7740264964791299,
+        0.6922060738370206
+      ],
+      "percent_saved": -0.05963683722203239
+    },
+    "prefill_s": {
+      "candidate_s": 13.394497308065183,
+      "control_s": 14.886628492968157,
+      "pair_percent_saved": [
+        21.04520047172642,
+        -2.5821970548400186
+      ],
+      "percent_saved": 10.0232983284818
+    },
+    "wall_s": {
+      "candidate_s": 111.4578928255,
+      "control_s": 113.40301288699999,
+      "pair_percent_saved": [
+        3.2309007812529544,
+        0.17467897491709738
+      ],
+      "percent_saved": 1.7152278515194297
+    }
+  },
+  "kind": "B300 generator decode timings at graph and capture boundaries",
+  "co9_gpu_s_per_reply": null,
+  "local_bundle": "decode-streams.tar.gz",
+  "bundle_sha256": "06f9b7cc01542c0fc7c98b21f07c804326658540e7e04ff97e82048e968c1241",
+  "method": {
+    "phase": "generate() duration after PreparedGenerator.ready() and before close()",
+    "reference": "docs/measurements/llama31-8b-public-512-generation-15.json",
+    "prefill_chunks": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "schedule": "D T T D with a fresh process for each arm. D is stock and T adds events and monotonic host reads to the same generator. No operator changes.",
+    "pairing": "Adjacent D T and T D. Means of two runs. Positive percent_saved is faster. Require aggregate generation wall time within 5% before transferring a measured component fraction.",
+    "decode_s": "Decode and finalization. GPU stream interval reports for all 511 steps include two setup steps and 509 steady steps. The first interval on the compute stream follows the position enqueue. Other compute boundaries are after token enqueue, graph replay and status enqueue. Separate events bracket the copy stream's transfers.",
+    "events": "https://docs.pytorch.org/docs/2.8/generated/torch.cuda.Event.html",
+    "host": "All enqueue intervals are monotonic host wall time and can include device waits. The interval labeled status_enqueue runs from return of graph replay to after queuing the status copy and its event.",
+    "gap": "For all 508 successive steady step pairs, subtract the end of the earlier copy from the next replay's start using a common event origin. A negative value denotes overlap. All stream intervals can include idle time.",
+    "timing_credit": "No issuance, durability, receiver or CO-9 measurement."
+  },
+  "checks": {
+    "device_forward_tests_per_library": 29,
+    "issuer_negative_controls": 239,
+    "checked_generations": 4,
+    "requests_per_generation": 5,
+    "fresh_positions_per_generation": 5115,
+    "vocabulary_per_position": 128256,
+    "decisions_per_generation": 2560,
+    "empty_kv_start": true,
+    "host_attention_fallbacks": 0,
+    "per_request_capture_bytes": 5634258432,
+    "per_request_kv_bytes": 134086656,
+    "all_tokens_logits_kv_and_capture_pins_match": true,
+    "changed_reports_rejected": 9,
+    "changed_timer_records_rejected": 8,
+    "synthetic_one_overlap": true,
+    "same_forward_library": true
+  },
+  "disposition": "The graph median exceeded 100 ms and transfer was below 40 ms on both runs. Wall time was within 5%. The graph is the largest measured interval. The event boundaries give no per-kernel attribution. No instrumentation is promoted.",
+  "commit": "530948fd5e38fc9073e125178fda58e5969016ad",
+  "forward_test_commit": "b65a7cd037a82e32f93124324596323a764a1b69",
+  "stock_transfer_within_tolerance": true
+}

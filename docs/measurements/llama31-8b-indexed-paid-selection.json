@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_paid_selection",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "dbbd439e8d8d9d880d02a1151d8012f5c23b299f",
+  "preceding_proof_commit": "540cb158af88ffc086086f40f2425092590977b4",
+  "source_sha256": {
+    "formal/PaidSelection.lean": "b7bd10daa1e90802a74a60be29b435df2221654e77b4ea956e9950191a49ff73",
+    "formal/SelectedEntry.lean": "20912557963d404ec8d73ed72513c791d09b8eece0317b8f82c404af7a31b713"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 293,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "PaidSelection",
+        "declarations": 3162,
+        "exported": [
+          "PaidSelection.keep",
+          "PaidSelection.charge",
+          "PaidSelection.choose",
+          "PaidSelection.checked",
+          "PaidSelection.earlier"
+        ],
+        "export_sha256": "c0bbddae6dd715b3c96409274ecfbf8c2689aad2407ee254a06061c2d3eb149e",
+        "leanchecker_fresh_s": 582.07
+      },
+      {
+        "module": "SelectedEntry",
+        "declarations": 39056,
+        "exported": [
+          "SelectedEntry.assemble",
+          "SelectedEntry.included",
+          "SelectedEntry.bound"
+        ],
+        "export_sha256": "84935887e19171dffd3d982d14d4810dca699135259742a8a81309ae20150b7b",
+        "leanchecker_fresh_s": 584.8
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "Every paid schedule admits ordered setup and single-invocation subsequences paying its reference calls. All passing selections lie before the decision. Conditional assembly and the receiver guarantee apply on each of them.",
+  "scope": {
+    "setup_calls_at_most": "2^79",
+    "attempts_including_aborts_at_most": "2^20",
+    "adapter_pins_per_attempt_at_most": 5,
+    "native_bins": 5,
+    "max_native_bin": "2^64 - 1",
+    "maximum_per_attempt": "5 * 2^64",
+    "adversarial_calls_at_most": "2^100",
+    "reserved_calls": 2,
+    "cap": "2^101",
+    "strict_error_upper_bound": "2^-179",
+    "conditional": true
+  },
+  "method": [
+    "Start from an upfront subpermutation, 336 plans and a single marked subsequence of the native calls. Check the two schedules and sum the cost of the actual extra reads.",
+    "Keep all adapter visits in order when extracting the subsequence of required native calls. Preserve the status of the invocation.",
+    "Apply temporal coverage to the physical selection and the fixed-source bound once to the joint failure event on all cuts and selections.",
+    "Two valid and twelve invalid selections. Rebuild all modules, run finite checks and run both export kernel checks and a fresh kernel replay per new module."
+  ],
+  "limits": [
+    "The user of the theorem supplies a paid schedule, including its native marks, and must match its registrations and plans to use it for a particular receipt.",
+    "The isolated history still needs individual component checks. The result does not equate program acceptance with reference acceptance or measure costs at runtime.",
+    "No timing or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check."
+}

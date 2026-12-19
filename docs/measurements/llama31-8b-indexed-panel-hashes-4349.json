@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_panel_hashes",
+  "prediction_commit": "4e0f85a431efc39f447f95416da6176ad892887b",
+  "receiver_proof_commit": "537927eec4674b93e4b01bc6b48293ec571950c2",
+  "host_test": "Lean panel and transcript reader with a CPU SHA-512 callback",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 234,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "PanelInputs",
+        "declarations": 971,
+        "exported": [
+          "PanelInputs.chained",
+          "PanelInputs.messages",
+          "PanelInputs.calls",
+          "PanelInputs.generated"
+        ],
+        "export_sha256": "627bccf98fa5d4388177fbd4d02fc4db901172ce6552b896f827e454e53dc83d",
+        "leanchecker_fresh_s": 99.63
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29273,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "73fe6b0338cbdcbc04814ce4c686c71068a1fc1f2c54f121dcc177b649184a90",
+        "leanchecker_fresh_s": 709.52
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "panel-hashes-4349.tar.gz",
+  "bundle_sha256": "71e75c70cbf78bf90b0d0067b0848e7e1b175ae1e7b7aa5ac3749831081fd73d",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Rebuild every frame and its row data. Start with the pinned registry and catalog digests, caller hashes and descriptor fields. Compute each row, descriptor, group, context and claim hash without supplying any of the panel digests.",
+    "Rebuild every transcript through the last panel, including the initial domain call. Match the first challenge preimage, answer and counter with the independent product reader. Check each group, including the short tail, against the historical pins.",
+    "Require altered rows, frames and reordered inputs to change the handoff. Test malformed counts and missing rows separately."
+  ],
+  "examples": {
+    "counts": {
+      "changed_handoffs": 1008,
+      "claims": 53760,
+      "context": 53760,
+      "context_bytes": 137879280,
+      "descriptor": 336,
+      "descriptor_bytes": 66528,
+      "frame": 53760,
+      "frame_bytes": 51139964587,
+      "group": 53760,
+      "group_bytes": 9354240,
+      "panel_bytes": 72070696315,
+      "panel_calls": 1880256,
+      "row": 1718640,
+      "row_bytes": 20783431680,
+      "row_uses": 1718640,
+      "shape_rejections": 1344,
+      "tiles": 336,
+      "transcript": 111216,
+      "transcript_bytes": 19447680
+    },
+    "handoffs_sha512": "50d0a8ec8491921b5b9f5baed60458bfb8457d6f715d17e05d77a24d4f64f3db975dcc45514a678abc7241cc08f9f0d1c0126c650fd7a6cd384db9a4ed0cd1b2",
+    "sha512": "c062d4f5b9d806857cbece32df7d0017122de1fe32d3506d50a31d6428b16fec859a8cd0841edbc1c57d3f6d4ce5677414cbebc4b35c2ff737cdfa114e7bed35"
+  },
+  "frame_reconstruction_commit": "a2383d250df1e6311c9f6e8fe186279a983f60c3",
+  "row_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "product_inputs_report": "docs/measurements/llama31-8b-indexed-product-inputs-4349.json",
+  "status": "This tests the public panel-to-transcript handoff. It does not certify the surrounding implementation, measure GPU time or yield a security milestone."
+}

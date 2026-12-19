@@ -963,7 +963,9 @@ impl Driver {
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
         let (op, shape, first_index) = launch;
+        let pending = std::time::Instant::now();
         let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
+        let _service = crate::driver_profile::held(op as u32, pending);
         if session.failed {
             return Err(DeviceError::Launch);
         }

@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "96476462ffc8a55f642f446ac18d0b9a53dfed1a",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "kind": "llama31_8b_public_indexed_digit_suffix",
+  "gpu": null,
+  "job_id": null,
+  "weight_inventory": "docs/measurements/llama31-8b-indexed-weight-basis-4349.json",
+  "rust": "1.95.0",
+  "local_bundle": "digit-suffix-4349.tar.gz",
+  "bundle_sha256": "e4ad24697440b7a66ef755de9b011a44a179d6c415c101a944bfab7e00f742e2",
+  "fresh_extraction_checked": true,
+  "fresh_mean_totals": {
+    "all_ns": 4911441396.5,
+    "or_ns": 229146334.5,
+    "ratio_all_over_or": 21.433645915466304
+  },
+  "examples": {
+    "changed_reduced_columns": 336,
+    "changed_reduced_gemv": 336,
+    "changed_tails_detected": 1008,
+    "clock_sha512": "1cb844a42c3f212b2450420201b2a8effa43331fac53c49d0aaedd19b914f8be5bf07716ac7a4a5cf375c77a17fc80dc4d1659177b17db8117e4c0137dcf7d62",
+    "columns_parity": 672,
+    "gemv_parity": 672,
+    "layout_sha512": "4c86cff191dc65c12f4f0d8a168bf4d8b9886b0021daf31c8edace6d09cef84dbe69fd8a212b33a6fd2318eed931fdf0146439cb6d4430e5d621d96a40259b3e",
+    "mean_totals": {
+      "all_ns": 5686832378.5,
+      "or_ns": 288189618.5,
+      "ratio_all_over_or": 19.73295362997262
+    },
+    "omitted_bytes": 17033068544,
+    "ordered": {
+      "all_first": {
+        "all_ns": 5659551829,
+        "or_ns": 294439755,
+        "ratio_all_over_or": 19.22142554764726
+      },
+      "or_first": {
+        "all_ns": 5714112928,
+        "or_ns": 281939482,
+        "ratio_all_over_or": 20.26716119170567
+      }
+    },
+    "original_bytes": 66571993088,
+    "paired_scans": 672,
+    "panels_sha512": "4fa08ed996d00afb904590c6d478a1ea1886fc298313aac0257b97291dd9e2d830dcee3fc8062b46e9d5a879bcff9476112990ab39b7862716a2a4343ed47510",
+    "physical_rows": 253952,
+    "prefix_bytes": 49538924544,
+    "prefix_rows": 188976,
+    "report_changes_rejected": 10,
+    "rows_preserved_within_prefix": 12616,
+    "selected_with_duplicates": 8,
+    "shapes": 12,
+    "tiles": 336,
+    "tiles_with_internal_padding": 65
+  },
+  "clock": "Sum 336 one-thread elapsed times. Four readings on each tile in paired orders. OR first on even tiles, individual all first on odd tiles. No other workload was suspended. Black-box inputs and boolean results.",
+  "method": [
+    "Rebuild all eight signed planes with the original rows and input words. Match registry, norms, raw weights and the SHA-512 digests for every plane. Select the prefix using only compact_l0_layout. Use logical_digits times high_stride, preserving internal holes.",
+    "For each of 336 full-width suffixes, change one byte in turn at its start, middle and end. Require rejection and restore the data. Include seven invalid shape cases and two valid boundaries.",
+    "CPU backend only. For each shape, take 32 real entries per row at stride 8191 and repeat with a synthetic signed i8 pattern. Compare complete and shortened 16-limb GEMV under a dense row challenge. Compare all returned coordinates of eight out-of-order and repeated Circle indices after appending zero rows. Require a changed first omitted byte to alter both calculations on each synthetic table."
+  ],
+  "status": "The recorded scan covers the complete source. Arithmetic parity uses width 32 at the real physical row counts. No production edit, real device time or security promotion."
+}

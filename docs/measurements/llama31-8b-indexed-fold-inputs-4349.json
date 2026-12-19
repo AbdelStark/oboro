@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-18",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_fold_inputs",
+  "prediction_commit": "01067dcb8a89041617f6b0fdc569bd443f47c9ad",
+  "host_test": "Lean and Python over the archived public event streams",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 233,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "FoldInputs",
+        "declarations": 2501,
+        "exported": [
+          "FoldInputs.weighted",
+          "FoldInputs.rounded",
+          "FoldInputs.linked",
+          "FoldInputs.scanned",
+          "FoldInputs.checked"
+        ],
+        "export_sha256": "88629dc8cba9f7fac02d8f9bcbf915867ddef757b9a48aab0094090ec03a00b4",
+        "leanchecker_fresh_s": 87.3
+      },
+      {
+        "module": "ReceiptStream",
+        "declarations": 29239,
+        "exported": [
+          "ReceiptStream.receive"
+        ],
+        "export_sha256": "a43df1eed56ea35cf8d44eaddcfd9d768521418eabc8f655bca2ef3ee69d3c04",
+        "leanchecker_fresh_s": 709.13
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "examples": {
+    "counts": {
+      "accepted": 342,
+      "distinct": 1219069,
+      "draw_blocks": 1138798,
+      "events": 3199630,
+      "fold_events": 1335694,
+      "index_blocks": 189168,
+      "levels": 1344,
+      "raw": 1512000,
+      "rejected": 73,
+      "rounds": 4032,
+      "symbols": 1008,
+      "through_terminal": 1863936,
+      "tiles": 336,
+      "weights": 1134766
+    },
+    "handoffs_sha512": "37bc752e47cbcc76efcab3dc53425b4aa81c1f3c0a0d544cd572376a789198327a6e815e1c365a53364c596c0c37b494beda164d070c4e3825c6f44913b43bb3",
+    "results_sha512": "61f2038945e357059e1f974067dfa3505422f0a08db97d857463c97ebb3159c581c2c29d6e7523aaa46ad0d25b3e622884a14ec581960ef430c867618c2b0eb0",
+    "sha512": "b8d90b5122511799d230956c5f74c4be7e9ce97e33cde33eafa0d3d75204f1fb8d5032e8b63da7040eb626fcc06454db7a4432323c424e0ae186cfe16d01232a",
+    "rejected_real_variants": 70,
+    "synthetic_accepts": 4,
+    "synthetic_rejects": 3,
+    "retries_in_archived_folds": 0,
+    "well_framed_changes_accepted_by_reader_and_rejected_by_sha512": 2,
+    "prior_handoffs_checked": 336
+  },
+  "local_bundle": "fold-inputs-4349.tar.gz",
+  "bundle_sha256": "8650284fba19b07cd5e05006e97b6c7dc885e7b75884f170b356f8eab4ee269b",
+  "product_bundle_sha256": "fb903d0753289521cd4bf61d98fa92092a8e81422b65f0b790720b0994ea256b",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Recompute each recorded SHA-512 transcript, including the first 330 events. Require the recorded chain digest. Compare the incoming digest, sequence, first frame and answer against the product replay.",
+    "Read the remaining raw frames and answers through FoldInputs.scan. Do not supply steps, index counts, values or roots. Compare all four barriers and ordered draws, each symbol digest, weight, triple and sampled challenge plus the final answer and counter.",
+    "Check missing, repeated, reversed and shortened messages, early index seeding, counters, state links and retries. A changed first root payload and a final answer change preserving the low index bits both leave the grammar intact. Rehashing distinguishes both."
+  ],
+  "status": "These checks recover the three steps and final root. The full receiver also requires hash replay and commitment checks. No change to production time, wire format or security classification."
+}
