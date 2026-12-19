@@ -1600,18 +1600,16 @@ pub(super) fn run_session(
     if matches!(session.format, SessionFormat::Indexed(..)) {
         let capacity = gpu.scratch_arena_bytes();
         gpu.release_scratch_arena()?;
-        if capacity > 32 << 20 {
-            let usage = gpu.hbm_arena().usage();
-            ready_to_wait(
-                usage.reserved_bytes,
-                usage.live_bytes,
-                usage.unconfirmed_bytes,
-            )?;
-            eprintln!(
-                "scratch {} {} {capacity} {} {}",
-                slots.start, slots.end, usage.peak_reserved_bytes, usage.peak_live_bytes
-            );
-        }
+        let usage = gpu.hbm_arena().usage();
+        ready_to_wait(
+            usage.reserved_bytes,
+            usage.live_bytes,
+            usage.unconfirmed_bytes,
+        )?;
+        eprintln!(
+            "scratch {} {} {capacity} {} {}",
+            slots.start, slots.end, usage.peak_reserved_bytes, usage.peak_live_bytes
+        );
     }
     result?;
     let closing = Instant::now();
