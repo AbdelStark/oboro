@@ -5421,3 +5421,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   and keep the five request pins in the adapter account.
   Distinguish shared activation preparation across
   slots from the per-tile replay in 4349.
+
+- The entry check and full receiver together need
+  130 input preparations, even with 129 distinct
+  owners. Keep repeated row occurrences within each
+  preparation. The isolated 4349 per-tile sum includes
+  an extra 11,983,994,880 row bytes and 229,043,840
+  request and group bytes under this accounting.

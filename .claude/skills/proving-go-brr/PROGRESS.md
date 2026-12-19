@@ -16711,3 +16711,26 @@ signed zero and the entry replay, and reject swaps,
 missing occurrences and a different owner. Keep the
 two jobs, actual counters and conditional arithmetic
 separate. No timing credit or speedup predicted.
+
+### 2026-12-19 · Reconcile the shared inputs · CPU
+
+**Prediction 5595b22.** All 129 input owners, 225 slots
+and 336 tiles matched. Rust supplied each slot's owner,
+shape and group request digests. The replay checked
+659,835 raw rows, including repeated rows, and rejected
+1,060 changes. The signed-zero entry test and fresh
+archive replay passed.
+[Inputs and counts](../../../docs/measurements/llama31-8b-indexed-session-reuse-4349.json).
+
+| Calls | Isolated 4349 | Session estimate | Difference |
+|---|---:|---:|---:|
+| Row hashes | 1,718,640 | 664,950 | 1,053,690 |
+| Request and group hashes | 107,520 | 640 | 106,880 |
+
+**Reflection.** After those deductions and substituting
+5815's authentication calls and embeddings, 12,606,414
+calls would remain. Its measured honest total is
+13,476,525. The residual of 870,111 ordinary calls
+matches the arithmetic. It has no stage attribution
+yet. These are separate jobs. This adjusted bill does
+not measure run order or grant any timing or PQ credit.
