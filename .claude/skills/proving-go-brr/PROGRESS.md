@@ -14558,3 +14558,27 @@ sampled words agreed, including rejection of both changes
 per row. Full sample collection is in progress. This is a
 semantic graph check, with no executable equivalence claim
 for the full native receiver. The PQ gate remains open.
+
+### 2026-12-19 · Generate mix challenges directly from the panel digest
+
+`ProductInputs.start` reads a supplied event tape after
+the 330 panel events. Generate the next run of field
+challenges using exactly the same framing and retries.
+Start with the panel digest, counter and registered
+dimensions. Keep the receiver's remaining polynomial and
+fold log separate. Show the accepted generated prefix can
+be prepended to any following tape without consuming its
+first byte. Show that the exact oracle calls replay, that
+any matching successful logged walk has the same consumed
+prefix, and that retries reduce the remaining allowance.
+
+**Prediction before coding.** Expect all 1,726,992 mix
+values from 4349, including all 4,704 noninitial group
+weights, and all 336 cursor states to agree using one call
+per field in the recorded sample. Include quota exhaustion,
+the final valid counter, repeated rejections, partial
+acceptance, ignored leftover candidates and changes to
+order or digest. Do not rely on absence of retries in the
+sample for the general result. This checks how a receiver
+constructs the recorded log and has zero direct CO-9
+upside. It cannot certify implementation-level soundness.
