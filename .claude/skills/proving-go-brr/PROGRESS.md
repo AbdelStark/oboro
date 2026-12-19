@@ -16687,3 +16687,27 @@ Account for this reuse and separate first-pass work
 before relying on a per-tile sum. This is a finite
 observation. It neither supplies ordered occurrences
 nor proves coverage or a worst case. No timing credit.
+
+### 2026-12-19 · Reconcile the shared inputs before counting the session
+
+5815 contains 199,724 fewer native calls than all the
+isolated shared tile checks in 4349. Even after allowing
+for 1,335 fewer Merkle calls with the new salts, 92,070
+embedding calls leave a discrepancy. Recheck the
+receiver's actual owner map and every reused input before
+using a session total.
+
+**Prediction before constructing the account.** The
+32 layers have four input owners each plus the head.
+One extra build serves the entry check. This should
+remove (336 − 130) × 5,115 = 1,053,690 row hashes from
+the isolated bills. Group preparation at entry and
+once across the remaining slots should save another
+334 × 320 = 106,880. Expect 870,111 ordinary calls to
+remain outside that adjusted bill in 5815, assuming
+the other isolated work is unchanged. Check every
+shared row and group against its source, including
+signed zero and the entry replay, and reject swaps,
+missing occurrences and a different owner. Keep the
+two jobs, actual counters and conditional arithmetic
+separate. No timing credit or speedup predicted.
