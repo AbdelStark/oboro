@@ -21,4 +21,8 @@ proofs:
   steady_approximate: false
   verify_reads: all
 forbidden_flags: []
+p1_refusals:
+  stops:
+    - checkpoint weight differs from sealed joint source
+  source: https://github.com/AbdelStark/oboro/blob/1ad3a34326139db9f945d2c61c17cc40c293e1e8/crates/oboro/examples/support/llama_joint_issuer.rs#L179-L181
 timeouts_s: {info: 60, setup: 600, commit: 14400, prove: 43200, verify: 21600}
