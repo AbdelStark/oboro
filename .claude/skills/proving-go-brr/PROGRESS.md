@@ -15617,3 +15617,24 @@ Reject changes to the query index, mixing weight, row
 coordinate, incoming state and outgoing comparison on one
 fixed opening. Agreement on finite examples leaves the
 general correspondence and post-quantum gate open.
+
+### 2026-12-19 · Recover state and response bytes from the checked calls
+
+An auxiliary program currently supplies four state buffers
+and three symbol buffers while the seven SHA-512 inputs
+are being built. The checked receiver reconstructs its
+own calls and compares the lists. Show exactly what this
+comparison says about the supplied bytes. No change to
+the circuit, benchmark or receipt. Amdahl ceiling zero.
+
+**Prediction before coding.** Recover all seven buffers
+from equal lists of accepted calls without invoking any
+digest property. Use fixed boundaries for the three root
+prefixes, three symbol prefixes and the terminal prefix
+and coefficient tail. Prove the result both for the
+producer and for the typed receiver with its own field
+data. On 4349 expect 6,102,858,624 bytes of state and
+symbol payload in 6,104,498,304 input bytes. Check all
+336 per-tile pins, and distinguish malformed boundaries
+and modified payloads in a separate replay. This checks
+an implementation premise. The concrete PQ gate stays open.
