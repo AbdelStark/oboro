@@ -572,7 +572,7 @@ impl CircleFftPlan {
                 output: values.len(),
             });
         }
-        self.reverse_stages(values, &self.inverse_twiddles, |u, v, t| {
+        self.reverse_stages(values, &self.inverse_twiddles, EXT_L1_BLOCK, |u, v, t| {
             ((u + v).halve(), (u - v).halve().scale_m31(t))
         });
         Ok(())
@@ -1101,7 +1101,6 @@ impl CircleFftPlan {
         Ok(())
     }
 
-    #[cfg(test)]
     fn reverse_stages<T: Copy>(
         &self,
         values: &mut [T],
