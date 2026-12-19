@@ -5405,3 +5405,12 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   pairs lost 0.036 s on average overall. Preserve
   separate timings for prefill, decode and the whole
   generation, including the final capture drain.
+
+- A call needed for the current decision cannot be
+  borrowed from another attempt. The setup portion is
+  fixed before that attempt, and each required native
+  occurrence must be matched in order within it. Keep
+  adapter visits in their original positions relative
+  to retained native visits, even for identical bytes.
+  The selection theorem still charges discarded work
+  to the original budget.

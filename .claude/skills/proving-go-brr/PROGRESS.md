@@ -16635,3 +16635,24 @@ or admissible selections. Test repeats, unrelated
 observations, same-count moves and a call available
 only on the wrong side of a boundary. This does not
 supply native marks or verify local arithmetic.
+
+### 2026-12-19 · Pay the decision from setup and the current attempt
+
+**Prediction dbbd439.** The checker accepted either
+valid placement of a repeated call and rejected 12
+altered selections. Both exports passed both kernel
+checks. Independent fresh replays took 582.07 and
+584.80 seconds. The clean 293-module build and finite
+checks passed.
+
+**Reflection.** Ordering and multiplicity matter even
+when messages and replies coincide. The smaller
+history can discard unrelated native observations and
+still retains each original adapter visit, the decision,
+and the reference calls before it. Every invocation,
+including each abort, still counts in the total. The
+conditional bound applies to all selections at once.
+This requires a paid schedule for the actual receipt
+and component checks on the smaller history. Neither
+follows from matching totals alone. No timing credit.
+[Paid selections](../../../docs/measurements/llama31-8b-indexed-paid-selection.json).

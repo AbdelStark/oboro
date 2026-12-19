@@ -1382,6 +1382,79 @@ LEAN
 lean -DwarningAsError=true --run CheckBill.lean
 ```
 
+[PaidSelection.lean](PaidSelection.lean) isolates a bill without
+requiring an accepted report in order to state its charges.
+The bill specifies setup, one registration tape per tile, the
+336 plans and their routes. Its upfront tape must fit in setup.
+One marked subsequence of the native calls must reproduce every
+ordered plan. This gives both the native cost with repeated calls
+and a subsequence paying the reference receipts alone.
+
+The selection drops unused setup and native calls. Its adapter
+visits stay in place with their original order, values and
+multiplicities. Even a native call equal to an adapter call cannot
+stand in for it. No calls from earlier attempts enter this
+selection. The original costs, including every abort, still count
+in the budget. The sequence may admit several valid selections.
+
+[SelectedEntry.lean](SelectedEntry.lean) applies the guarantee to
+**every** such selection within a checked cut. It shows inclusion
+in the selected prefix and in the whole past, with order. It
+derives the earlier reader conclusion on this smaller history and
+preserves the full result on both larger histories. With the
+enrollment tape fixed, the checks on the component reports on
+the smaller history suffice to assemble the combined registration
+using the original acceptance flag. The bill does not itself
+decide registration or guarantee local arithmetic. To use the bill
+for a specific report one must supply matching registrations and
+plans. The implication is conditional on those checks.
+
+Test the selection predicate on a small example with a repeated
+call and an identical message in both bins.
+
+```sh
+cat > CheckSelection.lean <<'LEAN'
+import PaidSelection
+open PaidSelection CallOrder
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+def verify (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "selection mismatch")
+
+def main : IO Unit := do
+  let a := msg 1
+  let b := msg 2
+  let c := msg 3
+  let p : Visit := (none,a)
+  let x : Visit := (some 0,a)
+  let y : Visit := (some 1,b)
+  let z : Visit := (some 2,c)
+  let t : Visit := (none,b)
+  let start := [b,a,c,a]
+  let v : Batch := ⟨true,[x,p,z,y,x,t,x]⟩
+  let ok := check [a,b,a] [a,a,b] start v
+  let w : Batch := ⟨true,[x,p,y,x,t]⟩
+  verify (ok [b,a,a] w)
+  verify (ok [b,a,a] ⟨true,[p,y,x,t,x]⟩)
+  verify (!(ok [b,a] w))
+  verify (!(ok [a,a,b] w))
+  verify (!(ok [b,a,c] w))
+  verify (!(ok [b,a,a] {w with accepted := false}))
+  verify (!(ok [b,a,a] ⟨true,[x,y,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[p,y,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,y,p,x,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,p,y,z,t]⟩))
+  verify (!(ok [b,a,a] ⟨true,[x,p,z,y,x,t]⟩))
+  let short : Batch := ⟨true,[x,p,y,t]⟩
+  verify (!(check [a,b,a] [a,a,b] start short [b,a,a] w))
+  verify (!(check [c] [a,a,b] [b,a] v [c] w))
+  verify (!(check [a,b,a] [a,a,b] start ⟨true,[x,t,y,x,p]⟩ [b,a,a] w))
+  IO.println "local subsequence checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckSelection.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4428,6 +4501,7 @@ cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
 cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
 cp formal/EnrollmentCut.lean formal/SessionEntry.lean "$d/proof/"
 cp formal/PanelSchedule.lean formal/ReceiptSchedule.lean "$d/proof/"
+cp formal/PaidSelection.lean formal/SelectedEntry.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4734,6 +4808,8 @@ lean -DwarningAsError=true -o EnrollmentCut.olean EnrollmentCut.lean
 lean -DwarningAsError=true -o SessionEntry.olean SessionEntry.lean
 lean -DwarningAsError=true -o PanelSchedule.olean PanelSchedule.lean
 lean -DwarningAsError=true -o ReceiptSchedule.olean ReceiptSchedule.lean
+lean -DwarningAsError=true -o PaidSelection.olean PaidSelection.lean
+lean -DwarningAsError=true -o SelectedEntry.olean SelectedEntry.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5970,6 +6046,13 @@ leanexport ReceiptSchedule -- \
   ReceiptSchedule.split ReceiptSchedule.charges ReceiptSchedule.account ReceiptSchedule.distinct \
   ReceiptSchedule.ordered ReceiptSchedule.exactBill ReceiptSchedule.lengths ReceiptSchedule.charged >receipt-schedule.ndjson
 leanchecker-paranoid --from-export receipt-schedule.ndjson
+leanexport PaidSelection -- \
+  PaidSelection.keep PaidSelection.charge PaidSelection.choose PaidSelection.checked \
+  PaidSelection.earlier >paid-selection.ndjson
+leanchecker-paranoid --from-export paid-selection.ndjson
+leanexport SelectedEntry -- \
+  SelectedEntry.assemble SelectedEntry.included SelectedEntry.bound >selected-entry.ndjson
+leanchecker-paranoid --from-export selected-entry.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
