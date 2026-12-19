@@ -3186,6 +3186,13 @@ fn nc32_25_interleaved_openings_reject_both_context_swaps() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_38_product_handoff_rejects_another_groups_seal_and_opening() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Handoff);
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
     input_slice_opening::indexed::hidden_product();
 }
@@ -3440,18 +3447,43 @@ fn nc14_masked_fraction_root_rejects_false_parent_and_mixed_product_correction()
 #[test]
 fn nc32_41_wide_scratch_cannot_be_charged_twice_with_one_byte_missing() {
     use oboro_cuda::{CudaError, HbmArena};
-    let arena = HbmArena::new(275_040 << 20);
-    assert_eq!(arena.cap_bytes(), 32_000_000_000);
-    let size = 3 << 30;
-    let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
-    let first = arena.reserve(size).unwrap();
-    let held = arena.usage();
-    assert!(matches!(
-        arena.clone().reserve(size),
-        Err(CudaError::HbmBudgetExceeded { .. })
-    ));
-    assert_eq!(arena.usage(), held);
-    drop(first);
-    drop(pressure);
-    assert_eq!(arena.usage().reserved_bytes, 0);
+    for mib in [81_559, 95_830, 275_040] {
+        let arena = HbmArena::new(mib << 20);
+        assert_eq!(arena.cap_bytes(), 32_000_000_000);
+        let size = 3 << 30;
+        let pressure = arena.reserve(arena.cap_bytes() - 2 * size + 1).unwrap();
+        let first = arena.reserve(size).unwrap();
+        let held = arena.usage();
+        assert!(matches!(
+            arena.clone().reserve(size),
+            Err(CudaError::HbmBudgetExceeded { .. })
+        ));
+        assert_eq!(arena.usage(), held);
+        drop(first);
+        drop(pressure);
+        assert_eq!(arena.usage().reserved_bytes, 0);
+    }
+}
+
+#[test]
+fn nc32_42_reject_reordered_or_transposed_source_strips() {
+    use oboro::pcs::{MerkleError, Q44OpeningBundle, SaltedMerkleTree512};
+    let columns: Vec<Vec<_>> = (0..8u32)
+        .map(|q| (0..256).map(|r| M31::new(256 * q + r)).collect())
+        .collect();
+    let tree =
+        SaltedMerkleTree512::build(7, &columns, (0..8u8).map(|i| [i; 64]).collect()).unwrap();
+    let queries = [7, 2, 7];
+    let proof = tree.open_q44(2, &queries, &columns).unwrap();
+    let verify = |x: &Q44OpeningBundle| {
+        SaltedMerkleTree512::verify_q44(&tree.root(), 7, 256, 3, &queries, x)
+    };
+    verify(&proof).unwrap();
+    let mut swapped = proof.clone();
+    swapped.opened_columns[0].rotate_left(128);
+    assert_eq!(verify(&swapped), Err(MerkleError::RootMismatch));
+    let mut transposed = proof;
+    let (a, b) = transposed.opened_columns.split_at_mut(1);
+    a[0][128..].swap_with_slice(&mut b[0][..128]);
+    assert_eq!(verify(&transposed), Err(MerkleError::RootMismatch));
 }

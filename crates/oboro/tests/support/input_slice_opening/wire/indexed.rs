@@ -1811,6 +1811,7 @@ pub(crate) enum FrameUse {
     Fresh,
     Stale,
     Interleaved,
+    Handoff,
     Cached,
 }
 
@@ -1908,8 +1909,15 @@ pub(crate) fn resident_digests(mode: FrameUse) {
     let groups = &[2, 3];
     let mut second = None;
     let mut changed = inputs.clone();
-    changed[4].0.request_sha512 = sha512(b"next tile");
-    let proof = if matches!(mode, FrameUse::Interleaved) {
+    let mut signed = zero.clone();
+    signed[0][K - 1] = 0x8000;
+    let handoff = matches!(mode, FrameUse::Handoff);
+    if handoff {
+        changed[4].1 = &signed;
+    } else {
+        changed[4].0.request_sha512 = sha512(b"next tile");
+    }
+    let proof = if handoff || matches!(mode, FrameUse::Interleaved) {
         let early = issue().prove_releasing(&[2, 2], &backend, source(), salts(), || {
             panic!("released before binding the final cohort")
         });
@@ -1923,8 +1931,34 @@ pub(crate) fn resident_digests(mode: FrameUse) {
         let proof = issued
             .prove_releasing(groups, &backend, source(), salts(), || {
                 assert!(released.get(), "product storage still live");
+                let own;
+                let other;
+                let next_cache = if handoff {
+                    // Same request and frame, distinct final activation word.
+                    assert!(tile
+                        .try_shared_indexed_claims(
+                            Box::<Zero>::default(),
+                            &changed,
+                            &cache,
+                            &limits,
+                        )
+                        .is_err());
+                    let mut rows = [zero[0].as_slice(); 5];
+                    rows[4] = &signed[0];
+                    own = IndexedInputs::pack(&rows).unwrap();
+                    other =
+                        oboro::public_bf16_projection::slices::IndexedActivationCache::new(&own);
+                    &other
+                } else {
+                    &cache
+                };
                 let next = tile
-                    .try_shared_indexed_claims(Box::<Zero>::default(), &changed, &cache, &limits)
+                    .try_shared_indexed_claims(
+                        Box::<Zero>::default(),
+                        &changed,
+                        next_cache,
+                        &limits,
+                    )
                     .unwrap()
                     .unwrap();
                 assert_eq!(next.frames(), &frames);
@@ -1969,14 +2003,14 @@ pub(crate) fn resident_digests(mode: FrameUse) {
         };
         assert!(!verify_other(&refs));
         refs[4].context = changed[4].0;
+        refs[4].activations = changed[4].1;
         assert!(verify_other(&refs));
         assert!(!verify(&refs));
         refs[4].context = inputs[4].0;
+        refs[4].activations = inputs[4].1;
     }
     if matches!(mode, FrameUse::Cached) {
         // The products and frame bytes do not distinguish signed zeros.
-        let mut signed = zero.clone();
-        signed[0][K - 1] = 0x8000;
         changed[4].0 = inputs[4].0;
         changed[4].1 = &signed;
         assert!(tile
