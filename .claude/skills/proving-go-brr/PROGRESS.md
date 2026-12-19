@@ -14725,3 +14725,24 @@ This step takes seven already computed digests per tile.
 Their state and column links are separate. No security
 credit or CO-9 change.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-fold-hash-4349.json).
+
+### 2026-12-19 · Bind generated records to the registered receiver
+
+The complete post-panel replay receives its initial digest
+and dimensions from a fixture. Derive those from the same
+descriptor, panel packets, registration and role as the
+existing tile check. Supply the original opening bytes and
+seven checked state digests. Remove the external event tape
+from this input. Require the original tile, session, path
+and state checks on the resulting records. Keep replayed
+oracle calls distinct from any additional execution cost
+of a program evaluating the mathematical definitions.
+
+**Prediction before coding.** Expect exact joins on all
+336 descriptors and panel digests, all 2,352 barrier and
+symbol outputs and all 3,088,750 calls. Alter the descriptor,
+panel endpoint, barrier inputs and their ordering on every
+tile before replay. Keep the 336 per-tile reports in their
+original order and check the ledger handoff. No format
+or runtime change. The state evaluations and machine
+implementation remain separate obligations.
