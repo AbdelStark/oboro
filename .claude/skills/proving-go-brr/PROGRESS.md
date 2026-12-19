@@ -15470,3 +15470,37 @@ gaps were 1.88 and 1.82 ms. Test attention first.
 The copy path still deserves a direct challenge to the
 enqueue sequence. Do not mix any of these estimates
 with the separately scheduled Hopper baseline.
+
+### 2026-12-19 · Submit the next graph before the previous large download
+
+Job 5456 measured 49.13 ms per steady graph and 10.44 ms
+on the copy stream. Despite two pairs of device buffers,
+neither timing saw even one of 508 prior downloads
+overlap its next graph. The host spent 46.4 ms enqueueing
+the 28-byte status copy and 10.7 ms queueing transfers.
+On 5316 the wide-arena path averaged 24.801 GPU-s/reply,
+including 9.650 for generation. Perfect hiding of that
+10.44 ms over 509 steps would save 1.063 GPU-s/reply,
+at most 1.045× for this path.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Keep the preceding capture and its widths on their
+own device slot after status. Submit the next graph
+before copying them over the dedicated stream. Wait
+before the old parity is reused. Keep host rows alive
+for ordered publication. Preserve exact fallback and
+the single-step profile path. Test the final drain,
+adjacent retries, capture buffer reuse and failed status
+before any hardware allocation.
+
+**Prediction before coding.** At fixed 128-token prefill,
+expect 2.5–5.0 s lower decode per five requests on B300
+and a positive generation saving in both orders. Match
+the exact 5,115 positions, 2,560 decisions, five KV and
+capture pins. Compare uninstrumented old and new and
+time the new copy stream separately. Require a positive
+overlap in at least 75% of adjacent steady pairs and
+a mean timed overhead within 5% to interpret intervals.
+Run the original attention code regardless of the variant
+sweep. Do not combine without an independent comparison
+or extrapolate the B300 result to Hopper.
