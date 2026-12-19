@@ -5294,3 +5294,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   64-byte answer. Every byte matched causal replay.
   Keep the raw comparison local to each tile to avoid
   storing two additional copies of the preimages.
+
+- On 4349 the local field exchange contained 2,254,508,544
+  bytes of full-width column words and 4,881,652 bytes of
+  sizes and addresses. Keep the final 4,096 coefficient
+  bytes per tile separate. Every batch matched both the
+  checked parcel reconstruction and the original selection
+  from the leaf preimages.

@@ -891,6 +891,36 @@ In particular the seven calls occur in the existing ledger.
 This is a logical identification of calls. It does not count
 the cost of executing two readers in a test.
 
+[ColumnPacket.lean](ColumnPacket.lean) connects a batch of
+columns sent to the field computation to the same part of
+the original opening that the path reader checks. For a
+level, take the actual ordered draws. Recreate the leaf and
+parent calls with QueryStream. Check that very parcel against
+the previous root, preserving salts, the compact stream,
+the order of siblings and all padding checks. Emit a four-byte
+count, then each four-byte index and its complete restored
+words. This is a local exchange with the arithmetic program.
+It makes no change to the proof bytes.
+
+`ColumnPacket.checked` proves that the addresses are exactly
+`FoldStream.plan` of the draws. The emitted words come from
+the same successful unpacking as every leaf request. The
+ordered walk consumes the path to the single node at index
+zero with the old root. `consumed` gives the same unread
+suffix as `SuffixStream.part` and replay of all level calls.
+`size` fixes the length including every restored zero row.
+
+[ColumnIssue.lean](ColumnIssue.lean) links that exchange to
+the state-dependent draws. The first three requests use the
+new root and current state to generate indices, then the
+previous root to check the selected columns. `joined` uses
+the very same draws and cursor in `FoldBody.level` after
+the reply. `finished` locates the last packet after the
+4,096 coefficient bytes on the terminal draw. This verifies
+the input to the arithmetic calculation. It does not assert
+that arbitrary response bytes equal the result of performing
+that calculation.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3927,6 +3957,7 @@ cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
 cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
 cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
 cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
+cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4213,6 +4244,8 @@ lean -DwarningAsError=true -o BarrierHash.olean BarrierHash.lean
 lean -DwarningAsError=true -o CausalDraw.olean CausalDraw.lean
 lean -DwarningAsError=true -o CausalTape.olean CausalTape.lean
 lean -DwarningAsError=true -o CausalReceipt.olean CausalReceipt.lean
+lean -DwarningAsError=true -o ColumnPacket.olean ColumnPacket.lean
+lean -DwarningAsError=true -o ColumnIssue.olean ColumnIssue.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5377,6 +5410,12 @@ leanchecker-paranoid --from-export causal-tape.ndjson
 leanexport CausalReceipt -- \
   CausalReceipt.issued CausalReceipt.registered >causal-receipt.ndjson
 leanchecker-paranoid --from-export causal-receipt.ndjson
+leanexport ColumnPacket -- \
+  ColumnPacket.checked ColumnPacket.consumed ColumnPacket.size >column-packet.ndjson
+leanchecker-paranoid --from-export column-packet.ndjson
+leanexport ColumnIssue -- \
+  ColumnIssue.issued ColumnIssue.joined ColumnIssue.finished >column-issue.ndjson
+leanchecker-paranoid --from-export column-issue.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

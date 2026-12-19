@@ -15708,3 +15708,29 @@ to the states used by the mathematical reader and a
 general argument about the implementation. This audit
 adds no speed evidence. PQ remains open, no milestone.
 See `docs/measurements/llama31-8b-indexed-native-barriers-4349.json`.
+
+### 2026-12-19 · Check the arithmetic input across all four levels
+
+**Prediction 5f4699d.** All 1,344 packets matched both
+the reconstructed leaf slices and the independent size
+calculation on 4349. There were 1,219,069 columns across
+the plans for 1,512,000 ordered draws. The bodies occupied
+2,254,508,544 bytes and the batches 2,259,390,196 including
+counts and indices. The 2,352 later commitments and
+3,088,750 transcript records after the header still matched.
+A clean extraction reproduced the experiment.
+
+On one opening the path reader rejected a changed root,
+a truncated part and an altered salt at every level. The
+comparator separately caught four column swaps and four
+changed bodies. The 19 prior state, symbol and opening
+changes again stopped at 16 path and three terminal checks.
+
+ColumnPacket and ColumnIssue passed fresh replay, the
+independent kernels and the 273-module build. The batch
+now follows from the generated addresses, checked path
+and compact stream. The comparison shares the unpacker
+and does not prove that the external calculation returns
+the correct symbol values. That connection remains the
+next step. No format, CO-9, PQ or milestone change.
+See `docs/measurements/llama31-8b-indexed-column-packet-4349.json`.
