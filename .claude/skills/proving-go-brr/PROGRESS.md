@@ -16230,3 +16230,29 @@ and total count limits. This targets the correspondence
 gate. It changes no transcript, code path or CO-9 time.
 A finite trace by itself cannot certify the slot mapping
 for every native execution.
+### 2026-12-19 · Predict the entire order from older receiver events
+
+The first 4349 tile comparison checked a common suffix
+only against the other Rust route. On 008-000000 the
+second frame reads occur just before indexed-polynomial.
+The seven additional calls occur just before the four
+root events and three symbol events. Four authentication
+runs follow the last index draw at their level. These
+are hypotheses about the call schedule in this replay.
+The separately pinned 4349 event files predate the
+per-call observations.
+
+**Prediction before coding.** Generate the complete
+sequence independently from those event boundaries,
+the request and panel shapes, duplicate row and frame
+identities and the level sizes. Expect equality on
+every tile, including the first three projections where
+the inputs repeat. Build the expected bytes before
+reading the observed order. Check direct and shared
+separately. Move each of the seven extra calls and each
+path run across its barrier, exchange the two frame
+passes with neighboring calls and charge a repeated
+row to a different position. Require rejection even
+with the same counts, calls and answers. Distinguish
+finite equality from general correspondence or unique
+physical step labels. No runtime change or CO-9 credit.
