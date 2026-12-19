@@ -15504,3 +15504,36 @@ a mean timed overhead within 5% to interpret intervals.
 Run the original attention code regardless of the variant
 sweep. Do not combine without an independent comparison
 or extrapolate the B300 result to Hopper.
+
+### 2026-12-19 · Charge a directed fused operation against actual attention
+
+**Prediction 4750e2b.** 5482 used one B300 with
+16 allocated CPUs and 15 in affinity. Four builds
+of `6310f6b`, four layers and five lengths on the
+same five requests. One pair compares two graphs
+of 32 launches each. Times exclude collecting the
+samples. [Raw summary](../../../docs/measurements/llama31-8b-b300-attention-5482.json)
+
+| Decode path | Median saving | Stock first | Trial first | Wins |
+| --- | ---: | ---: | ---: | ---: |
+| Directed double FMA | 14.61% | 14.61% | 14.61% | 160/160 |
+| Four-way unroll | 0.10% | 0.10% | 0.09% | 157/160 |
+| Both | 14.57% | 14.57% | 14.57% | 160/160 |
+
+All 640 graph outputs and success flags matched.
+The parent consumes the generator's progress prints.
+After collection I checked the five lengths and 20
+records in the hashed file in their place. We checked
+all 5,115 positions, 2,560 decisions, captures and
+cache digests plus the 30 forward tests per build.
+Fresh extraction reproduced all pairs and rejected
+43 altered inputs, compiler reports and measurements.
+
+**Reflection.** Both changes together landed in
+the 6–18% band, rising from 14.35% at 513 to 15.06%
+at 1,023. Drop the unroll. At the 5456 rate, F alone
+suggests about 0.42 GPU-s/reply before overlap.
+Issuance still averages 15.09 on 5316. Reprice its
+critical path after memory reuse. Test F separately
+from moving the capture. No session or hardware
+transfer claim. Unverified, no milestone.

@@ -5278,3 +5278,12 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   overstates the whole graph. In each timed run none
   of 508 adjacent copies overlapped the next graph.
   Treat the sample as ranking evidence only.
+
+- 5482, B300. Both finite BF16 factors have at most
+  eight significant bits and their product is exact
+  in binary64, even at the extremes. Directed double
+  FMA saved 14.61% at one head on the captured decode
+  inputs. Unrolling alone saved 0.10%. Keep the
+  four-head prefill path and the existing unresolved
+  endpoint check. PreparedGenerator consumes its
+  child pipe. Use the hashed records for completeness.
