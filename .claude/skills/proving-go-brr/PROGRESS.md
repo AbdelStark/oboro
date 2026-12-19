@@ -16004,3 +16004,32 @@ measured calls between records. Expect the same conditional
 bound for all prefixes. Exercise duplicate, reordering and
 boundary cases, check exports independently and rebuild
 the full chain. No change to a wire, hash, release or timing.
+
+### 2026-12-19 · Price short inputs with two smaller Hopper workspaces
+
+Job 5510 saved 0.714 GPU-s/reply in issuance by checking
+the zero tail once and shortening two reads on B300
+with a large arena. Sixteen 3 GiB arenas cannot be
+charged to the SXM schedule. The planned 292 MiB arena
+for 128-row transforms adds up to 4,160 MiB over 32 MiB,
+leaving 710 MiB in the conservative 4135 estimate.
+A 64-row transform at 148 MiB would add 1,856 MiB
+and leave 3,014 MiB. Shortening a transform can leave
+a partial final group. A full-height transform alone
+does not price this case.
+
+**Prediction before coding.** Measure all 14 registered
+shapes on one H100 SXM. Cross full and checked-short
+reads with the original 32 MiB monolithic read, 64 rows
+at 148 MiB and 128 rows at 292 MiB. In the 336-tile
+weighted model expect each strip size to save over 10%
+against the original at full length. At 292 MiB expect
+the short read to save 3–20% over the full read in the
+median and to win in both orders. At short length expect
+64 rows to cost 5–30% more than 128. Preserve all output
+coordinates including repeated indices, compare with CPU
+pins and reject corrupt tails. Charge short-read scans
+and column restoration. Report allocation and release
+separately. Require actual memory telemetry and a separate
+session prediction before a deployment trial. This is
+a service comparison only. No timing credit or wire change.
