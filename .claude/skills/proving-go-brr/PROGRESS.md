@@ -15761,3 +15761,26 @@ the single, four-way and Merkle paths independently. Give
 the count no timing credit. A measured workload does not
 establish a worst-case budget, correspondence theorem or
 concrete PQ gate. CO-9 ceiling zero.
+
+### 2026-12-19 · Compare every authenticated symbol with Rust
+
+**Prediction cdc4695.** The Rust calculation matched
+all 270,080 row coefficients and 1,219,069 symbols on
+4349. These include 84,303 terminal symbols. All
+78,020,416 response bytes agreed. Each level stopped
+an invalid address, a noncanonical limb and a trailing
+byte. Changing a cell with a nonzero multiplier affected
+only its selected symbol. The comparator caught that
+change, a changed row and the last symbol byte at
+all four levels. The original packet, path, transcript
+and state checks still passed.
+
+The independent kernels checked 9,469 declarations for
+ColumnBinding and 17,885 for ColumnSymbols. Both fresh
+replays and the 275-module build passed. The two field
+programs share the public challenges and the restored
+physical words. They expand their own row coefficients.
+This leaves the other side of a transition, the outgoing
+weights, worth checking against both native routes.
+No timing or concrete PQ conclusion. No milestone.
+See `docs/measurements/llama31-8b-indexed-column-symbols-4349.json`.

@@ -5301,3 +5301,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   bytes per tile separate. Every batch matched both the
   checked parcel reconstruction and the original selection
   from the leaf preimages.
+
+- On 4349, 1,134,766 intermediate symbols entered the
+  seven commitments per tile across the session. The
+  remaining 84,303 were terminal and still needed the
+  independent arithmetic test. Sending only the first
+  three levels to the comparator would miss 5,395,392
+  bytes and every terminal dot product.

@@ -921,6 +921,35 @@ the input to the arithmetic calculation. It does not assert
 that arbitrary response bytes equal the result of performing
 that calculation.
 
+[ColumnBinding.lean](ColumnBinding.lean) connects the
+authenticated batch to the field reader. Given successful
+packet generation and a history containing the generated
+leaf and parent records, `bound` recovers the segment and
+the accepted compact path in that history. It uses the
+exact prefix at the packet cursor. For slot `i`, `ordered`
+identifies the integer index with the corresponding entry
+of the ordered, distinct draw list. `restored` identifies
+every transmitted or padded M31 entry with the corresponding
+coordinate of the physical row obtained by looking up that
+index. `packed` gives the little-endian 32-bit image of
+the row, including zeros restored outside the live grid.
+
+[ColumnSymbols.lean](ColumnSymbols.lean) uses these rows
+directly. The first symbol sums over the eight digits and
+the high row coordinates. Each cell has coefficient
+`z^digit * eqRow hi u`. The shape extends missing digits
+by zero. In later levels, read sixteen extension values
+in coefficient order from the 256 words. Apply the equality
+weights at the four new coordinates. For the typed index
+list in the same order, `base` and `successor` prove the
+corresponding `LinkedSuffix.Reads` judgments for these
+values. The base case uses the registered-matrix premises
+of `ParcelInputs.Registered`. The successor uses the
+pointer to the previous root. This identifies the
+mathematical responses. An external program returning
+bytes still has to implement these equations and the
+specified encoding.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3958,6 +3987,7 @@ cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
 cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
 cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
 cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
+cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4246,6 +4276,8 @@ lean -DwarningAsError=true -o CausalTape.olean CausalTape.lean
 lean -DwarningAsError=true -o CausalReceipt.olean CausalReceipt.lean
 lean -DwarningAsError=true -o ColumnPacket.olean ColumnPacket.lean
 lean -DwarningAsError=true -o ColumnIssue.olean ColumnIssue.lean
+lean -DwarningAsError=true -o ColumnBinding.olean ColumnBinding.lean
+lean -DwarningAsError=true -o ColumnSymbols.olean ColumnSymbols.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5416,6 +5448,13 @@ leanchecker-paranoid --from-export column-packet.ndjson
 leanexport ColumnIssue -- \
   ColumnIssue.issued ColumnIssue.joined ColumnIssue.finished >column-issue.ndjson
 leanchecker-paranoid --from-export column-issue.ndjson
+leanexport ColumnBinding -- \
+  ColumnBinding.restored ColumnBinding.packed ColumnBinding.ordered ColumnBinding.bound >column-binding.ndjson
+leanchecker-paranoid --from-export column-binding.ndjson
+leanexport ColumnSymbols -- \
+  ColumnSymbols.size ColumnSymbols.located ColumnSymbols.identity ColumnSymbols.base \
+  ColumnSymbols.successor >column-symbols.ndjson
+leanchecker-paranoid --from-export column-symbols.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
