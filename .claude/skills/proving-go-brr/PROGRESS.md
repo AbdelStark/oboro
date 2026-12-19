@@ -14831,3 +14831,28 @@ candidate would still take 9.333 s/reply here. The next
 experiment isolates allocation reuse at full height.
 Recheck the prefix there before combining the effects.
 The target SXM still needs an independent measurement.
+
+### 2026-12-19 · One registration through the last decoder step
+
+The model and transcript checks still take a tile list
+and an untrusted decoder plan. Generate those from the
+original offers. Use the frozen order of groups, four-layer
+stripes, positions and registered tiles, including the
+vocabulary head only in the final stripe. Recover each
+BF16 row directly from the panel, then require the exact
+ordered edge check in the existing decoder. Give a
+single conditional result from the registered files
+through all five replies without supplying transcript
+tapes, plan words or decoder traces.
+
+**Prediction before coding.** Job 4349 retained its own
+embedding members, registry, verification results,
+activation hashes and raw projection receipts. Expect
+1,718,640 ordered tile visits and 7,695,578,880 live
+answers. Check every embedding and activation, both
+native schedules, every block, winner, vocabulary digest
+and feedback decision at this one registration. Require
+rejection of a different valid registry, changed member,
+wrong tile order, changed activation, changed answer and
+short final group. Keep the prior 5176 replay separate.
+No new GPU, proof format or concrete PQ claim.
