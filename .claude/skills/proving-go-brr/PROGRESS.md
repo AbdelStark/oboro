@@ -15209,3 +15209,75 @@ The statement should bind the handoff to the opening,
 without assuming a caller-provided digest of the
 column. This is a local audit. It leaves the proof,
 wire protocol, hardware runs and CO-9 unchanged.
+
+### 2026-12-19 · Reuse the wide scratch arena for both weight reads
+
+**Prediction 7d3b8cd.** At full height, compare 32 MiB
+and 3 GiB per eligible process. Both versions use four
+SM103 owners. Only `9be7647` enables the larger arena.
+A schedule test first failed on the old limit. Local
+fast and full CI and warning-denied lint passed.
+
+5313 stopped during scratch directory creation. Retry
+5316 used the same launch. The GPU test held the rest
+of the budget, refused a workspace 256 bytes below
+2,424,166,400 and checked two different query orders
+on the largest source with full capacity. The added
+control denies a second reservation one byte past the cap.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 6310f6b | 255.40 | 48.70 | 163.11 | 32.622 | 236.95 | 136.88 | 48,520 |
+| 1 | 9be7647 | 248.55 | 46.55 | 123.55 | 24.710 | 236.81 | 117.24 | 48,512 |
+| 2 | 9be7647 | 261.03 | 49.95 | 124.46 | 24.892 | 234.96 | 117.22 | 48,504 |
+| 3 | 6310f6b | 256.34 | 51.99 | 164.84 | 32.968 | 236.92 | 136.84 | 48,496 |
+
+| Mean cost | Control | Candidate | Control minus candidate |
+|---|---:|---:|---:|
+| Generation | 10.069 | 9.650 | 0.419 |
+| Issuance | 22.663 | 15.089 | 7.574 |
+| Durability | 0.012 | 0.012 | 0.000 |
+| Other | 0.051 | 0.050 | 0.001 |
+| Total GPU-s/reply | 32.795 | 24.801 | 7.994 |
+| CPU verify s/session | 236.935 | 235.885 | 1.050 |
+
+In forward and reverse order the candidate saved
+7.482 and 7.666 GPU-s/reply on issuance.
+The total reductions were 24.25% and 24.50%.
+The mean total changed by -24.38%. Verifier wall
+time changed by -0.06% and -0.83%.
+
+All four single-B300 runs used 16 CPUs with 15 in the
+prover affinity set. All 5,115 position checks, 2,560
+feedback decisions, five capture hashes, 53,760
+ordered frames and four fresh salted verifications passed.
+All 56 changes were rejected. The four negative suites
+passed 245, 246, 246 and 245 controls, with 30 forward
+tests per arm. The public session has an interactive
+estimate of 386.163 bits. The implementation-level
+post-quantum gate remains open. No milestone or merge.
+[Job 5316](../../../docs/measurements/llama31-8b-b300-indexed-5316.json).
+
+
+The three-second whole-board peaks in run order were
+48520, 48512, 48504, 48496 MiB. They can miss spikes.
+The first two processes each peaked at 12,272,075,136
+live and reserved bytes. The third peaked at 10,763,600,256
+then 12,272,075,136. The fourth peaked at 15,289,024,896
+both times. The independent peak counters include earlier
+stages. The logs for the third process match the remote
+copies by SHA-256. These peaks can occur at different
+times. Each
+released its 3 GiB with zero live, reserved or unresolved
+bytes. The same allocation on all 16 SXM lanes would
+exceed the board estimate. Keep that case separate.
+
+Both issuance savings exceeded the 1.5–4.0 s prediction.
+The older fixed-order models separately deleted base
+fetch or weight GEMV service. Neither model described
+an arena shared by all eligible calls. Reprice driver
+service, waiting and CPU work before attributing the
+difference. Even free issuance
+would leave 9.712 s/reply here. Test the checked prefix
+against A and measure steady decode separately. The
+Hopper comparison still needs an independent control.

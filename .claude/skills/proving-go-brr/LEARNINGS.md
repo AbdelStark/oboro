@@ -5253,3 +5253,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   symbol batch changes the next weights and can already
   fail terminal exhaustion when the new draw count
   changes the expected byte length.
+
+- 5316, B300. A persistent 3 GiB arena per wide owner
+  reduced mean issuance from 22.663 to 15.089 GPU-s/reply,
+  saving 7.482 and 7.666 in opposite orders. Total cost
+  fell 24.38%. Both paths kept full-height reads. Do not
+  add this effect to the checked prefix estimate from
+  5230. Per-process high water includes registration.
+  Rerun service measurements after changing allocations.
