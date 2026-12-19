@@ -14641,3 +14641,26 @@ draws, altered order, changed terminal and an insufficient
 allowance. This is a receiver check with zero direct CO-9
 saving. The proof of security for the implementation and the
 rest of the log remain separate.
+
+### 2026-12-19 · Generate the four PCS query runs and the fold challenges
+
+The fold reader accepts a residual event tape. Rebuild that
+tape from the terminal counter and digest, four level
+commitments, three symbol digests and the ordered triples
+of round values. These seven digests depend on the receiver's
+algebraic states. Keep them as explicit inputs to this
+stage. Check transmitted triples and level offsets against
+the original OBIO body. Absorb the corresponding commitment
+before each level's seed, retain all draws including repeats
+and derive one field weight per distinct sorted index.
+
+**Prediction before coding.** Across the 336 retained 4349
+openings expect 191,856 query events and 1,512,000 ordered
+indices. Expect 1,134,766 weights and 4,032 round challenges.
+The complete fold segment should consume exactly 1,335,694
+calls including symbol and round absorbs. Check every
+preimage and answer, not just the final digest. Enforce
+one remaining budget across levels including retries.
+No change to the protocol, no direct CO-9 gain or security
+credit. The digest derivation and the implementation-wide
+PQ correspondence remain separate.
