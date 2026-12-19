@@ -14767,3 +14767,67 @@ replay. All 263 modules compiled. Fresh extraction matched.
 Next bind the state derivation and use the registered
 geometry directly. No CO-9 or security credit.
 [Evidence](../../../docs/measurements/llama31-8b-indexed-body-hash-4349.json).
+
+### 2026-12-19 · Keep the checked prefix for a combined test
+
+Tests first exposed the old late rejection on altered
+padding. `99b501a` now scans the whole omitted suffix
+of the public packed source before either read. Interior
+gaps remain. The weight product uses the same prefix as
+the selected columns. Both retain the full claim and the
+columns regain their full height before authentication.
+All four digit counts passed fixed-salt equality and
+rejected changes at each end and the middle. Both CI
+suites and warning-denied lint passed.
+
+Job 5229 stopped at scratch directory creation. The
+identical launch passed on retry. The local preview
+overwrote the expected control list with a source path
+after the first arm. Renaming that local variable fixed
+the four-arm report. Four valid fixtures and 28 changes
+then gave their expected results. No job input or
+acceptance check changed.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 6310f6b | 258.09 | 51.95 | 163.00 | 32.600 | 235.66 | 138.48 | 48,560 |
+| 1 | 99b501a | 255.37 | 47.16 | 150.78 | 30.156 | 234.98 | 133.64 | 48,552 |
+| 2 | 99b501a | 253.47 | 45.36 | 154.16 | 30.832 | 235.99 | 133.24 | 48,544 |
+| 3 | 6310f6b | 250.63 | 45.58 | 156.70 | 31.340 | 235.95 | 138.10 | 48,536 |
+
+| Mean cost | Control | Candidate | Control minus candidate |
+|---|---:|---:|---:|
+| Generation | 9.753 | 9.252 | 0.501 |
+| Issuance | 22.158 | 21.161 | 0.997 |
+| Durability | 0.014 | 0.037 | -0.023 |
+| Other | 0.045 | 0.044 | 0.001 |
+| Total GPU-s/reply | 31.970 | 30.494 | 1.476 |
+| CPU verify s/session | 235.805 | 235.485 | 0.320 |
+
+In forward and reverse order the candidate saved
+1.536 and 0.458 GPU-s/reply on issuance.
+The total reductions were 7.50% and 1.62%.
+The mean total changed by -4.62%. Verifier wall
+time changed by -0.29% and 0.02%.
+
+All four single-B300 runs used 16 CPUs with 15 in the
+prover affinity set. All 5,115 position checks, 2,560
+feedback decisions, five capture hashes, 53,760
+ordered frames and four fresh salted verifications passed.
+All 56 changes were rejected. The four negative suites
+passed 245, 246, 246 and 245 controls, with 30 forward
+tests per arm. The public session has an interactive
+estimate of 386.163 bits. The implementation-level
+post-quantum gate remains open. No milestone or merge.
+[Job 5230](../../../docs/measurements/llama31-8b-b300-indexed-5230.json).
+
+
+The 0.997 s mean issuance saving falls inside the
+0.6–1.8 s prediction. The second pair alone falls short.
+Generation alone contributed another 0.501 s of apparent
+gain with unchanged code. Use the smaller of the two
+issuance effects for planning. With zero issuance the
+candidate would still take 9.333 s/reply here. The next
+experiment isolates allocation reuse at full height.
+Recheck the prefix there before combining the effects.
+The target SXM still needs an independent measurement.

@@ -5215,3 +5215,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   changing the bytes inside a crossed parcel need not
   change this tape. Never replace the separate leaf,
   sibling, arithmetic or state checks with transcript equality.
+
+- 5230, B300, four owners, 32 MiB. Shortening both
+  weight reads after checking the omitted suffix saved
+  1.536 and 0.458 GPU-s/reply in issuance, averaging
+  4.50%. The 5176 proportional replay overestimated the
+  mean by 0.80 s. The unchanged generator moved 0.958 s
+  in one pair. Keep the two component times separate.
+  Reprice under persistent allocations and on sm90.
