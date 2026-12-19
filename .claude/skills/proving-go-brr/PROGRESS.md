@@ -16656,3 +16656,34 @@ This requires a paid schedule for the actual receipt
 and component checks on the smaller history. Neither
 follows from matching totals alone. No timing credit.
 [Paid selections](../../../docs/measurements/llama31-8b-indexed-paid-selection.json).
+
+### 2026-12-19 · Whole receiver · B300 5815 · unverified
+
+**Prediction b348658.** Honest native SHA-512 calls
+fell below the 13.65–14.35 million interval. The
+embedding count and late rejection prediction held.
+[Measurement and per-attempt counters](../../../docs/measurements/llama31-8b-b300-indexed-5815.json).
+
+| Commit | CO-9 | Generation | Issue | Durability | Other | Verify wall per five | Honest calls | Rejected calls |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 9be7647 with receiver counters | 24.996 | 9.748 | 15.190 | 0.014 | 0.044 | 246.18 s | 13,476,525 | 14,320,913 |
+
+Single B300, 16 allocated cores, 15 for proving. All
+53,760 frames, token, vocabulary and capture checks
+matched. All 14 corruptions failed. The 246 negative
+controls and 30 forward tests passed. The verifier
+alone carried counters. Its honest invocation hashed
+620,153,214,868 bytes, including 92,070 embedding
+calls. The opening flip consumed 13,456,708 calls.
+The 15 decisions plus 75 adapter request pins total
+27,797,513. Rechecked in Lean after fresh extraction,
+with 110 altered counter reports rejected in Python.
+
+**Reflection.** The 4349 tile experiment rebuilt the
+shared input for every tile. Whole-session verification
+shares it across tiles and across Query, Key and Value,
+and Gate and Up. The entry check builds it once more.
+Account for this reuse and separate first-pass work
+before relying on a per-tile sum. This is a finite
+observation. It neither supplies ordered occurrences
+nor proves coverage or a worst case. No timing credit.

@@ -5414,3 +5414,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   to retained native visits, even for identical bytes.
   The selection theorem still charges discarded work
   to the original budget.
+
+- 5815. A rejection can consume almost the full cost
+  of an acceptance. The last opening change used 99.85%
+  of honest native SHA-512 calls. Charge every attempt
+  and keep the five request pins in the adapter account.
+  Distinguish shared activation preparation across
+  slots from the per-tile replay in 4349.
