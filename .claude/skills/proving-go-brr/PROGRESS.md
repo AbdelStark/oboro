@@ -15984,3 +15984,23 @@ check. Keep A as the fixed control for the upcoming
 driver profile. It isolates the effect of scratch reuse
 against the earlier profile with the original row count.
 See the [same-device comparisons](../../../docs/measurements/obpc-indexed-sessions.md#b300-generation-and-issuance-jobs-4902-to-5510).
+
+### 2026-12-19 · Bind decisions to ordered call occurrences
+
+The count proof covers a permutation of the native hash
+records. It leaves chronology to its caller. The receiver
+repeats requests and frame hashes, so identical answers
+can occur before and after a decision. A count by answer
+cannot tell which occurrence paid for which decision.
+
+**Prediction before coding.** Start with a chronological
+list tagged by the adapter or by one of the five native
+hash paths. Recover the exact reported bins from these
+records, preserving every occurrence. Factor the measured
+history at a decision so that preceding attempts use
+only the prefix and subsequent attempts use only the
+disjoint suffix. Include aborted work and allow unrelated
+measured calls between records. Expect the same conditional
+bound for all prefixes. Exercise duplicate, reordering and
+boundary cases, check exports independently and rebuild
+the full chain. No change to a wire, hash, release or timing.
