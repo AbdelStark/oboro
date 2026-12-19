@@ -16168,3 +16168,38 @@ and separate byte equality for all calls. Check both raw
 orders against distinct schedules. Keep the negative
 cases that hold the saved answer constant. A shared
 chronological record cannot be inferred by sorting.
+### 2026-12-19 · Price grid size for the early indexed quadratic rounds
+
+Recounting the two accepted driver traces from B300
+job 5176, 2,512 of 8,352 rounds had at least 131,072
+pairs. They cost 19.794 of 28.328 and 20.311 of
+29.698 driver service seconds. Reducing *all* round
+service by one quarter saved a modeled 0.296 s/reply
+at fixed order. Releasing all service for these
+rounds bounds any one grid improvement by 0.899
+s/reply in that earlier model. The first wide
+instrumented arm in 5684 missed the timing tolerance
+against its first control. Exclude it from this price.
+Neither profile predicts SXM throughput.
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+**Independent SXM prediction before building.** In
+a temporary driver on 6310f6b, keep the same device
+instructions. Compare 1,024 blocks to caps of 4,096
+and 8,192 on the large single-window resident launches
+only. A larger grid shortens the serial loop and
+raises the number of final atomic additions. Predict
+a 5–20% median reduction for 4,096 on the affected
+rounds, a smaller positive reduction for the entire
+round sequence in both orders, and under 5% further
+change at 8,192. Use all six row counts and their
+actual multiplicities, 5,115 positions, fixed synthetic
+products, the sparse first bindings and the dense
+restoration. Verify both round words and the final
+factor against a separate CPU calculation at every
+size. Test the latter against dense expansion. Check
+the CUDA suites and the negative controls. Promote
+nothing on a single-process time. Require fresh
+concurrent pricing and a full session before taking
+any credit. Keep all transcript barriers, messages,
+storage caps and arithmetic unchanged.
