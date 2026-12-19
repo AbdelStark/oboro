@@ -3172,6 +3172,32 @@ fn nc32_33_multi_layer_owner_rejects_crossed_sources_for_identical_frames() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_35_terminal_first_rank_cannot_include_the_padded_rows() {
+    input_slice_opening::indexed::padded_first_rank();
+}
+
+#[test]
+fn nc32_39_directed_decode_rejects_rounded_away_products_on_both_sides_of_a_tie() {
+    use oboro::ir::native_fp::{verify_public_bf16_dot, NativeFpError};
+    // A binary32 RN FMA loses the signed 2^-88 tail at either midpoint.
+    let x = [0x3f80, 0x3f80, 0x2980];
+    for sign in [0, 0x8000] {
+        for (base, tail, wrong) in [(0x3f80, 0x2980, 0x3f80), (0x3f81, 0xa980, 0x3f82)] {
+            let w = [base ^ sign, 0x3b80 ^ sign, tail ^ sign];
+            assert_eq!(
+                verify_public_bf16_dot(&w, &x, 0x3f81 ^ sign, Some(254)),
+                Ok(())
+            );
+            assert_eq!(
+                verify_public_bf16_dot(&w, &x, wrong ^ sign, Some(254)),
+                Err(NativeFpError::ClaimMismatch)
+            );
+        }
+    }
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc33_indexed_sessions_reject_transplanted_short_groups_and_same_word_cuts() {
     input_slice_opening::indexed::session_tail();
 }

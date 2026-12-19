@@ -100,6 +100,7 @@ enum Order {
     NonzeroPadding,
     FirstFoldAlias,
     CrossRank,
+    PaddedFirstRank,
     BiasedInput,
     BiasedPadding,
 }
@@ -135,6 +136,7 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
             | Order::NonzeroPadding
             | Order::FirstFoldAlias
             | Order::CrossRank
+            | Order::PaddedFirstRank
             | Order::BiasedInput
             | Order::BiasedPadding
     ));
@@ -187,6 +189,15 @@ fn query(f: &Fixture, c: &Cohort<'_>, order: Order) -> Query {
         assert_ne!(b[0], b[1]);
         a[0] += b[1];
         a[1] -= b[0];
+        assert_eq!(F::dot(&a, &b), sum);
+    }
+    if order == Order::PaddedFirstRank {
+        // Treat every padded row as a live rank-zero row. B stays zero there.
+        for i in ROWS..a.len() {
+            assert_eq!(b[i], F::ZERO);
+            a[i] = p13 * gamma * alpha[i];
+            assert_ne!(a[i], F::ZERO);
+        }
         assert_eq!(F::dot(&a, &b), sum);
     }
     if order == Order::NonzeroPadding {
@@ -624,6 +635,10 @@ pub(crate) fn first_fold_alias() {
 
 pub(crate) fn cross_rank() {
     reject_selector(Order::CrossRank);
+}
+
+pub(crate) fn padded_first_rank() {
+    reject_selector(Order::PaddedFirstRank);
 }
 
 fn reject_selector(fault: Order) {

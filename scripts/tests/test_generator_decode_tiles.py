@@ -120,9 +120,30 @@ extern "C" int run(int k, int tiles, int paired, const uint16_t *w, const uint16
 """
 
 
-def build_model(directory):
+DIRECTED = r"""
+#include <cfenv>
+#undef __CUDA_ARCH__
+#define __CUDA_ARCH__ 1030
+#define __fma_rn std::fma
+template <bool> static void cp_async_16(uint4 *dst, const uint16_t *src) {
+    std::memcpy(dst, src, sizeof *dst);
+}
+static unsigned __float_as_uint(float f) { unsigned i; std::memcpy(&i, &f, 4); return i; }
+static float __uint_as_float(unsigned i) { float f; std::memcpy(&f, &i, 4); return f; }
+static float __fmaf_ieee_rd(float a, float b, float c) {
+    std::fesetround(FE_DOWNWARD);
+    return std::fma(a, b, c);
+}
+static float __fmaf_ieee_ru(float a, float b, float c) {
+    std::fesetround(FE_UPWARD);
+    return std::fma(a, b, c);
+}
+"""
+
+
+def build_model(directory, directed=False):
     source = (FIDELITY / "bf16_forward.cu").read_text()
-    start = source.index("template <int T>", source.index("// Only ambiguous requests"))
+    start = source.index("// Only ambiguous requests")
     end = source.index("// Listed fallback", start)
     fast = source.index("struct DecodeScatter")
     general = source.index("template <int T>\n__global__ void dot_rows_scatter_l2")
@@ -136,6 +157,11 @@ def build_model(directory):
     assert "{%0,%1,%2,%3}, {%4,%5,%6,%7,%8,%9,%10,%11}, {%12,%13,%14,%15}, {%0,%1,%2,%3}" in kernel
     kernel = re.sub(r'asm volatile\("mma\..*?\);', "mma(d, {" + ", ".join(operands) + "});",
                     kernel, flags=re.S)
+    if directed:
+        tiles = source[source.rindex("#if", 0, source.index("struct DecodeInterval")):start]
+        # Shared copies complete immediately. Keep both CTA and warp barriers.
+        tiles = re.sub(r'asm volatile\("cp.async\..*?\);', "", tiles)
+        kernel = DIRECTED + tiles + kernel
     run = compile_lanes(directory, MODEL + kernel + LAUNCH).run
     run.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 7
     run.restype = ct.c_int
@@ -147,7 +173,7 @@ def compile_lanes(directory, body):
     path = Path(directory) / "decode.cpp"
     path.write_text(pool + LANES + body)
     library = path.with_suffix(".so")
-    subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off",
+    subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off", "-frounding-math",
                     "-pthread", "-shared", "-fPIC", "-I", str(FIDELITY), str(path),
                     "-o", str(library)], check=True)
     return ct.CDLL(str(library))
@@ -180,6 +206,13 @@ class DecodeTileTests(unittest.TestCase):
         w[1][8] = 1
         w[7][33], w[7][65] = 0x7F7F, 0xFF7F
         w[8][0], w[8][-1] = 0xBF00, 0x8000
+        # A nonzero negative underflow must round to -0. This tie's
+        # 2^-88 tail survives only when the two FMA directions differ.
+        w[2] = [0] * k
+        w[2][8] = 0x8001
+        w[3] = [0] * k
+        w[3][:3] = [0x3F80, 0x3B80, 0x2980]
+        x[0][1:3] = [0x3F80, 0x2980]
         if invalid:
             w[0][70], x[0][70] = 0x7F80, 0
             x[4][71] = 0x7FC0
@@ -225,6 +258,13 @@ class DecodeTileTests(unittest.TestCase):
 
     def test_nonfinite_and_overflow_fail_closed(self):
         self.check(256, 1, False, invalid=True)
+
+    def test_directed_pairs(self):
+        with tempfile.TemporaryDirectory() as work:
+            self.run_tile = build_model(work, directed=True)
+            self.check(256, 1, False, invalid=True)
+            self.check(4096, 2, True)
+            self.check(14336, 1, False)
 
     def test_pending_enclosures_and_lattice_retry(self):
         src = (FIDELITY / "bf16_forward.cu").read_text()

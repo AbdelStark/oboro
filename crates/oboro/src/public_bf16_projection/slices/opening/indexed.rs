@@ -41,21 +41,27 @@ struct Position<'a> {
 }
 
 impl Position<'_> {
-    // All rows in one rank share a multiplier, even when their weights cancel.
-    fn mask_dot(&self, weights: &[F], multipliers: &[F]) -> F {
-        // At most MAX_ROWS canonical limbs per sum, below 2^44.
+    // The total includes only live rows. Recover rank zero from the other ranks.
+    fn mask_dot(&self, weights: &[F], mut live: F, multipliers: &[F]) -> F {
+        debug_assert_eq!(self.ranks.len(), weights.len());
         debug_assert!(self.ranks.len() <= MAX_ROWS);
         let mut sums = vec![[0u64; 16]; self.ids.len()];
-        for (&rank, &w) in self.ranks.iter().zip(weights) {
+        for (&rank, w) in self.ranks.iter().zip(weights) {
+            if rank == 0 {
+                continue;
+            }
+            // At most MAX_ROWS canonical limbs per sum, below 2^44.
             for (dst, x) in sums[rank as usize].iter_mut().zip(w.to_m31_limbs()) {
                 *dst += u64::from(x.value());
             }
         }
         let mut value = F::ZERO;
-        for (&id, sum) in self.ids.iter().zip(sums) {
-            value += multipliers[id as usize] * F::from_m31_limbs(sum.map(M31::from_u64));
+        for (&id, sum) in self.ids.iter().zip(sums).skip(1) {
+            let weight = F::from_m31_limbs(sum.map(M31::from_u64));
+            live -= weight;
+            value += multipliers[id as usize] * weight;
         }
-        value
+        value + multipliers[self.ids[0] as usize] * live
     }
 }
 
@@ -507,10 +513,12 @@ impl Batch<'_> {
         for (w, &v) in weights.iter_mut().zip(&self.alpha) {
             *w *= v;
         }
+        let weights = &weights[..a.rows];
+        let live = weights.iter().copied().fold(F::ZERO, |s, w| s + w);
         let mut factor = F::ZERO;
         let mut inputs = Vec::with_capacity(self.positions.len());
         for (p, coeff) in self.positions.iter().zip(row_equality(position)) {
-            factor += coeff * p.lambda * p.mask_dot(&weights, &check.multipliers);
+            factor += coeff * p.lambda * p.mask_dot(weights, live, &check.multipliers);
             inputs.push((coeff, p.input, p.grid));
         }
         // A zero factor does not authorize skipping the registered opening.
@@ -564,7 +572,11 @@ fn ranked_dot_matches_dense_rows_with_padding_and_cancellation() {
             .iter()
             .map(|&r| masks[p.ids[r as usize] as usize])
             .collect();
-        assert_eq!(p.mask_dot(&weights, &masks), F::dot(&weights[..n], &dense));
+        let live = weights[..n].iter().copied().fold(F::ZERO, |s, w| s + w);
+        assert_eq!(
+            p.mask_dot(&weights[..n], live, &masks),
+            F::dot(&weights[..n], &dense)
+        );
     }
 }
 
