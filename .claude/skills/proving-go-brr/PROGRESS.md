@@ -15094,3 +15094,33 @@ to reduce the 51.14 GB of frames could remove work
 from every owner, but first separate the time spent
 emitting them from the time waiting to encode them.
 No protocol change or timing credit for these models.
+
+### 2026-12-19 · Measure the five-way Hopper graph directly
+
+The faster arms in SXM job 4135 averaged 15.670 s of
+generation, 5.896 s of prompt prefill and 7.033 s of
+decode and finalization inside it. Removing decode
+entirely there would save 1.407 GPU-s/reply, at most
+1.12× on that 13.452 s baseline. Removing generation
+would leave 10.318 s. The remaining path matters for
+the 1.4725 s target even with a free issuer.
+
+After the six-arm session comparison, take stock,
+timed, timed, stock readings on the SM90 path of
+6310f6b. Keep its 30 forward tests
+separate from any B300 observation. Verify both
+five-request entry points compile to the six FP64
+matrix instructions and the stock generator file is
+identical to b2a6116. Sample the live graph with the
+same clock definitions as the B300 experiments.
+
+**Prediction before sampling.** Expect attention to
+consume 18–45% and the layer projections 35–70% of
+the steady decode graph. Expect rising attention time
+over the second half of the context. Require stock and
+timed means within 5% for both generation and decode
+before using these shares to rank changes. Match every
+token, vocabulary pin, captured activation and final
+KV state. Compare the same physical H100 SXM only.
+Device events are diagnostic. Do not credit a full
+session, a security gate or a milestone.
