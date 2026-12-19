@@ -15833,3 +15833,40 @@ the seven complete preimages determine the arithmetic
 buffers supplied to the hash driver. No CO-9 or concrete
 PQ change. No milestone. See
 `docs/measurements/llama31-8b-indexed-state-weights-4349.json`.
+
+### 2026-12-19 · Prepare the striped source reader for a measured SXM trial
+
+The paired transform plus weight product on B300 in
+5443 favored 128 rows and 292 MiB over a whole-source
+request and 32 MiB by 49.00%. Extra space alone lost all
+eight comparisons. Do not apply that percentage to H100.
+The known SXM control took 13.452 GPU-s/reply, of which
+about 8.67 was issuance and 4.78 generation. Eliminating
+issuance would cap the gain there at 2.81 times. The SXM
+per-service profile and the SXM strip comparison have
+priority over a full candidate run.
+
+**Prediction before coding.** Prepare one implementation
+on 9be7647. For indexed Hopper owners of up to five slots
+use 292 MiB instead of 32 MiB. Keep the existing wide
+Blackwell rule. Read an eligible tall base table in
+128-row transforms, sharing the forward table and keeping
+the original output column order. Preserve validation of
+the original shape and the caller's full HBM cap. Keep
+device cleanup and checks on every driver call. The
+release and verifier use exactly the same bytes and
+checks as before.
+
+Expect a maximum of 304,861,184 aligned bytes for one
+strip with 1,500 indices. Test that an arena 256 bytes
+short cannot succeed with all other capacity held, then
+the full allocation succeeds and releases. Reject a
+transposed strip and a swapped batch under the original
+root. Require the exact output order even with repeated
+indices. On the 16-lane SXM schedule expect 0.15–0.80
+GPU-s/reply lower issuance and mean receiver time within
+5%. Only allocate after a positive 5443-style test on
+that board, evidence from the 16-way memory trace and a
+fresh prediction against the measured service mix. At
+16 owners the extra reservation alone is 4,160 MiB.
+Use no simultaneous second board. No format change.
