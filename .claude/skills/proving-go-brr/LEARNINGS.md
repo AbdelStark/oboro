@@ -5435,3 +5435,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   the batch rose by 2.193 s. Keep both clocks and
   both pair orders. Decode and the batch improved in
   every pair, while only two wall times improved.
+
+- The outer frame digest hashes four pieces and one
+  283-byte root. Two outer checks cost 537,600 calls
+  in addition to the flat internal reads. Include
+  393,979,529,440 trace bytes for the complete
+  5 × 1,023 × 32 public block audits. Do not equate
+  raw hash byte traffic with critical path time.

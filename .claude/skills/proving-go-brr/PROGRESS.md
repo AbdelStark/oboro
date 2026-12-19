@@ -16796,3 +16796,34 @@ compiler changes. Use the complete wall on Hopper
 and keep the outside time visible. Generation only,
 unverified, no milestone.
 [Combined generation](../../../docs/measurements/llama31-8b-b300-deferred-fused-attention-5830.json).
+
+### 2026-12-19 · Whole receiver count and bytes · CPU
+
+**Prediction 37fc9ea.** Each native history length
+matched, including the empty history and the longest
+prefix. All four framed inputs, enrollment, five
+requests and the clean replay passed. The ordinary
+byte estimate met the 0.02% criterion.
+
+| Ordinary SHA-512 use | Calls | Input bytes |
+|---|---:|---:|
+| Setup | 74 | 1,728,618 |
+| Shared opening estimate using 4349 | 4,029,524 | 117,765,344,968 |
+| Two outer frame checks | 537,600 | 102,310,357,334 |
+| Block traces | 163,680 | 393,979,529,440 |
+| Block states | 163,680 | 1,340,866,560 |
+| Complete vocabulary rows | 5,115 | 1,312,058,880 |
+| Sum | 4,899,673 | 616,709,885,800 |
+| Observed in 5815 | 4,899,635 | 616,709,877,934 |
+
+**Reflection.** After comparing counts, checked the
+7,866-byte difference against the 4349 events. Each
+additional intermediate symbol means a 143-byte draw
+and 64 more commitment bytes. All 336 tiles were
+consistent with this relation. A difference of 38
+symbols fits both residuals exactly. This is post hoc
+and the 5815 counters did not record symbol events.
+Keep the jobs separate. Block traces dominate bytes
+but do not price their own elapsed time. No timing
+credit or milestone.
+[Session account](../../../docs/measurements/llama31-8b-indexed-session-account-4349.json).
