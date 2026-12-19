@@ -36,6 +36,11 @@
 | Indexed B300, control | **63.754** | new device baseline, unverified | [4822 A](../../../docs/measurements/llama31-8b-b300-indexed-4822.json) |
 | Indexed B300, A · control | **63.851** | repeat pair, unverified | [4858 A](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
 | Indexed B300, D · two groups | **55.267** | −13.44% vs A, unverified | [4858 D](../../../docs/measurements/llama31-8b-b300-indexed-4858.json) |
+| Indexed B300, four owners | **45.159** | −20.12% vs 33 owners, unverified | [4902 H](../../../docs/measurements/llama31-8b-b300-indexed-4902.json) |
+| Indexed B300, directed decode | **32.176** | −27.60% vs integrated control, unverified | [5167 Y](../../../docs/measurements/llama31-8b-b300-indexed-5167.json) |
+| Indexed B300, short reads | **30.494** | −4.62% vs directed decode, unverified | [5230 U](../../../docs/measurements/llama31-8b-b300-indexed-5230.json) |
+| Indexed B300, large scratch | **24.801** | −24.38% vs directed decode, unverified | [5316 A](../../../docs/measurements/llama31-8b-b300-indexed-5316.json) |
+| Indexed B300, both changes | **24.376** | −3.41% vs large scratch, unverified | [5510 V](../../../docs/measurements/llama31-8b-b300-indexed-5510.json) |
 | Target | **1.4725** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -15920,3 +15925,62 @@ still needs correspondence including aborts and repeated
 physical queries. No change to a timing or the concrete
 gate. No milestone. See
 `docs/measurements/llama31-8b-indexed-session-guarantee.json`.
+
+### 2026-12-19 · Combine the short reads and the larger arena on B300
+
+**Prediction ae3a2bf, corrected clocks e74e08d.** Use four
+disjoint owners. U (99b501a) skips checked zero rows.
+A (9be7647) reads all rows with 3 GiB of scratch per
+owner. V (37d3f45) does both. All three use the same
+generator and retain the full opening dimensions. The
+combined patch passed warning-denied lint, local fast
+and full CI. Job 5507 stopped at scratch directory
+creation. The identical launch ran as 5510.
+
+| Arm | Revision | Setup s | Generation s | Prove s | GPU-s/reply | CPU verify s | CPU-s/reply | Max sampled MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 99b501a | 255.74 | 47.85 | 150.70 | 30.140 | 238.21 | 133.82 | 48,556 |
+| 1 | 9be7647 | 256.76 | 53.27 | 128.68 | 25.736 | 237.58 | 118.50 | 48,548 |
+| 2 | 37d3f45 | 256.80 | 50.03 | 121.77 | 24.354 | 235.91 | 114.64 | 48,540 |
+| 3 | 37d3f45 | 254.86 | 50.36 | 121.99 | 24.398 | 236.57 | 114.44 | 48,532 |
+| 4 | 9be7647 | 256.08 | 48.59 | 123.69 | 24.738 | 236.12 | 117.78 | 48,524 |
+| 5 | 99b501a | 254.43 | 47.52 | 150.42 | 30.084 | 235.27 | 133.12 | 48,516 |
+
+| Mean cost | U | A | V |
+| --- | ---: | ---: | ---: |
+| Generation | 9.537 | 10.186 | 10.039 |
+| Issuance | 20.517 | 14.992 | 14.278 |
+| Durability | 0.014 | 0.013 | 0.014 |
+| Other | 0.044 | 0.046 | 0.045 |
+| Total GPU-s/reply | 30.112 | 25.237 | 24.376 |
+| Verifier s/session | 236.740 | 236.850 | 236.240 |
+| Setup s/session | 255.085 | 256.420 | 255.830 |
+
+| Saving relative to parent | Forward issuance | Reverse issuance | Mean issuance | Mean total | Mean total % | Verifier change % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A vs U | 5.492 | 5.558 | 5.525 | 4.875 | 16.19 | 0.05 |
+| V vs A | 0.734 | 0.694 | 0.714 | 0.861 | 3.41 | -0.26 |
+| V vs U | 6.226 | 6.252 | 6.239 | 5.736 | 19.05 | -0.21 |
+
+Each arm ran on a single B300 with 16 CPUs and 15 in
+the prover affinity set. All 5,115 positions, 2,560
+feedback choices, five captures and 53,760 ordered
+frames matched per arm. All six independent checks
+accepted, with fresh salted openings. All 84 changes
+were rejected. Negative suites passed 246, 246, 247,
+247, 246 and 246 tests. Each forward suite passed 30.
+The minimum conditional interactive estimate was 386.163
+bits. The concrete post-quantum gate remains open.
+Unverified, no milestone or merge.
+[Job 5510](../../../docs/measurements/llama31-8b-b300-indexed-5510.json).
+
+**Decision.** Use V as the four-owner B300 candidate.
+Issuance fell by 0.734 and 0.694 seconds per reply over A,
+a mean of 0.714 against the 0.10–0.70 prediction. The
+6.239 saving against U exceeded the 2–5 prediction.
+Total cost fell 3.41% against A. The two source changes
+retain separate value after paying for the omitted-row
+check. Keep A as the fixed control for the upcoming
+driver profile. It isolates the effect of scratch reuse
+against the earlier profile with the original row count.
+See the [same-device comparisons](../../../docs/measurements/obpc-indexed-sessions.md#b300-generation-and-issuance-jobs-4902-to-5510).

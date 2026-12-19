@@ -5331,3 +5331,9 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   ordered scan and interpreter, with its path records
   in that history. It does not certify a linked native
   binary or put a bound on unmetered failed executions.
+
+- B300 job 5510 saved 0.714 GPU-s/reply in issuance with
+  checked short digit reads on top of the 3 GiB arena.
+  Both orders improved. The mean total of 24.376 includes
+  10.039 generation and 14.278 issuance. The two
+  savings overlap. Compare within a job and hardware type.
