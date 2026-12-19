@@ -459,6 +459,8 @@ int __syncthreads_or(int);
 double __dsqrt_rn(double);
 double __dsqrt_ru(double);
 double __fma_rn(double, double, double);
+double __fma_rd(double, double, double);
+double __fma_ru(double, double, double);
 int __clz(int);
 int __ffs(int);
 uint64_t __cvta_generic_to_shared(const void *);

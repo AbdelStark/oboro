@@ -2190,7 +2190,13 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
 struct FlashAttentionDot {
     double lo = 0.0, hi = 0.0;
 
-    __device__ void add(uint16_t a, uint16_t b) {
+    __device__ void add(uint16_t a, uint16_t b, bool decode) {
+        if (decode) {
+            double x = widen(a), w = widen(b);
+            lo = __fma_rd(x, w, lo);
+            hi = __fma_ru(x, w, hi);
+            return;
+        }
         double product = __dmul_rn(widen(a), widen(b));
         lo = __dsub_rd(lo, -product);
         hi = __dadd_ru(hi, product);
@@ -2320,10 +2326,10 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
         int lane = tid & 31;
         if (warp < Heads) {
             FlashAttentionDot dot;
-            dot.add(q_kv[warp * 128 + lane], k_kv[lane]);
-            dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32]);
-            dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64]);
-            dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96]);
+            dot.add(q_kv[warp * 128 + lane], k_kv[lane], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64], Heads == 1);
+            dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96], Heads == 1);
             dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(q_kv + warp * 128, k_kv, 1, 128);
@@ -2365,7 +2371,7 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
             FlashAttentionDot dot;
 #pragma unroll
             for (int i = 0; i < 4; ++i)
-                dot.add(Heads == 1 ? qfrag[i] : query[32 * i + lane], kw[i]);
+                dot.add(Heads == 1 ? qfrag[i] : query[32 * i + lane], kw[i], Heads == 1);
             dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(query, kp, 1, 128);
@@ -2456,7 +2462,7 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
     for (int pos = lane / dims; pos < n; pos += positions) {
         uint16_t vw = v_kv[pos * 128 + dim_j];
 #pragma unroll
-        for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw);
+        for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw, Heads == 1);
     }
 #pragma unroll
     for (int g = 0; g < Heads; ++g) {
