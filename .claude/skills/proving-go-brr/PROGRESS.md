@@ -16522,3 +16522,27 @@ and KV pins and both forward suites. Keep the two
 code changes byte-identical to their separate patches.
 No transfer of the savings to Hopper or the complete
 protocol without direct timing.
+
+### 2026-12-19 · Execute the schedule on paired bytes
+
+The checked schedule charges occurrences on matched
+reports. Now run the executable definitions on the
+recorded receiver tapes. The inputs needed to build
+a plan are available independently from the registry,
+the session, the regenerated frames, the typed panel
+and path ledgers and the serialized transcript events.
+Keep the native order file out of that construction.
+Restore raw row and frame bytes where the compressed
+ledger used placeholders.
+
+**Prediction.** On all 336 receipts expect exact
+agreement for both schedules with the archived Rust
+observations, comparing complete inputs and answers.
+Derive the frame reread placement, four path insertions
+and seven barrier placements directly from the event
+bytes. Reject a missing repeat, a reordered suffix,
+a changed input with the original answer and a changed
+answer with the original input on both routes. Confirm
+the same bill including all repeated occurrences. This
+tests a finite schedule and leaves native acceptance
+and whole-process measurement coverage separate.
