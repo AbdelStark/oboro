@@ -16496,3 +16496,29 @@ check the dependency on SXM. Even free issuance would
 leave this direct generation time at 8.029 s per reply
 on B300. Unverified, no CO-9 or milestone credit.
 [Generation report](../../../docs/measurements/llama31-8b-b300-deferred-capture-5788.json).
+
+### 2026-12-19 · Check attention under the deferred download
+
+**New ranking from 5788.** L generation is now
+40.145 s per five requests. Decode and finalization
+take 26.054 s (64.9%). Prefill takes 11.957 s (29.8%).
+Other time is 2.135 s. The two event traces put
+a graph near 48.8 ms and a transfer near 8.3 ms.
+Even a 10% shorter graph should leave ample room
+for the previous copy. Free decode leaves 2.818 s
+per reply, before issuing anything. A more promising
+longer-term direction is to reduce work common to
+all five requests in both prefill and decode.
+
+**Prediction before combining.** Finish the independent
+attention comparison first. If it helps decode in both
+orders, check the exact same F change on L. Keep both
+sides at four 128-token prefill chunks and use the same
+eight-run order as the standalone attention comparison.
+Expect an additional 1.0–2.8 s lower mean decode per
+five, positive in both orders, and positive mean total
+generation. Check all tokens, full vocabulary, capture
+and KV pins and both forward suites. Keep the two
+code changes byte-identical to their separate patches.
+No transfer of the savings to Hopper or the complete
+protocol without direct timing.
