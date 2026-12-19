@@ -5,9 +5,9 @@ use crate::epoch::{EpochStore, EpochStorePolicy, FsWalEpochStore, MAX_EPOCHS};
 use crate::ProverError;
 pub use detached::{
     PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
-    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
-    PrivateTokenAwaitingModelOpening, PrivateTokenOpeningGeneration, PrivateTokenPscBurn,
-    PrivateTokenPscGeneration,
+    PrivateSelfRegisteredSingletonModel, PrivateSingletonModelGeneration,
+    PrivateSingletonModelRegistration, PrivateTokenAwaitingModelOpening,
+    PrivateTokenOpeningGeneration, PrivateTokenPscBurn, PrivateTokenPscGeneration,
 };
 use oboro_core::observability::EpochBackend;
 use oboro_core::wire::PrivateInferenceInputV2;

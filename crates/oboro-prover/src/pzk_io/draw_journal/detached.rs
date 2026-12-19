@@ -5,7 +5,8 @@ use super::{invalid, PrivateTokenDrawJournal};
 use crate::{sample_leaf_salts, ProverError};
 pub use model::{
     PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
-    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
+    PrivateSelfRegisteredSingletonModel, PrivateSingletonModelGeneration,
+    PrivateSingletonModelRegistration,
 };
 use oboro_core::{
     sample_uniform_ext, EntropySource, ExtensionField, OsCsprng, Redacted, WireLimits, M31,

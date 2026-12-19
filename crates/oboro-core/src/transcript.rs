@@ -70,6 +70,7 @@ pub enum TranscriptError {
         remaining: usize,
     },
     EmptyClaimBatch,
+    EmptyRegistrationWindow,
     GrindForbiddenOnAlgebraicRound {
         phase: ChallengePhase,
         grind_bits: u8,
@@ -134,6 +135,9 @@ impl fmt::Display for TranscriptError {
                 f,
                 "batch RLC requires a complete claim batch ({remaining} pending)"
             ),
+            Self::EmptyRegistrationWindow => {
+                f.write_str("registration requires a nonempty column window")
+            }
             Self::EmptyClaimBatch => write!(f, "a claim batch must have at least one entry"),
             Self::GrindForbiddenOnAlgebraicRound { phase, grind_bits } => {
                 write!(f, "C4 forbids grind_bits={grind_bits} on {phase:?} rounds")
@@ -232,6 +236,34 @@ impl<F: ExtensionField> PcsInterlevelReduction<'_, F> {
         }
         self.transcript.interlevel = InterlevelState::Finished;
         Ok(())
+    }
+}
+
+/// Linear one-source offline registration barrier. This state grants only one
+/// post-response column draw; it cannot re-enter an inference claim batch.
+///
+/// ```compile_fail
+/// use oboro_core::{Ext12M31, transcript::OriginalMatrixRegistrationCoin};
+/// fn reuse(coin: OriginalMatrixRegistrationCoin<Ext12M31>) {
+///     let _ = coin.columns(&[1; 64]);
+///     let _ = coin.columns(&[2; 64]);
+/// }
+/// ```
+pub struct OriginalMatrixRegistrationCoin<F: ExtensionField> {
+    transcript: Transcript512,
+    slope: F,
+    domain_size: usize,
+    count: usize,
+}
+impl<F: ExtensionField> OriginalMatrixRegistrationCoin<F> {
+    pub fn slope(&self) -> F {
+        self.slope
+    }
+    pub fn columns(mut self, response_root: &[u8; 64]) -> Result<Vec<usize>, TranscriptError> {
+        self.transcript
+            .absorb_pcs_level_root(0, b"complete-masked-response", response_root)?;
+        self.transcript
+            .squeeze_query_indices(0, b"original-columns", self.domain_size, self.count)
     }
 }
 
@@ -387,6 +419,40 @@ impl Transcript512 {
         digest: &[u8; 64],
     ) -> Result<(), TranscriptError> {
         self.absorb_bytes(label, digest)
+    }
+
+    /// One nonzero algebraic draw with fixed zero grinding, for a standalone
+    /// matrix registration. Absorbing the original root and sampling are atomic.
+    pub fn begin_original_matrix_registration<F: ExtensionField>(
+        mut self,
+        root: &[u8; 64],
+        domain_size: usize,
+        count: usize,
+    ) -> Result<OriginalMatrixRegistrationCoin<F>, TranscriptError> {
+        if self.stage != TranscriptStage::HeaderBound {
+            return Err(self.wrong_stage(TranscriptStage::HeaderBound));
+        }
+        self.require_field::<F>()?;
+        if !domain_size.is_power_of_two() {
+            return Err(TranscriptError::DomainNotPowerOfTwo { domain_size });
+        }
+        if count == 0 {
+            return Err(TranscriptError::EmptyRegistrationWindow);
+        }
+        self.absorb_phase1_root(b"original-complete-matrix", root)?;
+        let slope = retry_nonzero(|attempt| {
+            self.sample_field(
+                b"nonzero-original-matrix-registration-rlc",
+                b"original-row-moment",
+                attempt,
+            )
+        })?;
+        Ok(OriginalMatrixRegistrationCoin {
+            transcript: self,
+            slope,
+            domain_size,
+            count,
+        })
     }
 
     /// Binds a model, witness or other phase-1 root without arming a PCS opening.
@@ -933,6 +999,41 @@ mod tests {
         use crate::{ObroHeader, RegimeFlags};
         let header = ObroHeader::new(profile, RegimeFlags::default_zk_cached(), 0);
         tr.absorb_wire_header(&header.encode()).unwrap();
+    }
+
+    #[test]
+    fn original_matrix_registration_closes_the_original_root_then_the_response() {
+        let header = || {
+            let mut tr = Transcript512::new(b"original-matrix");
+            bind_header(&mut tr, ArithmeticProfile::ExactCqis12M31WorldB);
+            tr
+        };
+        let draw =
+            |root| header().begin_original_matrix_registration::<Ext12M31>(&[root; 64], 1024, 17);
+        assert!(Transcript512::new(b"original-matrix")
+            .begin_original_matrix_registration::<Ext12M31>(&[1; 64], 1024, 17)
+            .is_err());
+        assert!(matches!(
+            header().begin_original_matrix_registration::<crate::Ext16M31>(&[1; 64], 1024, 17),
+            Err(TranscriptError::ChallengeFieldMismatch { .. })
+        ));
+        assert!(matches!(
+            header().begin_original_matrix_registration::<Ext12M31>(&[1; 64], 1024, 0),
+            Err(TranscriptError::EmptyRegistrationWindow)
+        ));
+        let mut late = header();
+        late.absorb_phase1_root(b"already-committed", &[1; 64])
+            .unwrap();
+        assert!(late
+            .begin_original_matrix_registration::<Ext12M31>(&[2; 64], 1024, 17)
+            .is_err());
+        let coin = draw(1).unwrap();
+        assert_ne!(coin.slope(), Ext12M31::ZERO);
+        assert_ne!(coin.slope(), draw(2).unwrap().slope());
+        let first = coin.columns(&[3; 64]).unwrap();
+        assert_eq!(first, draw(1).unwrap().columns(&[3; 64]).unwrap());
+        assert_ne!(first, draw(1).unwrap().columns(&[4; 64]).unwrap());
+        assert_eq!(first.len(), 17);
     }
 
     #[test]

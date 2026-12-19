@@ -76,3 +76,22 @@ The provider placed V2 slot 1 and V4 slot 3 on machine 160101 and the other four
 At 13:02:15 UTC on 7 December 2026 all three V4 harnesses were proving. A simultaneous sample found one native receiver and five `rsync` processes in each V2 container. V2 overlapped archive transfer and CPU verification. It also used kernel extent deduplication and coalesced identical verifier scratch files after acceptance.
 
 A [separate five-request generator](llama31-8b-h200-sequential-generation.json) ran on machine 160142 from 13:13:09 to 13:23:37 UTC, overlapping the final minutes of V4 proving on slots 1 and 2. Its cold run continued to 13:36:24 UTC. Archiving for a separate experiment also ran on machine 160101 and other hosts.
+
+## Independent CPU receiving
+
+Separate CPU guests received and verified the published V2 and V4 proofs again, with control calls and storage recorded. [Independent receiving record](llama31-8b-h200-hosted-independent.md)
+
+## Rebuild the measured harness checkout
+
+Each CPU receiving guest retained the exact Git commit that joined Oboro to the public benchmark. The two bundles contain every change from the sealed public parent `89fc6bc9e7c869f08e277cbd8cb3d6080568010d`. Five files changed in each join, covering the registered system descriptor, claim card, Dockerfile, input lock and level membership. The benchmark harness, schema, workload and original frozen level match the public parent. The V2 bundle reconstructs `f04710f0b37cca804bbc2f882a4e466da9f0ce42`. The V4 bundle reconstructs `3f4d0049ef5b1bb2fbe5dfd8298a2dd221a2f096`. [V2 Git bundle](h200-hosted-harness/v2.bundle) · [V4 Git bundle](h200-hosted-harness/v4.bundle)
+
+From the Oboro checkout, point `IPROOFS` at a scratch clone of the public benchmark containing the parent and select the measured version. `git bundle verify` checks the prerequisite. `git fetch` reads the included commit locally.
+
+```sh
+version=v4
+bundle="$PWD/docs/measurements/h200-hosted-harness/$version.bundle"
+git -C "$IPROOFS" bundle verify "$bundle"
+git -C "$IPROOFS" fetch --no-tags "$bundle" HEAD
+git -C "$IPROOFS" checkout --detach FETCH_HEAD
+git -C "$IPROOFS" rev-parse HEAD
+```

@@ -1,6 +1,9 @@
 //! One physical original matrix for the registered detached singleton only.
 mod issuer;
 mod reference;
+mod self_registration;
+pub use self_registration::PrivateSelfRegisteredSingletonModel;
+const REGISTRATION_MASK_EPOCH: u64 = u64::MAX;
 use super::{
     invalid, PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal,
     PrivateTokenOpeningGeneration,
@@ -67,6 +70,7 @@ pub struct PrivateSingletonModelRegistration<F: ExtensionField> {
     plan: PrivateSingletonModelPlanV2,
     data: Redacted<Vec<Vec<M31>>>,
     epochs: Vec<Option<EpochMask<F>>>,
+    registration_mask: Option<EpochMask<F>>,
     original: CommittedWitnessRows,
     store: FsWalEpochStore,
 }
@@ -129,6 +133,7 @@ impl<F: ExtensionField> PrivateSingletonModelRegistration<F> {
         let fft = CircleFftPlan::new(l.log_domain())?;
         let mut cols = Redacted::new(vec![vec![M31::ZERO; total]; n]);
         let data = sample_signed_source_rows(l, weights, &fft, cols.expose_secret_mut(), rng)?;
+        let mut registration_mask = None;
         let mut epochs = Vec::with_capacity(plan.epochs as usize);
         let mut code = Redacted::new(vec![F::ZERO; n]);
         for block in 0..=plan.epochs {
@@ -143,16 +148,23 @@ impl<F: ExtensionField> PrivateSingletonModelRegistration<F> {
                 cols.expose_secret_mut(),
                 rows + block as usize * F::DEGREE,
             )?;
-            // Block zero belongs to registration. This auxiliary component
-            // never projects or serves a registration mask. Online block e+1
-            // is registered in the ledger for the specific physical epoch e.
-            if block > 0 {
-                let mut ledger = MaskLedger::new(u64::from(block - 1));
-                let slot = ledger.register(
-                    0,
-                    MaskPayload::CoeffRow(std::mem::take(row.expose_secret_mut())),
-                );
-                epochs.push(Some(EpochMask { ledger, slot }));
+            // The one-shot registration block shares no epoch authority with
+            // online slots. A center-only registration never projects this block.
+            let epoch = if block == 0 {
+                REGISTRATION_MASK_EPOCH
+            } else {
+                u64::from(block - 1)
+            };
+            let mut ledger = MaskLedger::new(epoch);
+            let slot = ledger.register(
+                0,
+                MaskPayload::CoeffRow(std::mem::take(row.expose_secret_mut())),
+            );
+            let block_mask = Some(EpochMask { ledger, slot });
+            if block == 0 {
+                registration_mask = block_mask;
+            } else {
+                epochs.push(block_mask);
             }
         }
         let original =
@@ -162,6 +174,7 @@ impl<F: ExtensionField> PrivateSingletonModelRegistration<F> {
             plan,
             data,
             epochs,
+            registration_mask,
             original,
             store,
         })

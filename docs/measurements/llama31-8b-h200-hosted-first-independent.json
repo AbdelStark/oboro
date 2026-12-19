@@ -1,0 +1,350 @@
+{
+  "versions": {
+    "v2": {
+      "first_completed_honest": {
+        "adapter_reported_seconds": 2140.199073482,
+        "checked_at_utc": "2026-12-07T17:25:15.794220+00:00",
+        "cli_observed": {
+          "approx_seconds_from_cli_birth_to_saved_verdict": 8990.224289844,
+          "observed_utc_boottime_offset_change_seconds": -1e-08,
+          "saved_reverify_record_mtime_ns": 1796664258723876271,
+          "start_ticks": 1101152,
+          "ticks_per_second": 100
+        },
+        "frozen_harness": {
+          "git_commit": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
+          "git_dirty": false
+        },
+        "frozen_verify_call_seconds": 2167.896199759,
+        "independent_adapter_sha256": "sha256:9dc4acc8a6701bd0179b37715fdb1fb166d96a276e8e0750e819ff72a3098250",
+        "original_manifest": "sha256:3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+        "part_sha256": "sha256:42819a651d1fdc18bfe9d2d21e1c6b07000bb8c1d57c4137f2d7900d808705c8",
+        "pinned_image": {
+          "digest_kind": "manifest",
+          "ref": "medical-listen-proceed-participants.trycloudflare.com/oboro@sha256:a0905047b8ff8055a52298ae8ff8492074b141d6090f0b5a7b5b03bad6840089"
+        },
+        "primary_adapter_sha256": "sha256:53c53629f61544438f1d5d7848ff8555df06f415b67049c7d480cf8f3a36a43a",
+        "profile_gaps": [],
+        "proof_digest": "sha256:15f2afabf751a2194e4172226377572b77ec415c095bc5acbdc400d245e0735a",
+        "proof_id": "reply-0",
+        "raw_exit_code": 0,
+        "raw_strace": {
+          "all_successful_fds_in_staging": {
+            "adapter_scratch_registry": true,
+            "distinct_published_part_names": 33,
+            "supplied_registry": true
+          },
+          "bytes": 103037,
+          "digest": "sha256:d3a1440696df22de441cbaa48caab2d51535425f6c64d769e2e68496d6a2d056",
+          "observed_native_thread_ids": 1,
+          "sampled_native_gpu_devices": [],
+          "sampled_native_success_names": 75,
+          "sampled_native_successful_fds_in_staging": {
+            "adapter_scratch_registry": true,
+            "distinct_published_part_names": 33,
+            "supplied_registry": false
+          },
+          "sampled_native_successful_model_opens": 0,
+          "sampled_native_unresolved_names": 0,
+          "unresolved_relative_failed_only_names": 0,
+          "unresolved_relative_names": 0,
+          "unresolved_relative_success_names": 0
+        },
+        "retained_native_line": {
+          "equal": true,
+          "independent": {
+            "characters": 4096,
+            "sha256": "sha256:ec5b71a172e3f99260d993ccacba2884974a0dcc43213557d2bb26119d3938c3",
+            "utf8_bytes": 4096
+          },
+          "original": {
+            "characters": 4096,
+            "sha256": "sha256:ec5b71a172e3f99260d993ccacba2884974a0dcc43213557d2bb26119d3938c3",
+            "utf8_bytes": 4096
+          }
+        },
+        "slot": 2,
+        "trace": {
+          "failed_opens": 105,
+          "gpu_devices_opened": [],
+          "gpu_visible": false,
+          "model_files_opened": [],
+          "model_files_present": false,
+          "tool": "strace",
+          "unique_success_names": 265
+        },
+        "verdict": "accept"
+      },
+      "first_observed_control_calls": {
+        "rows": {
+          "C1": [
+            {
+              "adapter_seconds": 2385.7309723420003,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:49:40.536965+00:00",
+              "observed_out_utc": "2026-12-07T17:29:46.433854+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+              "source_job_sha256": "sha256:f29dd0e00f7a3727cced4d9ebd073a435417fc57f3db391c50b7e87b02950cba",
+              "source_out_sha256": "sha256:3b8bf55b4c283c352d0f075ace6da50579fa48fdcaf13c829893b2257e258d9c",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.48832134000000005,
+              "call": 2,
+              "mutation": [
+                "reply",
+                0,
+                18436,
+                18437
+              ],
+              "observed_job_utc": "2026-12-07T17:32:08.870891+00:00",
+              "observed_out_utc": "2026-12-07T17:32:34.183905+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+              "source_job_sha256": "sha256:05432fdb737c2e5ec0a21d0522d18ea89d7b7692ebcbead82f922b9f210901d3",
+              "source_out_sha256": "sha256:142f49bfab4cd248f665625680aedaa40a2622df5df90942d887500288eb067d",
+              "verdict": "reject"
+            }
+          ],
+          "C2": [
+            {
+              "adapter_seconds": 2301.9267042680003,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:49:40.571517+00:00",
+              "observed_out_utc": "2026-12-07T17:28:14.547104+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+              "source_job_sha256": "sha256:f29dd0e00f7a3727cced4d9ebd073a435417fc57f3db391c50b7e87b02950cba",
+              "source_out_sha256": "sha256:3321b5c45f322256bd7e781e01a48edb8cd417fda55fbce16c09efd86b601159",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.32295541,
+              "call": 2,
+              "mutation": [
+                "prompt",
+                326,
+                11,
+                12
+              ],
+              "observed_job_utc": "2026-12-07T17:30:48.078666+00:00",
+              "observed_out_utc": "2026-12-07T17:32:38.107336+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+              "source_job_sha256": "sha256:84c21b22e1e86fef457c605a7559d4de1d78a88ee8a50f601e8ec44ef8f29068",
+              "source_out_sha256": "sha256:337a4f115a4ce7fcb82bab10314138bf4853265c93e8ad17531f553af7b90592",
+              "verdict": "reject"
+            }
+          ],
+          "C3": [
+            {
+              "adapter_seconds": 2252.635481115,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:48:09.868400+00:00",
+              "observed_out_utc": "2026-12-07T17:26:00.646823+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+              "source_job_sha256": "sha256:f29dd0e00f7a3727cced4d9ebd073a435417fc57f3db391c50b7e87b02950cba",
+              "source_out_sha256": "sha256:3da28195fcb5502f6082e4c7e4018ced948799a0dae2daa8dab0217a19333bd0",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.02170398,
+              "call": 2,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T17:27:42.943375+00:00",
+              "observed_out_utc": "2026-12-07T17:27:44.515947+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:d72f6bba9ad3d4f77eb850ecdcf3188161ebdc4f6bd663c5f6e3f67b8247ff32",
+              "source_job_sha256": "sha256:87fb8dfad016e064df883d613921d8d5ff155e64732e5f6764fdf928d5ce6381",
+              "source_out_sha256": "sha256:d7a886e61efad52409f74740a8d683cf85a8235bce7409dfb6f163d8dd6be73a",
+              "verdict": "reject"
+            }
+          ]
+        },
+        "slot": 2,
+        "stage": "first sampled twin and candidate; full frozen control part pending",
+        "target": "reply-0",
+        "version": "v2"
+      },
+      "slot": 2
+    },
+    "v4": {
+      "first_completed_honest": {
+        "adapter_reported_seconds": 1143.400344735,
+        "checked_at_utc": "2026-12-07T16:44:51.361072+00:00",
+        "cli_observed": {
+          "approx_seconds_from_cli_birth_to_saved_verdict": 7140.887387708,
+          "observed_utc_boottime_offset_change_seconds": -3e-07,
+          "saved_reverify_record_mtime_ns": 1796661651962604589,
+          "start_ticks": 674558,
+          "ticks_per_second": 100
+        },
+        "frozen_harness": {
+          "git_commit": "3f4d0049ef5b1bb2fbe5dfd8298a2dd221a2f096",
+          "git_dirty": false
+        },
+        "frozen_verify_call_seconds": 1148.05822325,
+        "independent_adapter_sha256": "sha256:37795bd90209df9a24b233e2adb8a20ecd1c814258888b474bd4ee33ed3124b9",
+        "original_manifest": "sha256:2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+        "part_sha256": "sha256:ec84e139ea41cb2cf50917008c8d00517704a07b002a5e4d9fc6f573b58d5739",
+        "pinned_image": {
+          "digest_kind": "manifest",
+          "ref": "medical-listen-proceed-participants.trycloudflare.com/oboro@sha256:9adcd3ecc97f9cd7125360cdf62791689e3021f1c460b01757ec73fb5c7508d8"
+        },
+        "primary_adapter_sha256": "sha256:ea50060790d1ae9210340ece62cb00a9657f4a40959830203784212c47fb0a8a",
+        "profile_gaps": [],
+        "proof_digest": "sha256:00909a63bb6a7579a17e963ff5108a414f3f1d1dec96c400c718e91fb51d5865",
+        "proof_id": "reply-0",
+        "raw_exit_code": 0,
+        "raw_strace": {
+          "all_successful_fds_in_staging": {
+            "adapter_scratch_registry": true,
+            "distinct_published_part_names": 33,
+            "supplied_registry": true
+          },
+          "bytes": 397444,
+          "digest": "sha256:05e7a0254cc30d303b6f673e5167b10e94f7830f1ca2b1636ecd98a5bcf9823a",
+          "observed_native_thread_ids": 108,
+          "sampled_native_gpu_devices": [],
+          "sampled_native_success_names": 77,
+          "sampled_native_successful_fds_in_staging": {
+            "adapter_scratch_registry": true,
+            "distinct_published_part_names": 33,
+            "supplied_registry": false
+          },
+          "sampled_native_successful_model_opens": 0,
+          "sampled_native_unresolved_names": 0,
+          "unresolved_relative_failed_only_names": 0,
+          "unresolved_relative_names": 0,
+          "unresolved_relative_success_names": 0
+        },
+        "retained_native_line": {
+          "equal": true,
+          "independent": {
+            "characters": 4096,
+            "sha256": "sha256:92c9733b2f80663c45002a898a5e00ee739004d0773c94ce5547f1d14c8c90c2",
+            "utf8_bytes": 4096
+          },
+          "original": {
+            "characters": 4096,
+            "sha256": "sha256:92c9733b2f80663c45002a898a5e00ee739004d0773c94ce5547f1d14c8c90c2",
+            "utf8_bytes": 4096
+          }
+        },
+        "slot": 2,
+        "trace": {
+          "failed_opens": 95,
+          "gpu_devices_opened": [],
+          "gpu_visible": false,
+          "model_files_opened": [],
+          "model_files_present": false,
+          "tool": "strace",
+          "unique_success_names": 267
+        },
+        "verdict": "accept"
+      },
+      "first_observed_control_calls": {
+        "rows": {
+          "C1": [
+            {
+              "adapter_seconds": 990.020707741,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:24:02.040586+00:00",
+              "observed_out_utc": "2026-12-07T16:40:33.760434+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+              "source_job_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276",
+              "source_out_sha256": "sha256:3c8b4f3bf2036cb14e55eedca1b867c4465be14770dd5267758bd71b79502e30",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.163879105,
+              "call": 2,
+              "mutation": [
+                "reply",
+                0,
+                18436,
+                18437
+              ],
+              "observed_job_utc": "2026-12-07T16:43:46.863519+00:00",
+              "observed_out_utc": "2026-12-07T16:43:48.633808+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+              "source_job_sha256": "sha256:1b3f45a8dbb1e1f34f95d57d29005999c164e15ed8701e5d6c4cec7c4ede6cb7",
+              "source_out_sha256": "sha256:dd4fb799967ab7b740d4cbb18c2ac6efa48d87c130391045e016afa714329659",
+              "verdict": "reject"
+            }
+          ],
+          "C2": [
+            {
+              "adapter_seconds": 1245.0378297070001,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:24:02.042405+00:00",
+              "observed_out_utc": "2026-12-07T16:44:54.591564+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+              "source_job_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276",
+              "source_out_sha256": "sha256:ce868816898f320a7dac0af3541caeccb6b1d88c99e5fce28e552894ec74fb62",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.117435915,
+              "call": 2,
+              "mutation": [
+                "prompt",
+                64,
+                8668,
+                8669
+              ],
+              "observed_job_utc": "2026-12-07T16:46:42.511395+00:00",
+              "observed_out_utc": "2026-12-07T16:46:44.018572+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+              "source_job_sha256": "sha256:9605a12bd1106c7d76b7534d453c517b0df23f633563f61b8e3402976de87317",
+              "source_out_sha256": "sha256:b15a3bf0e88b25efc97c46dc2f6850dde6d8360ccdb7399b9d744d7830ebad2e",
+              "verdict": "reject"
+            }
+          ],
+          "C3": [
+            {
+              "adapter_seconds": 1253.137255033,
+              "call": 1,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:21:43.306735+00:00",
+              "observed_out_utc": "2026-12-07T16:42:42.001588+00:00",
+              "raw_exit_code": 0,
+              "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+              "source_job_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276",
+              "source_out_sha256": "sha256:d8877d15af0d0949ecdd3b10d78338d2493b173ea8a000afb101b86140e0e564",
+              "verdict": "accept"
+            },
+            {
+              "adapter_seconds": 0.012097238000000001,
+              "call": 2,
+              "mutation": null,
+              "observed_job_utc": "2026-12-07T16:43:53.588263+00:00",
+              "observed_out_utc": "2026-12-07T16:43:59.726814+00:00",
+              "raw_exit_code": 1,
+              "registry_sha256": "sha256:e281ab05db7519586f92cb1b0bd47fd314f2fcd35f29db79749cbb443d277284",
+              "source_job_sha256": "sha256:44581c6e6d1cb567a63fba867f59ac9eb8cc9eda427d7c0dda57c173852ae0d0",
+              "source_out_sha256": "sha256:bd279f7f923824125cc1f79a8f4f13a79edf21a83b43b814928b2425549c602a",
+              "verdict": "reject"
+            }
+          ]
+        },
+        "slot": 2,
+        "stage": "first sampled twin and candidate; full frozen control part pending",
+        "target": "reply-0",
+        "version": "v4"
+      },
+      "slot": 2
+    }
+  }
+}

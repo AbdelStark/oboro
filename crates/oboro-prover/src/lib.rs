@@ -67,9 +67,10 @@ pub use epoch::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use pzk_io::{
     PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
-    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
-    PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal, PrivateTokenDrawReservation,
-    PrivateTokenOpeningGeneration, PrivateTokenPscBurn, PrivateTokenPscGeneration,
+    PrivateSelfRegisteredSingletonModel, PrivateSingletonModelGeneration,
+    PrivateSingletonModelRegistration, PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal,
+    PrivateTokenDrawReservation, PrivateTokenOpeningGeneration, PrivateTokenPscBurn,
+    PrivateTokenPscGeneration,
 };
 pub use pzk_io::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan, PzkIoWitness};
 use zeroize::SecretVec;
