@@ -16852,3 +16852,35 @@ guarantee on every such subhistory. Test misattribution
 even when the two messages and answers coincide. Check
 the owner mapping against the frozen slot layout.
 No claim of having measured all of these marks.
+
+### 2026-12-19 · Reprice exact claims at the neighboring digit widths
+
+**Re-rank.** The 4135 shared-writeback arms spend
+about 3.13 GPU-s per reply in generation and 10.32
+in issuance and release. Eliminating generation
+alone gives at most 1.30×. With a fixed 0.948 GB/s
+storage service, removing even 10% of the 51.14 GB
+of claims could save about 1.08 GPU-s per reply.
+The ongoing volume trial tests the service premise.
+The 14.35% reduction in 4135's centered 7-bit price
+already left a large traffic floor. Revisit the radix
+before investing in another format.
+
+**Prediction before building.** On the same five
+raw 2955 tiles, compare the original packer and the
+centered, shifted 7-bit case with centered 6- and
+8-bit splits. Try both the original unit and one
+lowered within the chosen plane count. Require
+signed i8 products, the existing integer span guard,
+checked reconstruction of every original exact dot,
+both endpoint roundings, all output hashes and the
+actual packer round trip. Count rejected shapes
+rather than widening any guard. I expect at least one
+width to change the number of sums by 5% or more but
+neither to beat the centered shifted 7-bit bytes by
+10%. Report the resulting costs for equal coverage,
+including rank and plane counts and any failures.
+
+Host size comparison only. No new protocol, device
+representation or on-wire change. Hardware projections
+are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
