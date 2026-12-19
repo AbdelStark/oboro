@@ -239,7 +239,8 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 self.assertEqual(child.poll(), 1 if fault == "issue" else 0)
 
     def test_four_lane_variants_require_a_matching_registered_schedule(self):
-        for lanes, schedule in [(16, "four-owners"), (9, "three-groups"), (4, "unknown")]:
+        for lanes, schedule in [(16, "four-owners"), (9, "three-groups"), (16, "four-owners-three-groups"),
+                                (4, "unknown")]:
             with self.assertRaisesRegex(ValueError, "four-lane schedule"):
                 driver.RegisteredRanges(lanes, schedule)
 
@@ -247,10 +248,13 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OBORO_KEEP_DEVICE": "1"}):
             log = Path(tmp) / "worker.log"
             for lanes, schedule, groups in [(1, None, "1"), (4, None, "2"), (4, "three-groups", "3"),
-                                            (4, "four-owners", "2"), (9, None, "1"),
+                                            (4, "four-owners", "2"), (4, "four-owners-three-groups", "3"),
+                                            (9, None, "1"),
                                             (12, None, "1"), (16, None, "1")]:
                 held = driver.RegisteredRanges(lanes, schedule)
-                if lanes == 4 and schedule != "four-owners":
+                if schedule in ("four-owners", "four-owners-three-groups"):
+                    self.assertEqual(held.ranges, [(0, 60), (60, 119), (119, 179), (179, 225)])
+                elif lanes == 4:
                     self.assertEqual(held.ranges, driver.LANES)
                 for i, pair in enumerate(held.ranges):
                     keep = lanes == 16 and i < 15
@@ -346,7 +350,8 @@ print('{"slot_range":[224,225],"base_source_builds":0,"retained_sources":16}')
                 (base / "enrolled/public/registry.bin").write_bytes(b"registry")
                 driver.record(base / "enroll.json", {"registry_sha512": hashlib.sha512(b"registry").hexdigest()})
                 driver.stage_parts(base, 5)
-                held = driver.RegisteredRanges(limit, "four-owners") if limit == 4 else None
+                schedule = "four-owners" if fault else "four-owners-three-groups"
+                held = driver.RegisteredRanges(limit, schedule) if limit == 4 else None
                 lanes = driver.Lanes(base, base, base, [base / str(i) for i in range(5)], [],
                                      indexed_pin="ab" * 64, held=held)
                 pins = list("abcde")

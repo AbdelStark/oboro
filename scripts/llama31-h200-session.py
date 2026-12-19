@@ -54,13 +54,14 @@ class RegisteredRanges:
     """The registering process owns the checked weights and trees until its single session."""
 
     def __init__(self, lanes, schedule=None):
-        if schedule is not None and (lanes != 4 or schedule not in ("two-groups", "three-groups", "four-owners")):
+        choices = ("two-groups", "three-groups", "four-owners", "four-owners-three-groups")
+        if schedule is not None and (lanes != 4 or schedule not in choices):
             raise ValueError("invalid four-lane schedule")
         self.lanes = lanes
         self.groups = 1
         if lanes == 4:
-            self.groups = 3 if schedule == "three-groups" else 2
-        if schedule == "four-owners":
+            self.groups = 3 if schedule in ("three-groups", "four-owners-three-groups") else 2
+        if schedule in ("four-owners", "four-owners-three-groups"):
             # Keep each shared activation together and count the head as two layers.
             self.ranges = [(0, 60), (60, 119), (119, 179), (179, 225)]
         else:
