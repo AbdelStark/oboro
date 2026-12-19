@@ -5397,3 +5397,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   Use one marked subsequence of the current native
   calls for all tiles. Separate selections for each
   tile could count the same physical position twice.
+
+- The B300 single-head directed binary64 FMA comparison
+  in 5800 saved 2.249 s in decode and finalization per
+  five, with all four pairs improving. Only three of
+  four saved total generation time. The two Y-first
+  pairs lost 0.036 s on average overall. Preserve
+  separate timings for prefill, decode and the whole
+  generation, including the final capture drain.

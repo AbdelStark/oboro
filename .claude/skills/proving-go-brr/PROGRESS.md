@@ -16568,3 +16568,46 @@ correct barrier insertion points, is still a premise.
 Enrollment remains separate. No runtime or milestone
 credit.
 [Receipt schedules](../../../docs/measurements/llama31-8b-indexed-receipt-schedule.json).
+
+### 2026-12-19 · Exact directed attention across full generations
+
+**Prediction 4a209c6.** On B300 job 5800, Y (6310f6b)
+uses the original accumulator and F (9e40583) the
+single-head directed binary64 FMA pair. Both still
+queue the full download immediately. The host test
+caught all three deliberate changes to the rounding
+directions. The CUDA test also exercises loss of a
+small term in a lane. The first CI build lacked the
+two intrinsic declarations in the C++ test stand-in.
+After adding them, fast and full CI passed.
+
+| Arm | Build | Generate s | Prefill s | Decode and finish s |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Y | 50.71272 | 15.48850 | 31.57491 |
+| 1 | F | 52.46600 | 20.52942 | 29.76311 |
+| 2 | F | 42.22394 | 11.13162 | 28.94836 |
+| 3 | Y | 49.80529 | 12.00836 | 31.59411 |
+| 4 | F | 43.14042 | 12.57698 | 28.48904 |
+| 5 | Y | 44.94177 | 11.98740 | 30.74030 |
+| 6 | Y | 47.22416 | 11.18957 | 31.27957 |
+| 7 | F | 45.54245 | 14.48906 | 28.99077 |
+
+The eight generations matched the complete slot,
+including all vocabulary, capture and KV pins.
+Both forward suites passed 30 tests and the issuer
+suite passed 245 negative controls. The fresh replay
+rejected 64 rehashed report changes and 66 altered
+compiler reports.
+
+**Reflection.** Mean decode and finalization fell
+31.297 → 29.048 s per five, down 2.249 s (7.19%)
+within the expected 1.3–2.8 s. The four gains were
+1.812, 2.646, 2.251 and 2.289 s in launch order.
+Total generation fell 48.171 → 45.843 s (4.83%).
+Three pairs improved, but the two Y-first pairs
+averaged a 0.036 s **loss** in total. Prefill alone
+ranged from 11.132 to 20.529 s. Keep the two orders
+visible and check F again with the deferred transfer.
+No extrapolation to H100 or complete proof timing.
+Unverified, no milestone.
+[Attention generation](../../../docs/measurements/llama31-8b-b300-fused-attention-5800.json).
