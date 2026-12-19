@@ -16,6 +16,7 @@ else:
 
 MODEL = r"""
 #include <algorithm>
+#include <cfenv>
 using std::min;
 using std::max;
 using std::fmax;
@@ -25,6 +26,15 @@ using host_exact::round_bf16;
 #define __clz __builtin_clz
 #define __dadd_ru host_exact::dadd_ru
 #define __dsub_rd host_exact::dsub_rd
+static double directed_fma(double a, double b, double c, int mode) {
+    int prior = std::fegetround();
+    std::fesetround(mode);
+    double value = std::fma(a, b, c);
+    std::fesetround(prior);
+    return value;
+}
+#define __fma_rd(a, b, c) directed_fma(a, b, c, FE_DOWNWARD)
+#define __fma_ru(a, b, c) directed_fma(a, b, c, FE_UPWARD)
 static double __dmul_rn(double x, double y) { return x * y; }
 static double __ddiv_rn(double x, double y) { return x / y; }
 static void atomicExch(uint32_t *p, unsigned v) { __atomic_exchange_n(p, v, __ATOMIC_RELAXED); }
@@ -162,6 +172,21 @@ class AttentionTileTests(unittest.TestCase):
             qs = [zeros] * (4 if prefill else 1)
             row = self.check(0, qs, [zeros] * 8, values, prefill=prefill)
             self.assertEqual(row[:8], [0x3F80, 0xBF80, 0x3F81, 0xBF81, 0, 0x8000, 0, 0])
+
+    def test_decode_preserves_small_terms_inside_one_lane(self):
+        zeros = [0] * 128
+        # The same lane accumulates 2^60, 16, -2^60. Nearest alone loses the 16.
+        q = zeros.copy()
+        q[0], q[32], q[64] = 0x5D80, 0x4180, 0xDD80
+        one = [0x3F80] * 128
+        row = self.check(0, [q], [one] + [zeros] * 7, [one] + [zeros] * 7)
+        self.assertGreater(row[0], 0x3E00)  # Above uniform 1/8.
+
+        values = [zeros.copy() for _ in range(16)]
+        for col, sign in enumerate((0, 0x8000)):
+            values[0][col], values[4][col], values[8][col] = 0x5D80, sign | 0x4180, 0xDD80
+        row = self.check(1, [zeros], [zeros] * 16, values)
+        self.assertEqual(row[:2], [0x3F80, 0xBF80])
 
     def test_signed_zero_nonfinite_and_limits(self):
         q = [0] * 128
