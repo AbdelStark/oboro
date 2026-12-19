@@ -16113,3 +16113,34 @@ an ordered subsequence. Counting answers or bins on
 a native trace cannot establish that premise. No change
 to the implementation gate, time or milestones. See
 `docs/measurements/llama31-8b-indexed-decision-cut.json`.
+
+### 2026-12-19 · Compare ordered addresses, including duplicate native calls
+
+The 4349 accounting run found 13,729,673 calls with the
+direct reader and 13,676,249 with the shared reader.
+Lengths, answers and repetition counts do not identify
+the input byte string, and sorting removes the order.
+The new decision theorem needs chronological records.
+
+**Prediction before instrumentation.** On each of the
+336 original public tiles, compare the ordinary SHA-512
+message bytes, the salted-leaf operands and ordered
+parent inputs with the reader records. Require byte
+equality, even when a test keeps the saved answer
+unchanged. Match all input rows and restored frames
+against the original data. Check both receivers,
+including group and cache construction. Keep separate
+records for every occurrence. Predict that removing
+the activation rows and repeated anchor from the direct
+route leaves the same ordered calls as the shared route.
+Check the order of the seven state and response hashes
+on each tile and preserve the original integer outputs.
+Include changed addresses with the same length and answer,
+removed repeats and exchanged neighbors.
+
+This tests the successful per-tile paths. It excludes
+registration, the adapter and aborted executions. Use
+logical leaf and parent inputs at the compression interface.
+It does not characterize instruction order inside vector
+compression or prove correspondence for other executions.
+No production change or timing credit.
