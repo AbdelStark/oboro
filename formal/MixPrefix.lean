@@ -17,7 +17,7 @@ set_option exponentiation.threshold 800
 variable {hash : Hash} {names bs : List ByteArray} {prev last : Block}
     {n k fuel : ℕ} {vs : List E16} {log tail : Tape}
 
-private theorem unpack :
+theorem unpack :
     bs.mapM ChallengeFrames.read = some vs ↔ bs = vs.map word := by
   induction bs generalizing vs with
   | nil => cases vs <;> simp

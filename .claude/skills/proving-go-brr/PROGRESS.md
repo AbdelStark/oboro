@@ -14664,3 +14664,23 @@ one remaining budget across levels including retries.
 No change to the protocol, no direct CO-9 gain or security
 credit. The digest derivation and the implementation-wide
 PQ correspondence remain separate.
+
+### 2026-12-19 · Product transcript through the terminal
+
+| Source | Tiles | Points | Coordinates | SHA-512 calls after mix | Controls | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| 4349 | 336 | 336 | 8,352 | 26,064 | 21 | unverified |
+
+The 2dfd4cc prediction held. Starting with the panel digest,
+two widths and 1,714,176 original product bytes across all
+tiles, the generator matched all 7,295,136 expected bytes.
+These include two cursor states per tile and 6,693,408
+bytes of product frames with answers. The first fold root
+stayed unread. The clean extraction repeated the result.
+
+The four exports passed fresh Lean replay, the paranoid
+checker and Nanoda. All 257 modules compiled cleanly.
+The next gap is deriving the fold messages and indices
+from the body. This step carries no CO-9 or concrete
+security credit.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-product-hash-4349.json).

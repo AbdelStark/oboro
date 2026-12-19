@@ -5194,3 +5194,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   sixteenth accepted limb. The following label starts at
   the new digest and counter with no inherited limbs.
   [Mix reconstruction](../../../docs/measurements/llama31-8b-indexed-mix-hash-4349.json).
+
+- Keep both cursor states when combining transcript segments.
+  The product starts at the counter left by the last group
+  weight. In [4349](../../../docs/measurements/llama31-8b-indexed-product-hash-4349.json)
+  each product used three calls plus three per coordinate.
+  Allow more for retries and count the terminal absorb before
+  handing the digest to the fold reader.

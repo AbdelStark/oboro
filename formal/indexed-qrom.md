@@ -753,6 +753,23 @@ Appending a different suffix leaves those values and the
 cursor unchanged. This construction covers the mix segment.
 It does not generate the later product and fold calls.
 
+[CallPair.lean](CallPair.lean) composes a record producer
+and a reader. `Agrees` requires each generated record to
+carry the specified hash answer, the counter to advance by
+the number of records and the reader to leave an arbitrary
+suffix untouched. The reverse implication uses the original
+log and a bound on the total advance. It recovers exactly
+the consumed records including retries.
+[ProductHash.lean](ProductHash.lean) applies this rule to
+the polynomial, point, ordered pairs, coordinates and final
+absorb. [ProductPrefix.lean](ProductPrefix.lean) starts at
+the last panel digest and reads the raw opening header and
+field words. `loaded` gives the existing table reader's
+result, including both intermediate and final cursors.
+`reconstructed` recovers the two segments from any accepted
+replayable log with room for its calls. The fold reader
+still takes the remaining tape.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3782,6 +3799,7 @@ cp formal/EmbeddingStream.lean formal/EmbeddingInputs.lean "$d/proof/"
 cp formal/EmbeddingWire.lean formal/EmbeddingReplay.lean "$d/proof/"
 cp formal/DecoderEntry.lean formal/DecoderObserved.lean formal/DecoderSession.lean "$d/proof/"
 cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
+cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4051,6 +4069,9 @@ lean -DwarningAsError=true -o DecoderSession.olean DecoderSession.lean
 lean -DwarningAsError=true -o FieldHash.olean FieldHash.lean
 lean -DwarningAsError=true -o MixHash.olean MixHash.lean
 lean -DwarningAsError=true -o MixPrefix.olean MixPrefix.lean
+lean -DwarningAsError=true -o CallPair.olean CallPair.lean
+lean -DwarningAsError=true -o ProductHash.olean ProductHash.lean
+lean -DwarningAsError=true -o ProductPrefix.olean ProductPrefix.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5155,8 +5176,20 @@ leanexport MixHash -- \
   MixHash.generated MixHash.monotone MixHash.recovered >mix-hash.ndjson
 leanchecker-paranoid --from-export mix-hash.ndjson
 leanexport MixPrefix -- \
-  MixPrefix.encoded MixPrefix.consumed MixPrefix.recovered MixPrefix.product >mix-prefix.ndjson
+  MixPrefix.unpack MixPrefix.encoded MixPrefix.consumed MixPrefix.recovered \
+  MixPrefix.product >mix-prefix.ndjson
 leanchecker-paranoid --from-export mix-prefix.ndjson
+leanexport CallPair -- \
+  CallPair.linked CallPair.sent CallPair.taken CallPair.leading \
+  CallPair.trailing CallPair.empty >call-pair.ndjson
+leanchecker-paranoid --from-export call-pair.ndjson
+leanexport ProductHash -- \
+  ProductHash.width ProductHash.agreed ProductHash.product ProductHash.generated >product-hash.ndjson
+leanchecker-paranoid --from-export product-hash.ndjson
+leanexport ProductPrefix -- \
+  ProductPrefix.checked ProductPrefix.encoded ProductPrefix.consumed ProductPrefix.agreed \
+  ProductPrefix.recovered ProductPrefix.loaded ProductPrefix.reconstructed >product-prefix.ndjson
+leanchecker-paranoid --from-export product-prefix.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.
