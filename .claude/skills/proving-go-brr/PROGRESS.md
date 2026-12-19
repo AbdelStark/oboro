@@ -16203,3 +16203,30 @@ nothing on a single-process time. Require fresh
 concurrent pricing and a full session before taking
 any credit. Keep all transcript barriers, messages,
 storage caps and arithmetic unchanged.
+### 2026-12-19 · Bind a decision to its actual oracle step
+
+The two successful Rust readers differed in order on
+the first tile. DecisionCut gives one consistent split
+when a subsequence embedding is available. That split
+need not choose the implementation's actual decision
+times. Test a stronger interface before interpreting any
+per-call trace. Keep the two readers separate.
+
+**Prediction.** Given the raw inputs and their actual
+strictly increasing step numbers on a measured branch,
+recover each answer from its recorded word. Require
+each index to be measured with the correct byte address,
+inside its charged interval. Allow unrelated steps between
+calls, unobserved work and failed or empty invocations.
+Expect to recover ordered coverage and the conditional
+bound below 2^-179 at every specified decision cut.
+Reject an unmeasured slot, a replayed index, changed
+address and a read charged before the step that answered
+it. Duplicate byte strings at distinct steps must pass.
+
+The proof should require no separate embedding or
+correct-answer hypothesis. Keep the five bins, pin cap
+and total count limits. This targets the correspondence
+gate. It changes no transcript, code path or CO-9 time.
+A finite trace by itself cannot certify the slot mapping
+for every native execution.
