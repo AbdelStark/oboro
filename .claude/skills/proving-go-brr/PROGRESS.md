@@ -15185,3 +15185,27 @@ comparison. Both proofs passed the independent kernels
 and all 269 modules rebuilt. The native implementation
 and PQ gate remain open. No timing credit or milestone.
 See `docs/measurements/llama31-8b-indexed-causal-fold-4349.json`.
+
+### 2026-12-19 · Bind the arithmetic input to the authenticated column
+
+On 4349, 223649d reproduced 1,512,000 ordered draws
+and sent 1,219,069 distinct columns to the field
+calculation across 1,344 opening parts. The executable
+test used a slice of each constructed leaf message,
+with the 128-byte header dropped. Make that handoff
+explicit. Check the original parcel with the generated
+leaf and parent records against the previous root.
+Require the column addresses in the prescribed order
+and their full bodies from the canonical compact data,
+including the restored zero cells. Reuse the current
+path and unpacking checks.
+
+**Prediction before coding.** Expect exact agreement
+on the entire field input stream for all 1,344 parts.
+Check a changed root, truncated part, out-of-order
+column, changed body and modified salt separately.
+Compute the downstream states and transcript again.
+The statement should bind the handoff to the opening,
+without assuming a caller-provided digest of the
+column. This is a local audit. It leaves the proof,
+wire protocol, hardware runs and CO-9 unchanged.
