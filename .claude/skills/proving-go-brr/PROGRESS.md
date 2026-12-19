@@ -16057,3 +16057,38 @@ the native program implements the mathematical decision.
 The complete receiver experiment tests counts separately.
 Unverified, no speed or milestone credit. See
 `docs/measurements/llama31-8b-indexed-attempt-replay.json`.
+
+### 2026-12-19 · Prepare the model's integer slices before reading the prompt
+
+In 4135 the four first prefill chunks took 2.612, 2.70,
+2.62 and 2.60 s for five replies. Later chunks averaged
+about 1.10 s each. Eliminating the whole difference
+would save only about 0.30 GPU-s/reply. In 4774 the
+first chunks were 1.29 and 1.36 s. The separate graph
+preload in 4135 took 7.48–7.63 s. The measured wait
+for it at the end of registration stayed below 9 µs.
+Maximum sampled device use in registration was 28,690 MiB,
+against 56,201 MiB in prefill.
+
+On H100 try moving only the existing public weight
+splits into that model preload. The 304 exact weight
+slabs of the 128 schedule account for 22,556,101,632
+bytes with the existing conservative 28-byte metadata
+charge per row. Keep the 16 GiB headroom, preserve
+the caller's cache budget, allow missing slabs, and
+release the cache before decode. No input data, prompt
+bytes or activation computation may enter setup.
+A one-use or non-Ozaki schedule needs no preparation.
+
+**Prediction before coding.** On H100 SXM, compare
+matched fresh five-prompt generations in both orders
+from 6310f6b. Expect the first chunk to save 0.1–0.8 s
+and the post-prompt wall to save 0.05–0.60 s. Record
+ready time and the sum of ready and generation separately.
+If the untimed preparation grows by more than the saved
+time, require an overlapping registration experiment
+before keeping the change. Require all output pins, the
+exact 304-key cache on the full-budget fixture, no new
+rounding route and the 245 negative controls. Check the
+old fallback for a small budget and cancellation before
+the prompt. No format change or milestone in isolation.
