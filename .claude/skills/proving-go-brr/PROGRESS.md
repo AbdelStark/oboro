@@ -15571,3 +15571,26 @@ on the existing host and CUDA tests. Repeat the
 generation comparison on SXM only after measuring
 the current generation and attention share there.
 No CO-9 inference from either isolated trial.
+
+### 2026-12-19 · Bind the field response to the checked packet
+
+The column replay matched 1,344 packets and 2,259,390,196
+bytes. It checks which words reach the calculation. The
+semantic reader derives the symbols separately from compact
+cell lookups. Connect these two sides before relying on
+the returned bytes. No change to a protocol or to the
+generator. The maximum CO-9 gain from this check is zero.
+The experiment targets the unresolved correspondence gate.
+
+**Prediction before coding.** At every scheduled index,
+recover the same restored physical entries for both the
+packet and the semantic lookup. Relate a dot product on
+those entries to the reader's base and successor symbols.
+On the original session, compare the C++ field responses
+with an independent calculation using the Rust tower and
+freshly expanded row coefficients. Expect all 1,219,069
+symbols, including the terminal symbols, to match. Reject
+changes to a checked index, a field limb, a nonzero-weight
+cell and a computed response. Preserve the existing replay
+checks on all seven messages per tile. Finite agreement
+does not discharge the general implementation theorem.
