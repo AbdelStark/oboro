@@ -5382,3 +5382,12 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   could borrow one from another invocation. Keep
   setup multiplicity and the current adapter bin
   separate when assembling the component checks.
+
+- Job 5788 on B300 delayed each full capture until
+  the next graph launch. The uninstrumented comparison
+  saved 5.261 s of decode and finalization per five
+  requests. Both 508-pair samples overlapped every
+  adjacent transfer. The earlier capture queue in 5456
+  showed zero overlap. Wait for the prior download
+  before publishing that capture and drain the last
+  pending pair before closing the sink.

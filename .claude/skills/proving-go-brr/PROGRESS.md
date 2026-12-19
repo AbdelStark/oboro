@@ -16455,3 +16455,44 @@ are premises for each history. Next relate the calls
 to particular native occurrences. No implementation
 gate or timing credit.
 [Session entry](../../../docs/measurements/llama31-8b-indexed-session-entry.json).
+
+### 2026-12-19 · Defer capture until the next decode launch
+
+**Prediction eea9de9.** B300 job 5788, same graph and
+128-token prefill. Y is 6310f6b. L (78c8c27) launches
+the next graph before queuing the previous full capture
+on its copy stream. T adds timing events only. Both
+paths drain in order. The host test covers wraparound,
+adjacent retries, status failure, the profile position
+and the final drain. The initial CI run found a test
+bound to the old event name. Rechecked both fences.
+Corrected fast and full CI passed.
+
+| Arm | Build | Generate s | Prefill s | Decode and finish s |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Y | 45.86328 | 11.70116 | 32.01694 |
+| 1 | L | 39.32120 | 11.24783 | 26.05096 |
+| 2 | T | 40.70816 | 12.29050 | 26.16482 |
+| 3 | T | 39.65279 | 11.23870 | 26.15929 |
+| 4 | L | 40.96880 | 12.66556 | 26.05643 |
+| 5 | Y | 47.06912 | 12.73018 | 30.61271 |
+
+All 5,115 positions, 2,560 decisions, full-vocabulary
+digests, capture and KV pins matched on all six runs.
+The 30 and 31 forward tests and 245 negative controls
+passed. Replaying a fresh archive rejected 42 modified
+reports, 26 compiler changes and 11 clock changes.
+
+**Reflection.** Generation saved 6.542 and 6.100 s
+per five. The mean fell from 46.466 to 40.145 s
+(13.60%). Decode including finalization saved 5.966
+and 4.556 s, or 5.261 on average, above the 2.5–5.0
+prediction. T increased mean generation 0.09% and
+decode 0.42% versus L. Both timed arms showed overlap
+in all 508 adjacent steady pairs, 4.281 and 4.110 s
+in total. The overlap duration alone cannot explain
+the full difference. Measure attention separately and
+check the dependency on SXM. Even free issuance would
+leave this direct generation time at 8.029 s per reply
+on B300. Unverified, no CO-9 or milestone credit.
+[Generation report](../../../docs/measurements/llama31-8b-b300-deferred-capture-5788.json).

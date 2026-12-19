@@ -1,0 +1,392 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "MeasuredHardware",
+  "node": "b300-cc-1",
+  "gpu": "NVIDIA B300 SXM6 AC",
+  "driver": "595.91.07",
+  "cc_status": "ON",
+  "cpu": "Intel TDX",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_103a",
+  "forward_arch": "sm_103",
+  "nvcc": "12.9.86",
+  "rust": "1.95.0",
+  "prover_cpus": 15,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "fresh_extraction_checked": true,
+  "kind": "B300 delayed capture generation",
+  "prediction_commit": "eea9de9a47301c8947701457e201a96480031348",
+  "co9_gpu_s_per_reply": null,
+  "all_pins_sha512": "f34ec72fe5695a5cd755feee633eca226513e3e505a2258b2ec7d1a16b86cc6c431626f618cef951a6decd012f00b5a2fd524d92452b9236d474ed9a237b3a22",
+  "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+  "control_commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "forward_test_commits": [
+    "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+    "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d"
+  ],
+  "issuer": {
+    "entries": 59,
+    "local_or_spill_warnings": 0,
+    "pack_registers": 80,
+    "pack_spill_loads": 0,
+    "pack_spill_stores": 0,
+    "pack_stack_bytes": 0
+  },
+  "job_id": 5788,
+  "launch_manifest_sha256": "f589846fb2afc8be2b8a727340718bec2523db3387579ef6ba84634d930ae98a",
+  "log_sha256": "8f8414800b1f44c8ccec437c678cc5e2ed9c94f835a53d9ce83fa51bdb8b1b21",
+  "meter": {
+    "batch_s": {
+      "candidate_s": 38.680593681521714,
+      "control_s": 38.68053935345961,
+      "pair_percent_saved": [
+        -3.1554085952723465,
+        3.0343746666746996
+      ],
+      "pair_saved_s": [
+        -1.1967184441164136,
+        1.1966097879922017
+      ],
+      "percent_saved": -0.00014045321758970886,
+      "saved_s": -0.00005432806210592389
+    },
+    "decode_s": {
+      "candidate_s": 26.1620559754665,
+      "control_s": 26.05369596602395,
+      "pair_percent_saved": [
+        -0.4370876606581531,
+        -0.39473742467655004
+      ],
+      "pair_saved_s": [
+        -0.11386551999021322,
+        -0.10285449889488518
+      ],
+      "percent_saved": -0.41591031684664603,
+      "saved_s": -0.1083600094425492
+    },
+    "model_load_s": {
+      "candidate_s": 15.2918428535,
+      "control_s": 15.816922834500001,
+      "pair_percent_saved": [
+        3.430292589656714,
+        3.2080218038572528
+      ],
+      "pair_saved_s": [
+        0.5453893690000005,
+        0.5047705929999999
+      ],
+      "percent_saved": 3.319735365052756,
+      "saved_s": 0.5250799810000011
+    },
+    "prefill_s": {
+      "candidate_s": 11.764598457026295,
+      "control_s": 11.956697582034394,
+      "pair_percent_saved": [
+        -9.269928825886286,
+        11.265700816820479
+      ],
+      "pair_saved_s": [
+        -1.0426661029923707,
+        1.4268643530085683
+      ],
+      "percent_saved": 1.6066235989504185,
+      "saved_s": 0.19209912500809878
+    },
+    "wall_s": {
+      "candidate_s": 40.1804741355,
+      "control_s": 40.1449975605,
+      "pair_percent_saved": [
+        -3.527268869826017,
+        3.2122277897569607
+      ],
+      "pair_saved_s": [
+        -1.3869643029999992,
+        1.3160111530000052
+      ],
+      "percent_saved": -0.08837109766051121,
+      "saved_s": -0.03547657499999701
+    }
+  },
+  "meter_within_tolerance": true,
+  "observations": [
+    {
+      "batch_s": 44.425087694078684,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 32.01693638705183,
+      "index": 0,
+      "mode": "Y",
+      "model_load_s": 15.411035421,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.701160010998137,
+      "report_sha256": "5f5e1ff1b1fb470fad223586107aeb2d92a285022a2dd1287f3bdd15460fc381",
+      "wall_s": 45.863281396
+    },
+    {
+      "batch_s": 37.92594232992269,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.05095733399503,
+      "index": 1,
+      "mode": "L",
+      "model_load_s": 15.899208442,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.247832886059768,
+      "report_sha256": "a7b69a7d524a87505f268726416c99467817d75a53e544450170bbb0766ecd9f",
+      "wall_s": 39.321195922
+    },
+    {
+      "batch_s": 39.122660774039105,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.164822853985243,
+      "index": 2,
+      "mode": "T",
+      "model_load_s": 15.353819073,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.29049898905214,
+      "report_sha256": "09f8dec3f8a4babd2157ca3fe412a7c27f990d9df5335759f6def57aa75a0ffa",
+      "wall_s": 40.708160225
+    },
+    {
+      "batch_s": 38.23852658900432,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.15928909694776,
+      "index": 3,
+      "mode": "T",
+      "model_load_s": 15.229866634,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 11.238697925000452,
+      "report_sha256": "9dfd75c63ae3d0927faad278205d99d8aaa8396a77200c9ae2ea1fe5907947d6",
+      "wall_s": 39.652788046
+    },
+    {
+      "batch_s": 39.435136376996525,
+      "commit": "78c8c270ca29006ef91d6e3cfb5a6104a1fdbb4d",
+      "decode_s": 26.056434598052874,
+      "index": 4,
+      "mode": "L",
+      "model_load_s": 15.734637227,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.66556227800902,
+      "report_sha256": "cdd307cbb027f0e4aef5935cbcff284edbeb7889f7149b494e1ecda2fbed0032",
+      "wall_s": 40.968799199
+    },
+    {
+      "batch_s": 44.14623969804961,
+      "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+      "decode_s": 30.612706143059768,
+      "index": 5,
+      "mode": "Y",
+      "model_load_s": 16.62891417,
+      "peak_tensor_bytes": 43278376960,
+      "prefill_s": 12.730182045022957,
+      "report_sha256": "9fde653667da73d24a86f2ee0372aa0aeb5ee4c28ccf9a43d8457954b56baf90",
+      "wall_s": 47.069115554
+    }
+  ],
+  "profiles": [
+    {
+      "adjacent": 508,
+      "arm": 2,
+      "generated_s": 26.164822853985243,
+      "graph_mean_ms": 48.78128595108602,
+      "median_overlap_ms": 8.32421875,
+      "overlap_ms": 4281.193450927734,
+      "overlapping": 508,
+      "steps": 511,
+      "transfer_mean_ms": 8.428827426288358,
+      "transfer_on_pairs_ms": 4281.2150802612305
+    },
+    {
+      "adjacent": 508,
+      "arm": 3,
+      "generated_s": 26.15928909694776,
+      "graph_mean_ms": 48.78327289873584,
+      "median_overlap_ms": 8.3819580078125,
+      "overlap_ms": 4109.728164672852,
+      "overlapping": 508,
+      "steps": 511,
+      "transfer_mean_ms": 8.086764643843376,
+      "transfer_on_pairs_ms": 4109.740771770477
+    }
+  ],
+  "resources": {
+    "Y": {
+      "90": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 6,
+            "registers": 80,
+            "rm": {
+              "add": 0,
+              "fma": 0
+            },
+            "rp": {
+              "add": 0,
+              "fma": 0
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "8fd234c218b821a1e2b6d036487615da69751870f06b3ff2bda1dd433a9ed381",
+        "ptxas_sha256": "575885d0065fb5c3735dd11efef6cf03587dddd81f1e27f080aa92afbb629914"
+      },
+      "103": {
+        "code": {
+          "DecodeScatter": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          },
+          "DecodeSwiglu": {
+            "loads": 0,
+            "mma": 0,
+            "registers": 78,
+            "rm": {
+              "add": 0,
+              "fma": 130
+            },
+            "rp": {
+              "add": 0,
+              "fma": 130
+            },
+            "stack": 160,
+            "stores": 0
+          }
+        },
+        "ptx_sha256": "877a3159d88556860d42a591a6736ec814e8d5133c793c100393d615594b2f7d",
+        "ptxas_sha256": "0e98801237a770a7a24f367dce2d1984fb448749210ad1def6b02e4550516230"
+      }
+    }
+  },
+  "sacct": [
+    "5788",
+    "COMPLETED",
+    "0:0",
+    "661",
+    "00:35:00",
+    "b300-cc-1",
+    "billing=16,cpu=16,gres/gpu:b300=1,gres/gpu=1,mem=245G,node=1"
+  ],
+  "summary": {
+    "batch_s": {
+      "candidate_s": 38.68053935345961,
+      "control_s": 44.28566369606415,
+      "pair_percent_saved": [
+        14.629448587497663,
+        10.671584608963247
+      ],
+      "pair_saved_s": [
+        6.499145364155993,
+        4.711103321053088
+      ],
+      "percent_saved": 12.656746844922395,
+      "saved_s": 5.60512434260454
+    },
+    "decode_s": {
+      "candidate_s": 26.05369596602395,
+      "control_s": 31.314821265055798,
+      "pair_percent_saved": [
+        18.633822364932882,
+        14.883596124153332
+      ],
+      "pair_saved_s": [
+        5.965979053056799,
+        4.556271545006894
+      ],
+      "percent_saved": 16.80075148601514,
+      "saved_s": 5.261125299031846
+    },
+    "model_load_s": {
+      "candidate_s": 15.816922834500001,
+      "control_s": 16.0199747955,
+      "pair_percent_saved": [
+        -3.1676847639632744,
+        5.377843278627026
+      ],
+      "pair_saved_s": [
+        -0.4881730210000015,
+        0.8942769430000013
+      ],
+      "percent_saved": 1.2674923874227084,
+      "saved_s": 0.2030519609999999
+    },
+    "prefill_s": {
+      "candidate_s": 11.956697582034394,
+      "control_s": 12.215671028010547,
+      "pair_percent_saved": [
+        3.8742066984151835,
+        0.5076107064721946
+      ],
+      "pair_saved_s": [
+        0.4533271249383688,
+        0.06461976701393723
+      ],
+      "percent_saved": 2.1200099886639623,
+      "saved_s": 0.258973445976153
+    },
+    "wall_s": {
+      "candidate_s": 40.1449975605,
+      "control_s": 46.466198475,
+      "pair_percent_saved": [
+        14.26432055201914,
+        12.96033775693408
+      ],
+      "pair_saved_s": [
+        6.542085473999997,
+        6.100316354999997
+      ],
+      "percent_saved": 13.603869311368278,
+      "saved_s": 6.321200914499997
+    }
+  },
+  "method": [
+    "Frozen slot 1, five fresh requests, 512 prompt and 512 reply tokens. Four 128-position prefill chunks. All 5,115 positions, 2,560 decisions, capture, width stream and final key/value digests must match on every arm.",
+    "Fresh prepared process per run. Model loading is excluded from generation. Times are seconds per five requests. Positive savings favor the candidate. Keep every run, compare orders separately, and report unweighted means.",
+    "Y L T T L Y. Y and L share one CUDA image with identical source. L submits the next graph before transferring the previous capture. T adds timing events only to L.",
+    "Event intervals bound each graph and its later copy. Intersect the transfer from step i with the graph on step i+1. Skip the first two steps and omit the terminal copy from the 508 pairs. Such intersections can include idle time. Check the mean L and T generation and decode times separately within 5% before interpreting intervals.",
+    "Generation only. No issuance, receipt checking or CO-9 claim."
+  ],
+  "checks": {
+    "forward_suites": [
+      30,
+      31
+    ],
+    "issuer_negative_controls": 245,
+    "changed_compiler_reports_rejected": 26,
+    "changed_clocks_rejected": 11,
+    "changed_reports_rejected": 42
+  },
+  "local_bundle": "deferred-capture.tar.gz",
+  "bundle_sha256": "c6f6c114b7533a5b968f2d4409fa31d56fd32226cc50eabb1389cd4411eff128",
+  "disposition": "Both uninstrumented pairs saved generation time. Decode and finalization fell by 5.261 s on average across five replies, slightly more than predicted. The timed arms overlapped all 508 steady pairs each. The durations include launch ordering, copies and other activity. An intersection alone does not explain the full change. Generation only. Recheck on H100 before selecting a default."
+}
