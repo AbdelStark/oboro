@@ -17012,13 +17012,75 @@ attention (5800) and the four-owner three-group option (5077).
 Every default stays as measured. All B300 rows remain
 unverified for post-quantum security.
 
-These branches stay unmerged, with their records kept here.
-Rebase them on main before you measure them.
+See the ledger below for every branch that stays unmerged.
 
-| Branch | Reason |
+### 2026-12-19 · Ledger of unmerged branches after #343
+
+After #342 and #343, 43 local branches still hold commits whose
+patches are not in main. Each one was checked individually.
+"Code in main" is the share of its added non-log lines,
+excluding this log, that appear verbatim in the same file on
+main. Rebase a branch on main before you measure it.
+
+**Already in main by another route** (squash PR, rebase or a later rewrite)
+
+| Branch | Code in main | Evidence |
+|---|---:|---|
+| `brr/ext-fold` | 92% | ancestor of #291's head `4673708` |
+| `brr/product-prefix` | 92% | ancestor of #291's head |
+| `brr/quad-message` | 92% | ancestor of #291's head |
+| `brr/decode-width` | 100% | contained in a merged PR head |
+| `brr/digit-planes` | 68% | contained in a merged PR head; `joint_contractions.rs` was rewritten since |
+| `brr/replay-replies` | 93% | contained in a merged PR head |
+| `brr/first-rank-16` | 100% | same change as `9647646`, merged in #342 |
+| `brr/resident-ahead-16` | no code | only `c7b87dd`, a log entry already here |
+| `brr/resident-terminal-16` | no code | every subject is on main |
+| `brr/resident-l2-16` | 27% | wide decode L2 (`4f7db56`, `e4cd728`, win in 3947) is in `bf16_forward.cu`; the rest is shared Dec 17 probes, see below |
+| `hosted-rfc0018-measurements` | 98% | rebased copy on main |
+| `measured-causal-attention` | 71% | `compress_consecutive` and the million-a test are on main inside `compress_bytes` |
+| `private-original-range8` | 99% | 14 rebased commits on main; the last two were cherry-picked in #343 |
+
+**Superseded design**
+
+| Branch | Evidence |
 |---|---|
-| `brr/bw-joined-panel-16` | 5067 rejected the joined transfer and kept staging |
-| `brr/first-rank-16` | superseded by the same change in `brr/directed-first-rank-16` |
-| `brr/hopper-wide-16`, `brr/hopper-strips-16` | prepared for the SXM strip trial; changes H100 defaults without an H100 measurement |
-| `brr/preload-splits-16`, `brr/shared-permit-16` | prepared, not yet measured |
-| `brr/resident-*-16` (Dec 17) | lost or diagnostic; results already logged above |
+| `measured-kv-trace-report`, `verified-public-group-position-replay` | Eight position workers cut the V6 pair verifier from 511 s to 240 s. Main rewrote `reply.rs` around `pipeline::groups` and `ReplayStripe` (3438: 303 → 211 s). A trial merge conflicts with that rewrite; a port means reimplementation and a new measurement. |
+| `measured-incremental-kv-trace` | Per-block copy lost (597, 607 s against 511). Append-time framing (468 s) was beaten by position workers, and those were superseded as above. |
+| `brr/indexed-lanes`, `brr/indexed-panels` | Leftover 4-frame OBIC packing (`4899b00`) regressed in 2277; #336 kept single-frame dispatch. Cited by SHA above. |
+| `account-protocol-rounds` | Its PR was closed unmerged on Dec 3. |
+
+**Rejected by measurement**
+
+| Branch | Evidence |
+|---|---|
+| `brr/bw-joined-panel-16` | 5067: packing lost 23.84% and 30.78%; staging kept |
+| `brr/resident-cut-16` | 3405: about 0.02 GPU-s/reply; simpler control kept |
+| `brr/resident-warp-16` | 3850: missed the 4–15% forecast; per-row update kept |
+| `brr/resident-copy-map-16`, `brr/resident-sweep-16` | 3502: copy overlap lost 0.048 s; mapped reader kept (already on main) |
+
+**Diagnostic or profiling only** (instrumentation on since-rewritten code, results already logged)
+
+| Branch | Leftover after its merged PR head |
+|---|---|
+| `brr/ab-fractions` | `d1c395c`, prints an output pin in a bench |
+| `brr/combined-profile`, `brr/range-profile` | `69f00e8` and `606162b`, time the query builder |
+| `brr/reduce-profile` | `fef7b02`, time rounding phases |
+| `brr/rounding-profile` | `6a41a14`, `4f793b5`, rounding phases and host wait |
+| `brr/deep-profile` | `61f5458`, `1fa3e28`, split resident unified, product and selector costs |
+| `brr/decode-profile` | `c442e18`, isolate decode attention launch width |
+| `brr/prefill-profile` | `61c547d`, isolate prefill compute and handoff |
+| `brr/trace-lane-probe` | `686f29c`, 12-position verifier probe |
+| `brr/sliced-fold-diagnostic` | `bcae091`, the slower 256-row fold kept for CPU comparison; cited by SHA |
+| `brr/diagonal-scope` | six offline CPU bound experiments; cited by SHA at `7778826`, `8af71ce` |
+| `brr/resident-attention-16` | probes `5a6fa2f`, `100a1e9`, `5f7a9c1`, `e506c9d`, `90f2280`; the signed terminal fold (3406) and wider panels (3463) shipped instead |
+| `brr/resident-tiles-16` | `84aed1b` traces the 3363 instrumented prototype; the scoreboard marks it diagnostic only |
+| `brr/resident-arena-16` | `52f2a09` arena reuse, 3882 single instrumented session, little effect |
+
+**Prepared, not yet measured**
+
+| Branch | Next step |
+|---|---|
+| `brr/resident-interleave-16` | `4592726` two-owner permit release; replay the 3687 handoffs before porting |
+| `brr/hopper-wide-16`, `brr/hopper-strips-16` | the SXM strip trial planned on 2026-12-19; would change H100 defaults |
+| `brr/preload-splits-16` | cached Hopper weight splits before prompt data; no run yet |
+| `brr/shared-permit-16` | modelled at 0.63–0.81 s/reply in the 4135 grouping estimate; no run yet |
