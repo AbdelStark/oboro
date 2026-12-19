@@ -17022,7 +17022,7 @@ patches are not in main. Each one was checked individually.
 excluding this log, that appear verbatim in the same file on
 main. Rebase a branch on main before you measure it.
 
-Every branch below except the five in "Prepared, not yet measured"
+Every branch below except the five in "Merged without measurement"
 was deleted after the review. Each tip is kept as a signed tag
 `archive/<branch>`, for example `archive/brr/diagonal-scope`, so
 the commits cited by hash stay reachable. Recreate one with
@@ -17082,11 +17082,15 @@ the commits cited by hash stay reachable. Recreate one with
 | `brr/resident-tiles-16` | `84aed1b` traces the 3363 instrumented prototype; the scoreboard marks it diagnostic only |
 | `brr/resident-arena-16` | `52f2a09` arena reuse, 3882 single instrumented session, little effect |
 
-**Prepared, not yet measured**
+**Merged without measurement** (the user asked for these to be merged as they are)
 
-| Branch | Next step |
-|---|---|
-| `brr/resident-interleave-16` | `4592726` two-owner permit release; replay the 3687 handoffs before porting |
-| `brr/hopper-wide-16`, `brr/hopper-strips-16` | the SXM strip trial planned on 2026-12-19; would change H100 defaults |
-| `brr/preload-splits-16` | cached Hopper weight splits before prompt data; no run yet |
-| `brr/shared-permit-16` | modelled at 0.63–0.81 s/reply in the 4135 grouping estimate; no run yet |
+| Branch | State on main | Before you trust it |
+|---|---|---|
+| `brr/hopper-wide-16` | sm90 ranges wider than a fifth of the projections reserve 3 GiB scratch | Run the SXM strip trial planned on 2026-12-19; this changes H100 defaults |
+| `brr/hopper-strips-16` | sm90 ranges of 1–5 slots reserve 292 MiB and fetch 128-row source strips | Same trial; check the 304,861,184-byte bound on an H100 |
+| `brr/preload-splits-16` | Hopper Ozaki weight splits are prepared before prompt data | No run yet; measure prefill against the previous head |
+| `brr/shared-permit-16` | One retained worker shares a product permit across two groups | Modelled at 0.63–0.81 s/reply in the 4135 estimate; no run yet |
+| `brr/resident-interleave-16` | Already in main: `4592726` landed reworded as `e622304c` (`prove_releasing`, `nc32_25`) | Nothing; the merge only keeps its hashes |
+
+If any of the first four loses its trial, revert its merge commit
+rather than its branch commits.
