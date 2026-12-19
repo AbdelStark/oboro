@@ -442,7 +442,10 @@ class Graph:
     def configure_prefill_ozaki(self, chunks, requests):
         """Fix session-wide Ozaki slab height and enable HBM weight-split caching when
         prefill runs across multiple chunks (freed immediately after prefill finishes)."""
-        self.ozaki_max_t = requests * max(chunks)
+        maximum = requests * max(chunks)
+        if self.ozaki_w_cache and self.ozaki_max_t == maximum and len(chunks) > 1:
+            return  # The same immutable weights were split during preload.
+        self.ozaki_max_t = maximum
         self.ozaki_cache_enabled = len(chunks) > 1
         self.ozaki_w_cache.clear()
         self.ozaki_w_cache_bytes = 0
@@ -472,6 +475,57 @@ class Graph:
                 free_bytes, _ = self.torch.cuda.mem_get_info()
                 self.ozaki_w_cache_budget = max(0, free_bytes - 16 * (1 << 30))
         return self.ozaki_w_cache_budget
+
+    def _cached_ozaki_weight(self, key, slab, stride, norm, budget):
+        cached = self.ozaki_w_cache.get(key)
+        if cached is not None:
+            return cached
+        _, _, rows, k = key
+        entry_bytes = 3 * stride * k + stride * 28
+        if self.ozaki_w_cache_bytes + entry_bytes > budget:
+            return None
+        torch = self.torch
+        digits = torch.empty((3 * stride, k), dtype=torch.int8, device=slab.device)
+        shift = torch.empty(stride, dtype=torch.int32, device=slab.device)
+        hat = torch.empty(stride, dtype=torch.float64, device=slab.device)
+        rem = torch.empty(stride, dtype=torch.float64, device=slab.device)
+        self.k.ozaki_split_i8(
+            ptr(slab), slab.stride(0), k, rows, ptr(digits), stride, k,
+            ptr(shift), ptr(norm), ptr(hat), ptr(rem), self.stream,
+        )
+        cached = (digits, shift, hat, rem)
+        self.ozaki_w_cache[key] = cached
+        self.ozaki_w_cache_bytes += entry_bytes
+        return cached
+
+    def preload_ozaki_weights(self, chunks):
+        """Split only pinned model weights before accepting the prompt."""
+        if (len(chunks) == 1 or self.prefill_mode != "ozaki_i8"
+                or self.torch.cuda.get_device_capability() != (9, 0)):
+            return
+        self.configure_prefill_ozaki(chunks, self.requests)
+        # Unlike lazy caching, this runs before the largest capture is allocated.
+        free, _ = self.torch.cuda.mem_get_info()
+        room = free - (16 << 30) - self.ozaki_max_t * STRIDE
+        budget = min(self._resolve_ozaki_cache_budget(), room)
+        if budget <= 0:
+            return
+        self.ozaki_w_cache_budget = budget
+        max_rows = max(_ozaki_session_slab_rows(self.ozaki_max_t, k) for _, k, _ in SLOTS)
+        norm = self.torch.empty(max_rows, dtype=self.torch.float64, device="cuda")
+        first = 0
+        for count in GROUP_SIZES:
+            offset = 0
+            for _, k, height in SLOTS[first:first + count]:
+                limit = _ozaki_session_slab_rows(self.ozaki_max_t, k)
+                for start in range(offset, offset + height, limit):
+                    rows = min(limit, offset + height - start)
+                    slab = self.weights[first][start : start + rows]
+                    self._cached_ozaki_weight(
+                        (first, start, rows, k), slab, _ozaki_row_stride(rows, 8), norm, budget,
+                    )
+                offset += height
+            first += count
 
     def _ensure_prefill_pending(self, need_cap, device):
         if need_cap > self.prefill_pending_cap:
@@ -591,50 +645,28 @@ class Graph:
                 r_stride = _ozaki_row_stride(slab_r, min_total=8)
                 w_slab = w[w_offset + s0 : w_offset + s0 + slab_r]
                 cache_key = (first, w_offset + s0, slab_r, k)
-                cached = self.ozaki_w_cache.get(cache_key)
+                cached = self._cached_ozaki_weight(
+                    cache_key, w_slab, r_stride, sc["w_norm"], cache_budget,
+                )
                 if cached is not None:
                     w_i8, w_sh, w_hat, w_rem = cached
                 else:
-                    entry_bytes = 3 * r_stride * k + r_stride * 28
-                    if cache_budget and self.ozaki_w_cache_bytes + entry_bytes <= cache_budget:
-                        w_i8 = torch.empty((3 * r_stride, k), dtype=torch.int8, device=x.device)
-                        w_sh = torch.empty(r_stride, dtype=torch.int32, device=x.device)
-                        w_norm = sc["w_norm"]
-                        w_hat = torch.empty(r_stride, dtype=torch.float64, device=x.device)
-                        w_rem = torch.empty(r_stride, dtype=torch.float64, device=x.device)
-                        self.k.ozaki_split_i8(
-                            ptr(w_slab),
-                            w_slab.stride(0),
-                            k,
-                            slab_r,
-                            ptr(w_i8),
-                            r_stride,
-                            k,
-                            ptr(w_sh),
-                            ptr(w_norm),
-                            ptr(w_hat),
-                            ptr(w_rem),
-                            self.stream,
-                        )
-                        self.ozaki_w_cache[cache_key] = (w_i8, w_sh, w_hat, w_rem)
-                        self.ozaki_w_cache_bytes += entry_bytes
-                    else:
-                        w_i8 = sc["w_i8"].narrow(0, 0, 3 * r_stride * k).view(3 * r_stride, k)
-                        w_sh, w_hat, w_rem = sc["w_sh"], sc["w_hat"], sc["w_rem"]
-                        self.k.ozaki_split_i8(
-                            ptr(w_slab),
-                            w_slab.stride(0),
-                            k,
-                            slab_r,
-                            ptr(w_i8),
-                            r_stride,
-                            k,
-                            ptr(w_sh),
-                            ptr(sc["w_norm"]),
-                            ptr(w_hat),
-                            ptr(w_rem),
-                            self.stream,
-                        )
+                    w_i8 = sc["w_i8"].narrow(0, 0, 3 * r_stride * k).view(3 * r_stride, k)
+                    w_sh, w_hat, w_rem = sc["w_sh"], sc["w_hat"], sc["w_rem"]
+                    self.k.ozaki_split_i8(
+                        ptr(w_slab),
+                        w_slab.stride(0),
+                        k,
+                        slab_r,
+                        ptr(w_i8),
+                        r_stride,
+                        k,
+                        ptr(w_sh),
+                        ptr(sc["w_norm"]),
+                        ptr(w_hat),
+                        ptr(w_rem),
+                        self.stream,
+                    )
                 c_i32 = torch._int_mm(x_i8, w_i8.t())
                 if not c_i32.is_contiguous():
                     c_i32 = c_i32.contiguous()
@@ -1595,8 +1627,13 @@ def main():
         model.close()
     del model
     if args.preload_batch:
+        graph.preload_ozaki_weights(chunks)
         torch.cuda.synchronize()
-        print(json.dumps(dict(prepared=batch, ready_ns=time.monotonic_ns())), flush=True)
+        print(json.dumps(dict(
+            prepared=batch, ready_ns=time.monotonic_ns(),
+            prepared_weight_slabs=len(graph.ozaki_w_cache),
+            prepared_weight_bytes=graph.ozaki_w_cache_bytes,
+        )), flush=True)
         data = sys.stdin.buffer.read((1 << 20) + 1)
         started = time.monotonic()
         if len(data) > 1 << 20:

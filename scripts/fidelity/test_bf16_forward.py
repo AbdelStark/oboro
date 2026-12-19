@@ -105,6 +105,88 @@ class CaptureTests(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         cls.gen = importlib.import_module("llama31-device-generate")
 
+    def test_prepared_ozaki_weights_match_the_first_projection_pass(self):
+        from unittest.mock import Mock, patch
+
+        gen = self.gen
+        graph = gen.Graph.__new__(gen.Graph)
+        graph.torch, graph.k, graph.stream = Mock(), Mock(), object()
+        graph.requests, graph.prefill_mode = 5, "ozaki_i8"
+        graph.ozaki_cache_enabled = False
+        graph.ozaki_w_cache = {}
+        graph.torch.cuda.mem_get_info.return_value = (64 << 30, 80 << 30)
+        graph.torch.cuda.get_device_capability.return_value = (9, 0)
+        graph.weights = {}
+
+        class Weight:
+            device = "cuda"
+
+            def __init__(self, base, k):
+                self.base, self.k = base, k
+
+            def __getitem__(self, span):
+                return Weight((self.base, span.start, span.stop), self.k)
+
+            def stride(self, dim):
+                return self.k if dim == 0 else 1
+
+        # Enumerate independently from the live slot dimensions, including
+        # shared QKV and Gate/Up offsets and the short final vocabulary slab.
+        first, expected = 0, []
+        for count in gen.GROUP_SIZES:
+            offset = 0
+            for _, k, height in gen.SLOTS[first:first + count]:
+                graph.weights[first] = Weight(first, k)
+                limit = 8192 if k == 4096 else 4096
+                for pos in range(0, height, limit):
+                    expected.append((first, offset + pos, min(height - pos, limit), k))
+                offset += height
+            first += count
+
+        chunks = [128] * 4
+        with patch.object(gen, "ptr", lambda x: x), patch.dict(gen.os.environ, OBORO_OZAKI_WEIGHT_CACHE_GB="24"):
+            graph.preload_ozaki_weights([512])
+            graph.prefill_mode = "fp64"
+            graph.preload_ozaki_weights(chunks)
+            graph.prefill_mode = "ozaki_i8"
+            graph.torch.cuda.get_device_capability.return_value = (10, 3)
+            graph.preload_ozaki_weights(chunks)
+            self.assertFalse(graph.ozaki_w_cache)
+            graph.torch.cuda.get_device_capability.return_value = (9, 0)
+            graph.preload_ozaki_weights(chunks)
+            graph.configure_prefill_ozaki(chunks, 5)
+            self.assertEqual(list(graph.ozaki_w_cache), expected)
+            self.assertEqual(len(expected), 304)
+            self.assertEqual(graph.ozaki_w_cache_bytes, 22_556_101_632)
+            split = graph.k.ozaki_split_i8
+            for key, call in zip(expected, split.call_args_list, strict=True):
+                i, start, n, k = key
+                slab = call.args[0]
+                self.assertEqual(slab.base, (i, start, start + n))
+                self.assertEqual(call.args[1:4], (k, k, n))
+                self.assertIs(graph._cached_ozaki_weight(key, slab, n, None, 0), graph.ozaki_w_cache[key])
+            self.assertEqual(split.call_count, len(expected))
+            graph.release_prefill_cache()
+            self.assertFalse(graph.ozaki_w_cache)
+            self.assertEqual(graph.ozaki_w_cache_bytes, 0)
+            # Even the smallest slab exceeds this limit. The regular path
+            # must be able to use its original scratch buffers.
+            gen.os.environ["OBORO_OZAKI_WEIGHT_CACHE_GB"] = "0.001"
+            graph.preload_ozaki_weights(chunks)
+            self.assertFalse(graph.ozaki_w_cache)
+            self.assertIsNone(graph._cached_ozaki_weight(expected[0], slab, 4096, None, 1))
+            self.assertEqual(split.call_count, len(expected))
+            gen.os.environ["OBORO_OZAKI_WEIGHT_CACHE_GB"] = "24"
+            graph.torch.cuda.mem_get_info.return_value = (16 << 30, 80 << 30)
+            graph.preload_ozaki_weights(chunks)
+            self.assertEqual(split.call_count, len(expected))
+            graph.torch.cuda.mem_get_info.return_value = (64 << 30, 80 << 30)
+            split.side_effect = RuntimeError("split error")
+            with self.assertRaisesRegex(RuntimeError, "split error"):
+                graph.preload_ozaki_weights(chunks)
+            self.assertEqual(graph.ozaki_w_cache_bytes, 0)
+            self.assertFalse(graph.ozaki_w_cache)
+
     def test_sink_hashes_completed_extents_before_releasing_results(self):
         import hashlib
         import mmap
@@ -785,6 +867,30 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(got[3, 4], 0x05A0)  # 5 * 2^-118, defeats FTZ flush of 2^-127 products
         self.assertEqual(got[4, 5], 0x0000)  # all -0.0 gives +0.0
         self.assertEqual(int(self.errors.item()), 0)
+
+        # A partial cache must read the second shared-input slot from scratch.
+        from unittest.mock import patch
+
+        g = self.gen.Graph.__new__(self.gen.Graph)
+        g.k, g.torch, g.errors, g.stream = self.k, torch, self.errors, self.stream
+        g.prefill_pending_cap, g.prefill_ozaki = 0, None
+        g.ozaki_w_cache, g.weights = {}, {0: self.dev(w)}
+        g.requests, g.prefill_mode = 5, "ozaki_i8"
+        slots = [("a", 4096, 256), ("b", 4096, 256)]
+        cap = str(256 * (3 * 4096 + 28) / (1 << 30))
+        with patch.multiple(self.gen, GROUP_SIZES=(2,), SLOTS=slots), patch.dict(
+            os.environ, OBORO_OZAKI_WEIGHT_CACHE_GB=cap
+        ):
+            g.preload_ozaki_weights([128] * 4)
+            g.configure_prefill_ozaki([128] * 4, 5)
+            if torch.cuda.get_device_capability() == (9, 0):
+                self.assertEqual(list(g.ozaki_w_cache), [(0, 0, 256, 4096)])
+            dst = torch.empty((5, 512), dtype=torch.int16, device="cuda")
+            g._project_prefill_ozaki_i8(0, self.dev(x), g.weights[0], 4096, 5, dst.split(256, dim=1))
+            self.assertEqual(list(g.ozaki_w_cache), [(0, 0, 256, 4096)])
+            self.assertEqual(int(self.errors.item()), 0)
+            np.testing.assert_array_equal(self.host(dst), want)
+            g.release_prefill_cache()
 
         # Case 2: K=14336 (Llama 3.1 down_proj dimension) with 20x outlier channel.
         w_dn = self.words((64, 14336), 3)
