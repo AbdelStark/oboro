@@ -16275,3 +16275,38 @@ digests in lexicographic tile order. The prediction is
 The first three tiles repeat 3,763 of their 5,115
 input rows. A repeated address still consumes a call.
 No chronological result on the remaining tiles yet.
+
+### 2026-12-19 · Charge all native calls at both receipt boundaries
+
+The 336 public receipts from 4349 passed on both
+independent replays. Counts include duplicates. Setup
+is separate at 69 calls over 1,708,058 bytes for each
+new test process. Group construction counts on both
+paths. Cache construction counts on the shared path.
+
+| Receipt computation | Logical SHA-512 calls | Input bytes |
+| --- | ---: | ---: |
+| Mathematical reference | 13,568,729 | 81,965,361,451 |
+| Direct reader | 13,729,673 | 133,336,965,110 |
+| Reader with shared activations | 13,676,249 | 133,326,387,158 |
+
+Every expected address length and answer matched with
+multiplicity. The four authentication levels accounted
+for 8,486,155 calls. Each reader returned the expected
+7,695,578,880 BF16 words. The 40 deliberately rejected
+invocations used 498,882 calls over 9,760,498,805 bytes
+within the receiver. The accounting rejected 4,368
+alterations, including a removed repeat and a cache
+entry charged to a neighboring section. All 9,072
+state-record checks and 14 altered reports also failed
+as intended. Fresh extraction reproduced the totals.
+
+**Reflection.** Both ratios were below 1.15 as predicted.
+A small call surplus can still mean substantial input
+traffic. Both paths hash another 51,139,964,587 bytes
+of frames plus 160 request records per tile. The direct
+reader also repeats the anchor 159 times per tile.
+The multiset cannot show the order or the raw bytes
+of every call. Keep those claims for the ordered test.
+No statement about session cost or the implementation
+gate. [Receipt accounting](../../../docs/measurements/llama31-8b-indexed-receipt-calls-4349.json).

@@ -5352,3 +5352,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   then witnesses all decisions, even if other measured
   records lie between two charged occurrences. A production
   trace still has to supply that embedding and correct tags.
+
+- For the public 4349 receipt boundaries, add 320 SHA-512
+  invocations per tile to the mathematical account for
+  shared activation verification. Add 479 in the direct
+  case. Each extra 320 includes 160 frame rereads and
+  160 requests. Both routes process over 133 GB before
+  including an adapter, enrollment or embedding check.
