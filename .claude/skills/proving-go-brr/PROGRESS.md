@@ -16431,3 +16431,27 @@ tiles. Test two panels with repeated row data, a
 short panel, omissions and same-count transpositions.
 No assumption that a digest identifies a call. No
 claim that native acceptance has been proved equivalent.
+
+### 2026-12-19 · Assemble the model, pins and tile reports
+
+**Prediction ea6ade7.** The 289-module rebuild and
+finite checks passed. Both exports passed both kernel
+checks. Fresh replays took 372.97 and 390.77 seconds.
+Two valid adapter examples passed, including repeated
+pins. Seven checks rejected an abort, missing, moved
+or extra occurrences and mismatches with the request
+list, including one borrowed from a different attempt.
+
+**Reflection.** The setup ledger pays for the 294 model
+calls and the embedding tree with multiplicities. It
+also supplies the registry and catalog. The current
+attempt supplies exactly the ordered five request pins.
+From these, the checked parts and the conditional
+fixed-file event, the proof derives the combined
+registration and the two global consistency conditions
+at any passing cut. Failure remains below 2^-179 in
+that experiment. Individual tile checks and coverage
+are premises for each history. Next relate the calls
+to particular native occurrences. No implementation
+gate or timing credit.
+[Session entry](../../../docs/measurements/llama31-8b-indexed-session-entry.json).

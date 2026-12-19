@@ -1234,6 +1234,71 @@ LEAN
 lean -DwarningAsError=true --run CheckSteps.lean
 ```
 
+[EnrollmentCut.lean](EnrollmentCut.lean) separates setup from
+the accepting attempt. A subpermutation of the setup tape
+must pay for all 294 model inputs and the embedding tree,
+counting repeated calls. These model inputs already include
+the registry and catalog. The current attempt must have
+accepted and its adapter bin must be exactly the five request
+calls, in order, even when two of them agree. An earlier
+attempt cannot supply a missing pin.
+
+The parts of a receipt include the local model, embedding,
+session and tile checks. For each of 336 tiles they include
+successful causal issuance and the exact list of seven barrier
+calls. Given these parts, the charged calls and the fixed-file
+invariant, `assemble` derives success of the single combined
+registration. The tile checks still include local coverage
+and arithmetic premises. They are required for every admissible
+choice of enrollment and manifest proofs.
+
+[SessionEntry.lean](SessionEntry.lean) applies this construction
+at any passing step cut with a current invocation. It supplies
+the invariant, including functionality and absence of an
+authentication alias, from the same fixed-source event. This
+works on the selected history and on the whole past of the
+cut, with the local premises interpreted on each history.
+The earlier served-result conclusion still holds. The bound
+remains conditional on the experiment and the supplied checks.
+Mapping a production run to these premises remains separate.
+
+Check the five adapter pins with the reproduction environment
+below.
+
+```sh
+cat > CheckPins.lean <<'LEAN'
+import EnrollmentCut
+
+open EnrollmentCut CallOrder
+
+private def msg (v : UInt8) : Request :=
+  (ByteArray.mk #[v],⟨ByteArray.mk (Array.replicate 64 v),by simp [ByteArray.size]⟩)
+
+private def issue (accepted : Bool) (ns : List UInt8) : Batch :=
+  ⟨accepted,ns.flatMap fun i => [(none,msg i),(some 0,msg 5)]⟩
+
+private def expect (ok : Bool) : IO Unit := do
+  unless ok do throw (IO.userError "adapter pin check")
+
+def main : IO Unit := do
+  let ns := [1,2,3,4,5]
+  let good := ns.map msg
+  let rejected := issue false [1,2,3,4,6]
+  expect (pins (issue true ns) good)
+  expect (pins (issue true [1,2,2,4,5]) ([1,2,2,4,5].map msg))
+  expect (!(pins (issue false ns) good))
+  expect (!(pins (issue true [1,2,3,4]) good))
+  expect (!(pins (issue true [1,2,3,5,4]) good))
+  expect (!(pins (issue true [1,2,3,4,5,6]) good))
+  expect (!(pins (issue true [1,2,3,4,4]) good))
+  let shifted : Batch := ⟨true,rejected.steps⟩
+  expect (!(pins shifted good))
+  expect (!(pins (issue true [1,2,3,4]) (good.take 4)))
+  IO.println "adapter pin placement checks passed"
+LEAN
+lean -DwarningAsError=true --run CheckPins.lean
+```
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4278,6 +4343,7 @@ cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.l
 cp formal/AttemptCounts.lean formal/AttemptReplay.lean "$d/proof/"
 cp formal/CallOrder.lean formal/DecisionCut.lean "$d/proof/"
 cp formal/MeasuredStep.lean formal/ActualCut.lean "$d/proof/"
+cp formal/EnrollmentCut.lean formal/SessionEntry.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4580,6 +4646,8 @@ lean -DwarningAsError=true -o CallOrder.olean CallOrder.lean
 lean -DwarningAsError=true -o DecisionCut.olean DecisionCut.lean
 lean -DwarningAsError=true -o MeasuredStep.olean MeasuredStep.lean
 lean -DwarningAsError=true -o ActualCut.olean ActualCut.lean
+lean -DwarningAsError=true -o EnrollmentCut.olean EnrollmentCut.lean
+lean -DwarningAsError=true -o SessionEntry.olean SessionEntry.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5800,6 +5868,13 @@ leanchecker-paranoid --from-export measured-step.ndjson
 leanexport ActualCut -- \
   ActualCut.included ActualCut.bound >actual-cut.ndjson
 leanchecker-paranoid --from-export actual-cut.ndjson
+leanexport EnrollmentCut -- \
+  EnrollmentCut.gather EnrollmentCut.covered EnrollmentCut.current EnrollmentCut.session \
+  EnrollmentCut.reader EnrollmentCut.assemble >enrollment-cut.ndjson
+leanchecker-paranoid --from-export enrollment-cut.ndjson
+leanexport SessionEntry -- \
+  SessionEntry.complete SessionEntry.included SessionEntry.bound >session-entry.ndjson
+leanchecker-paranoid --from-export session-entry.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

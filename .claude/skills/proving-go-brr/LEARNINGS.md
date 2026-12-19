@@ -5375,3 +5375,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   driver. Release service alone varied by 17.75 seconds
   summed over four owners. Preserve the two stock runs
   and check representativeness on each new schedule.
+
+- The registry and catalog occur in model enrollment.
+  The accepting invocation must carry its own five
+  ordered request pins. A subset of the full history
+  could borrow one from another invocation. Keep
+  setup multiplicity and the current adapter bin
+  separate when assembling the component checks.
