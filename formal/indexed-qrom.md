@@ -802,6 +802,24 @@ inputs. These are subject to the algebraic state checks.
 Matching the generated transcript alone cannot authenticate
 a path or its payload.
 
+[PanelSeal.lean](PanelSeal.lean) checks that the 331
+header calls end at exactly the state used for the next
+mix. Appending any suffix leaves the parsed prefix
+unchanged. [SessionHash.lean](SessionHash.lean) reads the
+dimensions from the registered tile and hashes its
+descriptor. It assembles the panels from packets and
+derives the product table for the given worker, then
+uses the resulting state and original opening bytes to
+construct the remaining events. No event tape arrives
+with an offer. The receiver still checks all 336 tiles,
+including every path and the four barrier and three
+symbol digests. Given the existing registration and
+catalog conditions, successful checks give the same
+ordered ledger, replay, per-session bound and archive
+session, now with the raw bytes fixed by the offers.
+The ledger counts the represented oracle calls once.
+Evaluating these definitions with redundant recomputation
+would need a separate accounting of actual calls.
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3834,6 +3852,7 @@ cp formal/FieldHash.lean formal/MixHash.lean formal/MixPrefix.lean "$d/proof/"
 cp formal/CallPair.lean formal/ProductHash.lean formal/ProductPrefix.lean "$d/proof/"
 cp formal/IndexHash.lean formal/FoldHash.lean formal/FoldPayload.lean formal/FoldPrefix.lean "$d/proof/"
 cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
+cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4112,6 +4131,8 @@ lean -DwarningAsError=true -o FoldPayload.olean FoldPayload.lean
 lean -DwarningAsError=true -o FoldPrefix.olean FoldPrefix.lean
 lean -DwarningAsError=true -o FoldBody.olean FoldBody.lean
 lean -DwarningAsError=true -o ReceiptHash.olean ReceiptHash.lean
+lean -DwarningAsError=true -o PanelSeal.olean PanelSeal.lean
+lean -DwarningAsError=true -o SessionHash.olean SessionHash.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5250,6 +5271,12 @@ leanchecker-paranoid --from-export fold-body.ndjson
 leanexport ReceiptHash -- \
   ReceiptHash.consumed ReceiptHash.suffix ReceiptHash.recovered ReceiptHash.unique >receipt-hash.ndjson
 leanchecker-paranoid --from-export receipt-hash.ndjson
+leanexport PanelSeal -- \
+  PanelSeal.parsed PanelSeal.extended PanelSeal.started >panel-seal.ndjson
+leanchecker-paranoid --from-export panel-seal.ndjson
+leanexport SessionHash -- \
+  SessionHash.generated SessionHash.received >session-hash.ndjson
+leanchecker-paranoid --from-export session-hash.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

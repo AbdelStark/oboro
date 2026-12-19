@@ -5223,3 +5223,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   mean by 0.80 s. The unchanged generator moved 0.958 s
   in one pair. Keep the two component times separate.
   Reprice under persistent allocations and on sm90.
+
+- A 4349 tile has 331 calls through counter 330 including
+  the domain. Use the same registered root, raw pin,
+  shape and ordinal in the context and the proof. All
+  336 headers matched using checked row and frame digests.
+  The accounting groups calls by tile with multiplicity.
+  It cannot price a second execution of those calls for
+  validation or the cost of a failed construction.

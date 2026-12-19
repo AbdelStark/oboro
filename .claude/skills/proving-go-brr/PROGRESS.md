@@ -14856,3 +14856,25 @@ rejection of a different valid registry, changed member,
 wrong tile order, changed activation, changed answer and
 short final group. Keep the prior 5176 replay separate.
 No new GPU, proof format or concrete PQ claim.
+
+### 2026-12-19 · Registered header through the last fold
+
+The compiled reader derived every descriptor from the
+569,653-byte registry. Given the earlier row and frame
+hashes, all 53,760 contexts and 111,216 header calls
+matched. All 2,352 supplied digests matched their
+independent state reports. It recovered all 3,088,750
+later calls and 1,344 parcel extents from the original
+openings. All 5,040 handoff changes failed as predicted.
+Fresh extraction repeated the result.
+
+The ordered 336 records matched the earlier digest.
+They charge 13,568,729 calls plus seven shared calls,
+365,889,936 including derived registration. `SessionHash`
+derives the complete logical transcript, preserves the
+original checks and returns the raw archive. Both Lean
+exports passed fresh replay, paranoid kernel and Nanoda.
+All 265 modules rebuilt. Deriving seven state values
+and bounding actual rejected work are still separate.
+No performance or PQ credit.
+[Record](../../../docs/measurements/llama31-8b-indexed-session-hash-4349.json).
