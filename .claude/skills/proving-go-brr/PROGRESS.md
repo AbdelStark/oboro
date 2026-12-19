@@ -15685,3 +15685,26 @@ by five. Do not assume a second ledger, a new oracle or a
 different model. Check independent exports and rebuild
 the full chain. This is a mathematical receiver theorem.
 The native and rejected-execution premises remain separate.
+
+### 2026-12-19 · Compare both Rust receivers before hashing
+
+**Prediction a446c3a.** The direct and shared-activation
+receivers each sent 6,104,498,304 input bytes to 2,352
+state, symbol and terminal commitments. Every byte and
+answer matched the compiled reader on 4349. Both routes
+reproduced 7,695,578,880 output words on 53,760 original
+frames. Forty receiver changes failed. Separately, the
+comparator caught 9,072 changes to the records and 14
+summary changes. A clean extraction matched every report.
+
+CausalTape connects all seven calls to the transcript.
+CausalReceipt checks that the generated tile and the
+ledger use exactly those calls. Both passed independent
+kernel checks and the 271-module rebuild.
+
+This closes a data comparison for one session. We still
+need the connection from the public input and openings
+to the states used by the mathematical reader and a
+general argument about the implementation. This audit
+adds no speed evidence. PQ remains open, no milestone.
+See `docs/measurements/llama31-8b-indexed-native-barriers-4349.json`.

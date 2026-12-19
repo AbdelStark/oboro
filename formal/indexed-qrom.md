@@ -873,6 +873,24 @@ state record, ordered draws and transcript. This checks one
 implementation trace. It does not prove a refinement of
 the native receiver.
 
+[CausalTape.lean](CausalTape.lean) records each of the
+seven actual preimages together with the generated answer.
+`issued` proves that replay of these calls succeeds, that
+there are exactly seven, and that the original fold reader
+constructs the same transcript with the generated digests.
+It uses the running predecessor root at each turn.
+
+[CausalReceipt.lean](CausalReceipt.lean) starts at registered
+rows, frames and the opening. The proposal includes candidate
+state and symbol bytes. The reader computes their digests.
+It checks exact equality of the seven full messages and
+answers against those in the arithmetic receiver's report.
+`registered` recovers the ordered reader with the generated
+offers and the same tiles, reports and session history.
+In particular the seven calls occur in the existing ledger.
+This is a logical identification of calls. It does not count
+the cost of executing two readers in a test.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -3908,6 +3926,7 @@ cp formal/FoldBody.lean formal/ReceiptHash.lean "$d/proof/"
 cp formal/PanelSeal.lean formal/SessionHash.lean "$d/proof/"
 cp formal/ProjectionOrder.lean formal/OrderedReader.lean "$d/proof/"
 cp formal/BarrierHash.lean formal/CausalDraw.lean "$d/proof/"
+cp formal/CausalTape.lean formal/CausalReceipt.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4192,6 +4211,8 @@ lean -DwarningAsError=true -o ProjectionOrder.olean ProjectionOrder.lean
 lean -DwarningAsError=true -o OrderedReader.olean OrderedReader.lean
 lean -DwarningAsError=true -o BarrierHash.olean BarrierHash.lean
 lean -DwarningAsError=true -o CausalDraw.olean CausalDraw.lean
+lean -DwarningAsError=true -o CausalTape.olean CausalTape.lean
+lean -DwarningAsError=true -o CausalReceipt.olean CausalReceipt.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5350,6 +5371,12 @@ leanchecker-paranoid --from-export barrier-hash.ndjson
 leanexport CausalDraw -- \
   CausalDraw.joined CausalDraw.ended CausalDraw.completed CausalDraw.recovered >causal-draw.ndjson
 leanchecker-paranoid --from-export causal-draw.ndjson
+leanexport CausalTape -- \
+  CausalTape.played CausalTape.issued >causal-tape.ndjson
+leanchecker-paranoid --from-export causal-tape.ndjson
+leanexport CausalReceipt -- \
+  CausalReceipt.issued CausalReceipt.registered >causal-receipt.ndjson
+leanchecker-paranoid --from-export causal-receipt.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

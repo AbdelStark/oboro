@@ -5287,3 +5287,10 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   four-head prefill path and the existing unresolved
   endpoint check. PreparedGenerator consumes its
   child pipe. Use the hashed records for completeness.
+
+- On 4349 each of the two Rust verifier routes wrote
+  6,104,658,240 bytes when the 2,352 fold commitments
+  were framed as a four-byte length, preimage and
+  64-byte answer. Every byte matched causal replay.
+  Keep the raw comparison local to each tile to avoid
+  storing two additional copies of the preimages.
