@@ -23,6 +23,52 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_native_trace(trace, meta, text):
+    assert trace["trace"] == meta["trace"] == {"bytes": len(text), "digest": "sha256:" + sha256(text)}
+    assert _trace_gap(trace) is None and meta["native_executable_sha256"] == RECEIVER
+    tids = {str(tid) for p in meta["native_process_samples"].values() for tid in p["thread_ids"]}
+    native = []
+    for line in text.decode().splitlines():
+        head = _STRACE_PID.match(line)
+        if (head[1] or head[2]) in tids:
+            native.append(line)
+    opened = {Path(c.path).name for c in parse_strace("\n".join(native)) if c.ok}
+    assert PARTS <= opened
+
+
+def check_original_guest(path, manifest, proof, issuer):
+    assert path.stat().st_size == 23228
+    assert sha256(path.read_bytes()) == "c1c613a26ea6e605a0ef71dd269928422b23b7ba864986b94db10d60da99d7c0"
+    names = {"original-reverify.json", "original-adapter.json", "original-trace.json", "original.strace.gz",
+             "original.trace-meta.json", "original.cli-launch.json", "original.cli-saved.json"}
+    files = {}
+    with tarfile.open(path) as archive:
+        for member in archive:
+            assert member.isfile() and member.name in names and member.name not in files and member.size < 1 << 20
+            files[member.name] = archive.extractfile(member).read()
+    assert files.keys() == names
+    receipt = json.loads(files["original-reverify.json"])
+    assert receipt["run_manifest_digest"] == "sha256:" + MANIFEST and receipt["run_id"] == manifest["run_id"]
+    assert receipt["harness"] == {"git_commit": JOIN, "git_dirty": False}
+    assert receipt["image"] == manifest["system"]["image"] and receipt["host"]["nonconforming"] == []
+    row, = receipt["proofs"]
+    assert row["verdict"] == "accept" and row["proof_id"] == proof["proof_id"] and row["proof_digest"] == proof["digest"]
+    verdict = json.loads(files["original-adapter.json"])
+    assert verdict["raw_exit_code"] == 0 and verdict["verdict"] == "accept"
+    assert verdict["raw_last_line"] == issuer["raw_last_line"] and len(verdict["raw_last_line"]) == 4096
+    check_native_trace(json.loads(files["original-trace.json"]), json.loads(files["original.trace-meta.json"]),
+                       gzip.decompress(files["original.strace.gz"]))
+    launch, saved = (json.loads(files[k]) for k in ("original.cli-launch.json", "original.cli-saved.json"))
+    assert launch["boot_id"] == saved["boot_id"] and launch["hz"] == saved["hz"] == 100
+    assert saved["record_sha256"] == sha256(files["original-reverify.json"])
+    offset = launch["sample_utc_ns"] - launch["sample_boottime_ns"]
+    assert abs(saved["sample_utc_ns"] - saved["sample_boottime_ns"] - offset) < 10**7
+    span = (saved["mtime_ns"] - offset - launch["birth_ticks"] * 10**7) / 10**9
+    return {"record_sha256": saved["record_sha256"], "approx_cli_birth_to_saved_seconds": span,
+            "frozen_adapter_seconds": row["seconds"], "native_seconds": verdict["seconds"],
+            "host_nonconforming": receipt["host"]["nonconforming"]}
+
+
 def check(bundle):
     if not __debug__:
         raise RuntimeError("Run this evidence check with Python assertions enabled")
@@ -62,16 +108,7 @@ def check(bundle):
     base = "verified-public-traces/slot-1/reply-1."
     text = gzip.decompress(files[base + "strace.gz"])
     meta = json.loads(files[base + "trace-meta.json"])
-    assert trace["trace"] == meta["trace"] == {"bytes": len(text), "digest": "sha256:" + sha256(text)}
-    assert _trace_gap(trace) is None and meta["native_executable_sha256"] == RECEIVER
-    tids = {str(tid) for p in meta["native_process_samples"].values() for tid in p["thread_ids"]}
-    native = []
-    for line in text.decode().splitlines():
-        head = _STRACE_PID.match(line)
-        if (head[1] or head[2]) in tids:
-            native.append(line)
-    opened = {Path(c.path).name for c in parse_strace("\n".join(native)) if c.ok}
-    assert PARTS <= opened
+    check_native_trace(trace, meta, text)
     argv = json.loads(files["native-inputs/argv.json"])
     assert argv[1] == "reply-parts"
     assert argv[3] == hashlib.sha512(files["native-inputs/registry.bin"]).hexdigest()
@@ -79,7 +116,9 @@ def check(bundle):
     assert any(line.startswith("PC-MEM: ") for line in receipt["host"]["nonconforming"])
     return {"verdict": verdict["verdict"], "proof_sha256": proof["digest"],
             "native_seconds": verdict["seconds"], "native_tar_parts": len(PARTS),
-            "host_nonconforming": receipt["host"]["nonconforming"]}
+            "host_nonconforming": receipt["host"]["nonconforming"],
+            "matching_original_guest": check_original_guest(bundle.with_name("matching-original.tar.gz"),
+                                                          manifest, proof, original)}
 
 
 if __name__ == "__main__":
