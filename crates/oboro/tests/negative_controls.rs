@@ -3186,6 +3186,13 @@ fn nc32_25_interleaved_openings_reject_both_context_swaps() {
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc32_38_product_handoff_rejects_another_groups_seal_and_opening() {
+    use input_slice_opening::indexed::{resident_digests, FrameUse};
+    resident_digests(FrameUse::Handoff);
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc32_26_hidden_product_cannot_set_the_recursive_opening_value() {
     input_slice_opening::indexed::hidden_product();
 }

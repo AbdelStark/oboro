@@ -432,7 +432,7 @@ impl RegisteredSlot<'_> {
                 })
                 .ok_or("missing registered indexed tile")?;
             let prepared = indexed.ok_or("missing indexed inputs")?;
-            // Within one activation group only one tile may hold product tables.
+            // The permit can be shared across different activation groups.
             wait = now();
             let mut permit = Some(product.lock().map_err(|_| "product worker panicked")?);
             acquired = now();
@@ -887,6 +887,37 @@ fn claim_early(
     Ok(out)
 }
 
+// A retained worker budget counts live product tables. With one budget,
+// put the two tile workers in separate groups when possible. Each keeps
+// its own activation cache and may finish its opening after releasing the permit.
+fn issue_groups<T: Sync>(
+    groups: &[T],
+    retained: bool,
+    workers: usize,
+    counts: &mut IssuanceCounts,
+    issue: impl Fn(&T, usize, &Mutex<()>, &mut IssuanceCounts) -> Result<()> + Sync,
+) -> Result<()> {
+    if retained && workers == 1 && groups.len() > 1 {
+        let permit = Mutex::new(());
+        each_item(groups, 2, counts, |group, counts| {
+            issue(group, 1, &permit, counts)
+        })?;
+    } else {
+        let (outer, inner) = if retained {
+            if !(1..=3).contains(&workers) {
+                return Err("expected one to three retained activation groups".into());
+            }
+            (workers, 2)
+        } else {
+            (1, workers)
+        };
+        each_item(groups, outer, counts, |group, counts| {
+            issue(group, inner, &Mutex::new(()), counts)
+        })?;
+    }
+    Ok(())
+}
+
 /// Issue one claims frame per cohort and a single opening for each registered
 /// tile of every given slot. `issued` holds, by slot, tile and cohort, the
 /// digests of frames already published. Tiles are independent, and `workers`
@@ -928,51 +959,47 @@ fn prove_reply(
             ));
         }
     }
-    let (group_workers, tile_workers) =
-        if matches!(session.format, SessionFormat::Indexed(_, Some(_))) {
-            if !(1..=3).contains(&workers) {
-                return Err("expected one to three retained activation groups".into());
-            }
-            (workers, 2)
-        } else {
-            (1, workers)
-        };
     let groups: Vec<_> = tiles.chunk_by(|a, b| a.0 == b.0).collect();
-    each_item(&groups, group_workers, counts, |group, counts| {
-        let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
-        let indexed = if member.is_some() {
-            let start = Instant::now();
-            let inputs = joint_contractions::indexed_inputs(
-                anchor,
-                cohorts.iter().map(|c| c.activations.as_slice()),
-            )?;
-            counts.tile_timings.contractions += start.elapsed();
-            Some(inputs)
-        } else {
-            None
-        };
-        let cached = indexed.as_ref().map(IndexedActivationCache::new);
-        let product = Mutex::new(());
-        each_item(group, tile_workers, counts, |tile, counts| {
-            let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
-            let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
-            let at = (*slot, *anchor);
-            registered.prove_reply_tile(
-                gpu,
-                cohorts,
-                issued,
-                session,
-                at,
-                rows.clone(),
-                planes,
-                cached.as_ref(),
-                &product,
-                counts,
-            )
-        })?;
-        Ok(())
-    })?;
-    Ok(())
+    let retained = matches!(session.format, SessionFormat::Indexed(_, Some(_)));
+    issue_groups(
+        &groups,
+        retained,
+        workers,
+        counts,
+        |group, tile_workers, product, counts| {
+            let (member, _, _, cohorts, _, anchor, _, _) = &group[0];
+            let indexed = if member.is_some() {
+                let start = Instant::now();
+                let inputs = joint_contractions::indexed_inputs(
+                    anchor,
+                    cohorts.iter().map(|c| c.activations.as_slice()),
+                )?;
+                counts.tile_timings.contractions += start.elapsed();
+                Some(inputs)
+            } else {
+                None
+            };
+            let cached = indexed.as_ref().map(IndexedActivationCache::new);
+            each_item(group, tile_workers, counts, |tile, counts| {
+                let (_, slot, registered, cohorts, issued, anchor, rows, cell) = tile;
+                let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
+                let at = (*slot, *anchor);
+                registered.prove_reply_tile(
+                    gpu,
+                    cohorts,
+                    issued,
+                    session,
+                    at,
+                    rows.clone(),
+                    planes,
+                    cached.as_ref(),
+                    product,
+                    counts,
+                )
+            })?;
+            Ok(())
+        },
+    )
 }
 
 /// Byte offset of one slot's input/output pair inside a position of the
@@ -1335,7 +1362,7 @@ pub(super) fn run_session(
         Ok(text) => text.parse::<usize>(),
         Err(_) => Ok(default),
     };
-    // Retained workers own activation groups. Each group overlaps two tiles.
+    // Each retained budget permits one live product table.
     let (workers, early) = if matches!(format, SessionFormat::Indexed(_, Some(_))) {
         (env("OBORO_TILE_WORKERS", 1)?, 0)
     } else if !matches!(format, SessionFormat::Complete) {
@@ -1648,6 +1675,46 @@ mod tests {
     use oboro::ir::native_fp::Bf16ProjectionContractions;
     use oboro::pcs::LigeritoLevelSpec;
     use oboro::public_bf16_projection::{Bf16ProjectionAnchor, ReplyClaims};
+
+    #[test]
+    fn retained_groups_share_a_single_permit_until_the_product_is_released() {
+        use std::sync::mpsc::channel;
+        let (ready, wait) = channel();
+        let (done, ack) = channel();
+        let (wait, ack) = (Mutex::new(wait), Mutex::new(ack));
+        let timeout = Duration::from_secs(5);
+        let mut counts = IssuanceCounts::default();
+        issue_groups(
+            &[0, 1],
+            true,
+            1,
+            &mut counts,
+            |group, tiles, permit, local| {
+                assert_eq!(tiles, 1);
+                if *group == 0 {
+                    let held = permit.lock().unwrap();
+                    ready.send(()).unwrap();
+                    ack.lock().unwrap().recv_timeout(timeout).unwrap();
+                    drop(held);
+                    // Remain in the opening tail until the next product has started.
+                    ack.lock().unwrap().recv_timeout(timeout).unwrap();
+                } else {
+                    wait.lock().unwrap().recv_timeout(timeout).unwrap();
+                    assert!(matches!(
+                        permit.try_lock(),
+                        Err(std::sync::TryLockError::WouldBlock)
+                    ));
+                    done.send(()).unwrap();
+                    let _held = permit.lock().unwrap();
+                    done.send(()).unwrap();
+                }
+                local.receipts_published += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(counts.receipts_published, 2);
+    }
 
     #[test]
     fn retained_backend_must_have_reclaimed_all_buffers() {
