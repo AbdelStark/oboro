@@ -15281,3 +15281,31 @@ difference. Even free issuance
 would leave 9.712 s/reply here. Test the checked prefix
 against A and measure steady decode separately. The
 Hopper comparison still needs an independent control.
+
+### 2026-12-19 · Check 128-row strips on SXM before changing the issuer
+
+In 5443 on B300, strip plus 292 MiB saved 49.00% in
+the weighted paired replay. A larger allocation alone
+slowed every whole-source pair. The SXM control in 4135
+spent about 8.67 GPU-s/reply in issuance out of 13.452.
+Even free issuance there would only reach about 4.78.
+The launch, memory, driver and concurrency costs all
+differ between boards. Do not copy the B300 ratio.
+
+**Prediction before adapting.** After the fresh SXM
+baseline, take the same eight epochs and 224 paired
+measurements on the same SXM. Keep the 14 actual
+matrices, challenge order, duplicate indices and CPU
+pins. Expect at least 15% lower median combined time
+for 292 MiB striped versus 32 MiB whole, and at least
+10% at fixed 292 MiB. Require a positive median in both
+orders and all output comparisons. Verify the Hopper
+device suites, issuer parity, compiler resources and
+negative controls. Include setup and release separately.
+
+This is single-process pricing. The narrowest weight
+group fits the same 128 rows. The narrow SXM margin
+still needs simultaneous high-water accounting before
+16 processes may use this policy. Keep the host and
+HBM caps and fail closed. No format change or CO-9
+claim for isolated clocks.
