@@ -5366,3 +5366,12 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   of an exclusive limit binds the decision to those
   steps. Answers are then projections of the measured
   branch. Repeated inputs require separate occurrences.
+
+- B300 job 5684 found a 20.02% mean issue gap between
+  the diagnostic build and its enclosing controls, with
+  both orders outside tolerance. The 42,240-call replay
+  fits the traces. Do not rank stock work from them.
+  Pack time includes about three quarters waiting for the
+  driver. Release service alone varied by 17.75 seconds
+  summed over four owners. Preserve the two stock runs
+  and check representativeness on each new schedule.

@@ -16357,3 +16357,52 @@ all such decisions. Test a missing or permuted request
 pin, an aborted row and a pin from another invocation.
 The tile checks still include their own local log and
 arithmetic requirements. No timing or milestone credit.
+
+### 2026-12-19 · B300 wide service trace misses the timing gate
+
+**Prediction acd5d9b.** Compare A (9be7647) with
+the instrumented P (21604c7). Both use four owners
+and 3 GiB per owner. The overlay passed fast and full
+CI. Job 5680 stopped on the 140 GB scratch guard.
+Reclaimed our checked copies from 5510 and ran 5684.
+
+| Arm | Revision | Setup s | Generate s | Issue s | Prove s | GPU-s/reply | CPU verify s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 9be7647 | 253.57 | 49.43 | 74.43 | 124.15 | 24.830 | 237.30 |
+| P | 21604c7 | 266.67 | 55.62 | 87.12 | 143.09 | 28.618 | 239.79 |
+| P | 21604c7 | 278.10 | 50.63 | 91.14 | 142.16 | 28.432 | 241.88 |
+| A | 9be7647 | 252.00 | 48.18 | 74.10 | 122.61 | 24.522 | 236.04 |
+
+Matched the frozen five requests, full vocabulary
+and capture checks and ordered frame pin on all four
+arms. Four independent accepts, 56 rejections, 984
+negative controls and 120 forward tests. The mean
+verifier cost rose 1.76%. Issuance rose **20.02%**
+(17.05%, 23.00%), outside the 5% tolerance. Even
+generation varied by 8.85%. Leave the cause open.
+Neither a relative price on A nor a milestone follows.
+
+**Diagnostic only.** Replayed both P timelines and
+42,240 services, with 79 phase and 82 driver controls.
+The free-service models on P give 8.145 GPU-s/reply
+overall, 0.871 for base and 0.962 for weight alone,
+within the predicted intervals. The separate modeled
+savings overlap. Lock wait took 74.79% and 74.50%
+of the measured pack intervals. Deleting the inclusive
+call gives 3.322 versus 0.706 for deleting just pack
+service. No measured host-only phase priced outside
+packing beat that mean. Row folding and the rounding
+proof both contain device calls. Cumulative release
+service varied from 20.385 to 38.137 worker seconds.
+
+**Re-rank.** A averaged 24.676. Free issuance still
+leaves 9.823 GPU-s/reply including 9.761 generation,
+at most 2.51× on A. First test moving capture copies
+behind the next decode launch, then exact attention.
+Re-establish receiver costs independently. On SXM
+re-measure the lane schedule and check the instrumented
+pair against a local control. A format that avoids the
+frame stream could supersede packing work. This trace
+alone cannot justify that change.
+[Sessions](../../../docs/measurements/llama31-8b-b300-indexed-5684.json)
+and [service replay](../../../docs/measurements/llama31-8b-b300-service-5684.json).
