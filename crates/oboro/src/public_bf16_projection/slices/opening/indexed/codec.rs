@@ -94,16 +94,20 @@ fn stream<T: Send>(
     std::thread::scope(|scope| {
         let (tx, rx) = std::sync::mpsc::sync_channel(depth);
         let worker = std::thread::Builder::new()
-            .spawn_scoped(scope, move || rx.into_iter().try_for_each(consume))
+            .spawn_scoped(scope, move || {
+                (rx.into_iter().try_for_each(consume), profile::take())
+            })
             .map_err(|_| invalid("cannot start indexed frame worker"))?;
         let result = produce(&mut |part| {
             tx.send(part)
                 .map_err(|_| invalid("indexed frame worker stopped"))
         });
         drop(tx);
-        worker
+        let (consumed, trace) = worker
             .join()
-            .map_err(|_| invalid("indexed frame worker panicked"))??;
+            .map_err(|_| invalid("indexed frame worker panicked"))?;
+        profile::merge(trace);
+        consumed?;
         result
     })
 }
@@ -172,6 +176,7 @@ impl RegisteredTile<'_> {
         let mut positions = Vec::new();
         let mut schedules = Schedules::default();
         let mut unpack = |part: PackedFrame<'a>| {
+            let unpack_clock = profile::start();
             let mut remaining = &part.bytes[HEADER_BYTES..];
             for (((input, plan), meta), row) in part
                 .inputs
@@ -197,6 +202,7 @@ impl RegisteredTile<'_> {
             if !remaining.is_empty() {
                 return Err(invalid("trailing resident claims"));
             }
+            profile::add(profile::UNPACK, unpack_clock);
             Ok::<_, OboroError>((part.bytes, part.rows))
         };
 
@@ -206,6 +212,7 @@ impl RegisteredTile<'_> {
             let mut prepared = activations.rows();
             let cap = cap(&limits);
             for chunk in inputs.chunks(cohorts) {
+                let setup_clock = profile::start();
                 let mut panel = Vec::with_capacity(chunk.len());
                 for &(_, xs) in chunk {
                     let (rows, rest) = prepared
@@ -224,9 +231,14 @@ impl RegisteredTile<'_> {
                     .collect();
                 let mut layout = [[0; INDEXED_RANKS + 1]; 8 * MAX_POSITIONS];
                 let mut layout = &mut layout[..bounds.len()];
-                let Some(mut remaining) = session.pack(self.anchor.rows, &bounds, layout)? else {
+                profile::add(profile::BOUNDS, setup_clock);
+                let Some(mut remaining) = profile::timed(profile::PACK_CALL, || {
+                    session.pack(self.anchor.rows, &bounds, layout)
+                })?
+                else {
                     return Ok(false);
                 };
+                let copy_clock = profile::start();
                 for (xs, rows, plans) in panel {
                     let (frame_layout, next) = layout.split_at_mut(xs.len());
                     layout = next;
@@ -247,6 +259,7 @@ impl RegisteredTile<'_> {
                         bytes,
                     })?;
                 }
+                profile::add(profile::COPY_EMIT, copy_clock);
                 if !remaining.is_empty() {
                     return Err(invalid("trailing resident claims"));
                 }
@@ -264,6 +277,7 @@ impl RegisteredTile<'_> {
         let anchor = sha512(&self.anchor.canonical_payload());
         let mut first = 0;
         let digest = |(bytes, rows): (Vec<u8>, &[GroupedInput<'_>])| {
+            let digest_clock = profile::start();
             let (ctx, words) = &inputs[frames.len()];
             self.check_location(ctx)?;
             open_frame(&bytes, CLAIMS, VERSION, cap(&limits))?;
@@ -279,6 +293,7 @@ impl RegisteredTile<'_> {
                 let hashes = frame_digests(&frames[digests.len()..], Vec::as_slice);
                 digests.extend(contexts.drain(..).zip(hashes));
             }
+            profile::add(profile::DIGEST, digest_clock);
             Ok(())
         };
         let complete = stream(
