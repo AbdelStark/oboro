@@ -5442,3 +5442,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   393,979,529,440 trace bytes for the complete
   5 × 1,023 × 32 public block audits. Do not equate
   raw hash byte traffic with critical path time.
+
+- CPU-only 5837 on h100-sxm-1. The 53.44 GB release
+  took 50.508 s versus 45.290 for 46.10 GB, including
+  file and directory syncs. The 26.72 GB release
+  finished in 40.714 s against an offered span of 40 s.
+  Keep byte count and arrival time as separate inputs
+  to a release model. Do not extrapolate linearly
+  through the end of the arrival schedule.

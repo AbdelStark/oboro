@@ -16884,3 +16884,33 @@ including rank and plane counts and any failures.
 Host size comparison only. No new protocol, device
 representation or on-wire change. Hardware projections
 are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+### 2026-12-19 · Vary release volume on the SXM host · 5837
+
+**CPU-only publication trial.** Used the identical
+driver and input schedule as 5130. No GPU allocated.
+The separate GPU allocation on h100-sxm-1 was active
+during these runs. Each test included all file and
+directory syncs and the rename. Times in seconds.
+
+| Synthetic volume | First | Return | Mean after writes |
+|---|---:|---:|---:|
+| A · 53.44 GB | 50.495 | 50.521 | 10.203 |
+| B · 46.10 GB | 45.292 | 45.287 | 5.032 |
+| C · 26.72 GB | 40.706 | 40.721 | 0.683 |
+
+**Reflection on c1cacac.** At the 40 s offered pace,
+B saved 5.203 and 5.234 s and C saved 9.788 and 9.800.
+Both cleared the respective four and eight second
+thresholds. File sync alone took 10.110 and 9.813 s
+on A, 4.689 and 5.084 on B and 0.620 and 0.654 on C.
+The six complete readbacks checked all 966 files.
+The compact and full-volume analyses each rejected
+15 altered reports and fresh extraction passed.
+
+A smaller release has a real opportunity at this
+arrival rate. Use the actual cost of any new encoder,
+its resulting pace, and a fresh complete session
+before claiming an improvement. This is a byte-count
+simulation. It earns no GPU timing or milestone credit.
+[Publication trial](../../../docs/measurements/llama31-8b-indexed-volume-trial-5837.json).
