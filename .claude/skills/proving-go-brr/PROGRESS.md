@@ -14582,3 +14582,23 @@ order or digest. Do not rely on absence of retries in the
 sample for the general result. This checks how a receiver
 constructs the recorded log and has zero direct CO-9
 upside. It cannot certify implementation-level soundness.
+
+### 2026-12-19 · Registered tile answers match the integer endpoints
+
+| Source | Shapes | Panels | Sampled words | Masks | Changes rejected | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| 4349 | 14 | 2,240 | 14,176 | 65 | 28,352 | unverified |
+
+The 197e324 prediction held. All 2,240 frame digests,
+14 output digests and associated input digests matched.
+At both ends of each panel, the first row for each mask
+matched in Lean and Python. Of 14,176 samples, 14,175 had
+a nonzero radius. The largest sum of the magnitude and its
+bound was 1,073,724,710, just 17,113 below the limit. The
+first private C++ build lacked a set header. After that
+correction, the primary and clean runs both passed. The
+semantic link in 99819d4 uses the registered weights and
+the actual panel at the original ordinal. These numerics
+take the ungrouped bounds as input and do not establish
+end-to-end PQ security. No timing credit or milestone.
+[Evidence](../../../docs/measurements/llama31-8b-indexed-projection-answers-4349.json).

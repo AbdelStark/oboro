@@ -5179,3 +5179,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   coordinate excludes the 336 terminal absorbs. A zero
   factor still requires all pairs and a zero running claim
   at the end. Division cannot recover that check.
+
+- For a grouped integer, check its magnitude against the
+  bound and the sum of those two against HALF_M31. These
+  checks are independent. Changing a single word can cross
+  the second threshold even at a valid magnitude. The
+  [14-shape endpoint sample](../../../docs/measurements/llama31-8b-indexed-projection-answers-4349.json)
+  comes within 17,113 of that threshold. Its mask count and
+  slack are observations, never a new enforced bound.

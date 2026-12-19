@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local Apple M4 Max",
+  "cpus": 16,
+  "bound_gpus": 0,
+  "source_job": 4349,
+  "source_commit": "bf76a12f4fd7150efd0233b15c97e730e044c4c0",
+  "source": "docs/measurements/llama31-8b-h100-nvl-indexed-4349.json",
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "commit": "6310f6b6f0af7e8c0fed429333242c7300084cf0",
+  "observer_job": 4807,
+  "observer_report": "docs/measurements/llama31-8b-indexed-full-replay-4349.json",
+  "original_draw_report": "docs/measurements/llama31-8b-indexed-draws-openings-4349.json",
+  "row_input_report": "docs/measurements/llama31-8b-indexed-archive-inputs-4349.json",
+  "co9_gpu_s_per_reply": null,
+  "gpu": null,
+  "job_id": null,
+  "kind": "llama31_8b_public_indexed_projection_answers",
+  "prediction_commit": "197e324397aa5abdda1e22a1259642f4b121c516",
+  "receiver_proof_commit": "99819d4bfd8764c9d9c20a831b951a80d80a51d4",
+  "host_test": "User host, independent CPU projection checks and executable Lean endpoints",
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 251,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "ProjectionCheck",
+        "declarations": 8027,
+        "exported": [
+          "ProjectionCheck.same",
+          "ProjectionCheck.accepted",
+          "ProjectionCheck.unique"
+        ],
+        "export_sha256": "b913852ff727d282d04b39ab02f3b67c3602eba9cf7c0de380473ebef3f88b50",
+        "leanchecker_fresh_s": 455.68
+      },
+      {
+        "module": "ProjectionRead",
+        "declarations": 19812,
+        "exported": [
+          "ProjectionRead.checked",
+          "ProjectionRead.order",
+          "ProjectionRead.resolved"
+        ],
+        "export_sha256": "e324cb583461b5f6ad9d44bbb0a010a81ea773dfd312500c8e6a399e5ca3d7f3",
+        "leanchecker_fresh_s": 493.45
+      },
+      {
+        "module": "DecoderSession",
+        "declarations": 30455,
+        "exported": [
+          "DecoderSession.received",
+          "DecoderSession.allowance",
+          "DecoderSession.served"
+        ],
+        "export_sha256": "0cd6357fef8b79bba533d5522395e6a31131a8e9331f065bf956d4063ea8bc32",
+        "leanchecker_fresh_s": 470.73
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "local_bundle": "projection-answers-4349.tar.gz",
+  "bundle_sha256": "fb2858cb5b2df3ccc40f1c7083060cf58badfc7b64a078f5a3e309c51f506595",
+  "fresh_extraction_checked": true,
+  "method": [
+    "Use the same 14 first-occurring physical shapes as job 5214. Rebuild all 160 ordered frames and all outputs of each sampled tile. Check all 2240 frame digests, every complete output digest and every associated input digest against the earlier 4349 observer.",
+    "At each end of each panel, keep the first row of each distinct mask, including all 31-row tails. Read the CPU bounds and grouped integers into a one-rank packing, evaluate both endpoints in ProjectionCheck through the PackingWire accessors and compare the word with the original output at that index. Recompute independently in Python using exact integer division.",
+    "Change the first sum to an out-of-span value and omit the last term separately at each sample. Require rejection for both. Exercise ties, signed zeros, divergence, missing starts, finite overflow, group magnitude and both sides of the span threshold. Repeat from a fresh archive."
+  ],
+  "examples": {
+    "boundary_cases": 19,
+    "distinct_masks": 65,
+    "frames": 2240,
+    "last_group_samples": 427,
+    "negative_controls": {
+      "omitted_value": 14176,
+      "oversized_sum": 14176
+    },
+    "negative_group_sums": 20745,
+    "negative_outputs": 7043,
+    "nonzero_radius": 14175,
+    "peak_sum_plus_bound": 1073724710,
+    "positions": 4480,
+    "samples": 14176,
+    "samples_sha512": "31682888321b5d77e3c2d8671135f5daad7634eef3a4b3db81ea6712bbbcd8bcf1693232e79f6bb58884d4c9e62a2ce9de4943f0f5948ba491398b08ec79bb18",
+    "shapes": {
+      "000-000000": 1200,
+      "001-000000": 1039,
+      "004-000000": 1053,
+      "004-008192": 1041,
+      "006-000000": 986,
+      "008-000000": 1075,
+      "049-000000": 1082,
+      "073-000000": 918,
+      "075-000000": 1019,
+      "075-008192": 1026,
+      "139-000000": 875,
+      "151-000000": 968,
+      "151-008192": 977,
+      "224-122880": 917
+    },
+    "signed_groups": 42548,
+    "span_limit": 1073741823
+  },
+  "result": "ProjectionCheck.accepted is equivalent to FrozenDecoder.Test. ProjectionRead.resolved derives ArchiveTape.Answer for every question on the scan, including input and order. DecoderSession.served uses untrusted read plans in place of supplied answers. All three kernel replays, paranoid checks and Nanoda exports passed.",
+  "shape_inventory": "docs/measurements/llama31-8b-b300-prefix-device-5214.json",
+  "shape_manifest": "91b46f6eacab09d03fbc35d9a6a9684baf1817152bc855fe2e3a6fc87397bfb1",
+  "receiver_join": "docs/measurements/llama31-8b-indexed-receiver-join-4349.json",
+  "non_reproduction_errors": [
+    "First build of the private sample emitter needed an explicit C++ set header before any measurements."
+  ],
+  "status": "The numerics sample group bounds. The semantic theorem uses extensional edge equality. No claim of implementation equivalence, hardware speed, PQ security or milestone."
+}
