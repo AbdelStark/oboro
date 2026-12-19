@@ -14878,3 +14878,39 @@ All 265 modules rebuilt. Deriving seven state values
 and bounding actual rejected work are still separate.
 No performance or PQ credit.
 [Record](../../../docs/measurements/llama31-8b-indexed-session-hash-4349.json).
+
+### 2026-12-19 · Measure decode attention on the original histories
+
+Job 5230 averaged 9.252 + 21.161 + 0.037 + 0.044 =
+30.494 GPU-s/reply on the checked prefix. Issuance
+dominates. Its best possible saving is 21.161, with
+allocation reuse under test. Even eliminating the
+entire generator saves only 9.252 here. But generation
+alone also exceeds the budget on the H100. In the
+last B300 layer samples on the earlier generator,
+the unchanged attention and cache path averaged
+0.884 ms per layer. At 511 steps and 32 layers this
+projects to 2.891 GPU-s/reply, about 9.5% of the
+5230 candidate. This is only a scale estimate pending
+the registered post-decode profile. The historical
+H100 sweep already preferred 512 threads to 256 and
+1,024. Avoid changing the block shape.
+
+**Prediction before coding.** Capture five-request
+attention operands and outputs in a disposable copy
+of the generator. Match every position, decision,
+capture and final cache. Compare the same 512-thread
+launch in stock and three test builds on the same
+inputs. Use directed binary64 FMA in place of exact
+BF16 multiplication followed by directed addition,
+four-way unrolling of the probability/value loop
+alone, and both together. Keep the prefill kernel
+unchanged. Expect a 6–18% median device saving from
+the combined change, larger at longer contexts.
+Require exact output words and status at each length,
+the full host-reference forward suite on all builds,
+no spills and repeated paired runs in each order.
+Do not infer a CO-9 effect or transfer to sm90.
+This is a kernel diagnostic. The new layer profile
+and a positive comparison are prerequisites for any
+production edit.
