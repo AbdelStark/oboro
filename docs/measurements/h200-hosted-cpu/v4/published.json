@@ -1,0 +1,27 @@
+{
+  "bundle": {
+    "bytes": 1372307,
+    "members_besides_index": 318,
+    "sha256": "sha256:15df31c55e318ccc01a2554767dcfe868b47f64e9c818fbacf50744cb79c94aa",
+    "unpacked_member_bytes_besides_index": 4890052
+  },
+  "control_calls_audit_sha256": "sha256:8368da535f84915e4a3e1ad817b2f3faf50f61df4a3148cfeca1da0c6915e121",
+  "frozen_verdict_counts": {
+    "accept": 15
+  },
+  "observed_control_call_coverage": {
+    "C1": "complete",
+    "C2": "complete",
+    "C3": "complete"
+  },
+  "original_archive_sha256": {
+    "slot-1": "sha256:504156a7825391f4f990aeb0c420ba8acef343e389ae39010f266dc22013da45",
+    "slot-2": "sha256:370c2138d2c56e9674db9ffeba7daa061f680c057fc85cb9d358e93b3e216451",
+    "slot-3": "sha256:c71afa2ee0f14b47bae21406037b76f82d6a647f9a03371b7ecd2628806f388d"
+  },
+  "rfc0018_audit_sha256": "sha256:b9de9d1c9a9c06494e0350f9971cc7f54f9b84ec5435458d247faf40f9949073",
+  "source_and_extracted_audit_outputs_match": true,
+  "transport_audit_sha256": "sha256:553d97f1cb14fef2d69d43a053267296bcb7e03faa6c4b38df091c6e147d316e",
+  "two_independent_bundles_match": true,
+  "version": "v4"
+}

@@ -1,0 +1,311 @@
+{
+  "method": "Each 165-member full-file SHA-256 pass was run once by the guest source validator. This reducer compares those results to the published issuer manifest and reconstructs the original hash-pass JSON bytes. A separate observer sampled the verifier mount namespace and compared the source directory and every bound member inode and length. Birth estimates use guest clock anchors and kernel clock ticks.",
+  "prefix_pilot": {
+    "bytes_per_read": 67108864,
+    "duration_range_ns": {
+      "9p": [
+        2728783280,
+        2822643629
+      ],
+      "first_nbd": [
+        407965165,
+        482211643
+      ],
+      "repeat_nbd": [
+        54908333,
+        92151473
+      ]
+    },
+    "method": "Each timed read includes sixteen 4-MiB reads and SHA-256. The harness alternated initial source order and repeated NBD last. Existing page caches and running jobs were present.",
+    "proof_id": "reply-4",
+    "receipt_sha256": "6c994dc98ec743bb844bc37ab8a8d922df0729922c5f6e9b77975e1c394e1e04",
+    "slot": 1,
+    "trials": [
+      {
+        "duration_ns": [
+          2779506012,
+          482211643,
+          55580220
+        ],
+        "name": "group-03.tar",
+        "order": [
+          "9p",
+          "nbd",
+          "nbd"
+        ],
+        "prefix_sha256": "b76db14a32e5ef3f82215f82b4f586f12b30e0b3cff464b82af413466326698c"
+      },
+      {
+        "duration_ns": [
+          407965165,
+          2728783280,
+          70496601
+        ],
+        "name": "group-11.tar",
+        "order": [
+          "nbd",
+          "9p",
+          "nbd"
+        ],
+        "prefix_sha256": "e90b85271f2c5e942e99e5a593cfdd6ed2f882cddf85a349c550d8a2037e9041"
+      },
+      {
+        "duration_ns": [
+          2784448129,
+          410037643,
+          54908333
+        ],
+        "name": "group-19.tar",
+        "order": [
+          "9p",
+          "nbd",
+          "nbd"
+        ],
+        "prefix_sha256": "4f217b5106e9acfdab08922963286aa3eb22ee6e034b530d05a786739d77e5d2"
+      },
+      {
+        "duration_ns": [
+          433096151,
+          2822643629,
+          92151473
+        ],
+        "name": "group-27.tar",
+        "order": [
+          "nbd",
+          "9p",
+          "nbd"
+        ],
+        "prefix_sha256": "6e0045098da8be6ac22ceceaa1140a2a8961927dbb66afc1133f7d23785f711a"
+      }
+    ]
+  },
+  "slots": [
+    {
+      "already_completed": false,
+      "archive_bytes": 158521978880,
+      "binding_receipt_sha256": "615dc840aab23d1795dc42c54329508a6bb444f1d73ef114c69e1558e0e62862",
+      "bindings": [
+        {
+          "active_cli_launch_receipt_sha256": "6a6762c628fac52073960e7cc02f530c8cc8c7e8583408a8bbfa5fc79539bd21",
+          "active_proof": "reply-1",
+          "binding_observed_utc": "2026-12-07T18:03:21.446369+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-4",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            2928438847101,
+            2928448847802
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "cb0c1b3a8471aa0bf9ba0d07d4565b8f5a552691e81cea35a2d523bdf4e4c109",
+          "target_cli_launch_relation": "birth tick after binding"
+        },
+        {
+          "active_cli_launch_receipt_sha256": "6a6762c628fac52073960e7cc02f530c8cc8c7e8583408a8bbfa5fc79539bd21",
+          "active_proof": "reply-1",
+          "binding_observed_utc": "2026-12-07T18:03:21.547508+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-3",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            1580797708802,
+            1580807708991
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "de9c6799d2b811a461de24f9bd8c475e322e5a474e873c080f08d248d8b39a91",
+          "target_cli_launch_relation": "birth tick after binding"
+        },
+        {
+          "active_cli_launch_receipt_sha256": "6a6762c628fac52073960e7cc02f530c8cc8c7e8583408a8bbfa5fc79539bd21",
+          "active_proof": "reply-1",
+          "binding_observed_utc": "2026-12-07T18:03:21.647802+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-2",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            391117414430,
+            391127414802
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "43926c8c87f46afcb4fc6a1acee4263948844fb8bae1b1952802e3b5ddc8b462",
+          "target_cli_launch_relation": "birth tick after binding"
+        }
+      ],
+      "container_restart_count_at_observation": 0,
+      "container_started_utc": "2026-12-07T13:06:09.671918324Z",
+      "contiguous_sha_completions_at_first_sample": 98,
+      "first_sample_utc_ns": 1796666334173445782,
+      "hash_progress": 165,
+      "hashpass_duration_ns": 742061077499,
+      "hashpass_end_utc": "2026-12-07T18:03:16.406638+00:00",
+      "hashpass_original_sha256": "66ab0ba18ba4454bb99c33a56e670b697bacd9460cfd38169d8f6823b0f2c393",
+      "hashpass_start_utc": "2026-12-07T17:50:54.345805+00:00",
+      "installer_started": "2026-12-07T18:03:21.231749+00:00",
+      "live_mount_namespace": true,
+      "manifest_sha256": "823e3457b5cb24cdfda8984e088c9b4a2db85b476b0011c71106f22cdce060ff",
+      "matching_sha256_parts": 165,
+      "mount_mtime_ns": 1796665718449372073,
+      "mounted_at_first_sample": true,
+      "mounted_receipt_sha256": "a8b2a6f42c25f36c62a506743ab669e3590e55b514b15fbbc906ea0f3c64385b",
+      "no_certificate_probe_exit": 1,
+      "observation_sha256": "291eef7a50d5eafa971e5da59b63694b955f73d68abffcb9c9d57d5d0b63cd7e",
+      "observed_utc_ns": 1796666604927928732,
+      "other_progress_log_lines": 0,
+      "slot": 1,
+      "status": "recorded",
+      "unbound_current_sources": {
+        "reply-0": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        },
+        "reply-1": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        }
+      },
+      "version": "v4"
+    },
+    {
+      "already_completed": false,
+      "archive_bytes": 158338611200,
+      "binding_receipt_sha256": "602e37fad2a99406d7d338f177b8102e6dcb4e56483641b5c3555cafc58947cf",
+      "bindings": [
+        {
+          "active_cli_launch_receipt_sha256": "526cf6a3e7fb37c6b35bfdef6b97069925ed54b3118793609639f2e95b48ac63",
+          "active_proof": "reply-3",
+          "binding_observed_utc": "2026-12-07T18:28:11.613186+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-4",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            2082912030511,
+            2082922031201
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "c579b558fe0bf4f84a87cbd349cd355869203c7bc3a9c34fec557905c18315d0",
+          "target_cli_launch_relation": "birth tick after binding"
+        }
+      ],
+      "container_restart_count_at_observation": 0,
+      "container_started_utc": "2026-12-07T13:06:10.525175614Z",
+      "contiguous_sha_completions_at_first_sample": 0,
+      "earlier_ext4_hot_mounts_reconciled": [
+        "reply-0",
+        "reply-1"
+      ],
+      "first_sample_utc_ns": 1796666334173445782,
+      "hash_progress": 165,
+      "hashpass_duration_ns": 659745387914,
+      "hashpass_end_utc": "2026-12-07T18:28:08.475380+00:00",
+      "hashpass_original_sha256": "6c3be4c18631a7dff2de4219fa817e03b277407e2207900a9e28f88e675c682a",
+      "hashpass_start_utc": "2026-12-07T18:17:08.730001+00:00",
+      "installer_started": "2026-12-07T18:28:11.432979+00:00",
+      "live_mount_namespace": true,
+      "manifest_sha256": "2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+      "matching_sha256_parts": 165,
+      "mount_mtime_ns": 1796667428628501548,
+      "mounted_at_first_sample": false,
+      "mounted_receipt_sha256": "9ff74f318ef53f7f4cf059c2ef32ea0affcd10abeb714c716a36903162453558",
+      "no_certificate_probe_exit": 1,
+      "observation_sha256": "204f127e4a41767113bda55caf90866a72fbbea1ddf384d4c35fa3b50e3b6321",
+      "observed_utc_ns": 1796668179789007986,
+      "other_progress_log_lines": 0,
+      "slot": 2,
+      "status": "recorded",
+      "unbound_current_sources": {
+        "reply-0": {
+          "fs": "ext4",
+          "same_original_archive_directory": false
+        },
+        "reply-1": {
+          "fs": "ext4",
+          "same_original_archive_directory": false
+        },
+        "reply-2": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        },
+        "reply-3": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        }
+      },
+      "version": "v4"
+    },
+    {
+      "already_completed": false,
+      "archive_bytes": 158437263360,
+      "binding_receipt_sha256": "b739673f1b15204d11c981e773e2217384028fad291410ba9779a1a6e00f6b99",
+      "bindings": [
+        {
+          "active_cli_launch_receipt_sha256": "4411f32aecdb00bfc5d24ca6ff752eace6f49916e2ac1b16aab4700fc6d3e9cc",
+          "active_proof": "reply-2",
+          "binding_observed_utc": "2026-12-07T18:17:13.279588+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-4",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            3935945628430,
+            3935955629251
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "0a5d1f9a9ef5b30e6240adf0e60a6b8ad27fcaf8874cbee4fab115545d98123c",
+          "target_cli_launch_relation": "birth tick after binding"
+        },
+        {
+          "active_cli_launch_receipt_sha256": "4411f32aecdb00bfc5d24ca6ff752eace6f49916e2ac1b16aab4700fc6d3e9cc",
+          "active_proof": "reply-2",
+          "binding_observed_utc": "2026-12-07T18:17:13.370535+00:00",
+          "independent_live_inodes": 33,
+          "proof": "reply-3",
+          "same_active_pid_and_birth_ticks": true,
+          "target_birth_estimate_minus_bind_ns": [
+            2716894681430,
+            2716904682201
+          ],
+          "target_birth_tick_hz": 100,
+          "target_cli_launch_receipt_sha256": "2af68cbd8177d2a7b257712fe2660ae6cb583c821310238926e70ba5353577d9",
+          "target_cli_launch_relation": "birth tick after binding"
+        }
+      ],
+      "container_restart_count_at_observation": 0,
+      "container_started_utc": "2026-12-07T13:06:11.476741783Z",
+      "contiguous_sha_completions_at_first_sample": 0,
+      "first_sample_utc_ns": 1796666334173445782,
+      "hash_progress": 165,
+      "hashpass_duration_ns": 828768707318,
+      "hashpass_end_utc": "2026-12-07T18:17:08.064595+00:00",
+      "hashpass_original_sha256": "dd0fbc9a06cb2901f365bac61e990ffe923669a857c023d3756671d2ce87dc5a",
+      "hashpass_start_utc": "2026-12-07T18:03:19.295906+00:00",
+      "installer_started": "2026-12-07T18:17:12.743081+00:00",
+      "live_mount_namespace": true,
+      "manifest_sha256": "d660678b10021f695fd334832e0d0ba8d83fc001c50b56dd09e538bfbdbb8129",
+      "matching_sha256_parts": 165,
+      "mount_mtime_ns": 1796666599189044639,
+      "mounted_at_first_sample": false,
+      "mounted_receipt_sha256": "813d9aa6bc548aac411b7ee2d969d9dfbab995b7a5bda6239ce1b202ca2d1d41",
+      "no_certificate_probe_exit": 1,
+      "observation_sha256": "a9a4dc38aad3f3ba85bbb4b27c17a5d1a2281e3b91bfbb34bfabd9cacd315188",
+      "observed_utc_ns": 1796667817417662754,
+      "other_progress_log_lines": 0,
+      "slot": 3,
+      "status": "recorded",
+      "unbound_current_sources": {
+        "reply-0": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        },
+        "reply-1": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        },
+        "reply-2": {
+          "fs": "9p",
+          "same_original_archive_directory": true
+        }
+      },
+      "version": "v4"
+    }
+  ],
+  "version": "v4"
+}

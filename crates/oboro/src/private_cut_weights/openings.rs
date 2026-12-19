@@ -429,14 +429,7 @@ fn packed_functionals<F: ExtensionField>(tape: &[F], r: &[F]) -> Result<[F; 3], 
 }
 
 fn from_limbs<F: ExtensionField>(words: &[M31]) -> Result<F, OboroError> {
-    if words.len() != F::DEGREE {
-        return Err(mismatch());
-    }
-    let mut bytes = [0u8; 64];
-    for (&value, slot) in words.iter().zip(bytes.chunks_exact_mut(4)) {
-        slot.copy_from_slice(&value.value().to_le_bytes());
-    }
-    F::read_le_bytes(&bytes[..F::WIRE_BYTES]).ok_or_else(mismatch)
+    F::from_canonical_limbs(words).ok_or_else(mismatch)
 }
 
 fn basis<F: ExtensionField>(point: &[F]) -> Vec<F> {

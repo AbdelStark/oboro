@@ -1,0 +1,25 @@
+{
+  "file_index_sha256": "sha256:b900dc4e6ca4ba03e83af5aadf1f0ca1692c1d35a8349ab638a799a88b24dbc5",
+  "observables_sha256": {
+    "hot-bindings-live.json": "sha256:bf97a89b3afaa07a3730f1dd0ad939eeb53772bb119dc922848a523ae1c8dc32",
+    "kernel-nbd-transport/observer-startup-sample.json": "sha256:be4fe0369fd0eced4fe1b3aff73c450f60b01b1411f90970319f6a7d0697f55b",
+    "kernel-nbd-transport/slot-1/progress.jsonl": "sha256:bc981b3639c4c0c9fab0be533a6f38d8debdcbd6b9caa554bf9ae728cd7a9264",
+    "kernel-nbd-transport/slot-1/provisional-observation.json": "sha256:747f2214cbde8bd884d06eb7deb9b3a2395aca8361dcf2ddcc8dc51e16149e04",
+    "kernel-nbd-transport/slot-1/verified-observation.json": "sha256:36cd5db2e307ec199a8392f61cfa5e55293945a3f7decb840433bc5b004f4c41",
+    "kernel-nbd-transport/slot-2/progress.jsonl": "sha256:1572fc6856d1ae20744d73b2fca13d011027acc3de299156cc3d83025bc9f613",
+    "kernel-nbd-transport/slot-2/provisional-observation.json": "sha256:a74d62c2bdbb10111c89109657815f367ec0e6b0568e16cc8a2001632867664b",
+    "kernel-nbd-transport/slot-3/progress.jsonl": "sha256:88d85ce2f574101020f145343d14c55b8a3d05fda909a37b852710565820eb63",
+    "kernel-nbd-transport/slot-3/provisional-observation.json": "sha256:c8a145df410087072cd1e80fa931c57146ab86ed25f5b10e744f3e6d84f7a17a",
+    "kernel-nbd-transport/slot-3/verified-observation.json": "sha256:dc426247e396d33b60d8e7f4cb5368f718b2e515514ef7758bc53309ff34bcfa",
+    "outer-stop-observation.json": "sha256:8d0c4477122655749d3e1f4c96389c721466ac1302d2688eddd9f8f809fdf43d",
+    "storage-receipts/receipt.json": "sha256:df44c13aa79237171b15920b3b51207b1c7c9278e6f9d11dc41fcbefee679c4c",
+    "storage-receipts/second-receipt.json": "sha256:7ac3b02d18263fe7766878a96a3dba1612d016713522cff9ce9926cd23303445",
+    "transport-closed.json": "sha256:e7c28e6a56d6513ef137df45f4c82ff5fd46c8caa689a56c6e14373aafbac17f"
+  },
+  "original_archive_sha256": {
+    "slot-1": "sha256:5065c25a926f6802e8d7ce8c8e0cc3ba914e3ccfc18047e8fbe3b03b274dafd6",
+    "slot-2": "sha256:35bfd4f203af71d1d26660eb67bc6c3c43615b040854eb7fd9280b6436ceff9e",
+    "slot-3": "sha256:5dfd594464fb588ac5c30692ea0673027adef1b913d32fc233bcdb5dcc289bcb"
+  },
+  "version": "v2"
+}

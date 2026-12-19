@@ -1,0 +1,27 @@
+{
+  "guest": {
+    "all_disconnected": true,
+    "applied": true,
+    "frozen_jobs": {
+      "1-reverify": "exited",
+      "2-C1": "exited",
+      "2-C2": "exited",
+      "2-C3": "exited",
+      "2-reverify": "exited",
+      "3-reverify": "exited"
+    },
+    "guest_boot_id": "d61f56d3-e4e8-46ac-91f7-1845659d875f",
+    "guest_transport_credentials_removed": true,
+    "validated_source_count": 3,
+    "version": "v4"
+  },
+  "outer": {
+    "all_scoped_listeners_closed": true,
+    "applied": true,
+    "outer_transport_credentials_removed": true,
+    "owned_loopback_servers": 3,
+    "version": "v4"
+  },
+  "utc": "2026-12-07T19:42:13.781379+00:00",
+  "version": "v4"
+}

@@ -1,0 +1,32 @@
+{
+  "additional_C1_observed_job_only": 7,
+  "bundle": {
+    "bytes": 1005922,
+    "members_besides_index": 184,
+    "sha256": "sha256:5bf3ba1f2d2103dcff20e0d325a916354fe2f69ee09289b0046cdf67e4f93c50",
+    "unpacked_member_bytes_besides_index": 3194104
+  },
+  "completed_control_release_adjudication_available": false,
+  "completed_frozen_control_parts": [
+    "C2",
+    "C3",
+    "P1"
+  ],
+  "completed_frozen_honest_parts": 5,
+  "completed_frozen_honest_session_merges": 0,
+  "distinct_C1_candidate_tapes_at_stop": 1,
+  "honest_and_completed_control_parts_audit_sha256": "sha256:a79ef4e5873126ac583d0e0216d4fb007ae7cc756e96fcf6782783ae2eaf390c",
+  "merged_frozen_controls": false,
+  "native_calls_and_transport_audit_sha256": "sha256:f1b4fefdba6f0e73547f2a01f00b375d4cc17f02b20ef1c1c1d44bbe6e7aeae2",
+  "observation_utc": "2026-12-07T19:45:43.041578+00:00",
+  "observed_C1_answered_pairs": 3,
+  "original_archive_sha256": {
+    "slot-1": "sha256:5065c25a926f6802e8d7ce8c8e0cc3ba914e3ccfc18047e8fbe3b03b274dafd6",
+    "slot-2": "sha256:35bfd4f203af71d1d26660eb67bc6c3c43615b040854eb7fd9280b6436ceff9e",
+    "slot-3": "sha256:5dfd594464fb588ac5c30692ea0673027adef1b913d32fc233bcdb5dcc289bcb"
+  },
+  "source_and_extracted_audit_outputs_match": true,
+  "status": "interrupted",
+  "two_independent_bundles_match": true,
+  "version": "v2"
+}
