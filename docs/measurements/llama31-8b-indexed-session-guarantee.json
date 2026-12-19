@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-19",
+  "kind": "llama31_8b_public_indexed_session_guarantee",
+  "evidence_class": "formal_proof",
+  "measured_hardware_claims_permitted": false,
+  "bound_gpus": 0,
+  "co9_gpu_s_per_reply": null,
+  "gate_status": "unverified",
+  "milestone_counted": false,
+  "prediction_commit": "7f7a276ba32f6d0381f7948561115f0b4b04389d",
+  "preceding_proof_commit": "e843ac876cb384c2258072602e674b16226c303e",
+  "source_sha256": {
+    "formal/CheckedStages.lean": "b5e101aff8a7141fd5d93cff6e4cde665a56eba0b739c67cdc08b485a3bea3f3",
+    "formal/ProposalAudit.lean": "87a652f5f31203d8554d3b859a0e7d74b081f6fefdd8cb9bc98fb8a705e1fdc2",
+    "formal/SessionGuarantee.lean": "c16cb7fa1f199a05e2eee3e08ce34e682aed0a7900140638c62652d4984a73b6"
+  },
+  "tools": {
+    "lean": "4.37.0-rc2",
+    "independent_exports": [
+      "leanchecker-paranoid",
+      "nanoda"
+    ],
+    "all_modules_warnings_as_errors": 281,
+    "finite_checks": "python3 -B formal/check.py",
+    "modules": [
+      {
+        "module": "CheckedStages",
+        "declarations": 29688,
+        "exported": [
+          "CheckedStages.computed",
+          "CheckedStages.all"
+        ],
+        "export_sha256": "d585039b73be04c1d488d2975f3283c38e8d02d9b9642a860f9432553e468cfe",
+        "leanchecker_fresh_s": 504.5
+      },
+      {
+        "module": "ProposalAudit",
+        "declarations": 30078,
+        "exported": [
+          "ProposalAudit.computed",
+          "ProposalAudit.registered"
+        ],
+        "export_sha256": "8808f5539ab3cc6d9ab6a540f169eddd29962d1c775a0201ec2b51a5b5b35ae0",
+        "leanchecker_fresh_s": 465.05
+      },
+      {
+        "module": "SessionGuarantee",
+        "declarations": 38741,
+        "exported": [
+          "SessionGuarantee.served",
+          "SessionGuarantee.included",
+          "SessionGuarantee.bound"
+        ],
+        "export_sha256": "8725836469db6fc7eb24b87c4ab4fff3ead934be978489451bd24bb127f446dc",
+        "leanchecker_fresh_s": 443.12
+      }
+    ],
+    "rust": "1.95.0"
+  },
+  "statement": "SessionGuarantee.bound bounds failure of the fixed-source mathematical receiver on any selected recorded subhistory. The projection weight words are fixed before sampling. The registrations, reports, five decoder scans and proposal buffers are quantified in the predicate.",
+  "scope": {
+    "tiles": 336,
+    "replies": 5,
+    "positions_per_reply": 1023,
+    "ordered_embedding_records": 92070,
+    "transitions_per_tile": 3,
+    "caller_state_buffers_per_tile": 4,
+    "caller_response_buffers_per_tile": 3,
+    "oracle": "One uniform SHA-512 idealization with the existing adaptive query interfaces",
+    "total_calls_at_most": "2^101",
+    "strict_error_upper_bound": "2^-179"
+  },
+  "method": [
+    "Extract the successful barrier computation from each tile check at its original descriptor and reported panels.",
+    "Compare the candidate buffers from exact call equality to the initial and next states and emitted response lists computed by that execution.",
+    "Use the same accepted registration and common history for the ordered reader. Restrict failure to FixedModel.Failed on the same subhistory and use FixedModel.bound.",
+    "Rebuild the entire documented chain with warnings as errors, rerun the finite checks, replay each module with a fresh checker and validate each named export independently."
+  ],
+  "limits": [
+    "No translation validation of the native code, hashing implementation or any compiler.",
+    "No proof that all physical executions including rejected attempts fit the budget.",
+    "No claim of confidentiality, GPU speed, or concrete post-quantum credit."
+  ],
+  "reproduction": "Use formal/indexed-qrom.md, Review and reproduction, including the optional quantum transfer check. Source and export digests are recorded above."
+}

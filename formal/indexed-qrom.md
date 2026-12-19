@@ -990,6 +990,48 @@ in the corresponding proposal. These identities use
 the equality of complete calls and no injectivity of
 a hash. They do not prove machine-code correspondence.
 
+[CheckedStages.lean](CheckedStages.lean) extracts the
+barrier computation from a successful tile check. Its
+source and initial row dimension are those of the tile
+location. The old root comes from the registered descriptor.
+Its arithmetic table uses the weight source and the actual
+panels in the report. The resulting seven calls are that
+same report's barrier list. `all` obtains this for each
+of the 336 reports of an accepted model read.
+
+[ProposalAudit.lean](ProposalAudit.lean) combines that
+computation with both projections in BarrierAnswer.
+`registered` starts with a successful `CausalReceipt.register`.
+For every tile there is a linked execution of the three
+successive batches with the initial registered weights and
+its own terminal check. The four state buffers and three
+response buffers in the corresponding proposal agree
+exactly with those from these stages.
+
+[SessionGuarantee.lean](SessionGuarantee.lean) fixes the
+public projection weight words outside the random-oracle expectation.
+The correct-history predicate quantifies over registrations
+for these files and over proposals, including all their
+candidate arithmetic bytes. The successful registration
+must give the tile bounds and the arithmetic matches
+together with one faithful aligned session. For the
+specified interpreter, a successful ordered scan with
+embedding records in that history gives the five decoder
+audits, the ordered inference results and the ledger
+bound of `OrderedReader.served`. The latter includes 92,070
+embedding path records. The request size check is 31
+groups of 32 positions and one of 31 in each reply.
+
+Failure on any selected subhistory implies failure in
+`FixedModel`. Therefore `bound` transfers its strict
+$2^{-179}$ upper bound to this predicate under the same
+adaptive experiment and total query cap. No extra
+probability term per stage, tile or reply is used.
+This is the mathematical reader with its precise success
+conditions. Application of this result to a deployed
+verifier requires an implementation argument and an
+account of its complete oracle access, including aborts.
+
 [ProductInputs.lean](ProductInputs.lean) reads exactly the
 product prefix of the declared OBIO body. The header and
 each 64-byte scalar must be canonical. Its returned payload
@@ -4030,6 +4072,7 @@ cp formal/ColumnPacket.lean formal/ColumnIssue.lean "$d/proof/"
 cp formal/ColumnBinding.lean formal/ColumnSymbols.lean "$d/proof/"
 cp formal/StateWeights.lean "$d/proof/"
 cp formal/BarrierPayload.lean formal/BarrierAnswer.lean "$d/proof/"
+cp formal/CheckedStages.lean formal/ProposalAudit.lean formal/SessionGuarantee.lean "$d/proof/"
 cp formal/ProjectionCheck.lean formal/ProjectionRead.lean "$d/proof/"
 cp formal/Policy3.lean formal/CircleDistance.lean formal/CircleSteps.lean "$d/proof/"
 cd "$d"
@@ -4323,6 +4366,9 @@ lean -DwarningAsError=true -o ColumnSymbols.olean ColumnSymbols.lean
 lean -DwarningAsError=true -o StateWeights.olean StateWeights.lean
 lean -DwarningAsError=true -o BarrierPayload.olean BarrierPayload.lean
 lean -DwarningAsError=true -o BarrierAnswer.olean BarrierAnswer.lean
+lean -DwarningAsError=true -o CheckedStages.olean CheckedStages.lean
+lean -DwarningAsError=true -o ProposalAudit.olean ProposalAudit.lean
+lean -DwarningAsError=true -o SessionGuarantee.olean SessionGuarantee.lean
 leanexport RecordedOracle -- HashDependencies.reachable512 HashDependencies.collision512 \
   CheckpointCovers.localize CheckpointCovers.fixed CheckpointCovers.decoded CheckpointCovers.seed CheckpointCovers.mixing \
   CheckpointCovers.point CheckpointCovers.productRound CheckpointCovers.map_extends CheckpointCovers.rowRound >events.ndjson
@@ -5512,6 +5558,15 @@ leanexport BarrierAnswer -- \
   BarrierAnswer.pair BarrierAnswer.viaFull BarrierAnswer.recovered BarrierAnswer.supplied \
   BarrierAnswer.registered >barrier-answer.ndjson
 leanchecker-paranoid --from-export barrier-answer.ndjson
+leanexport CheckedStages -- \
+  CheckedStages.computed CheckedStages.all >checked-stages.ndjson
+leanchecker-paranoid --from-export checked-stages.ndjson
+leanexport ProposalAudit -- \
+  ProposalAudit.computed ProposalAudit.registered >proposal-audit.ndjson
+leanchecker-paranoid --from-export proposal-audit.ndjson
+leanexport SessionGuarantee -- \
+  SessionGuarantee.served SessionGuarantee.included SessionGuarantee.bound >session-guarantee.ndjson
+leanchecker-paranoid --from-export session-guarantee.ndjson
 ```
 
 The recorded-query and joint bounds use a fixed query count of $2^{101}$.

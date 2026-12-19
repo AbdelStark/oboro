@@ -5323,3 +5323,11 @@ early predictions per request. [Details](../../../docs/measurements/llama31-8b-i
   That list does not enter a fourth symbol commitment.
   Compare the complete calls to identify each supplied
   field without assuming digest injectivity.
+
+- The common-history bound fixes the projection weight
+  words outside the expectation. Enrollment images,
+  salts, requests and candidate buffers remain under
+  the quantifiers. The bound applies to the specified
+  ordered scan and interpreter, with its path records
+  in that history. It does not certify a linked native
+  binary or put a bound on unmetered failed executions.

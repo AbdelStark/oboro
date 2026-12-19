@@ -15894,3 +15894,29 @@ The replay still needs an account of repeated native hash
 calls outside the seven. No CO-9 change or concrete PQ
 credit. No milestone. See
 `docs/measurements/llama31-8b-indexed-barrier-payload-4349.json`.
+
+### 2026-12-19 · A single conditional result for all proposals and scans
+
+**Prediction 7f7a276.** A successful model read supplies
+the barrier computation on each returned tile's own panels,
+descriptor root and seven recorded calls. Combining this
+with the two projections identifies the exact four state
+buffers and three responses in every proposal. The same
+registration supports the five ordered scans. Under the
+stated common-history and oracle assumptions the adaptive
+failure probability stays strictly below `2^-179`. There
+is no additional union factor for 336 tiles or five replies.
+
+The first extraction exceeded the reduction budget while
+building a dependent record and simplifying the entire
+reader. Existential witnesses and one successful bind at
+a time sufficed. All three exports passed independent
+checking and fresh replay. The documented chain rebuilt
+281 modules and the finite checks passed.
+
+This removes a separately supplied stage execution from
+the mathematical statement. The measured Rust program
+still needs correspondence including aborts and repeated
+physical queries. No change to a timing or the concrete
+gate. No milestone. See
+`docs/measurements/llama31-8b-indexed-session-guarantee.json`.
